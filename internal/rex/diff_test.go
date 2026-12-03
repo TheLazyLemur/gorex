@@ -653,10 +653,12 @@ func differ(t *testing.T, sc scenario, flags ...string) {
 	ourConns := dialThree(t)
 	defer ourConns[actor].Shutdown()
 	// The client serve made leaves, so that each server has the three
-	// alone, as target.resolve lists them.
+	// alone, as target.resolve lists them. The observer asks, so that the
+	// actor's request ids, which client.action's ordered_after gives, are
+	// the same on each server.
 	c.Close()
 	for list, deadline := (clientListOut{}), time.Now().Add(5*time.Second); len(list.Clients) != 3; time.Sleep(5 * time.Millisecond) {
-		if err := ourConns[actor].Call("client.list", map[string]any{}, &list); err != nil || time.Now().After(deadline) {
+		if err := ourConns[observer].Call("client.list", map[string]any{}, &list); err != nil || time.Now().After(deadline) {
 			t.Fatalf("the server kept the first client: %v %+v", err, list)
 		}
 	}

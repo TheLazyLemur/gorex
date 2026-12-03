@@ -28,13 +28,13 @@ type inputEvent struct {
 
 // keyEvent is a key event's payload, as client.key takes its key.
 type keyEvent struct {
-	Key                string `json:"key"`
-	Mods               string `json:"mods"`
-	ConsumedMods       string `json:"consumed_mods"`
-	Text               string `json:"text"`
-	UnshiftedCodepoint int32  `json:"unshifted_codepoint"`
-	Composing          bool   `json:"composing"`
-	Action             string `json:"action"`
+	Key                keyName   `json:"key" jsonschema:"The key by its place, its W3C code in snake case, as key_a; unidentified for another."`
+	Mods               string    `json:"mods" jsonschema:"The modifiers held, joined with +, as shift+ctrl; empty for none."`
+	ConsumedMods       string    `json:"consumed_mods" jsonschema:"The modifiers the keyboard layout used to make the text, written as mods."`
+	Text               string    `json:"text" jsonschema:"The text the key typed, empty for none."`
+	UnshiftedCodepoint int32     `json:"unshifted_codepoint" jsonschema:"The code point the key types without shift, 0 for none."`
+	Composing          bool      `json:"composing" jsonschema:"Whether the key is part of an unfinished composition."`
+	Action             keyAction `json:"action" jsonschema:"press, release or repeat."`
 }
 
 // mouseEvent is a mouse event's payload: x and y are the cell's column
@@ -178,11 +178,11 @@ func mods(s string) libghostty.Mods {
 func (b *block) encodeKey(e *keyEvent) ([]byte, error) {
 	action := map[string]libghostty.KeyAction{"": libghostty.KeyActionPress, "press": libghostty.KeyActionPress,
 		"release": libghostty.KeyActionRelease, "repeat": libghostty.KeyActionRepeat}
-	a, ok := action[e.Action]
+	a, ok := action[string(e.Action)]
 	if !ok {
 		return nil, fmt.Errorf("unknown key action %q", e.Action)
 	}
-	key, err := libghostty.ParseKey(e.Key)
+	key, err := libghostty.ParseKey(string(e.Key))
 	if err != nil {
 		key = libghostty.KeyUnidentified
 	}
@@ -255,7 +255,7 @@ func (b *block) mouse(action libghostty.MouseAction, button libghostty.MouseButt
 func (b *block) encodeMouse(e *mouseEvent) ([]byte, error) {
 	action := map[string]libghostty.MouseAction{"": libghostty.MouseActionPress, "press": libghostty.MouseActionPress,
 		"release": libghostty.MouseActionRelease, "motion": libghostty.MouseActionMotion}
-	a, ok := action[e.Action]
+	a, ok := action[string(e.Action)]
 	if !ok {
 		return nil, fmt.Errorf("unknown mouse action %q", e.Action)
 	}

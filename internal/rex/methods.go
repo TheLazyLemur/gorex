@@ -101,6 +101,8 @@ var typeSchemas = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[side]():       {Type: "string", Enum: []any{"before", "after"}},
 	reflect.TypeFor[compass]():    {Type: "string", Enum: []any{"left", "right", "up", "down"}},
 	reflect.TypeFor[LayoutNode](): {Type: "object"},
+	reflect.TypeFor[keyName]():    {Type: "string", Enum: keyNames()},
+	reflect.TypeFor[keyAction]():  {Type: "string", Enum: []any{"press", "release", "repeat"}},
 	reflect.TypeFor[ViewNode]():   viewNodeSchema(),
 	// A variable's new value, or false or null to remove it.
 	reflect.TypeFor[EnvVars](): {Type: "object", AdditionalProperties: &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
@@ -209,7 +211,7 @@ func init() {
 		run: func(*Server, *ctrl, json.RawMessage) (any, error) { return helpAll(), nil },
 	}
 	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), focusMethods(), blockPlaceMethods(), listBlocksMethods(),
-		clientMethods(), performMethods(), keymapMethods(), dataMethods(), blockMethods(), blockEventMethods(), serverMethods(), targetMethods(), []*method{help})
+		clientMethods(), performMethods(), keymapMethods(), actionMethods(), dataMethods(), blockMethods(), blockEventMethods(), serverMethods(), targetMethods(), []*method{help})
 	for _, m := range all {
 		if methods[m.name] != nil {
 			panic("rex: method " + m.name + " is defined twice")

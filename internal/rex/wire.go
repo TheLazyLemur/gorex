@@ -67,8 +67,12 @@ type wsConn struct {
 	// last of which was callSeq.
 	calls   map[string]*pendingCall
 	callSeq uint64
-	closed  bool
-	wake    chan struct{}
+	// lastOrdered is the id of the last request of a method run in
+	// order, and orderedAfter the one before it, which client.action
+	// gives.
+	lastOrdered, orderedAfter string
+	closed                    bool
+	wake                      chan struct{}
 	// done is closed once the connection has ended.
 	done chan struct{}
 }
@@ -288,6 +292,11 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 	reqs := make(chan request, 256)
 	go func() {
 		for req := range reqs {
+			if ordered[req.Method] {
+				s.mu.Lock()
+				conn.orderedAfter, conn.lastOrdered = conn.lastOrdered, req.ID
+				s.mu.Unlock()
+			}
 			s.serveRequest(c, conn, req)
 		}
 	}()

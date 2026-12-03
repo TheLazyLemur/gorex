@@ -22,8 +22,11 @@ var attachFree = map[string]bool{
 func (s *Server) checkAttached(c *ctrl, name string, params json.RawMessage) error {
 	var p struct {
 		SessionID string `json:"session_id"`
+		Server    string `json:"server"`
 	}
-	if attachFree[name] || json.Unmarshal(params, &p) != nil || p.SessionID == "" {
+	// A client.action for another server's session names none of this
+	// one's.
+	if attachFree[name] || json.Unmarshal(params, &p) != nil || p.SessionID == "" || name == "client.action" && p.Server != "" {
 		return nil
 	}
 	s.mu.Lock()

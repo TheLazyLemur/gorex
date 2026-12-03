@@ -2,6 +2,8 @@
 
 package rex
 
+import "fmt"
+
 // clientScenarios are the differential test's scenarios of the client.*
 // methods, the stranger playing an app that answers.
 var clientScenarios = []scenario{
@@ -9,6 +11,89 @@ var clientScenarios = []scenario{
 	{"client.perform refusals", performRefusals},
 	{"client.keymap", keymapSteps},
 	{"client.keymap declared actions", declaredSteps},
+	{"client.action", actionSteps},
+	{"client.key", keySteps},
+}
+
+// in1 is a request's session_id and block_id of block#1 in session#1.
+const in1 = `"session_id":"session#1","block_id":"block#1"`
+
+// actionSteps perform a block's actions and methods as the actor, and
+// the requests client.action refuses. Steps that repeat until a
+// program's output arrives are the observer's, so that the actor's
+// request ids, which ordered_after gives, are the same on each server.
+var actionSteps = []call{
+	{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(""), "") + `}`},
+	{observer, tm("format") + " until READY", `{` + in1 + `}`},
+	{actor, "client.action", `{"action":"dev_layout"}`},
+	{actor, "client.action", `{"action":"dev_layout","session_id":"session#1"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#1"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#1","args":{}}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#1","args":null}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.clear",` + in1 + `}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.write","session_id":"session#1","args":{"data":"abc"}}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.write","session_id":"session#1"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.write","session_id":"session#1","args":[1]}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.write","session_id":"session#1","args":"x"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.size","session_id":"session#1","args":{}}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.nope","session_id":"session#1"}`},
+	{actor, "client.action", `{"action":"com.superlogical.fs.list","session_id":"session#1"}`},
+	{actor, "client.action", `{"action":"pane.split","session_id":"session#1"}`},
+	{actor, "client.action", `{"action":"client.tab.new"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#1","block_id":"block:` + noID + `"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","block_id":"block#1"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#1","origin":"script"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#1","origin":"weird"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#1","server":"x"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#1","server":"x","servers":[{"name":"x","id":"1"}]}`},
+	{actor, "client.action", `{"action":"dev_layout","server":"x","servers":[{"name":"x","id":"1"}]}`},
+	{actor, "client.action", `{"action":"dev_layout","servers":[{"name":"x","id":"1"},{"name":"x","id":"2"}]}`},
+	{actor, "client.action", `{"action":"dev_layout","servers":[{"name":"","id":"1"}]}`},
+	{actor, "client.action", `{"action":"dev_layout","servers":[{"name":"x","id":""}]}`},
+	{actor, "client.action", `{"action":""}`},
+	{actor, "client.action", `{}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session:` + noID + `"}`},
+	{stranger, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#1"}`},
+	{stranger, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#1","server":"x","servers":[{"name":"x","id":"1"}]}`},
+	{stranger, "client.action", `{"action":"dev_layout","session_id":"session#1","server":"x","servers":[{"name":"x","id":"1"}]}`},
+	{actor, "session.create", `{"label":"empty"}`},
+	{actor, "session.attach", `{"session_id":"session#2"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#2"}`},
+	{actor, "client.action", `{"action":"com.superlogical.terminal.write",` + in1 + `,"args":{"data":"END"}}`},
+	{observer, tm("format") + " until END", `{` + in1 + `}`},
+}
+
+// key is client.key's key of a name, modifiers, text and action.
+func key(name, mods, text string, codepoint int, action string) string {
+	return fmt.Sprintf(`{"key":%q,"mods":%q,"consumed_mods":"","text":%q,"unshifted_codepoint":%d,"composing":false,"action":%q}`, name, mods, text, codepoint, action)
+}
+
+// keySteps send keys with client.key, which go to block#1, running cat
+// -v, as no Lua function is bound to them, and the requests it refuses.
+var keySteps = []call{
+	{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(""), "") + `}`},
+	{observer, tm("format") + " until READY", `{` + in1 + `}`},
+	{actor, "client.key", `{"session_id":"session#1","key":` + key("key_a", "", "a", 97, "press") + `}`},
+	{actor, "client.key", `{"session_id":"session#1","key":` + key("enter", "", "", 13, "press") + `}`},
+	{actor, "client.key", `{` + in1 + `,"key":` + key("key_c", "ctrl", "", 99, "press") + `,"prefix":["ctrl+b"]}`},
+	{actor, "client.key", `{"session_id":"session#1","key":` + key("key_b", "", "b", 98, "press") + `,"prefix":["cmd+[KeyK]","alt+shift+x","f5","space","super+a"]}`},
+	{actor, "client.key", `{"session_id":"session#1","key":` + key("key_b", "", "b", 98, "press") + `,"prefix":["ctrl+hoem"]}`},
+	{actor, "client.key", `{"session_id":"session#1","key":` + key("key_b", "", "b", 98, "press") + `,"prefix":["ctrl+b>c"]}`},
+	{actor, "client.key", `{"session_id":"session#1","key":` + key("bogus", "hyper", "z", 122, "press") + `}`},
+	{actor, "client.key", `{"session_id":"session#1","key":` + key("key_a", "", "a", 97, "release") + `}`},
+	{actor, "client.key", `{"session_id":"session#1","key":` + key("arrow_up", "", "", 0, "repeat") + `}`},
+	{actor, "client.key", `{"session_id":"session#1","key":{"key":"key_q","text":"q"}}`},
+	{actor, "client.key", `{"session_id":"session#1"}`},
+	{actor, "client.key", `{"key":` + key("key_a", "", "a", 97, "press") + `}`},
+	{actor, "client.key", `{"session_id":"session#1","block_id":"block:` + noID + `","key":` + key("key_a", "", "a", 97, "press") + `}`},
+	{actor, "client.key", `{"session_id":"session:` + noID + `","key":` + key("key_a", "", "a", 97, "press") + `}`},
+	{stranger, "client.key", `{"session_id":"session#1","key":` + key("key_a", "", "a", 97, "press") + `}`},
+	{actor, "session.create", `{"label":"empty"}`},
+	{actor, "session.attach", `{"session_id":"session#2"}`},
+	{actor, "client.key", `{"session_id":"session#2","key":` + key("key_a", "", "a", 97, "press") + `}`},
+	{actor, tm("write"), `{` + in1 + `,"args":{"data":"END"}}`},
+	{observer, tm("format") + " until END", `{` + in1 + `}`},
 }
 
 // layers is a keymap's defaults and overrides: a removal of one binding
