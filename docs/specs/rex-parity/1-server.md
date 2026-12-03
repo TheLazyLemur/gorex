@@ -39,7 +39,7 @@ this phase. Story numbers run across all phases.
     - argument fields the server doesn't know ignored, not rejected, so that a newer client can call an older server, as Rex does although its schemas say `additionalProperties: false`;
     - `GET /api/help` and `GET /llms.txt` serving the reference that `help.all` describes.
 
-    **Done.** Requests run one at a time per connection, an order Rex allows. Not yet: refusing with `conflict` a request that names a session the connection has not attached to, except in `data.connect`.
+    Done so far: all of it; requests run one at a time per connection, an order Rex allows. Not yet: refusing with `conflict` a request that names a session the connection has not attached to, except in `data.connect`.
 19. As a client author, I want `data.connect` tickets and a data connection that streams a block's content as Rex's does: a WebSocket at `GET /api/data`, Rex's binary HELLO, RESUME, WELCOME and REJECT messages with its seven REJECT reasons, and a `rex.data.terminal.v1` stream that starts with libghostty's snapshot of the terminal and carries Rex's messages (resize, theme, child exited) as `ESC _ rex1;…` sequences, so that terminal output streams the way Rex's does. Done so far: all of it but two parts. The stream starts with MyGo's snapshot as escape sequences until terminals run on libghostty; no `theme` is sent, as no terminal has colours other than the built-in ones until `set_theme`.
 
 ### Events (phase 1)
