@@ -84,6 +84,8 @@ func (w *wsConn) queue(b []byte, event bool) {
 	if event {
 		w.backlog += len(b)
 		if w.backlog > maxBacklog {
+			// The rest goes no more: the close follows what is on its way.
+			w.out, w.evts = nil, nil
 			w.closeLocked(websocket.StatusPolicyViolation, "event backlog exceeded")
 			return
 		}
@@ -387,11 +389,13 @@ func (s *Server) join(conn *wsConn, who principal, h hello) (c *ctrl, resumed bo
 			}
 		}
 	}
-	if c == nil {
+	fresh := c == nil
+	if fresh {
 		s.ctrlSeq++
 		c = &ctrl{id: newID("client"), seq: s.ctrlSeq, connected: time.Now(), sessions: map[string]time.Time{}}
 		s.ctrls[c] = struct{}{}
 	}
+	before := c.listed()
 	if c.expire != nil {
 		c.expire.Stop()
 		c.expire = nil
@@ -407,6 +411,12 @@ func (s *Server) join(conn *wsConn, who principal, h hello) (c *ctrl, resumed bo
 			c.info.Label = label
 		}
 		c.label = c.info.Label
+	}
+	switch after := c.listed(); {
+	case fresh:
+		s.serverEvent("client_joined", clientJoined{Client: after}, "all")
+	case after.Info != before.Info:
+		s.clientChanged(c)
 	}
 	return c, resumed
 }
@@ -454,6 +464,7 @@ func (s *Server) endClient(c *ctrl) {
 		s.detach(c, rs)
 	}
 	delete(s.ctrls, c)
+	s.serverEvent("client_left", clientLeft{ClientID: c.id}, "all")
 	for _, b := range s.blocks {
 		delete(b.desired, c)
 		delete(b.themes, c)

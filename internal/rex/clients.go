@@ -93,7 +93,10 @@ func (s *Server) clientSetLabel(c *ctrl, in setClientLabelIn) (struct{}, error) 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c.label = label
+	if c.label != label {
+		c.label = label
+		s.clientChanged(c)
+	}
 	return struct{}{}, nil
 }
 
@@ -127,23 +130,26 @@ func (s *Server) clientList(_ *ctrl, in clientListIn) (clientListOut, error) {
 	slices.SortFunc(all, func(a, b *ctrl) int { return a.seq - b.seq })
 	out := clientListOut{Clients: make([]listedClient, len(all))}
 	for i, c := range all {
-		var sessions []string
-		for id := range c.sessions {
-			sessions = append(sessions, id)
-		}
-		slices.Sort(sessions)
-		info := c.info
-		info.Label = c.label
-		out.Clients[i] = listedClient{
-			ClientID: c.id, Info: info, Principal: c.principal,
-			ConnectedAt: c.connected, ConnectionState: "connected", SessionIDs: sessions,
-		}
-		if c.conn == nil {
-			lost := c.lostAt
-			out.Clients[i].ConnectionState, out.Clients[i].ConnectionLostAt = "lost", &lost
-		}
+		out.Clients[i] = c.listed()
 	}
 	return out, nil
+}
+
+// listed describes a client as client.list does, under the server's lock.
+func (c *ctrl) listed() listedClient {
+	var sessions []string
+	for id := range c.sessions {
+		sessions = append(sessions, id)
+	}
+	slices.Sort(sessions)
+	info := c.info
+	info.Label = c.label
+	l := listedClient{ClientID: c.id, Info: info, Principal: c.principal, ConnectedAt: c.connected, ConnectionState: "connected", SessionIDs: sessions}
+	if c.conn == nil {
+		lost := c.lostAt
+		l.ConnectionState, l.ConnectionLostAt = "lost", &lost
+	}
+	return l
 }
 
 // examplePrincipal is a client of the local socket, for the examples.

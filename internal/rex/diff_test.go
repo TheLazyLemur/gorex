@@ -282,7 +282,18 @@ func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
 				return err
 			}
 		case method == "conn.close":
-			call = func() error { return conns[extra].Close() }
+			// It waits until the server has let the client go.
+			call = func() error {
+				id := conns[extra].ID
+				conns[extra].Close()
+				for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+					var list clientListOut
+					if err := conns[actor].Call("client.list", map[string]any{}, &list); err != nil || !slices.ContainsFunc(list.Clients, func(c listedClient) bool { return c.ClientID == id }) {
+						return err
+					}
+				}
+				return fmt.Errorf("the server kept %s", id)
+			}
 		}
 		err := call()
 		for deadline := time.Now().Add(10 * time.Second); err == nil && until != "" && !strings.Contains(fmt.Sprint(res), until) && time.Now().Before(deadline); {

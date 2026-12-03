@@ -259,13 +259,16 @@ func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 	if label == "" {
 		label = chosen
 	}
-	rs := &rsession{model: sessionModel{ID: newID("session"), Label: label, Windows: []*windowModel{}}, chosen: chosen}
+	// As Rex: the session is made in silence, then said to exist.
+	rs := &rsession{model: sessionModel{ID: newID("session"), Label: label, Windows: []*windowModel{}}, chosen: chosen, quiet: true}
 	s.rsessions = append(s.rsessions, rs)
 	out := createOut{SessionID: rs.model.ID}
 	for i, w := range in.InitialWindows {
 		nw := s.addWindow(rs, nil, strings.TrimSpace(w.WindowLabel), layouts[i], started[i], false)
 		out.InitialWindows = append(out.InitialWindows, createdWindow{WindowID: nw.ID, BlockIDs: layouts[i].Blocks(), Revision: rs.model.Revision})
 	}
+	rs.quiet = false
+	s.sessionEvent("session_created", sessionCreated{Session: listedSession{rs.model.ID, rs.model.Label}})
 	return out, nil
 }
 

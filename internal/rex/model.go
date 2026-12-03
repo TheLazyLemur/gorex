@@ -28,6 +28,9 @@ type rsession struct {
 	// closing are the blocks a change closed: their block_closed goes out
 	// after the change's session_view_changed, as Rex sends it.
 	closing []string
+	// quiet is set while session.create makes the session, which sends
+	// no events of it until it is made.
+	quiet bool
 }
 
 // focusEntry is a block that had the session's focus: the focused block
@@ -357,6 +360,9 @@ func (s *Server) closed(rs *rsession) {
 
 // emit sends a session's event to the connections that hear it.
 func (s *Server) emit(rs *rsession, typ string, payload any) {
+	if rs.quiet {
+		return
+	}
 	p, _ := json.Marshal(payload)
 	se, _ := json.Marshal(SessionEvent{SessionID: rs.model.ID, Event: Event{Type: typ, Payload: p}})
 	drop := dropped{EventType: typ, SessionID: rs.model.ID}

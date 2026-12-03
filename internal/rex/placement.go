@@ -457,7 +457,15 @@ func (s *Server) sessionMove(_ *ctrl, in moveSessionIn) (struct{}, error) {
 		}
 		at = slices.Index(rest, before)
 	}
-	// shortcut: no session_moved goes out; the server events come with session.attach_all's scopes in unit 5.
+	was := slices.Index(s.rsessions, rs)
 	s.rsessions = slices.Insert(rest, at, rs)
+	if at == was {
+		return struct{}{}, nil // as Rex: nothing moved, nothing said
+	}
+	ev := sessionMoved{SessionID: rs.model.ID}
+	if at+1 < len(s.rsessions) {
+		ev.BeforeSessionID = s.rsessions[at+1].model.ID
+	}
+	s.sessionEvent("session_moved", ev)
 	return struct{}{}, nil
 }
