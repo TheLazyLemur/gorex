@@ -81,17 +81,19 @@ var typeSchemas = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[ID]():         {Types: []string{"string", "null"}},
 	reflect.TypeFor[direction]():  {Type: "string", Enum: []any{"horizontal", "vertical"}},
 	reflect.TypeFor[side]():       {Type: "string", Enum: []any{"before", "after"}},
+	reflect.TypeFor[compass]():    {Type: "string", Enum: []any{"left", "right", "up", "down"}},
 	reflect.TypeFor[LayoutNode](): {Type: "object"},
 	reflect.TypeFor[ViewNode]():   viewNodeSchema(),
 	// A block method's own arguments, which block.method leaves open.
 	reflect.TypeFor[json.RawMessage](): {},
 }
 
-// direction is a split's direction, and side the side of a split a new
-// layout goes on.
+// direction is a split's direction, side the side of a split a new
+// layout goes on, and compass a way to move the focus.
 type (
 	direction string
 	side      string
+	compass   string
 )
 
 func viewNodeSchema() *jsonschema.Schema {
@@ -185,7 +187,7 @@ func init() {
 		},
 		run: func(*Server, *ctrl, json.RawMessage) (any, error) { return helpAll(), nil },
 	}
-	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), listBlocksMethods(),
+	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), focusMethods(), listBlocksMethods(),
 		clientMethods(), dataMethods(), blockMethods(), serverMethods(), []*method{help})
 	for _, m := range all {
 		if methods[m.name] != nil {
