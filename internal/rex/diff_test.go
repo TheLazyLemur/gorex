@@ -193,6 +193,12 @@ type recorder struct {
 	events []any
 }
 
+func (r *recorder) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.events)
+}
+
 func (r *recorder) take() []any {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -202,8 +208,9 @@ func (r *recorder) take() []any {
 }
 
 // run runs a scenario's steps on three connections to one server,
-// returning what each step gave.
-func run(t *testing.T, conns [3]*Client, steps []call) []outcome {
+// returning what each step gave. With want, it waits after each step
+// until the observer has heard as many events as want gives for it.
+func run(t *testing.T, conns [3]*Client, steps []call, want []int) []outcome {
 	t.Helper()
 	m := newPlaceholders()
 	m.name(conns[actor].ID, "client#actor")
@@ -223,7 +230,7 @@ func run(t *testing.T, conns [3]*Client, steps []call) []outcome {
 		rec.mu.Unlock()
 	})
 	var out []outcome
-	for _, s := range steps {
+	for i, s := range steps {
 		var args any
 		if err := json.Unmarshal([]byte(s.args), &args); err != nil {
 			t.Fatalf("%s %s: %v", s.method, s.args, err)
@@ -240,11 +247,16 @@ func run(t *testing.T, conns [3]*Client, steps []call) []outcome {
 		default:
 			m.collect(res)
 		}
-		// The observer's answer comes after the events of the step, which
-		// each server queues before it answers; a moment more lets events
-		// sent after the answer arrive.
+		// GoRex queues a step's events before it answers, so the
+		// observer's answer, read after the events queued before it,
+		// comes once they are all recorded. Rex may queue them after it
+		// answers, as its guide allows: it gets until it has sent as
+		// many as GoRex did. A Rex that sends more fails this step or
+		// the next.
 		conns[observer].Call("session.list", map[string]any{}, nil)
-		time.Sleep(50 * time.Millisecond)
+		for deadline := time.Now().Add(5 * time.Second); want != nil && rec.count() < want[i] && time.Now().Before(deadline); {
+			time.Sleep(5 * time.Millisecond)
+		}
 		events := rec.take()
 		for _, e := range events {
 			m.collect(e)
@@ -387,9 +399,13 @@ func TestDifferential(t *testing.T) {
 			ourConns := dialThree(t)
 
 			// when
-			// ... the scenario runs against each
-			theirs := run(t, rexConns, steps)
-			ours := run(t, ourConns, steps)
+			// ... the scenario runs against GoRex, then against Rex
+			ours := run(t, ourConns, steps, nil)
+			want := make([]int, len(ours))
+			for i, o := range ours {
+				want[i] = len(o.Events)
+			}
+			theirs := run(t, rexConns, steps, want)
 
 			// then
 			// ... each step gives the same result, error and events

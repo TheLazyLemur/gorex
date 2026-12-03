@@ -83,11 +83,26 @@ func streamSnapshot(t *testing.T) []byte {
 			t.Fatalf("%s: %v", s.method, err)
 		}
 	}
-	time.Sleep(500 * time.Millisecond)
+	// The script has printed all it prints once a snapshot shows END.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		snap, screen := takeSnapshot(t, c, sess.ID, win.BlockIDs[0])
+		if bytes.Contains(screen, []byte("END")) {
+			return snap
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the snapshot's screen lacks what the script printed: %q", screen)
+		}
+	}
+}
+
+// takeSnapshot opens a stream of a block and returns the snapshot it
+// starts with, and the screen that snapshot holds.
+func takeSnapshot(t *testing.T, c *Client, session, block string) (snap, screen []byte) {
+	t.Helper()
 	var tk struct {
 		Ticket string `json:"ticket"`
 	}
-	if err := c.Call("data.connect", map[string]any{"session_id": sess.ID, "block_id": win.BlockIDs[0], "data_ref_id": "terminal", "subprotocol": terminalProtocol}, &tk); err != nil {
+	if err := c.Call("data.connect", map[string]any{"session_id": session, "block_id": block, "data_ref_id": "terminal", "subprotocol": terminalProtocol}, &tk); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(tk.Ticket)
@@ -96,15 +111,12 @@ func streamSnapshot(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	defer ws.CloseNow()
-	var snap bytes.Buffer
-	n, screen, err := restoreScreen(io.TeeReader(&wsReader{ws: ws}, &snap))
+	var buf bytes.Buffer
+	n, screen, err := restoreScreen(io.TeeReader(&wsReader{ws: ws}, &buf))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(screen, []byte("END")) {
-		t.Fatalf("the snapshot's screen lacks what the script printed: %q", screen)
-	}
-	return snap.Bytes()[:n]
+	return buf.Bytes()[:n], screen
 }
 
 func jsonString(s string) string {

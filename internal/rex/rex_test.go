@@ -112,12 +112,18 @@ func TestServer(t *testing.T) {
 	if !strings.Contains(out.String(), "hello") {
 		t.Fatalf("output %q", out.String())
 	}
-	time.Sleep(200 * time.Millisecond)
-	list, err := c.Blocks(sess.SessionID)
-	if err != nil || len(list) != 1 {
-		t.Fatalf("list %+v %v", list, err)
+	// The shell starts the program a moment after it prints.
+	var in BlockInfo
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		list, err := c.Blocks(sess.SessionID)
+		if err != nil || len(list) != 1 {
+			t.Fatalf("list %+v %v", list, err)
+		}
+		in = list[0]
+		if strings.EqualFold(in.Program, sleeper) && !in.Idle || time.Now().After(deadline) {
+			break
+		}
 	}
-	in := list[0]
 	t.Logf("info %+v", in)
 	if !strings.EqualFold(in.Program, sleeper) || in.Idle {
 		t.Errorf("info %+v", in)
@@ -614,10 +620,10 @@ func TestRelabel(t *testing.T) {
 		}
 		return v
 	}
-	// sent drains the events heard so far, by type.
+	// sent drains the events heard so far, by type. A call's events are
+	// queued before its answer, which the client reads after them.
 	sent := func() (types []string) {
 		t.Helper()
-		time.Sleep(100 * time.Millisecond)
 		for len(events) > 0 {
 			var se SessionEvent
 			json.Unmarshal((<-events).Payload, &se)
