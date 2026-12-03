@@ -85,6 +85,11 @@ this phase. Story numbers run across all phases.
 
 ## Testing Decisions
 
+- **Differential test against Rex.** Where `rex` is on PATH, `internal/rex/diff_test.go`
+  runs each scenario against a throwaway Rex and a GoRex server through GoRex's
+  client, and compares each step's result, error code and status, and the events
+  a second connection attached to the session hears, IDs, times and host IDs
+  normalised. It settles what Rex's guide leaves undocumented.
 - **Rex's CLI against GoRex.** Where Rex is installed, Rex's own `rex` binary
   runs against a GoRex server (`REX_SERVER` pointed at it): `rex api list`,
   `rex ls`, `rex new` and `rex capture` must work as they do against Rex. This

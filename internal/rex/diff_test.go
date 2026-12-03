@@ -1,0 +1,405 @@
+//go:build darwin || linux
+
+package rex
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// A differential test runs the same scenario against a throwaway Rex and
+// a GoRex server, through GoRex's client, and compares what each answers
+// and what an observer attached to the session hears.
+
+// call is a step of a scenario: on connection conn (actor, observer or
+// stranger), with arguments as JSON in which a placeholder, such as
+// "block#2", stands for the ID it was given on that server.
+type call struct {
+	conn   int
+	method string
+	args   string
+}
+
+// The connections of a scenario: the actor makes most calls; the
+// observer attaches to the session and its events are compared; the
+// stranger attaches to nothing.
+const (
+	actor = iota
+	observer
+	stranger
+)
+
+// scenario is a list of calls, run after the prologue: the actor creates
+// session#1, the observer attaches to it, then the actor does.
+type scenario struct {
+	name  string
+	steps []call
+}
+
+var prologue = []call{
+	{actor, "session.create", `{"label":"diff"}`},
+	{observer, "session.attach", `{"session_id":"session#1"}`},
+	{actor, "session.attach", `{"session_id":"session#1"}`},
+}
+
+// sh is a layout of one block whose program prints nothing and runs
+// longer than any scenario.
+const sh = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}}`
+
+// outcome is what one step gave: its result or error code, and the
+// observer's events, normalised.
+type outcome struct {
+	Result any   `json:"result,omitempty"`
+	Error  any   `json:"error,omitempty"`
+	Events []any `json:"events"`
+}
+
+// The normalisation, each entry with why it is needed:
+//   - IDs become placeholders by first appearance: each server makes its own.
+//   - The 8 hex digits that end an ID, in a default label, become its
+//     placeholder: a window's default label is made from its ID.
+//   - Timestamps become "<time>": each server reads its own clock.
+//   - host_id becomes "<host>": each server keeps its own host ID.
+//   - server_status, in session.bootstrap, is left out: it describes the
+//     server process (its pid, socket, instance and config), and server.*
+//     is unit 6's.
+//   - block_event events are left out: they are terminal events, which
+//     unit 5 brings, and they come as the program runs, not as a step does.
+var (
+	idPattern   = regexp.MustCompile(`^([a-z_]+):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	timePattern = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$`)
+)
+
+// placeholders maps a server's IDs to placeholders and back.
+type placeholders struct {
+	toName, toID map[string]string
+	suffix       map[string]string
+	count        map[string]int
+}
+
+func newPlaceholders() *placeholders {
+	return &placeholders{toName: map[string]string{}, toID: map[string]string{}, suffix: map[string]string{}, count: map[string]int{}}
+}
+
+func (m *placeholders) name(id, as string) {
+	m.toName[id], m.toID[as] = as, id
+	m.suffix[id[len(id)-8:]] = as
+}
+
+// collect gives each ID in v a placeholder, in the order a walk of v
+// with sorted keys meets them.
+func (m *placeholders) collect(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		for _, k := range sortedKeys(v) {
+			m.collect(v[k])
+		}
+	case []any:
+		for _, e := range v {
+			m.collect(e)
+		}
+	case string:
+		if sm := idPattern.FindStringSubmatch(v); sm != nil && m.toName[v] == "" {
+			m.count[sm[1]]++
+			m.name(v, fmt.Sprintf("%s#%d", sm[1], m.count[sm[1]]))
+		}
+	}
+}
+
+// normalise returns v with the normalisation above applied.
+func (m *placeholders) normalise(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, e := range v {
+			out[k] = m.normalise(e)
+			if k == "host_id" {
+				out[k] = "<host>"
+			}
+		}
+		delete(out, "server_status")
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = m.normalise(e)
+		}
+		return out
+	case string:
+		if n := m.toName[v]; n != "" {
+			return n
+		}
+		if timePattern.MatchString(v) {
+			return "<time>"
+		}
+		for suf, n := range m.suffix {
+			v = strings.ReplaceAll(v, suf, n)
+		}
+		return v
+	}
+	return v
+}
+
+// resolve returns v with each placeholder replaced by its ID.
+func (m *placeholders) resolve(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, e := range v {
+			v[k] = m.resolve(e)
+		}
+	case []any:
+		for i, e := range v {
+			v[i] = m.resolve(e)
+		}
+	case string:
+		if id := m.toID[v]; id != "" {
+			return id
+		}
+	}
+	return v
+}
+
+func sortedKeys(v map[string]any) []string {
+	keys := make([]string, 0, len(v))
+	for k := range v {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// recorder keeps the events a connection hears.
+type recorder struct {
+	mu     sync.Mutex
+	events []any
+}
+
+func (r *recorder) take() []any {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := r.events
+	r.events = nil
+	return out
+}
+
+// run runs a scenario's steps on three connections to the server at dial
+// (one that Dial reaches), returning what each step gave.
+func run(t *testing.T, conns [3]*Client, steps []call) []outcome {
+	t.Helper()
+	m := newPlaceholders()
+	m.name(conns[actor].ID, "client#actor")
+	m.name(conns[observer].ID, "client#observer")
+	m.name(conns[stranger].ID, "client#stranger")
+	rec := &recorder{}
+	conns[observer].OnEvent(func(e Event) {
+		var v map[string]any
+		if json.Unmarshal(e.Payload, &v) != nil {
+			return
+		}
+		if inner, _ := v["event"].(map[string]any); inner != nil && inner["type"] == "block_event" {
+			return
+		}
+		rec.mu.Lock()
+		rec.events = append(rec.events, map[string]any{"type": e.Type, "payload": v})
+		rec.mu.Unlock()
+	})
+	var out []outcome
+	for _, s := range steps {
+		var args any
+		if err := json.Unmarshal([]byte(s.args), &args); err != nil {
+			t.Fatalf("%s %s: %v", s.method, s.args, err)
+		}
+		var res any
+		var o outcome
+		err := conns[s.conn].Call(s.method, m.resolve(args), &res)
+		var ae *APIError
+		switch {
+		case errors.As(err, &ae):
+			o.Error = map[string]any{"code": ae.Code, "status": float64(ae.Status)}
+		case err != nil:
+			t.Fatalf("%s %s: %v", s.method, s.args, err)
+		default:
+			m.collect(res)
+		}
+		// The observer's answer comes after the events of the step, which
+		// each server queues before it answers; a moment more lets events
+		// sent after the answer arrive.
+		conns[observer].Call("session.list", map[string]any{}, nil)
+		time.Sleep(50 * time.Millisecond)
+		events := rec.take()
+		for _, e := range events {
+			m.collect(e)
+		}
+		o.Result, o.Events = m.normalise(res), m.normalise(events).([]any)
+		if o.Events == nil {
+			o.Events = []any{}
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// dialThree connects three clients to the server Dial reaches.
+func dialThree(t *testing.T) [3]*Client {
+	t.Helper()
+	var conns [3]*Client
+	for i := range conns {
+		c, err := Dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		conns[i] = c
+	}
+	return conns
+}
+
+// startRex runs a throwaway Rex server in a directory of the test's own,
+// with no config, no saved sessions and none of this terminal's Rex
+// variables, and stops it as the test ends. The test is skipped when no
+// rex is installed.
+func startRex(t *testing.T) string {
+	t.Helper()
+	bin, err := exec.LookPath("rex")
+	if err != nil {
+		t.Skip("no rex on PATH")
+	}
+	dir := testDir(t)
+	cmd := exec.Command(bin, "server", "run", "--listen", "unix://"+filepath.Join(dir, "server.sock"),
+		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", os.DevNull, "--no-fs")
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "REX_") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	log, err := os.Create(filepath.Join(dir, "rex.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		cmd.Wait()
+		log.Close()
+		close(done)
+	}()
+	t.Cleanup(func() {
+		cmd.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			cmd.Process.Kill()
+			<-done
+		}
+	})
+	for i := 0; i < 250; i++ {
+		if _, err := os.Stat(filepath.Join(dir, "server.sock")); err == nil {
+			return dir
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "rex.log"))
+	t.Fatalf("Rex did not start:\n%s", b)
+	return ""
+}
+
+// differences lists the JSON paths where two values differ.
+func differences(path string, rex, ours any) []string {
+	switch r := rex.(type) {
+	case map[string]any:
+		o, ok := ours.(map[string]any)
+		if !ok {
+			break
+		}
+		var out []string
+		keys := sortedKeys(r)
+		for k := range o {
+			if _, ok := r[k]; !ok {
+				keys = append(keys, k)
+			}
+		}
+		for _, k := range keys {
+			out = append(out, differences(path+"."+k, r[k], o[k])...)
+		}
+		return out
+	case []any:
+		o, ok := ours.([]any)
+		if !ok {
+			break
+		}
+		var out []string
+		for i := range max(len(r), len(o)) {
+			var rv, ov any = "<none>", "<none>"
+			if i < len(r) {
+				rv = r[i]
+			}
+			if i < len(o) {
+				ov = o[i]
+			}
+			out = append(out, differences(fmt.Sprintf("%s[%d]", path, i), rv, ov)...)
+		}
+		return out
+	}
+	rb, _ := json.Marshal(rex)
+	ob, _ := json.Marshal(ours)
+	if string(rb) != string(ob) {
+		return []string{fmt.Sprintf("%s\n      Rex:   %s\n      GoRex: %s", path, rb, ob)}
+	}
+	return nil
+}
+
+// TestDifferential runs each scenario against a throwaway Rex and a GoRex
+// server, and compares them step by step, stopping a scenario at the first
+// step that differs.
+func TestDifferential(t *testing.T) {
+	for _, sc := range scenarios {
+		t.Run(sc.name, func(t *testing.T) {
+			// given
+			// ... a throwaway Rex and a GoRex server, each with three connections
+			steps := append(slices.Clone(prologue), sc.steps...)
+			t.Setenv("GOREX_DIR", startRex(t))
+			rexConns := dialThree(t)
+			c, _ := serve(t, testDir(t))
+			defer c.Shutdown()
+			ourConns := dialThree(t)
+
+			// when
+			// ... the scenario runs against each
+			theirs := run(t, rexConns, steps)
+			ours := run(t, ourConns, steps)
+
+			// then
+			// ... each step gives the same result, error and events
+			for i := range steps {
+				rb, _ := json.Marshal(theirs[i])
+				t.Logf("step %d %s %s\n  Rex: %s", i, steps[i].method, steps[i].args, rb)
+				ob, _ := json.Marshal(ours[i])
+				diffs := differences("", jsonValue(rb), jsonValue(ob))
+				if len(diffs) > 0 {
+					t.Fatalf("scenario %s differs at step %d, %s %s:\n  %s\nRex's outcome:   %s\nGoRex's outcome: %s",
+						sc.name, i, steps[i].method, steps[i].args, strings.Join(diffs, "\n  "), rb, ob)
+				}
+			}
+		})
+	}
+}
+
+func jsonValue(b []byte) any {
+	var v any
+	json.Unmarshal(b, &v)
+	return v
+}
