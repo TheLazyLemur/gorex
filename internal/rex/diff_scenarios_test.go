@@ -7,6 +7,12 @@ package rex
 // starts after the prologue, with session#1 made and both the actor and
 // the observer attached to it.
 var scenarios = []scenario{
+	{"destroy", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "session.destroy", `{"session_id":"session#1"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+	}},
 	{"swap in an inactive window", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
 		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},

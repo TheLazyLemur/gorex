@@ -74,6 +74,8 @@ type outcome struct {
 //   - server_status, in session.bootstrap, is left out: it describes the
 //     server process (its pid, socket, instance and config), and server.*
 //     is unit 6's.
+//   - A run of client_disconnected events is sorted by client: Rex sends
+//     those of a destroyed session in no fixed order.
 //   - block_event events are left out: they are terminal events, which
 //     unit 5 brings, and they come as the program runs, not as a step does.
 var (
@@ -245,6 +247,7 @@ func run(t *testing.T, conns [3]*Client, steps []call) []outcome {
 		if o.Events == nil {
 			o.Events = []any{}
 		}
+		sortDisconnects(o.Events)
 		out = append(out, o)
 	}
 	return out
@@ -395,6 +398,25 @@ func TestDifferential(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// sortDisconnects sorts each run of client_disconnected events by client.
+func sortDisconnects(events []any) {
+	disconnect := func(e any) string {
+		inner, _ := e.(map[string]any)["payload"].(map[string]any)["event"].(map[string]any)
+		if inner == nil || inner["type"] != "client_disconnected" {
+			return ""
+		}
+		return inner["payload"].(map[string]any)["client_id"].(string)
+	}
+	for i := 0; i < len(events); {
+		j := i
+		for j < len(events) && disconnect(events[j]) != "" {
+			j++
+		}
+		slices.SortStableFunc(events[i:j], func(a, b any) int { return strings.Compare(disconnect(a), disconnect(b)) })
+		i = max(j, i+1)
 	}
 }
 

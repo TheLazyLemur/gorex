@@ -161,8 +161,8 @@ func TestDescribeBlock(t *testing.T) {
 	}
 }
 
-// TestDestroy checks that destroying a session closes its blocks and
-// detaches its clients, after which it is gone.
+// TestDestroy checks that destroying a session detaches its clients and
+// closes its blocks, in Rex's order, after which it is gone.
 func TestDestroy(t *testing.T) {
 	// given
 	// ... a session with a block, a client watching it
@@ -178,12 +178,12 @@ func TestDestroy(t *testing.T) {
 	// when
 	// ... it is destroyed
 	must(t, c, "session.destroy", map[string]any{"session_id": sid}, nil)
+	var left clientEvent
+	events.next(t, "client_disconnected", &left)
 	var closed struct {
 		BlockID string `json:"block_id"`
 	}
 	events.next(t, "block_closed", &closed)
-	var left clientEvent
-	events.next(t, "client_disconnected", &left)
 	var list listOut
 	must(t, c, "session.list", map[string]any{}, &list)
 

@@ -385,18 +385,43 @@ func (s *Server) sessionDestroy(_ *ctrl, in destroyIn) (struct{}, error) {
 		s.mu.Unlock()
 		return struct{}{}, err
 	}
-	var closed []*block
-	for _, id := range rs.model.blockIDs() {
-		s.emit(rs, "block_closed", map[string]string{"block_id": id})
-		closed = append(closed, s.dropBlock(id))
-	}
+	// As Rex: the clients leave (in the order they attached, where Rex's
+	// order varies), the view changes, its blocks close, and then the
+	// session is gone; the clients that were attached hear it all.
+	var attached, hearing []*ctrl
 	for c := range s.ctrls {
 		if _, ok := c.sessions[rs.model.ID]; ok {
-			s.emit(rs, "client_disconnected", clientEvent{ClientID: c.id, Principal: c.principal})
-			delete(c.sessions, rs.model.ID)
+			attached = append(attached, c)
+		}
+		if c.hears(rs.model.ID, "session_destroyed") {
+			hearing = append(hearing, c)
 		}
 	}
+	slices.SortFunc(attached, func(a, b *ctrl) int { return a.sessions[rs.model.ID].Compare(b.sessions[rs.model.ID]) })
+	for _, c := range attached {
+		s.emit(rs, "client_disconnected", clientEvent{ClientID: c.id, Principal: c.principal})
+	}
+	var closed []*block
+	for _, id := range rs.model.blockIDs() {
+		rs.closing = append(rs.closing, id)
+		closed = append(closed, s.dropBlock(id))
+	}
+	// Rex counts a change of the view for each block it takes out of a
+	// window, and sends one session_view_changed for them all.
+	if placed := len(rs.model.blockIDs()) - len(rs.model.Detached); placed > 0 {
+		rs.model.Revision += uint64(placed - 1)
+		s.bump(rs)
+	} else {
+		s.closed(rs)
+	}
+	for _, c := range attached {
+		delete(c.sessions, rs.model.ID)
+	}
 	s.rsessions = slices.DeleteFunc(s.rsessions, func(o *rsession) bool { return o == rs })
+	p, _ := json.Marshal(map[string]string{"session_id": rs.model.ID})
+	for _, c := range hearing {
+		c.conn.event(Event{Type: "session_destroyed", Payload: p}, rs.model.ID, "session_destroyed")
+	}
 	s.mu.Unlock()
 	kill(closed)
 	return struct{}{}, nil
