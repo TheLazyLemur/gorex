@@ -128,3 +128,13 @@ this phase. Story numbers run across all phases.
   `REX_` variable, and gives the CLI the test's own home. Each test's servers
   and throwaway Rex share that home, so none leaves runtime files in the
   user's.
+- **GoRex's client and app against Rex.** The differential test already
+  drives a throwaway Rex through GoRex's client: hello and welcome, requests,
+  events, data connections and their snapshots. `TestAppOnRex` runs GoRex's
+  app, as its other tests do, on a throwaway Rex: it attaches, draws the
+  session's view, streams a terminal and types into it, follows the program
+  in its foreground, declares its actions with `client.keymap` and performs
+  one another client asks for, and follows the view as that client labels
+  the window, splits a pane and closes a block. Its blocks run `/bin/sh`
+  themselves: Rex starts the account's own shell, not `SHELL`'s, in a block
+  that names none, and a test must not run the user's.

@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -46,23 +48,67 @@ func testDir(t *testing.T) string {
 // view runs without a window.
 func newTestApp(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
+	dir := serverDir(t)
+	go rex.Serve()
+	return openApp(t, dir, dial(t))
+}
+
+// newRexTestApp starts a throwaway Rex and an app on it, as newTestApp
+// does, the session made first with a window whose block runs the test's
+// shell itself: Rex starts the account's own shell, not SHELL's, in a block
+// that names none, and the test must not run the user's.
+func newRexTestApp(t *testing.T) (*App, *ui.Tester) {
+	t.Helper()
+	dir := serverDir(t)
+	startRex(t, dir)
+	c := dial(t)
+	block := map[string]any{"flavor": rex.ShellFlavor, "options": map[string]any{"shell": "none", "command": []string{testShell.path}, "cwd": dir}}
+	if err := c.Call("session.create", map[string]any{"initial_windows": []any{map[string]any{"layout": map[string]any{"block": block}}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	return openApp(t, dir, c)
+}
+
+// serverDir makes a directory for a test's server, and points GoRex's
+// client, and the server's home and shell, at it.
+func serverDir(t *testing.T) string {
+	t.Helper()
 	dir := testDir(t)
 	t.Setenv("GOREX_DIR", dir)
-	// What the server keeps in the home directory goes in the test's.
-	t.Setenv("HOME", dir)
-	t.Setenv("SHELL", testShell.path)
-	go rex.Serve()
-	var client *rex.Client
-	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(rex.SocketPath()); err == nil {
-			break
+	if runtime.GOOS == "darwin" {
+		// The runtime file the server keeps for Rex's CLI goes in a home of
+		// the test's, whose caches, as mygo's libghostty, are the user's.
+		home, _ := os.UserHomeDir()
+		if err := os.MkdirAll(filepath.Join(dir, "Library"), 0o700); err != nil {
+			t.Fatal(err)
 		}
-		time.Sleep(20 * time.Millisecond)
+		if err := os.Symlink(filepath.Join(home, "Library", "Caches"), filepath.Join(dir, "Library", "Caches")); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("HOME", dir)
 	}
-	client, err := rex.Connect()
+	t.Setenv("SHELL", testShell.path)
+	return dir
+}
+
+// dial connects to the test's server once it answers.
+func dial(t *testing.T) *rex.Client {
+	t.Helper()
+	c, err := rex.Dial()
+	for i := 0; i < 250 && err != nil; i++ {
+		time.Sleep(20 * time.Millisecond)
+		c, err = rex.Dial()
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
+	return c
+}
+
+// openApp starts an app on the client, and stops the server and removes
+// dir as the test ends.
+func openApp(t *testing.T, dir string, client *rex.Client) (*App, *ui.Tester) {
+	t.Helper()
 	t.Cleanup(func() {
 		client.Shutdown()
 		time.Sleep(100 * time.Millisecond)
@@ -73,6 +119,48 @@ func newTestApp(t *testing.T) (*App, *ui.Tester) {
 	a.start()
 	tt := ui.NewTester(a.view, 1000, 620)
 	return a, tt
+}
+
+// startRex runs a throwaway Rex server listening where GoRex's would in
+// dir, with its state there, no configuration file, none of this
+// terminal's Rex variables and the test's home, and stops it as the test
+// ends. The test is skipped when no rex is installed.
+func startRex(t *testing.T, dir string) {
+	t.Helper()
+	bin, err := exec.LookPath("rex")
+	if err != nil {
+		t.Skip("no rex on PATH")
+	}
+	cmd := exec.Command(bin, "server", "run", "--listen", "unix://"+rex.SocketPath(), "--state-dir", filepath.Join(dir, "state"),
+		"--restore=false", "--config", filepath.Join(dir, "none.lua"), "--no-fs")
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "REX_") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	log, err := os.Create(filepath.Join(dir, "rex.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		cmd.Wait()
+		log.Close()
+		close(done)
+	}()
+	t.Cleanup(func() {
+		cmd.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			cmd.Process.Kill()
+			<-done
+		}
+	})
 }
 
 // waitFor runs frames until cond holds, or fails after a few seconds.
@@ -396,5 +484,72 @@ func TestPerform(t *testing.T) {
 	var ae *rex.APIError
 	if len(inspected.Actions) != len(rexActions) || splitErr != nil || len(a.tab().panes()) != 2 || !errors.As(lacks, &ae) || ae.Code != rex.CodeNotSupported {
 		t.Errorf("actions %+v, split %v with %d panes, new window %v", inspected.Actions, splitErr, len(a.tab().panes()), lacks)
+	}
+}
+
+// TestAppOnRex runs the app on a throwaway Rex: it attaches to the session
+// and draws its view, streams a terminal and types into it, follows the
+// program in its foreground, declares its actions and performs one another
+// client asks for, and follows the view as another client changes it.
+func TestAppOnRex(t *testing.T) {
+	// given
+	// ... the app on a throwaway Rex showing its shell, and another client attached to the session
+	a, tt := newRexTestApp(t)
+	other := dial(t)
+	defer other.Close()
+	if err := other.Call("session.attach", map[string]any{"session_id": a.session}, nil); err != nil {
+		t.Fatal(err)
+	}
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+
+	// when
+	// ... the app types a command; the other client labels the window, splits
+	// the pane with a second shell, asks the app to zoom, and closes the second block
+	tt.Type(testShell.run)
+	tt.Key(0, ui.KeyEnter)
+	waitFor(t, tt, testShell.program+" in the header", func() bool {
+		name, detail := p.label()
+		return strings.EqualFold(name, testShell.program) && samePath(detail, shortDir(testShell.dir))
+	})
+	labelErr := other.Call("session.set_window_label", map[string]any{"session_id": a.session, "window_id": a.tab().WID, "label": "rexed"}, nil)
+	waitFor(t, tt, "the tab's new name", func() bool { return a.tab().Name == "rexed" })
+	shell := map[string]any{"flavor": rex.ShellFlavor, "options": map[string]any{"shell": "none", "command": []string{testShell.path}}}
+	splitErr := other.Call("session.new_split", map[string]any{"session_id": a.session, "anchor_id": p.Block, "direction": "horizontal", "side": "after", "layout": map[string]any{"block": shell}}, nil)
+	waitFor(t, tt, "the second pane's shell", func() bool {
+		ps := a.tab().panes()
+		return len(ps) == 2 && ps[1].term != nil && strings.Contains(ps[1].term.Text(), testShell.prompt)
+	})
+	second := a.tab().panes()[1]
+	var inspected struct {
+		Actions []struct {
+			Name string `json:"name"`
+		} `json:"actions"`
+	}
+	inspectErr := other.Call("client.inspect", map[string]any{"client_id": a.client.ID}, &inspected)
+	zoom := make(chan error, 1)
+	go func() {
+		zoom <- other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "pane.zoom"}, nil)
+	}()
+	var zoomErr error
+	waitFor(t, tt, "the zoom", func() bool {
+		select {
+		case zoomErr = <-zoom:
+			return true
+		default:
+			return false
+		}
+	})
+	zoomed := a.tab().Zoom != nil
+	closeErr := other.Call("block.close", map[string]any{"session_id": a.session, "block_id": second.Block}, nil)
+	waitFor(t, tt, "the second pane to close", func() bool { return len(a.tab().panes()) == 1 })
+
+	// then
+	// ... every call succeeded, the app listed its actions and zoomed, and the first pane is left
+	if labelErr != nil || splitErr != nil || inspectErr != nil || zoomErr != nil || closeErr != nil {
+		t.Errorf("label %v, split %v, inspect %v, zoom %v, close %v", labelErr, splitErr, inspectErr, zoomErr, closeErr)
+	}
+	if len(inspected.Actions) != len(rexActions) || !zoomed || a.tab().panes()[0] != p {
+		t.Errorf("actions %+v, zoomed %v, panes left %v", inspected.Actions, zoomed, a.tab().panes())
 	}
 }
