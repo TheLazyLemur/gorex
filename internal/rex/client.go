@@ -157,7 +157,7 @@ func (c *Client) call(req Request, out any) error {
 		return fmt.Errorf("rex: %s%s timed out", req.Op, req.Method)
 	}
 	if res.Code != "" {
-		return &APIError{Code: res.Code, Msg: res.Error}
+		return &APIError{Code: res.Code, Msg: res.Error, Status: res.Status}
 	}
 	if res.Error != "" {
 		return errors.New(res.Error)

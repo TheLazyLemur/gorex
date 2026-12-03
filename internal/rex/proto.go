@@ -38,11 +38,14 @@ type Request struct {
 // Response answers the Request with the same ID. A line with an Event and
 // no ID is an event of a session the connection attached to.
 type Response struct {
-	ID    int64           `json:"id,omitempty"`
-	Error string          `json:"error,omitempty"`
-	Code  string          `json:"code,omitempty"`
-	Data  json.RawMessage `json:"data,omitempty"`
-	Event *Event          `json:"event,omitempty"`
+	ID int64 `json:"id,omitempty"`
+	// Error, Code and Status are a failure's message, Rex's code for it,
+	// and the code's HTTP status.
+	Error  string          `json:"error,omitempty"`
+	Code   string          `json:"code,omitempty"`
+	Status int             `json:"status,omitempty"`
+	Data   json.RawMessage `json:"data,omitempty"`
+	Event  *Event          `json:"event,omitempty"`
 }
 
 // BlockOptions are the options of a terminal block, as a layout gives

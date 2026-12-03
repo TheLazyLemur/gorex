@@ -254,22 +254,23 @@ func TestSessions(t *testing.T) {
 		t.Errorf("last event %s", seen[len(seen)-1])
 	}
 
-	// Errors carry Rex's codes.
+	// Errors carry Rex's codes and statuses.
 	for _, tc := range []struct {
 		method string
 		params map[string]any
 		code   string
+		status int
 	}{
-		{"session.view", map[string]any{"session_id": "session:nope"}, CodeSessionNotFound},
-		{"session.view", map[string]any{"session_id": sid, "lable": "x"}, CodeBadRequest},
-		{"block.close", map[string]any{"session_id": sid}, CodeBadRequest},
-		{"session.focus_block", map[string]any{"session_id": sid, "block_id": "block:nope"}, CodeNotFound},
-		{"session.new_window", map[string]any{"session_id": sid, "layout": &LayoutNode{Block: &LayoutBlock{Flavor: "com.example.nope"}}}, CodeNotFound},
-		{"session.nope", map[string]any{}, CodeMethodNotFound},
+		{"session.view", map[string]any{"session_id": "session:nope"}, CodeSessionNotFound, 404},
+		{"session.view", map[string]any{"session_id": sid, "lable": "x"}, CodeBadRequest, 400},
+		{"block.close", map[string]any{"session_id": sid}, CodeBadRequest, 400},
+		{"session.focus_block", map[string]any{"session_id": sid, "block_id": "block:nope"}, CodeNotFound, 404},
+		{"session.new_window", map[string]any{"session_id": sid, "layout": &LayoutNode{Block: &LayoutBlock{Flavor: "com.example.nope"}}}, CodeNotFound, 404},
+		{"session.nope", map[string]any{}, CodeMethodNotFound, 404},
 	} {
 		var ae *APIError
-		if err := c.Call(tc.method, tc.params, nil); !errors.As(err, &ae) || ae.Code != tc.code {
-			t.Errorf("%s %v: %v, not %s", tc.method, tc.params, err, tc.code)
+		if err := c.Call(tc.method, tc.params, nil); !errors.As(err, &ae) || ae.Code != tc.code || ae.Status != tc.status {
+			t.Errorf("%s %v: %v, not %s %d", tc.method, tc.params, err, tc.code, tc.status)
 		}
 	}
 

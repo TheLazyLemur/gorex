@@ -225,6 +225,10 @@ func (s *Server) request(c *ctrl, req Request) Response {
 		if err == nil && !readOnly[req.Method] {
 			s.save()
 		}
+		var ae *APIError
+		if err != nil && !errors.As(err, &ae) {
+			err = apiErr(CodeInternal, "%v", err)
+		}
 	} else {
 		data, err = s.do(req)
 	}
@@ -233,7 +237,7 @@ func (s *Server) request(c *ctrl, req Request) Response {
 		res.Error = err.Error()
 		var ae *APIError
 		if errors.As(err, &ae) {
-			res.Code = ae.Code
+			res.Code, res.Status = ae.Code, ae.Status
 		}
 	} else if data != nil {
 		res.Data, _ = json.Marshal(data)

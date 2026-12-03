@@ -77,23 +77,52 @@ type SessionEvent struct {
 
 // Rex's error codes.
 const (
-	CodeBadRequest      = "bad_request"
-	CodeNotFound        = "not_found"
-	CodeSessionNotFound = "session_not_found"
-	CodeConflict        = "conflict"
-	CodeMethodNotFound  = "method_not_found"
+	CodeBadRequest        = "bad_request"
+	CodeNotFound          = "not_found"
+	CodeMethodNotFound    = "method_not_found"
+	CodeSessionNotFound   = "session_not_found"
+	CodeConflict          = "conflict"
+	CodeNotSupported      = "not_supported"
+	CodeRefused           = "refused"
+	CodeClientUnavailable = "client_unavailable"
+	CodeTooLarge          = "too_large"
+	CodeRevisionTooLow    = "revision_too_low"
+	CodeTimeout           = "timeout"
+	CodeInternal          = "internal"
 )
 
-// APIError is a method's failure, with Rex's code for it.
+// statusOf is the HTTP status of each of Rex's error codes.
+var statusOf = map[string]int{
+	CodeBadRequest:        400,
+	CodeNotFound:          404,
+	CodeMethodNotFound:    404,
+	CodeSessionNotFound:   404,
+	CodeConflict:          409,
+	CodeNotSupported:      400,
+	CodeRefused:           403,
+	CodeClientUnavailable: 409,
+	CodeTooLarge:          413,
+	CodeRevisionTooLow:    400,
+	CodeTimeout:           504,
+	CodeInternal:          500,
+}
+
+// APIError is a method's failure, as Rex sends it: its code, a message,
+// and the HTTP status of the code.
 type APIError struct {
-	Code string
-	Msg  string
+	Code   string
+	Msg    string
+	Status int
 }
 
 func (e *APIError) Error() string { return e.Msg }
 
 func apiErr(code, format string, args ...any) error {
-	return &APIError{Code: code, Msg: fmt.Sprintf(format, args...)}
+	status, ok := statusOf[code]
+	if !ok {
+		panic("rex: no status for error code " + code)
+	}
+	return &APIError{Code: code, Msg: fmt.Sprintf(format, args...), Status: status}
 }
 
 // newID returns a new ID of a kind, as Rex's: "block:" and a UUID of
