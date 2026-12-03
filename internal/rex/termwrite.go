@@ -41,6 +41,7 @@ func (s *Server) terminalClear(_ *ctrl, b *block, _ struct{}) (struct{}, error) 
 	if screen, _ := b.vt.ActiveScreen(); screen == libghostty.ScreenAlternate {
 		return struct{}{}, nil
 	}
+	// shortcut: at a shell's prompt, as OSC 133 marks it, Ghostty clears the whole screen and sends the shell a form feed to draw its prompt again; GoRex clears as away from one. Until a scenario with a marked prompt settles what Rex does there.
 	// The rows above the cursor's go, which brings its row to the top,
 	// then the scrollback, by the sequences Rex sends.
 	var seq []byte

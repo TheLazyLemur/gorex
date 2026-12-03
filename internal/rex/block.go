@@ -354,6 +354,7 @@ func (s *block) feed(p []byte) {
 // inject gives the terminal and its streams sequences of the server's
 // own where the terminal is at ground, now or once the program's output
 // reaches it.
+// shortcut: a stream opened while sequences are held starts from a snapshot without them and never gets them; until a clear lands in the middle of a program's escape sequence while a window attaches.
 func (s *block) inject(p []byte) {
 	if s.atGround() {
 		s.vt.VTWrite(p)
