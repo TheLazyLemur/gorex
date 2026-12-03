@@ -185,7 +185,6 @@ type welcomeMsg struct {
 	Client            *welcomeClient `json:"client,omitempty"`
 	APIRevision       int            `json:"api_revision,omitempty"`
 	APIServerRevision int            `json:"api_server_revision,omitempty"`
-	APIMinRevision    int            `json:"api_min_revision,omitempty"`
 }
 
 type limits struct {

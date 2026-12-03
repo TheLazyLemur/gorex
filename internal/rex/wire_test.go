@@ -65,9 +65,19 @@ func readMsg(t *testing.T, ws *websocket.Conn) map[string]json.RawMessage {
 // connection whose first message breaks the protocol with Rex's status.
 func TestHandshake(t *testing.T) {
 	// given
-	// ... a server, and a client of it
+	// ... a server, a client of it, and the welcome, version and status a client gets
 	c, _ := serve(t, testDir(t))
 	defer c.Shutdown()
+	raw := rawControl(t)
+	send(t, raw, `{"type":"hello","api_revision":31}`)
+	welcome := readMsg(t, raw)
+	var version, status map[string]any
+	if err := c.Call("server.version", map[string]any{}, &version); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Call("server.status", map[string]any{}, &status); err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
 		name, first string
 		status      websocket.StatusCode
@@ -96,6 +106,10 @@ func TestHandshake(t *testing.T) {
 	// ... the client was welcomed with its ID, and each connection closed with the status and reason Rex gives
 	if !strings.HasPrefix(c.ID, "client:") {
 		t.Errorf("client ID %q", c.ID)
+	}
+	// ... with no api_min_revision, which Rex leaves out
+	if welcome["api_min_revision"] != nil || version["api_min_revision"] != nil || status["api_min_revision"] != nil {
+		t.Errorf("api_min_revision in the welcome %s, version %v or status %v", welcome["api_min_revision"], version, status)
 	}
 	for i, tc := range cases {
 		if want := fmt.Sprintf("%s: %d", tc.name, tc.status); !strings.HasPrefix(got[i], want) || !strings.Contains(got[i], tc.reason) {

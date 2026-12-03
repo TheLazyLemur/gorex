@@ -264,7 +264,7 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 	welcome, _ := json.Marshal(welcomeMsg{
 		Type: "welcome", Protocol: controlProtocol, Limits: limits{MaxMessageBytes: maxMessageBytes},
 		Client:      &welcomeClient{ID: c.id, ReconnectToken: c.token, Resumed: resumed},
-		APIRevision: apiRevision, APIServerRevision: apiRevision, APIMinRevision: apiRevision,
+		APIRevision: apiRevision, APIServerRevision: apiRevision,
 	})
 	conn.queue(welcome, false)
 	if resumed {

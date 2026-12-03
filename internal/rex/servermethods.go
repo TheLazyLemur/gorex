@@ -105,8 +105,9 @@ type stopIn struct {
 func serverMethods() []*method {
 	return []*method{
 		def("server.version", "Return the server's version and how it was built.", (*Server).serverVersion).readsOnly().
-			example(struct{}{}, versionOut{RexVersion: Version, Platform: "darwin_arm64", APIRevision: apiRevision, APIMinRevision: apiRevision}).
+			example(struct{}{}, versionOut{RexVersion: Version, Platform: "darwin_arm64", APIRevision: apiRevision}).
 			note("A missing api_revision or api_min_revision means 0.",
+				"As Rex, the server leaves api_min_revision out, though it speaks only api_revision: a client that cannot speak it is refused as it connects.",
 				"built_at is when the server's executable was last written."),
 		def("server.status", "Return who the server is, how many sessions it has, and where it listens.", (*Server).serverStatus).readsOnly().
 			example(struct{}{}, statusOut{PID: 1234, InstanceID: "7d7e9aca-9a92-41b1-b849-418e76d8f84b", SessionCount: 1, Config: configStatus{Generation: 1}}).
@@ -122,7 +123,7 @@ func serverMethods() []*method {
 }
 
 func (s *Server) serverVersion(*ctrl, struct{}) (versionOut, error) {
-	out := versionOut{RexVersion: Version, Platform: runtime.GOOS + "_" + runtime.GOARCH, APIRevision: apiRevision, APIMinRevision: apiRevision}
+	out := versionOut{RexVersion: Version, Platform: runtime.GOOS + "_" + runtime.GOARCH, APIRevision: apiRevision}
 	if bi, ok := debug.ReadBuildInfo(); ok {
 		for _, kv := range bi.Settings {
 			switch kv.Key {
@@ -148,7 +149,7 @@ func (s *Server) serverStatus(*ctrl, struct{}) (statusOut, error) {
 	sock := s.sock
 	return statusOut{
 		PID: os.Getpid(), InstanceID: s.instance, HostID: s.hostID, StartedAt: s.started, ExitEmpty: true, SessionCount: len(s.rsessions),
-		APIRevision: apiRevision, APIMinRevision: apiRevision, Config: configStatus{Generation: 1},
+		APIRevision: apiRevision, Config: configStatus{Generation: 1},
 		Listeners: []listener{{Endpoint: endpoint(sock), Addresses: []string{sock},
 			Transport: "unix", Admission: "peer_credentials", Primary: true}},
 	}, nil
