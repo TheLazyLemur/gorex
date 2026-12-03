@@ -10,6 +10,34 @@ this phase. Story numbers run across all phases.
 from the CLI Commands page, and a parity test that fails on a command or
 flag GoRex lacks or spells differently. See [phase 0](0-checklist.md).
 
+## Status
+
+In progress. Unit 2.1 is done: the CLI table
+([cli-commands.txt](cli-commands.txt): 114 commands, 327 flags and 9
+aliases, each GoRex lacks marked with the unit or phase that brings it), the
+`rex` binary (`cmd/rex`, on Cobra and pflag at the versions Rex's own binary
+is built with, so that parsing and usage errors read the same), the global
+options, target resolution through `target.resolve`, the exit statuses,
+`--json`, and `rex ls`, `version`, `whoami`, `kill` and `server run`. Three
+tests check it: `TestCLITableRex` checks the table against the help of the
+Rex installed on the machine, `TestCommandTable` checks GoRex's commands and
+flags against the table, and `TestCLIDifferential` runs the same command
+lines through Rex's CLI and GoRex's against a throwaway Rex, a GoRex server
+and no server, comparing exit status, stdout and the shape of stderr with
+IDs and ages normalised.
+
+Left, and known differences from Rex:
+
+- `-S` and `REX_SERVER` take a `unix://` or `npipe://` address only; host
+  labels and other transports come with phase 6's hosts.
+- `-v` is counted but shows nothing more, as Rex shows nothing more for the
+  commands GoRex has so far.
+- `rex version` leaves out `commit` and `built` for a build without version
+  control information, as `go run`'s.
+- `--autostart` starts GoRex's server only when the server asked for is
+  GoRex's own socket, with `rex server run`, which takes none of its flags
+  until unit 2.4.
+
 ## User Stories
 
 ### CLI (phase 2)
@@ -23,11 +51,11 @@ flag GoRex lacks or spells differently. See [phase 0](0-checklist.md).
 30. As a user, I want `rex server run|start|status|logs|stop`, `rex config check|reload`, `rex keymap`, `rex whoami` and `rex version`, so that I can administer the server.
 31. As a user, I want `rex completion` for bash, zsh, fish, PowerShell and nu, so that the CLI completes targets and commands.
 32. As a user, I want `rex terminfo status|setup|remove|show` and `rex terminfo host …`, so that remote shells know the terminal's capabilities.
-33. As a user, I want targets matched as Rex does (full ID, then case-insensitive label, then position from one, then an ID suffix of at least four characters), so that `-s`, `-w`, `-b` and `-C` mean the same thing.
-34. As a user, I want an ambiguous target to stop the command, list the matches and exit with status 3, so that a script never acts on the wrong thing.
-35. As a user, I want `--json` on listing commands with full IDs, so that output is stable to parse.
-36. As a user, I want Rex's exit statuses (0, 1, 2, 3, 4, 130, and the program's own status for `rex wait` and `rex run --wait`), so that shell scripts can branch on them.
-37. As a user, I want the global options (`--autostart`, `-C`, `--color`, `-S`, `--timeout`, `-v`), so that every command takes them.
+33. As a user, I want targets matched as Rex does (full ID, then case-insensitive label, then position from one, then an ID suffix of at least four characters), so that `-s`, `-w`, `-b` and `-C` mean the same thing. Done so far: every target goes through `target.resolve`, the terminal's `REX_BLOCK` and `REX_SESSION` as its context; `rex kill` resolves its sessions so. `-s`, `-w` and `-b` come with the commands that take them; `-C` is taken and not used yet.
+34. As a user, I want an ambiguous target to stop the command, list the matches and exit with status 3, so that a script never acts on the wrong thing. Done so far: all of it, every target resolved before anything changes; the matches list each label, short ID and `where`, and a target not found exits with 3 too, as in Rex.
+35. As a user, I want `--json` on listing commands with full IDs, so that output is stable to parse. Done so far: `rex ls`, `version` and `whoami`, indented as Rex indents them.
+36. As a user, I want Rex's exit statuses (0, 1, 2, 3, 4, 130, and the program's own status for `rex wait` and `rex run --wait`), so that shell scripts can branch on them. Done so far: 0; 1 for a failed command; 2 for a bad command line, with its usage; 3 for a target not found or ambiguous, or a call whose error has status 404, as in Rex; 4 when the server cannot be reached or does not answer within `--timeout`. An interrupted command ends by SIGINT, which shells report as 130. The program's own status comes with `rex run --wait` (unit 2.2) and `rex wait` (unit 2.4).
+37. As a user, I want the global options (`--autostart`, `-C`, `--color`, `-S`, `--timeout`, `-v`), so that every command takes them. Done so far: all of them, with the limits Status lists; `--color` colours the error label as Rex does.
 38. As a user, I want `rex api call` results indented on a terminal and on one line when piped, so that they feed `jq`.
 
 ## Implementation Decisions

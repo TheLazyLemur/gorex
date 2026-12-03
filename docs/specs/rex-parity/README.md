@@ -61,7 +61,7 @@ one before it.
 | --- | --- | --- |
 | [0](0-checklist.md) | A parity checklist derived from the reference pages, and a parity test that enforces the action table | Folded into other phases: the method check is phase 1's `TestParity` against a live Rex; the CLI command table is phase 2's first task, the action table phase 3's |
 | [1](1-server.md) | The server owns the model: sessions, windows, blocks, clients; Rex's wire protocol, methods and events; the app becomes a client | Done but for the gaps its [Status](1-server.md#status) lists: every phase-1 method and event, checked against a throwaway Rex and with Rex's own CLI; Windows never run |
-| [2](2-cli.md) | The `rex` CLI | Not started |
+| [2](2-cli.md) | The `rex` CLI | In progress: the CLI table, `cmd/rex` with the global options, targets, exit statuses, `ls`, `version`, `whoami` and `kill`, checked against Rex's own CLI |
 | [3](3-actions-lua.md) | Rex's action names and default shortcuts; `init.lua` with bindings, sequences, modes and custom actions; `rex do` scripts and Lua events | Not started |
 | [4](4-mac-client.md) | The rest of the Mac client: multiple sessions and windows, sidebar and Activity, floating panes, remaining pane and tab actions, find, prompts, Go to Anything, Quick Look | Not started |
 | [5](5-agents.md) | Agents: OSC 7501, `rex skill`, the Coding Agents and Program Activity settings | Not started |

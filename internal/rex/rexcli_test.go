@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/url"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -36,12 +38,20 @@ func liveRexSocket() string {
 
 // rexTarget returns the URL rex's -S option takes for sock, or why sock
 // may not be the target of Rex's CLI: it must be a socket in a directory
-// testDir made, and never the live Rex's socket, through any symlink.
+// testDir made, or nothing yet, and never the live Rex's socket, through
+// any symlink.
 func rexTarget(sock string) (string, error) {
 	if sock == "" {
 		return "", errors.New("no target socket")
 	}
 	resolved, err := filepath.EvalSymlinks(sock)
+	missing := errors.Is(err, fs.ErrNotExist)
+	if missing {
+		// None there yet, as for a server GoRex's CLI starts: its
+		// directory decides.
+		dir, derr := filepath.EvalSymlinks(filepath.Dir(sock))
+		resolved, err = filepath.Join(dir, filepath.Base(sock)), derr
+	}
 	if err != nil {
 		return "", fmt.Errorf("target socket %s: %w", sock, err)
 	}
@@ -55,22 +65,75 @@ func rexTarget(sock string) (string, error) {
 	if _, ok := testDirs.Load(filepath.Dir(resolved)); !ok {
 		return "", fmt.Errorf("target socket %s is not in a directory this test made", sock)
 	}
-	fi, err := os.Stat(resolved)
-	if err != nil || fi.Mode()&os.ModeSocket == 0 {
+	if fi, err := os.Stat(resolved); !missing && (err != nil || fi.Mode()&os.ModeSocket == 0) {
 		return "", fmt.Errorf("target %s is not a socket", sock)
 	}
 	return (&url.URL{Scheme: "unix", Path: filepath.Clean(sock)}).String(), nil
 }
 
 // rexCLI runs Rex's own CLI, with args, against the server listening on
-// sock, and returns what it printed on stdout and stderr and how it ended.
-// The target is given to it as -S and as REX_SERVER, in its environment
-// alone, with no other Rex variable of this terminal's and a home of the
-// test's own, so that nothing falls back to the live Rex. The test fails
-// before anything runs when the target is not one the test made; it is
-// skipped when no rex is installed. Every rex a test runs goes through
-// here.
+// sock, through guardedCLI; it is skipped when no rex is installed. Every
+// Rex CLI a test runs goes through here.
 func rexCLI(t *testing.T, sock string, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	return rexCLIIn(t, sock, nil, args...)
+}
+
+// rexCLIIn is rexCLI in a terminal whose Rex variables are env.
+func rexCLIIn(t *testing.T, sock string, env []string, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	bin, lerr := exec.LookPath("rex")
+	if lerr != nil {
+		t.Skip("no rex on PATH")
+	}
+	return guardedCLI(t, bin, sock, env, args...)
+}
+
+// gorexCLI runs GoRex's own CLI, cmd/rex built once for the test binary,
+// as rexCLI runs Rex's, in a terminal whose Rex variables are env. Every
+// GoRex CLI a test runs goes through here.
+func gorexCLI(t *testing.T, sock string, env []string, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	cliBuild.Do(func() {
+		dir, err := os.MkdirTemp("", "gorex-cli")
+		if err != nil {
+			cliBuild.err = err
+			return
+		}
+		cliBuild.dir, cliBuild.bin = dir, filepath.Join(dir, "rex")
+		// With the account's home, not the test's, so that the build finds
+		// the module and build caches.
+		cmd := exec.Command("go", "build", "-o", cliBuild.bin, "gorex/cmd/rex")
+		cmd.Env = append(os.Environ(), "HOME="+accountHome)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			cliBuild.err = fmt.Errorf("building cmd/rex: %v\n%s", err, out)
+		}
+	})
+	if cliBuild.err != nil {
+		t.Fatal(cliBuild.err)
+	}
+	return guardedCLI(t, cliBuild.bin, sock, env, args...)
+}
+
+// cliBuild is GoRex's CLI, built the first time a test runs it, in a
+// directory TestMain removes.
+var cliBuild struct {
+	sync.Once
+	dir, bin string
+	err      error
+}
+
+// accountHome is HOME as the test binary started, before tests change it.
+var accountHome = os.Getenv("HOME")
+
+// guardedCLI runs the CLI bin, with args, against the server listening
+// on sock, and returns what it printed on stdout and stderr and how it
+// ended. The target is given to it as -S and as REX_SERVER, in its
+// environment alone, with no other Rex variable of this terminal's but
+// env's REX_BLOCK, REX_SESSION or REX_CLIENT, and a home of the test's
+// own, so that nothing falls back to the live Rex. The test fails before
+// anything runs when the target is not one the test made.
+func guardedCLI(t *testing.T, bin, sock string, env []string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	target, terr := rexTarget(sock)
 	if terr != nil {
@@ -79,9 +142,10 @@ func rexCLI(t *testing.T, sock string, args ...string) (stdout, stderr string, e
 	if slices.ContainsFunc(args, func(a string) bool { return a == "-S" || strings.HasPrefix(a, "--server") }) {
 		t.Fatalf("refusing to run rex %s: the helper names the server", strings.Join(args, " "))
 	}
-	bin, lerr := exec.LookPath("rex")
-	if lerr != nil {
-		t.Skip("no rex on PATH")
+	for _, kv := range env {
+		if name, _, _ := strings.Cut(kv, "="); !slices.Contains([]string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT"}, name) {
+			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session and client may be set", strings.Join(args, " "), kv)
+		}
 	}
 	cmd := exec.Command(bin, append([]string{"-S", target, "--autostart=false"}, args...)...)
 	for _, kv := range os.Environ() {
@@ -89,7 +153,7 @@ func rexCLI(t *testing.T, sock string, args ...string) (stdout, stderr string, e
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	cmd.Env = append(cmd.Env, "REX_SERVER="+target, "HOME="+testHome(t))
+	cmd.Env = append(append(cmd.Env, "REX_SERVER="+target, "HOME="+testHome(t)), env...)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Start(); err != nil {
@@ -162,6 +226,16 @@ var (
 	cliAge   = regexp.MustCompile(`\b\d+s ago\b`)
 )
 
+// cliText is s with its IDs replaced by the placeholders m keeps, and ID
+// suffixes and ages by placeholders of their own.
+func cliText(m *placeholders, s string) string {
+	for _, id := range cliID.FindAllString(s, -1) {
+		m.collect(id)
+	}
+	s = m.normalise(s).(string)
+	return cliAge.ReplaceAllString(cliShort.ReplaceAllString(s, "<short>"), "<age>")
+}
+
 // cliOutcome is how a step ended and what it printed, IDs, ID suffixes and
 // ages replaced by placeholders.
 type cliOutcome struct {
@@ -172,13 +246,7 @@ type cliOutcome struct {
 func runCLI(t *testing.T, sock string) []cliOutcome {
 	t.Helper()
 	m := newPlaceholders()
-	text := func(s string) string {
-		for _, id := range cliID.FindAllString(s, -1) {
-			m.collect(id)
-		}
-		s = m.normalise(s).(string)
-		return cliAge.ReplaceAllString(cliShort.ReplaceAllString(s, "<short>"), "<age>")
-	}
+	text := func(s string) string { return cliText(m, s) }
 	var out []cliOutcome
 	for _, st := range cliSteps {
 		stdout, stderr, err := rexCLI(t, sock, st.args...)
@@ -243,6 +311,15 @@ func serveProcess(t *testing.T, dir string) chan error {
 	b, _ := os.ReadFile(filepath.Join(dir, "server.log"))
 	t.Fatalf("GoRex did not start:\n%s", b)
 	return nil
+}
+
+// TestMain removes the GoRex CLI gorexCLI built.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if cliBuild.dir != "" {
+		os.RemoveAll(cliBuild.dir)
+	}
+	os.Exit(code)
 }
 
 // TestServeProcess is the server serveProcess runs.
@@ -365,8 +442,8 @@ func TestSIGTERM(t *testing.T) {
 func TestRexCLIGuard(t *testing.T) {
 	// given
 	// ... a socket the test made, a symlink to the live Rex's socket in a
-	// directory it made, a socket in a directory it did not make, and a
-	// plain file
+	// directory it made, a socket in a directory it did not make, a plain
+	// file, and sockets not there yet in each directory
 	dir := testDir(t)
 	ours := filepath.Join(dir, "server.sock")
 	l, err := net.Listen("unix", ours)
@@ -401,16 +478,19 @@ func TestRexCLIGuard(t *testing.T) {
 	_, linkErr := rexTarget(link)
 	_, foreignErr := rexTarget(foreign)
 	_, plainErr := rexTarget(plain)
+	_, missingErr := rexTarget(filepath.Join(dir, "later.sock"))
+	_, foreignMissingErr := rexTarget(filepath.Join(foreignDir, "later.sock"))
 	got, oursErr := rexTarget(ours)
 
 	// then
-	// ... it refuses all but the test's own socket, which it names as a unix URL
-	for name, err := range map[string]error{"unset": emptyErr, "live": liveErr, "symlink to live": linkErr, "foreign": foreignErr, "plain file": plainErr} {
+	// ... it refuses all but the test's own socket, which it names as a
+	// unix URL, and one not there yet in the test's directory
+	for name, err := range map[string]error{"unset": emptyErr, "live": liveErr, "symlink to live": linkErr, "foreign": foreignErr, "plain file": plainErr, "missing foreign": foreignMissingErr} {
 		if err == nil {
 			t.Errorf("the guard let the %s target through", name)
 		}
 	}
-	if oursErr != nil || got != "unix://"+ours {
-		t.Errorf("the guard refused the test's own socket: %q %v", got, oursErr)
+	if oursErr != nil || got != "unix://"+ours || missingErr != nil {
+		t.Errorf("the guard refused the test's own socket: %q %v, or one not there yet: %v", got, oursErr, missingErr)
 	}
 }

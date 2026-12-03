@@ -1,0 +1,254 @@
+//go:build darwin || linux
+
+package rex
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// cliCase is a command line run through Rex's CLI and GoRex's against the
+// same server.
+type cliCase struct {
+	args []string
+	// setup changes the server once, before both run; before changes it
+	// before each runs, so that a command that changes the server finds it
+	// the same for each.
+	setup, before func(t *testing.T, c *Client)
+	// env gives the terminal's Rex variables.
+	env func() []string
+	// shape compares stdout's keys alone, where each CLI reports its own
+	// build; exitOnly compares how the command ended alone, where each
+	// prints its own words, as help does.
+	shape, exitOnly bool
+}
+
+// cliCases are run in order against a server with no sessions.
+func cliCases() []cliCase {
+	var abc struct{ session, block string }
+	var z, zBlock string
+	inBlock := func() []string { return []string{"REX_BLOCK=" + abc.block} }
+	return []cliCase{
+		{args: []string{"ls"}},
+		{args: []string{"ls", "--json"}},
+		{args: []string{"ls"}, setup: func(t *testing.T, c *Client) {
+			catSession(t, c, "a")
+			catSession(t, c, "a")
+			abc.session, abc.block = catSession(t, c, "abc")
+		}},
+		{args: []string{"list"}},
+		{args: []string{"ls", "-q"}},
+		{args: []string{"ls", "--short=false"}},
+		{args: []string{"ls", "--json"}},
+		{args: []string{"ls", "--json=false"}},
+		{args: []string{"-vv", "ls"}},
+		{args: []string{"version"}, shape: true},
+		{args: []string{"version", "--json"}, shape: true},
+		{args: []string{"whoami"}},
+		{args: []string{"whoami", "--json"}},
+		{args: []string{"whoami"}, env: inBlock},
+		{args: []string{"whoami", "--json"}, env: inBlock},
+		{args: []string{"whoami"}, env: func() []string { return []string{"REX_SESSION=" + abc.session} }},
+		{args: []string{"kill", "zzz"}},
+		{args: []string{"kill", "a"}},
+		{args: []string{"kill", "zzz", "a"}},
+		{args: []string{"--color=always", "kill", "a"}},
+		{args: []string{"kill", "k"}, before: func(t *testing.T, c *Client) { catSession(t, c, "k") }},
+		{args: []string{"ls"}},
+		{args: []string{"kill", "z"}, before: func(t *testing.T, c *Client) { z, zBlock = catSession(t, c, "z") }},
+		{args: []string{"whoami"}, env: func() []string { return []string{"REX_BLOCK=" + zBlock} }},
+		{args: []string{"whoami"}, env: func() []string { return []string{"REX_SESSION=" + z} }},
+		{args: []string{"kill"}},
+		{args: []string{"bogus"}},
+		{args: []string{"ls", "--bogus"}},
+		{args: []string{"ls", "extra"}},
+		{args: []string{"ls", "--quiet", "--json"}},
+		{args: []string{"ls", "--short=maybe"}},
+		{args: []string{"--color=bad", "ls"}},
+		{args: []string{"--timeout=bad", "ls"}},
+		{args: []string{"--autostart=maybe", "ls"}},
+		{args: []string{"version", "extra"}},
+		{args: []string{"whoami", "extra"}},
+		{args: []string{"--timeout=1ns", "ls"}},
+		{args: []string{"help", "ls"}, exitOnly: true},
+		{args: []string{"ls", "--help"}, exitOnly: true},
+	}
+}
+
+// noServerCases are run where no server listens.
+var noServerCases = []cliCase{
+	{args: []string{"ls"}},
+	{args: []string{"whoami", "--json"}},
+	{args: []string{"kill", "a"}},
+	{args: []string{"version"}, shape: true},
+	{args: []string{"ls", "--bogus"}},
+}
+
+// catSession makes a session labelled label whose one block runs cat,
+// and returns its ID and the block's.
+func catSession(t *testing.T, c *Client, label string) (session, block string) {
+	t.Helper()
+	var out struct {
+		ID      string `json:"session_id"`
+		Windows []struct {
+			BlockIDs []string `json:"block_ids"`
+		} `json:"initial_windows"`
+	}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Command: []string{"/bin/cat"}}}}
+	if err := c.Call("session.create", map[string]any{"label": label, "initial_windows": []map[string]any{{"layout": layout}}}, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out.ID, out.Windows[0].BlockIDs[0]
+}
+
+var (
+	// cliPID is the pid the server saw the CLI's connection come from.
+	cliPID = regexp.MustCompile(`(?m)^(    "pid": )\d+`)
+	// shapeValue and shapeLine take the values out of JSON and of lines
+	// of text.
+	shapeValue = regexp.MustCompile(`(?m)^(\s*"[^"]+": )[^{\[]*?(,?)$`)
+	shapeLine  = regexp.MustCompile(`(?m)^([a-z][a-z-]*:?) .*$`)
+	// errorLine starts a line saying what failed, red or not.
+	errorLine = regexp.MustCompile(`^(\x1b\[[0-9;]*m)?Error:(\x1b\[[0-9;]*m)? `)
+)
+
+// compared is how a case ended and what it printed, as compared: IDs,
+// ID suffixes, ages and the CLI's own pid replaced by placeholders m
+// keeps, and of stderr its shape alone: what each line is, but for the
+// indented ones, which list targets or show the command's use.
+func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cliOutcome {
+	o := cliOutcome{Status: "0"}
+	var exit *exec.ExitError
+	switch {
+	case errors.As(err, &exit):
+		o.Status = fmt.Sprint(exit.ExitCode())
+	case err != nil:
+		o.Status = err.Error()
+	}
+	if cc.exitOnly {
+		return o
+	}
+	o.Stdout = cliText(m, cliPID.ReplaceAllString(stdout, "${1}<pid>"))
+	if cc.shape {
+		o.Stdout = shapeLine.ReplaceAllString(shapeValue.ReplaceAllString(o.Stdout, "${1}<value>${2}"), "${1}")
+	}
+	var lines []string
+	for _, l := range strings.Split(cliText(m, stderr), "\n") {
+		switch {
+		case errorLine.MatchString(l):
+			l = errorLine.FindString(l) + "…"
+		case l != "" && !strings.HasPrefix(l, "  "):
+			l = "…"
+		}
+		lines = append(lines, l)
+	}
+	o.Stderr = strings.Join(lines, "\n")
+	return o
+}
+
+// differCLI runs the cases through each CLI against the server on sock,
+// which c, when there is one, is connected to, and reports each case that
+// ends differently.
+func differCLI(t *testing.T, sock string, c *Client, cases []cliCase) {
+	t.Helper()
+	theirs, ours := newPlaceholders(), newPlaceholders()
+	for _, cc := range cases {
+		if cc.setup != nil {
+			cc.setup(t, c)
+		}
+		var env []string
+		if cc.env != nil {
+			env = cc.env()
+		}
+		run := func(m *placeholders, cli func(*testing.T, string, []string, ...string) (string, string, error)) (cliOutcome, string) {
+			if cc.before != nil {
+				cc.before(t, c)
+			}
+			stdout, stderr, err := cli(t, sock, env, cc.args...)
+			return cc.compared(m, stdout, stderr, err), stderr
+		}
+		rex, rexErr := run(theirs, rexCLIIn)
+		gorex, gorexErr := run(ours, gorexCLI)
+		if rex != gorex {
+			t.Errorf("rex %s %s differs:\nRex's CLI:   %+v\nGoRex's CLI: %+v\nstderr: %q\nand %q", strings.Join(env, " "), strings.Join(cc.args, " "), rex, gorex, rexErr, gorexErr)
+		}
+	}
+}
+
+// TestCLIDifferential runs each command line through Rex's CLI and
+// GoRex's, against a throwaway Rex, a GoRex server and no server, and
+// compares how each ends and what each prints.
+func TestCLIDifferential(t *testing.T) {
+	t.Run("rex", func(t *testing.T) {
+		// given
+		// ... a throwaway Rex with no sessions
+		dir := startRex(t)
+		t.Setenv("GOREX_DIR", dir)
+		c := dial(t)
+
+		// when
+		// ... each command line runs through each CLI
+		// then
+		// ... each ends the same
+		differCLI(t, filepath.Join(dir, "server.sock"), c, cliCases())
+	})
+	t.Run("gorex", func(t *testing.T) {
+		// given
+		// ... a GoRex server with no sessions
+		c, _ := serve(t, testDir(t))
+		t.Cleanup(func() { c.Shutdown() })
+
+		// when
+		// ... each command line runs through each CLI
+		// then
+		// ... each ends the same
+		differCLI(t, SocketPath(), c, cliCases())
+	})
+	t.Run("none", func(t *testing.T) {
+		// given
+		// ... a socket no server listens on
+		sock := filepath.Join(testDir(t), "server.sock")
+		l, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.(*net.UnixListener).SetUnlinkOnClose(false)
+		l.Close()
+
+		// when
+		// ... each command line runs through each CLI
+		// then
+		// ... each ends the same
+		differCLI(t, sock, nil, noServerCases)
+	})
+}
+
+// TestCLIAutostart checks that GoRex's CLI, asked for GoRex's own server
+// when none runs, starts one with --autostart, as its default asks.
+func TestCLIAutostart(t *testing.T) {
+	// given
+	// ... a GoRex directory of the test's own, with no server
+	testHome(t)
+	t.Setenv("GOREX_DIR", testDir(t))
+	t.Cleanup(func() {
+		if c, err := Dial(); err == nil {
+			c.Shutdown()
+		}
+	})
+
+	// when
+	// ... GoRex's CLI lists the sessions of GoRex's server, with --autostart
+	stdout, stderr, err := gorexCLI(t, SocketPath(), nil, "--autostart", "ls")
+
+	// then
+	// ... a server started and listed none
+	if err != nil || stdout != "LABEL  ID\n" {
+		t.Errorf("rex --autostart ls: %v, %q, %q", err, stdout, stderr)
+	}
+}

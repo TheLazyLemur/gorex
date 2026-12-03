@@ -367,7 +367,7 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock string) []string {
 	set("TERM_PROGRAM", "GoRex")
 	set("TERM_PROGRAM_VERSION", Version)
 	set("REX_BLOCK", id)
-	set("REX_SERVER", endpoint(sock))
+	set("REX_SERVER", Endpoint(sock))
 	set("PWD", dir)
 	if runtime.GOOS != "windows" {
 		set("SHELL", shell)
