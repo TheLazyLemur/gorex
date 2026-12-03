@@ -45,14 +45,16 @@ type Node struct {
 	A, B     *Node
 }
 
-// Pane is a terminal attached to a block of the server.
+// Pane is a terminal attached to a block of the server; a block another
+// creator made shows as a placeholder naming it.
 type Pane struct {
-	ID     int
-	Block  string
-	Tab    *Tab
-	Node   *Node
-	term   *terminal.Terminal
-	stream *rex.Stream
+	ID      int
+	Block   string
+	Creator string
+	Tab     *Tab
+	Node    *Node
+	term    *terminal.Terminal
+	stream  *rex.Stream
 
 	// info is what the server last said of the block.
 	info rex.BlockInfo
@@ -360,6 +362,12 @@ func (a *App) show(v rex.SessionView) {
 		byWID[t.WID] = t
 	}
 	live := map[string]bool{}
+	creators := map[string]string{}
+	for _, w := range v.Windows {
+		for _, b := range w.Layers[0].Blocks {
+			creators[string(b.BlockID)] = b.CreatorName
+		}
+	}
 	var tabs []*Tab
 	active := 0
 	for i, w := range v.Windows {
@@ -373,7 +381,7 @@ func (a *App) show(v rex.SessionView) {
 			t.Name = ""
 		}
 		// A window of GoRex's server has one layer, the tiled one.
-		t.Root = a.layoutNode(w.Layers[0].Layout, t, nil, live)
+		t.Root = a.layoutNode(w.Layers[0].Layout, t, nil, live, creators)
 		focus := a.panes[string(w.FocusedBlockID)]
 		if focus != t.Focus {
 			t.setFocus(focus)
@@ -407,15 +415,17 @@ func (a *App) show(v rex.SessionView) {
 
 // layoutNode makes the node of a layout, its panes those of the blocks the app
 // has, or new ones attached to theirs.
-func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]bool) *Node {
+func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]bool, creators map[string]string) *Node {
 	if l.Split == nil {
 		id := string(l.BlockID)
 		p := a.panes[id]
 		if p == nil {
 			in := a.infos[id]
-			p = &Pane{ID: a.key(id), Block: id, info: in, startDir: in.Dir}
+			p = &Pane{ID: a.key(id), Block: id, Creator: creators[id], info: in, startDir: in.Dir}
 			// The view sizes the terminal, and the block, as it draws it.
-			a.attach(p, 80, 24)
+			if p.Creator == rex.TerminalCreator {
+				a.attach(p, 80, 24)
+			}
 			a.panes[id] = p
 		}
 		live[id] = true
@@ -425,7 +435,7 @@ func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]
 	}
 	sp := l.Split
 	n := &Node{ID: a.key(string(sp.SplitID)), Parent: parent, Vertical: sp.Direction == "vertical", Ratio: float32(sp.Ratio)}
-	n.A, n.B = a.layoutNode(sp.Before, t, n, live), a.layoutNode(sp.After, t, n, live)
+	n.A, n.B = a.layoutNode(sp.Before, t, n, live, creators), a.layoutNode(sp.After, t, n, live, creators)
 	return n
 }
 
@@ -726,6 +736,9 @@ func (a *App) toggleZoom() {
 // label returns how a pane names itself: its program, or the title the
 // program set, and the directory it works in.
 func (p *Pane) label() (name, detail string) {
+	if p.Creator != rex.TerminalCreator {
+		return p.Creator, ""
+	}
 	in := p.info
 	prog := programOf(in.Program)
 	dir := shortDir(in.Dir)

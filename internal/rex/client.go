@@ -279,7 +279,8 @@ type procDesc struct {
 func (c *Client) Blocks(session string) ([]BlockInfo, error) {
 	var list struct {
 		Blocks []struct {
-			ID string `json:"block_id"`
+			ID      string `json:"block_id"`
+			Creator string `json:"creator_name"`
 		} `json:"blocks"`
 	}
 	if err := c.Call("session.list_blocks", map[string]any{"session_id": session}, &list); err != nil {
@@ -287,6 +288,9 @@ func (c *Client) Blocks(session string) ([]BlockInfo, error) {
 	}
 	out := make([]BlockInfo, 0, len(list.Blocks))
 	for _, b := range list.Blocks {
+		if b.Creator != TerminalCreator {
+			continue
+		}
 		var p process
 		if err := c.Call(TerminalCreator+".process", map[string]any{"session_id": session, "block_id": b.ID}, &p); err != nil {
 			continue // closed meanwhile

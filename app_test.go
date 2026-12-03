@@ -207,7 +207,7 @@ func TestRestore(t *testing.T) {
 func TestLabels(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	site, short := filepath.Join(home, "Sites", "rex-snake"), filepath.Join("~", "Sites", "rex-snake")
-	p := &Pane{info: rex.BlockInfo{Shell: "zsh", Program: "zsh", Idle: true, Dir: site}}
+	p := &Pane{Creator: rex.TerminalCreator, info: rex.BlockInfo{Shell: "zsh", Program: "zsh", Idle: true, Dir: site}}
 	if n, d := p.label(); n != "zsh" || d != short {
 		t.Errorf("shell label %q %q", n, d)
 	}
@@ -290,7 +290,7 @@ func TestPaletteScrolls(t *testing.T) {
 	a := &App{}
 	tab := &Tab{ID: 1}
 	for i := range 20 {
-		n := &Node{Pane: &Pane{ID: i, Tab: tab, info: rex.BlockInfo{Shell: fmt.Sprintf("shell%02d", i)}}}
+		n := &Node{Pane: &Pane{ID: i, Tab: tab, Creator: rex.TerminalCreator, info: rex.BlockInfo{Shell: fmt.Sprintf("shell%02d", i)}}}
 		n.Pane.Node = n
 		if tab.Root == nil {
 			tab.Root = n
@@ -318,5 +318,34 @@ func TestPaletteScrolls(t *testing.T) {
 	tt.Frame()
 	if r, _ := tt.Find("shell01"); r.H == 0 {
 		t.Error("the keys chose a row out of sight")
+	}
+}
+
+// TestUnknownCreator shows a view with a block of a creator the app does
+// not know: its pane is a placeholder naming the creator, not a terminal.
+func TestUnknownCreator(t *testing.T) {
+	// given
+	// ... the app's session view with a window more, of a block a fake creator made
+	a, tt := newTestApp(t)
+	var v rex.SessionView
+	if err := a.call("session.view", map[string]any{}, &v); err != nil {
+		t.Fatal(err)
+	}
+	fake := rex.WindowView{WindowID: "window:fake", FocusedBlockID: "block:fake", Layers: []rex.LayerView{{
+		Kind: "tiled", Layout: &rex.ViewNode{Rect: [4]float64{0, 0, 1, 1}, BlockID: "block:fake"},
+		Blocks: []rex.ViewBlock{{BlockID: "block:fake", CreatorName: "com.example.fake", Flavor: "com.example.fake.thing"}},
+	}}}
+	v.Windows, v.ActiveWindowID, v.Revision = append(v.Windows, fake), fake.WindowID, v.Revision+1000
+
+	// when
+	// ... the app shows it
+	a.show(v)
+	tt.Frame()
+
+	// then
+	// ... the fake block's pane names its creator and has no terminal
+	p := a.panes["block:fake"]
+	if p == nil || p.term != nil || p.stream != nil || !tt.HasText("GoRex cannot show com.example.fake blocks.") {
+		t.Fatalf("fake block's pane %+v, texts %q", p, tt.Texts())
 	}
 }

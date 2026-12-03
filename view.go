@@ -7,6 +7,8 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
+
+	"gorex/internal/rex"
 )
 
 const (
@@ -232,6 +234,10 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 		a.paneHeader(c, k, t, p, focused, hovered)
 		body := ui.Box(c).Grow(1).MinHeight(0).Padding(0, 5, 6, 5)
 		body.Children(func() {
+			if p.Creator != rex.TerminalCreator {
+				ui.Text(c, "GoRex cannot show "+p.Creator+" blocks.").FontSize(12.5).TextColor(k.text.Alpha(0.6)).Margin(10)
+				return
+			}
 			if p.term == nil {
 				return
 			}

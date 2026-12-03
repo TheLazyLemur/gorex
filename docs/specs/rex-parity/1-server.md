@@ -98,6 +98,8 @@ this phase. Story numbers run across all phases.
   flavor turns into a block (`startBlock`) refuses any creator but the
   terminal, so streams, sizes, ownership sizes and the process watch stay the
   terminal's until a second creator arrives, which starts its blocks there.
+  The app draws terminal blocks and shows any other as a pane naming its
+  creator.
 
 ## Testing Decisions
 
