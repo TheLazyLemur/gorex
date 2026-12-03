@@ -28,6 +28,7 @@ func inspect(pid int) (p procInfo) {
 		// parent's ID follow it.
 		if i := strings.LastIndexByte(string(b), ')'); i >= 0 {
 			if f := strings.Fields(string(b[i+1:])); len(f) > 1 {
+				p.zombie = f[0] == "Z"
 				p.ppid, _ = strconv.Atoi(f[1])
 			}
 		}

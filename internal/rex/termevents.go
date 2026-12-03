@@ -244,7 +244,11 @@ func (b *block) pollProcess(force bool) {
 		return
 	}
 	ev := processChanged{}
-	_, ev.Foreground, ev.Ancestors = b.processes()
+	var gone bool
+	_, ev.Foreground, ev.Ancestors, gone = b.processes()
+	if gone && !force {
+		return // a moment's state, until the shell takes the terminal back
+	}
 	key, _ := json.Marshal(ev)
 	if !force && string(key) == b.procLast {
 		return

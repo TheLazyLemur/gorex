@@ -149,7 +149,7 @@ func (s *Server) terminalProcess(_ *ctrl, b *block, _ struct{}) (processOut, err
 		out.LastExit = &lastExit{ExitCode: code, Error: why}
 		return out, nil
 	}
-	child, fg, ancestors := b.processes()
+	child, fg, ancestors, _ := b.processes()
 	out.Child, out.Foreground, out.Ancestors = &child, fg, ancestors
 	return out, nil
 }
@@ -158,12 +158,19 @@ func (s *Server) terminalProcess(_ *ctrl, b *block, _ struct{}) (processOut, err
 // foreground, the program itself when it cannot tell, and the processes
 // from the foreground's parent up to the program.
 // shortcut: Windows gives no parents here, so no ancestors; until a Windows user needs them.
-func (b *block) processes() (child processDesc, fg *processDesc, ancestors []processDesc) {
+//
+// A foreground that has exited but not been reaped, as when a program
+// ends before its shell takes the terminal back, is none, as Rex has it;
+// gone reports it.
+func (b *block) processes() (child processDesc, fg *processDesc, ancestors []processDesc, gone bool) {
 	pid := b.p.pid()
 	child = describe(pid)
 	fgPID := b.p.foreground()
 	if fgPID <= 0 || fgPID == pid {
-		return child, &child, nil
+		return child, &child, nil, false
+	}
+	if inspect(fgPID).zombie {
+		return child, nil, nil, true
 	}
 	d := describe(fgPID)
 	for up := inspect(fgPID).ppid; up > 1 && len(ancestors) < 64; up = inspect(up).ppid {
@@ -173,7 +180,7 @@ func (b *block) processes() (child processDesc, fg *processDesc, ancestors []pro
 		}
 		ancestors = append(ancestors, describe(up))
 	}
-	return child, &d, ancestors
+	return child, &d, ancestors, false
 }
 
 // check checks a size and returns it as the server keeps it.

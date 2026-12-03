@@ -14,6 +14,8 @@ type procInfo struct {
 	dir           string
 	path, invoked string
 	ppid          int
+	// zombie is set for a process that has exited but not been reaped.
+	zombie bool
 }
 
 // interpreters run a script named by their first argument, which names

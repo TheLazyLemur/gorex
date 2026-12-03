@@ -48,6 +48,7 @@ func inspect(pid int) (p procInfo) {
 		}
 		p.name = string(comm)
 		p.ppid = int(k.Eproc.Ppid)
+		p.zombie = k.Proc.P_stat == 5 // SZOMB
 	}
 	if raw, err := unix.SysctlRaw("kern.procargs2", pid); err == nil && len(raw) > 4 {
 		argc := int(binary.LittleEndian.Uint32(raw))
