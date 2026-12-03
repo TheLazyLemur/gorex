@@ -2,6 +2,8 @@
 
 package rex
 
+import "slices"
+
 // serverScenarios are the differential test's scenarios of the server's
 // own methods.
 var serverScenarios = []scenario{
@@ -11,6 +13,10 @@ var serverScenarios = []scenario{
 		{actor, "server.config_reload", `{}`},
 		{stranger, "server.config_reload", `{"extra":true}`},
 	}},
+	{"target.resolve", targetSteps},
+	{"target.resolve corners", targetSteps2},
+	{"target.resolve reasons", targetSteps3},
+	{"target.complete", targetSteps4},
 }
 
 // three is a layout of three blocks, more than a window of the limits
@@ -45,3 +51,129 @@ var limitsScenario = scenario{"limits", []call{
 	{actor, "session.create", `{"initial_windows":[{"layout":` + sh + `}]}`},
 	{actor, "session.list", `{}`},
 }}
+
+// targetSetup makes, in session#1 (diff): window#1 (editor) with block#1
+// and block#2 (logs), window#2 (2) with block#3, window#3 with block#4,
+// and block#5 (bg) detached; session#2 (work) with window#4 (editor) and
+// block#6; and labels the actor cli and the observer watcher.
+var targetSetup = []call{
+	{actor, "session.new_window", `{"session_id":"session#1","window_label":"editor","layout":` + sh + `}`},
+	{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"block#1","direction":"horizontal","side":"after","layout":{"block":{"flavor":"com.superlogical.terminal.shell","label":"logs","options":{"shell":"none","command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}}}`},
+	{actor, "session.new_window", `{"session_id":"session#1","window_label":"2","layout":` + sh + `}`},
+	{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+	{actor, "session.new_block", `{"session_id":"session#1","label":"bg","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}`},
+	{actor, "session.create", `{"label":"work","initial_windows":[{"window_label":"editor","layout":` + sh + `}]}`},
+	{actor, "client.set_label", `{"label":"cli"}`},
+	{observer, "client.set_label", `{"label":"watcher"}`},
+}
+
+// tr is target.resolve's arguments.
+func tr(kinds, queries, more string) string {
+	return `{"kinds":` + kinds + `,"queries":` + queries + more + `}`
+}
+
+var targetSteps = append(slices.Clone(targetSetup), []call{
+	{actor, "target.resolve", tr(`["block"]`, `["","shell","SHELL","logs","bg","1","2","block#2","window#1","block#6","nonexistent"," logs ","log","block:zzz","Block:x","foo:bar"]`, ``)},
+	{actor, "target.resolve", tr(`["block"]`, `["block#2~6","block#2~4","block#2~3","block#2~12","block#2~16","block#2~32","block#6~6","window#1~6"]`, ``)},
+	{actor, "target.resolve", tr(`["block"]`, `["","shell","logs"]`, `,"context":{"block_id":"block#2"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["","shell"]`, `,"context":{"session_id":"session#2"}`)},
+	{actor, "target.resolve", tr(`["window"]`, `["","editor","1","2","3","4","0","01","window#3~6","window#1","block#1"]`, ``)},
+	{actor, "target.resolve", tr(`["window"]`, `["","editor","1","2","3"]`, `,"context":{"block_id":"block#2"}`)},
+	{actor, "target.resolve", tr(`["window"]`, `["",""]`, `,"context":{"block_id":"block#5"}`)},
+	{actor, "target.resolve", tr(`["session"]`, `["","diff","WORK","session#1","block#2","block#6","window#1","1","session#2~6","block#2~6"]`, ``)},
+	{actor, "target.resolve", tr(`["session"]`, `["",""]`, `,"context":{"block_id":"block#6","session_id":"session#1"}`)},
+	{actor, "target.resolve", tr(`["session","window","block"]`, `["","editor","2","work","diff","logs","block#6"]`, ``)},
+	{actor, "target.resolve", tr(`["session","window"]`, `["","editor"]`, `,"context":{"block_id":"block#1"}`)},
+	{actor, "target.resolve", tr(`["client"]`, `["","cli","WATCHER","client#actor","client#observer~6","client#stranger"]`, ``)},
+	{actor, "target.resolve", tr(`["client"]`, `["","cli"]`, `,"context":{"client_id":"client#stranger"}`)},
+	{actor, "target.resolve", tr(`["client"]`, `["","cli","watcher"]`, `,"scope":{"session":"diff"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["","shell","bg"]`, `,"scope":{"session":"work"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["","shell"]`, `,"scope":{"session":"block#6"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["","shell"]`, `,"scope":{"session":"nope"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["","shell"]`, `,"scope":{"window":"editor"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["","shell","bg","logs"]`, `,"scope":{"session":"diff","window":"editor"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `[""]`, `,"scope":{"window":"editor"},"context":{"block_id":"block#3"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["shell"]`, `,"scope":{"session":"diff","window":"nope"}`)},
+	{actor, "target.resolve", tr(`["window","block"]`, `["editor"]`, `,"scope":{"session":"diff"}`)},
+	{actor, "target.resolve", tr(`[]`, `["x"]`, ``)},
+	{actor, "target.resolve", tr(`["block","block"]`, `["x"]`, ``)},
+	{actor, "target.resolve", tr(`["client","block"]`, `["x"]`, ``)},
+	{actor, "target.resolve", tr(`["bogus"]`, `["x"]`, ``)},
+	{actor, "target.resolve", tr(`["block"]`, `[]`, ``)},
+	{actor, "target.resolve", tr(`["session"]`, `["x"]`, `,"scope":{}`)},
+	{actor, "target.resolve", tr(`["window"]`, `["x"]`, `,"scope":{"window":"1"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["a\tb"]`, ``)},
+	{actor, "target.resolve", tr(`["block"]`, `["x"]`, `,"scope":{"session":"a\nb"}`)},
+	{actor, "target.resolve", `{"kinds":["block"]}`},
+	{actor, "target.resolve", tr(`["block"]`, `["x"]`, `,"context":{"block_id":"nope","session_id":"nope"}`)},
+}...)
+
+// noID is an ID's UUID that nothing has.
+const noID = "00000000-0000-7000-8000-000000000000"
+
+var targetSteps2 = append(slices.Clone(targetSetup), []call{
+	{actor, "session.set_window_label", `{"session_id":"session#1","window_id":"window#3","label":"1"}`},
+	{actor, "target.resolve", tr(`["window"]`, `["1","3","  "]`, `,"context":{"session_id":"session#1"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["block:`+noID+`","block#6","client#actor","session#1"]`, `,"context":{"session_id":"session#1"}`)},
+	{actor, "target.resolve", tr(`["client"]`, `["block#1","client:`+noID+`"]`, ``)},
+	{actor, "target.resolve", tr(`["session","window"]`, `["block#1","block#1~6","block:`+noID+`"]`, ``)},
+	{actor, "target.resolve", tr(`["session","window","block"]`, `["window#1","client#actor"]`, ``)},
+	{actor, "target.resolve", tr(`["block"]`, `[""]`, `,"context":{"block_id":"block:`+noID+`","session_id":"session#2"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `[""]`, `,"context":{"session_id":"session:`+noID+`"}`)},
+	{actor, "session.create", `{"label":"empty"}`},
+	{actor, "target.resolve", tr(`["block"]`, `[""]`, `,"scope":{"session":"empty"}`)},
+	{actor, "target.resolve", tr(`["window"]`, `[""]`, `,"scope":{"session":"empty"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `[""]`, `,"scope":{"session":"session#1~4"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `[""]`, `,"scope":{"session":"WORK","window":"1"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["bg"]`, `,"scope":{"session":"diff","window":""}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["bg"]`, `,"scope":{"session":""}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["x"]`, `,"scope":{"session":"diff","window":"block#1"}`)},
+	{actor, "session.focus_window", `{"session_id":"session#1","window_id":"window#2"}`},
+	{actor, "target.resolve", tr(`["window","block"]`, `["",""]`, `,"context":{"session_id":"session#1"}`)},
+	{actor, "session.attach", `{"session_id":"session#2"}`},
+	{actor, "session.destroy", `{"session_id":"session#2"}`},
+	{actor, "target.resolve", tr(`["block","window","session"]`, `[""]`, ``)},
+}...)
+
+var targetSteps3 = append(slices.Clone(targetSetup), []call{
+	{actor, "target.resolve", tr(`["session","window","block"]`, `["zzz","client#actor"]`, ``)},
+	{actor, "target.resolve", tr(`["window","block"]`, `["zzz","client#actor","session#1"]`, ``)},
+	{actor, "target.resolve", tr(`["session","block"]`, `["zzz","client#actor","window#1","block#1~6"]`, ``)},
+	{actor, "target.resolve", tr(`["block","session"]`, `["zzz"]`, ``)},
+	{actor, "target.resolve", tr(`["window","session"]`, `["zzz","block#1"]`, ``)},
+	{actor, "target.resolve", tr(`["block"]`, `["zzz","window#1"]`, ``)},
+	{actor, "target.resolve", tr(`["client"]`, `["","zzz"]`, `,"scope":{"session":"work"}`)},
+	{actor, "target.resolve", tr(`["session"]`, `["block#5","block#5~6"]`, ``)},
+	{actor, "target.resolve", tr(`["block"]`, `["shell"]`, `,"scope":{"session":"session#1","window":"window#4"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["1"]`, `,"scope":{"session":"diff"}`)},
+	{actor, "target.resolve", tr(`["window"]`, `["+1","1.0"," 2"]`, `,"scope":{"session":"diff"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["SHELL"]`, `,"scope":{"session":"Diff"}`)},
+	{actor, "target.resolve", tr(`["window"]`, `["Window window#3~8"]`, `,"scope":{"session":"diff"}`)},
+}...)
+
+// tc is target.complete's arguments.
+func tc(kinds, prefix, more string) string {
+	return `{"kinds":` + kinds + `,"prefix":"` + prefix + `"` + more + `}`
+}
+
+var targetSteps4 = append(slices.Clone(targetSetup), []call{
+	{actor, "target.resolve", tr(`["window"]`, `["Window window#3~8","window#3~8","WINDOW#3~6"]`, `,"scope":{"session":"diff"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["","shell"]`, `,"scope":{"window":"2"}`)},
+	{actor, "target.resolve", tr(`["block"]`, `["block#1~6"]`, `,"scope":{"window":"window#4"}`)},
+	{actor, "target.complete", tc(`["block"]`, ``, ``)},
+	{actor, "target.complete", tc(`["block"]`, `s`, `,"context":{"block_id":"block#1"}`)},
+	{actor, "target.complete", tc(`["window","block"]`, ``, `,"context":{"session_id":"session#1"}`)},
+	{actor, "target.complete", tc(`["session"]`, ``, ``)},
+	{actor, "target.complete", tc(`["session","window"]`, `EDI`, ``)},
+	{actor, "target.complete", tc(`["client"]`, ``, ``)},
+	{actor, "target.complete", tc(`["client"]`, `w`, `,"scope":{"session":"work"}`)},
+	{actor, "target.complete", tc(`["block"]`, ` L `, `,"scope":{"session":"diff","window":"editor"}`)},
+	{actor, "target.complete", tc(`["block"]`, `block#2~3`, ``)},
+	{actor, "target.complete", tc(`["block"]`, `x`, `,"scope":{"session":"nope"}`)},
+	{actor, "target.complete", tc(`["block"]`, `a\tb`, ``)},
+	{actor, "target.complete", tc(`["session"]`, ``, `,"scope":{}`)},
+	{actor, "target.complete", `{"kinds":["block"]}`},
+	{actor, "target.complete", tc(`[]`, ``, ``)},
+	{actor, "target.complete", tc(`["window"]`, ``, `,"scope":{"window":"1"}`)},
+	{actor, "target.complete", tc(`["session"]`, `block#1~6`, ``)},
+}...)

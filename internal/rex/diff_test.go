@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -75,15 +76,24 @@ type outcome struct {
 }
 
 // The normalisation, each entry with why it is needed:
-//   - IDs become placeholders by first appearance: each server makes its own.
+//   - IDs become placeholders by first appearance: each server makes its own;
+//     so do IDs a message quotes.
 //   - The 8 hex digits that end an ID, in a default label, become its
-//     placeholder: a window's default label is made from its ID.
+//     placeholder: a window's default label is made from its ID; then the
+//     6 that end it, a short ID, become its placeholder and ~6. In a
+//     step's arguments, a placeholder and ~n stands for the n hex digits
+//     that end its ID.
 //   - Timestamps become "<time>": each server reads its own clock.
 //   - host_id becomes "<host>": each server keeps its own host ID.
 //   - pid becomes "<pid>": each server starts its own processes.
 //   - server_status, in session.bootstrap, is left out: it describes the
-//     server process (its pid, socket, instance and config), and server.*
-//     is unit 6's.
+//     server process (its pid, socket and instance) and Rex's Tailscale
+//     and pairing, which GoRex has not.
+//   - The query a target.resolve result echoes is the step's, placeholders
+//     and all: it holds the hex digits of IDs each server draws.
+//   - A run of short ID completions, in target.complete, is sorted by
+//     placeholder: Rex sorts them by their hex digits, which each server
+//     draws at random.
 //   - A run of client_disconnected events is sorted by client, and of
 //     block_closed events by block: Rex sends those of a destroyed session
 //     in no fixed order.
@@ -98,18 +108,19 @@ var (
 
 // placeholders maps a server's IDs to placeholders and back.
 type placeholders struct {
-	toName, toID map[string]string
-	suffix       map[string]string
-	count        map[string]int
+	toName, toID  map[string]string
+	suffix, short map[string]string
+	count         map[string]int
 }
 
 func newPlaceholders() *placeholders {
-	return &placeholders{toName: map[string]string{}, toID: map[string]string{}, suffix: map[string]string{}, count: map[string]int{}}
+	return &placeholders{toName: map[string]string{}, toID: map[string]string{}, suffix: map[string]string{}, short: map[string]string{}, count: map[string]int{}}
 }
 
 func (m *placeholders) name(id, as string) {
 	m.toName[id], m.toID[as] = as, id
 	m.suffix[id[len(id)-8:]] = as
+	m.short[id[len(id)-6:]] = as + "~6"
 }
 
 // collect gives each ID in v a placeholder, in the order a walk of v
@@ -148,6 +159,9 @@ func (m *placeholders) normalise(v any) any {
 		}
 		delete(out, "server_status")
 		delete(out, "api")
+		if cs, ok := out["completions"].([]any); ok {
+			sortShortIDs(cs)
+		}
 		return out
 	case []any:
 		out := make([]any, len(v))
@@ -162,7 +176,13 @@ func (m *placeholders) normalise(v any) any {
 		if timePattern.MatchString(v) {
 			return "<time>"
 		}
+		for id, n := range m.toName {
+			v = strings.ReplaceAll(v, id, n)
+		}
 		for suf, n := range m.suffix {
+			v = strings.ReplaceAll(v, suf, n)
+		}
+		for suf, n := range m.short {
 			v = strings.ReplaceAll(v, suf, n)
 		}
 		return v
@@ -185,8 +205,44 @@ func (m *placeholders) resolve(v any) any {
 		if id := m.toID[v]; id != "" {
 			return id
 		}
+		// placeholder~n, anywhere in the string, is the last n hex
+		// digits of the ID.
+		return suffixRef.ReplaceAllStringFunc(v, func(ref string) string {
+			base, tail, _ := strings.Cut(ref, "~")
+			id := m.toID[base]
+			if id == "" {
+				return ref
+			}
+			hex := strings.ReplaceAll(id[strings.IndexByte(id, ':')+1:], "-", "")
+			n, _ := strconv.Atoi(tail)
+			return hex[len(hex)-n:]
+		})
 	}
 	return v
+}
+
+var suffixRef = regexp.MustCompile(`[a-z_]+#\d+~\d+`)
+
+// sortShortIDs sorts each run of short ID completions of one kind by
+// value, a placeholder once normalised.
+func sortShortIDs(cs []any) {
+	key := func(c any) string {
+		m := c.(map[string]any)
+		if m["form"] != "id" {
+			return ""
+		}
+		return m["target"].(map[string]any)["kind"].(string)
+	}
+	for i := 0; i < len(cs); {
+		j := i + 1
+		for j < len(cs) && key(cs[i]) != "" && key(cs[j]) == key(cs[i]) {
+			j++
+		}
+		slices.SortStableFunc(cs[i:j], func(a, b any) int {
+			return strings.Compare(a.(map[string]any)["value"].(string), b.(map[string]any)["value"].(string))
+		})
+		i = j
+	}
 }
 
 func sortedKeys(v map[string]any) []string {
@@ -325,6 +381,13 @@ func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
 			m.collect(e)
 		}
 		o.Result, o.Events = m.normalise(res), m.normalise(events).([]any)
+		if result, _ := o.Result.(map[string]any); method == "target.resolve" && result["results"] != nil {
+			r := result["results"].([]any)
+			queries := jsonValue([]byte(s.args)).(map[string]any)["queries"].([]any)
+			for i := range r {
+				r[i].(map[string]any)["query"] = queries[i]
+			}
+		}
 		if o.Events == nil {
 			o.Events = []any{}
 		}
@@ -491,8 +554,16 @@ func differ(t *testing.T, sc scenario, flags ...string) {
 	t.Setenv("GOREX_DIR", rexDir)
 	rexConns := dialThree(t)
 	c, _ := serve(t, ourDir)
-	defer c.Shutdown()
 	ourConns := dialThree(t)
+	defer ourConns[actor].Shutdown()
+	// The client serve made leaves, so that each server has the three
+	// alone, as target.resolve lists them.
+	c.Close()
+	for list, deadline := (clientListOut{}), time.Now().Add(5*time.Second); len(list.Clients) != 3; time.Sleep(5 * time.Millisecond) {
+		if err := ourConns[actor].Call("client.list", map[string]any{}, &list); err != nil || time.Now().After(deadline) {
+			t.Fatalf("the server kept the first client: %v %+v", err, list)
+		}
+	}
 
 	// when
 	// ... the scenario runs against GoRex, then against Rex, whose

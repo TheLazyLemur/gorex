@@ -26,9 +26,12 @@ type method struct {
 	// readOnly tells a method that changes nothing to save, and local
 	// one that only a client of the local socket or pipe may call.
 	readOnly, local bool
-	inType          reflect.Type
-	outType         reflect.Type
-	run             func(s *Server, c *ctrl, params json.RawMessage) (any, error)
+	// mayOmit are required fields a request may leave out, as Rex lets
+	// it.
+	mayOmit []string
+	inType  reflect.Type
+	outType reflect.Type
+	run     func(s *Server, c *ctrl, params json.RawMessage) (any, error)
 }
 
 // def makes a method whose arguments decode into In and whose result is
@@ -39,7 +42,7 @@ func def[In, Out any](name, description string, fn func(*Server, *ctrl, In) (Out
 	m.output = schemaOf[Out]()
 	m.run = func(s *Server, c *ctrl, params json.RawMessage) (any, error) {
 		var in In
-		if err := decode(m.input, params, &in); err != nil {
+		if err := decode(m.input, params, &in, m.mayOmit...); err != nil {
 			return nil, err
 		}
 		return fn(s, c, in)
@@ -50,6 +53,13 @@ func def[In, Out any](name, description string, fn func(*Server, *ctrl, In) (Out
 // readsOnly marks a method that changes nothing to save.
 func (m *method) readsOnly() *method {
 	m.readOnly = true
+	return m
+}
+
+// optional lets a request leave out required fields, which Rex's
+// schema requires but its server does not.
+func (m *method) optional(fields ...string) *method {
+	m.mayOmit = fields
 	return m
 }
 
@@ -147,7 +157,7 @@ func schemaOf[T any]() *jsonschema.Schema {
 // decode decodes a method's arguments. As Rex, it ignores the fields it
 // does not know, so that a newer client can call an older server, but
 // refuses a required field missing or a field of the wrong type.
-func decode(schema *jsonschema.Schema, params json.RawMessage, v any) error {
+func decode(schema *jsonschema.Schema, params json.RawMessage, v any, mayOmit ...string) error {
 	if len(bytes.TrimSpace(params)) == 0 || bytes.Equal(bytes.TrimSpace(params), []byte("null")) {
 		params = []byte("{}")
 	}
@@ -156,7 +166,7 @@ func decode(schema *jsonschema.Schema, params json.RawMessage, v any) error {
 		return apiErr(CodeBadRequest, "the arguments must be a JSON object")
 	}
 	for _, name := range schema.Required {
-		if _, ok := fields[name]; !ok {
+		if _, ok := fields[name]; !ok && !slices.Contains(mayOmit, name) {
 			return apiErr(CodeBadRequest, "%s is required", name)
 		}
 	}
@@ -199,7 +209,7 @@ func init() {
 		run: func(*Server, *ctrl, json.RawMessage) (any, error) { return helpAll(), nil },
 	}
 	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), focusMethods(), blockPlaceMethods(), listBlocksMethods(),
-		clientMethods(), dataMethods(), blockMethods(), blockEventMethods(), serverMethods(), []*method{help})
+		clientMethods(), dataMethods(), blockMethods(), blockEventMethods(), serverMethods(), targetMethods(), []*method{help})
 	for _, m := range all {
 		if methods[m.name] != nil {
 			panic("rex: method " + m.name + " is defined twice")
