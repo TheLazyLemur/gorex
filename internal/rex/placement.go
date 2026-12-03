@@ -230,13 +230,26 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 			return newBlockOut{}, apiErr(CodeBadRequest, "options: %v", err)
 		}
 	}
+	room := func() (*rsession, error) {
+		rs, err := s.rsession(in.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		return rs, s.roomForBlocks(1)
+	}
+	s.mu.Lock()
+	_, err := room()
+	s.mu.Unlock()
+	if err != nil {
+		return newBlockOut{}, err
+	}
 	layout, started, err := s.start(&LayoutNode{Block: &LayoutBlock{Flavor: in.Flavor, Options: &o, Label: label}})
 	if err != nil {
 		return newBlockOut{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rs, err := s.rsession(in.SessionID)
+	rs, err := room()
 	if err != nil {
 		kill(started)
 		return newBlockOut{}, err
@@ -287,6 +300,11 @@ func (s *Server) sessionMoveBlock(_ *ctrl, in moveBlockIn) (moveBlockOut, error)
 	from, to := rs.placedIn(id), rs.placedIn(anchor)
 	if from == nil && rs.detached(id) == nil || to == nil {
 		return moveBlockOut{}, apiErr(CodeNotFound, "block %s must be in the session, and %s in a window", id, anchor)
+	}
+	if from != to {
+		if err := s.roomForWindows(rs, 0, to.ID, len(to.Layout.Blocks())+1); err != nil {
+			return moveBlockOut{}, err
+		}
 	}
 	focused := from != nil && from.Focus == id
 	zoomed := from == to && to.Zoom == id

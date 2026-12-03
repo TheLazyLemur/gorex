@@ -48,6 +48,7 @@ type Server struct {
 	// configGen counts the loads of the configuration, the first as the
 	// server starts.
 	configGen uint64
+	limits    serverLimits
 	idleFrom  time.Time
 	quit      chan struct{}
 	quitOnce  sync.Once
@@ -81,7 +82,7 @@ func Serve() error {
 	os.Chmod(sock, 0o600)
 	s := &Server{
 		blocks: map[string]*block{}, ctrls: map[*ctrl]struct{}{}, tickets: map[string]*ticket{}, started: time.Now(),
-		idleFrom: time.Now(), configGen: 1, quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock, hostID: hostID(dir),
+		idleFrom: time.Now(), configGen: 1, limits: defaultLimits, quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock, hostID: hostID(dir),
 	}
 	// The app's layout of before the server kept sessions.
 	os.Remove(filepath.Join(dir, "layout.json"))

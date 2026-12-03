@@ -366,18 +366,18 @@ func dialThree(t *testing.T) [3]*Client {
 }
 
 // startRex runs a throwaway Rex server in a directory of the test's own,
-// with no config file, as GoRex has none, no saved sessions and none of this terminal's Rex
-// variables, and stops it as the test ends. The test is skipped when no
-// rex is installed.
-func startRex(t *testing.T) string {
+// with no config file, as GoRex has none, no saved sessions, none of this
+// terminal's Rex variables and the flags given, and stops it as the test
+// ends. The test is skipped when no rex is installed.
+func startRex(t *testing.T, flags ...string) string {
 	t.Helper()
 	bin, err := exec.LookPath("rex")
 	if err != nil {
 		t.Skip("no rex on PATH")
 	}
 	dir := testDir(t)
-	cmd := exec.Command(bin, "server", "run", "--listen", "unix://"+filepath.Join(dir, "server.sock"),
-		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "none.lua"), "--no-fs")
+	cmd := exec.Command(bin, append([]string{"server", "run", "--listen", "unix://" + filepath.Join(dir, "server.sock"),
+		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "none.lua"), "--no-fs"}, flags...)...)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "REX_") {
 			cmd.Env = append(cmd.Env, kv)
@@ -467,41 +467,55 @@ func differences(path string, rex, ours any) []string {
 // step that differs.
 func TestDifferential(t *testing.T) {
 	for _, sc := range slices.Concat(scenarios, eventScenarios, serverScenarios) {
-		t.Run(sc.name, func(t *testing.T) {
-			// given
-			// ... a throwaway Rex and a GoRex server, each with three connections
-			steps := append(slices.Clone(prologue), sc.steps...)
-			rexDir, ourDir := startRex(t), testDir(t)
-			t.Setenv("GOREX_DIR", rexDir)
-			rexConns := dialThree(t)
-			c, _ := serve(t, ourDir)
-			defer c.Shutdown()
-			ourConns := dialThree(t)
+		t.Run(sc.name, func(t *testing.T) { differ(t, sc) })
+	}
+}
 
-			// when
-			// ... the scenario runs against GoRex, then against Rex, whose
-			// data connections GOREX_DIR leads to
-			ours := run(t, ourConns, steps, nil)
-			want := make([]int, len(ours))
-			for i, o := range ours {
-				want[i] = len(o.Events)
-			}
-			t.Setenv("GOREX_DIR", rexDir)
-			theirs := run(t, rexConns, steps, want)
+// TestDifferentialLimits runs the limits scenario against a throwaway Rex
+// and a GoRex server whose limits are as low.
+func TestDifferentialLimits(t *testing.T) {
+	saved := defaultLimits
+	defaultLimits = serverLimits{sessions: 2, blocks: 4, windows: 2, panes: 2}
+	t.Cleanup(func() { defaultLimits = saved })
+	differ(t, limitsScenario, "--max-sessions", "2", "--max-blocks", "4", "--max-windows", "2", "--max-panes", "2")
+}
 
-			// then
-			// ... each step gives the same result, error and events
-			for i := range steps {
-				rb, _ := json.Marshal(theirs[i])
-				t.Logf("step %d %s %s\n  Rex: %s", i, steps[i].method, steps[i].args, rb)
-				ob, _ := json.Marshal(ours[i])
-				diffs := differences("", jsonValue(rb), jsonValue(ob))
-				if len(diffs) > 0 {
-					t.Fatalf("scenario %s differs at step %d, %s %s:\n  %s\nRex's outcome:   %s\nGoRex's outcome: %s",
-						sc.name, i, steps[i].method, steps[i].args, strings.Join(diffs, "\n  "), rb, ob)
-				}
-			}
-		})
+// differ runs a scenario against a throwaway Rex, started with flags, and
+// a GoRex server, and compares them step by step, stopping at the first
+// step that differs.
+func differ(t *testing.T, sc scenario, flags ...string) {
+	// given
+	// ... a throwaway Rex and a GoRex server, each with three connections
+	steps := append(slices.Clone(prologue), sc.steps...)
+	rexDir, ourDir := startRex(t, flags...), testDir(t)
+	t.Setenv("GOREX_DIR", rexDir)
+	rexConns := dialThree(t)
+	c, _ := serve(t, ourDir)
+	defer c.Shutdown()
+	ourConns := dialThree(t)
+
+	// when
+	// ... the scenario runs against GoRex, then against Rex, whose
+	// data connections GOREX_DIR leads to
+	ours := run(t, ourConns, steps, nil)
+	want := make([]int, len(ours))
+	for i, o := range ours {
+		want[i] = len(o.Events)
+	}
+	t.Setenv("GOREX_DIR", rexDir)
+	theirs := run(t, rexConns, steps, want)
+
+	// then
+	// ... each step gives the same result, error and events
+	for i := range steps {
+		rb, _ := json.Marshal(theirs[i])
+		t.Logf("step %d %s %s\n  Rex: %s", i, steps[i].method, steps[i].args, rb)
+		ob, _ := json.Marshal(ours[i])
+		diffs := differences("", jsonValue(rb), jsonValue(ob))
+		if len(diffs) > 0 {
+			t.Fatalf("scenario %s differs at step %d, %s %s:\n  %s\nRex's outcome:   %s\nGoRex's outcome: %s",
+				sc.name, i, steps[i].method, steps[i].args, strings.Join(diffs, "\n  "), rb, ob)
+		}
 	}
 }
 

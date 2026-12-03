@@ -240,20 +240,47 @@ func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 			return createOut{}, err
 		}
 	}
+	panes, blocks := 0, 0
+	for _, w := range in.InitialWindows {
+		n := len(w.Layout.Blocks())
+		panes, blocks = max(panes, n), blocks+n
+	}
+	room := func() error {
+		if err := s.roomForSession(); err != nil {
+			return err
+		}
+		if err := s.roomForWindows(&rsession{}, len(in.InitialWindows), "", panes); err != nil {
+			return err
+		}
+		return s.roomForBlocks(blocks)
+	}
+	s.mu.Lock()
+	err := room()
+	s.mu.Unlock()
+	if err != nil {
+		return createOut{}, err
+	}
 	var layouts []*LayoutNode
 	var started [][]*block
+	killAll := func() {
+		for _, bs := range started {
+			kill(bs)
+		}
+	}
 	for _, w := range in.InitialWindows {
 		layout, bs, err := s.start(w.Layout)
 		if err != nil {
-			for _, bs := range started {
-				kill(bs)
-			}
+			killAll()
 			return createOut{}, err
 		}
 		layouts, started = append(layouts, layout), append(started, bs)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := room(); err != nil {
+		killAll()
+		return createOut{}, err
+	}
 	chosen := s.newSessionLabel()
 	label := strings.TrimSpace(in.Label)
 	if label == "" {
@@ -300,8 +327,16 @@ func (s *Server) sessionNewWindow(c *ctrl, in newWindowIn) (newWindowOut, error)
 	if err := checkLayout(in.Layout); err != nil {
 		return newWindowOut{}, err
 	}
+	n := len(in.Layout.Blocks())
+	room := func() (*rsession, error) {
+		rs, err := s.rsession(in.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		return rs, s.roomForBlocks(n)
+	}
 	s.mu.Lock()
-	_, err := s.rsession(in.SessionID)
+	_, err := room()
 	s.mu.Unlock()
 	if err != nil {
 		return newWindowOut{}, err
@@ -312,9 +347,14 @@ func (s *Server) sessionNewWindow(c *ctrl, in newWindowIn) (newWindowOut, error)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rs, err := s.rsession(in.SessionID)
+	rs, err := room()
 	if err != nil {
 		kill(started)
+		return newWindowOut{}, err
+	}
+	if err := s.roomForWindows(rs, 1, "", n); err != nil {
+		s.adopt(rs, started, c)
+		s.refuse(rs, started)
 		return newWindowOut{}, err
 	}
 	w := s.addWindow(rs, c, label, layout, started, in.Focus == nil || *in.Focus)
@@ -357,8 +397,12 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 			anchor = w.Focus
 		}
 	}
+	added := len(in.Layout.Blocks())
 	if err == nil && rs.windowOf(anchor) == nil {
 		err = apiErr(CodeNotFound, "%s is not in a window", anchor)
+	}
+	if err == nil {
+		err = s.roomForBlocks(added)
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -375,10 +419,17 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	if err == nil {
 		if w = rs.windowOf(anchor); w == nil {
 			err = apiErr(CodeNotFound, "%s is not in a window", anchor)
+		} else {
+			err = s.roomForBlocks(added)
 		}
 	}
 	if err != nil {
 		kill(started)
+		return newSplitOut{}, err
+	}
+	if err := s.roomForWindows(rs, 0, w.ID, len(w.Layout.Blocks())+added); err != nil {
+		s.adopt(rs, started, c)
+		s.refuse(rs, started)
 		return newSplitOut{}, err
 	}
 	n, _ := find(w.Layout, anchor)
