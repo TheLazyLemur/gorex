@@ -28,6 +28,7 @@ var testShell, testWork = func() (string, string) {
 // channel gets what Serve returns.
 func serve(t *testing.T, dir string) (*Client, chan error) {
 	t.Helper()
+	testHome(t)
 	t.Setenv("GOREX_DIR", dir)
 	done := make(chan error, 1)
 	go func() { done <- Serve() }()
@@ -63,6 +64,24 @@ func testDir(t *testing.T) string {
 
 // testDirs holds the directories testDir made, with symlinks resolved.
 var testDirs sync.Map
+
+// testHome gives the test a home directory of its own, in HOME, so that
+// the servers and Rex CLI it runs keep their runtime files there and not
+// in the user's; a test already given one keeps it.
+func testHome(t *testing.T) string {
+	t.Helper()
+	if home := os.Getenv("HOME"); home != "" {
+		if _, ok := testDirs.Load(home); ok {
+			return home
+		}
+	}
+	home, err := filepath.EvalSymlinks(testDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	return home
+}
 
 // blocksOf returns the blocks of a window of a view, in layout order.
 func blocksOf(w WindowView) []string {

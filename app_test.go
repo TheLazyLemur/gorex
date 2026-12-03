@@ -48,6 +48,8 @@ func newTestApp(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
 	dir := testDir(t)
 	t.Setenv("GOREX_DIR", dir)
+	// What the server keeps in the home directory goes in the test's.
+	t.Setenv("HOME", dir)
 	t.Setenv("SHELL", testShell.path)
 	go rex.Serve()
 	var client *rex.Client

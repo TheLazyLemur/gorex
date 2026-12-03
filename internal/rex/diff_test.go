@@ -526,14 +526,16 @@ func dialThree(t *testing.T) [3]*Client {
 
 // startRex runs a throwaway Rex server in a directory of the test's own,
 // with no config file, as GoRex has none, no saved sessions, none of this
-// terminal's Rex variables and the flags given, and stops it as the test
-// ends. The test is skipped when no rex is installed.
+// terminal's Rex variables, the test's own home, which a GoRex server the
+// test serves shares, and the flags given, and stops it as the test ends.
+// The test is skipped when no rex is installed.
 func startRex(t *testing.T, flags ...string) string {
 	t.Helper()
 	bin, err := exec.LookPath("rex")
 	if err != nil {
 		t.Skip("no rex on PATH")
 	}
+	testHome(t)
 	dir := testDir(t)
 	cmd := exec.Command(bin, append([]string{"server", "run", "--listen", "unix://" + filepath.Join(dir, "server.sock"),
 		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "none.lua"), "--no-fs"}, flags...)...)
