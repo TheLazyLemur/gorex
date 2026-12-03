@@ -187,7 +187,7 @@ func init() {
 		},
 		run: func(*Server, *ctrl, json.RawMessage) (any, error) { return helpAll(), nil },
 	}
-	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), focusMethods(), listBlocksMethods(),
+	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), focusMethods(), blockPlaceMethods(), listBlocksMethods(),
 		clientMethods(), dataMethods(), blockMethods(), serverMethods(), []*method{help})
 	for _, m := range all {
 		if methods[m.name] != nil {
