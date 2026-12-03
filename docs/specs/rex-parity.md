@@ -224,7 +224,13 @@ The work is done in phases. Each phase depends on the one before it.
   because the snapshot format is not promised to stay the same between
   versions. That gives byte-identical snapshots and Rex's own answers for
   `format`, `modes`, `title` and the other terminal methods. It brings cgo and
-  a built `libghostty-vt-static`. The GoRex app keeps drawing with MyGo's
+  a built `libghostty-vt-static`: GoRex has no cgo today, so every build
+  needs Zig (0.17.1 for that Ghostty commit), used as the C compiler. A spike
+  (December 2026) built it and passed a snapshot round trip on macOS, Linux
+  and Windows x64, and decoded a snapshot taken from Rex's own server. On
+  Windows it links statically against only system DLLs (the Universal C
+  Runtime, so Windows 10 and later), and cgo needs
+  `CGO_LDFLAGS_ALLOW='.*\.lib'` to accept the archive. The GoRex app keeps drawing with MyGo's
   terminal: it decodes a stream's snapshot with libghostty and hands MyGo the
   screen as escape sequences from libghostty's formatter.
 - **Names and locations.** GoRex keeps its own state directory and socket
@@ -336,9 +342,7 @@ The work is done in phases. Each phase depends on the one before it.
 
 ## Open Questions
 
-- **libghostty-vt on Windows.** The server's terminals move to libghostty-vt
-  (see Implementation Decisions). Whether it builds for Windows, where the
-  GoRex app and server also run, is unchecked.
+None.
 
 ## Out of Scope
 
