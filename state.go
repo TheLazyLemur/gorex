@@ -253,23 +253,70 @@ func (a *App) start() {
 }
 
 // onEvent takes an event of the session, on the client's goroutine: a
-// view newer than the tabs show is fetched on the main thread.
+// view newer than the tabs show is fetched on the main thread, and a
+// block's events reach its pane there.
 func (a *App) onEvent(e rex.Event) {
 	var se rex.SessionEvent
-	if e.Type != "session_event" || json.Unmarshal(e.Payload, &se) != nil || se.Event.Type != "session_view_changed" {
+	if e.Type != "session_event" || json.Unmarshal(e.Payload, &se) != nil {
 		return
 	}
-	var p struct {
-		Revision uint64 `json:"revision"`
-	}
-	if json.Unmarshal(se.Event.Payload, &p) != nil {
-		return
-	}
-	a.update(func() {
-		if se.SessionID == a.session && p.Revision > a.revision {
-			a.sync()
+	switch se.Event.Type {
+	case "session_view_changed":
+		var p struct {
+			Revision uint64 `json:"revision"`
 		}
-	})
+		if json.Unmarshal(se.Event.Payload, &p) != nil {
+			return
+		}
+		a.update(func() {
+			if se.SessionID == a.session && p.Revision > a.revision {
+				a.sync()
+			}
+		})
+	case "block_event":
+		var be struct {
+			BlockID string          `json:"block_id"`
+			Name    string          `json:"name"`
+			Payload json.RawMessage `json:"payload"`
+		}
+		if json.Unmarshal(se.Event.Payload, &be) == nil {
+			a.blockEvent(be.BlockID, be.Name, be.Payload)
+		}
+	}
+}
+
+// blockEvent takes an event of a block's: its title, its bell, a
+// notification it asks for, and what runs in it.
+func (a *App) blockEvent(id, name string, payload json.RawMessage) {
+	var ev struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+	}
+	json.Unmarshal(payload, &ev)
+	switch name {
+	case "title_changed":
+		a.update(func() {
+			if p := a.panes[id]; p != nil {
+				p.title = ev.Title
+			}
+		})
+	case "bell":
+		a.update(func() {
+			if p := a.panes[id]; p != nil {
+				a.ring(p)
+			}
+		})
+	case "desktop_notification":
+		if ev.Title == "" {
+			ev.Title = "GoRex"
+		}
+		mygo.NewNotification(mygo.NotificationOptions{Title: ev.Title, Body: ev.Body}).Show()
+	case "process_changed":
+		in, err := rex.ProcessChanged(id, payload)
+		if err == nil {
+			a.update(func() { a.applyOne(in) })
+		}
+	}
 }
 
 // sync fetches the session's view and shows it. A terminal takes the
@@ -382,8 +429,15 @@ func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]
 	return n
 }
 
-// attach makes the pane's terminal, attached to its block.
+// attach makes the pane's terminal, attached to its block, and takes
+// the title the block has; title_changed tells the next.
 func (a *App) attach(p *Pane, cols, rows int) {
+	var title struct {
+		Title string `json:"title"`
+	}
+	if a.client.Call(rex.TerminalCreator+".title", map[string]any{"session_id": a.session, "block_id": p.Block}, &title) == nil {
+		p.title = title.Title
+	}
 	p.stream = a.client.Stream(a.session, p.Block, cols, rows)
 	p.stream.OnData = func(int) { p.lastData.Store(time.Now().UnixNano()) }
 	term, err := terminal.New(terminal.Options{
@@ -392,20 +446,9 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		Theme:       lightTerm,
 		DarkTheme:   darkTerm,
 		Transparent: true,
-		OnTitle: func(title string) {
-			a.update(func() { p.title = title })
-		},
-		OnBell: func() {
-			a.update(func() { a.ring(p) })
-		},
-		OnNotify: func(title, body string) {
-			if title == "" {
-				title = "GoRex"
-			}
-			mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body}).Show()
-		},
-		// A program that exits closes its block on the server, whose view
-		// takes the pane away.
+		// The title, the bell and notifications come as the block's
+		// events; a program that exits closes its block on the server,
+		// whose view takes the pane away.
 	})
 	if err != nil {
 		log.Printf("terminal: %v", err)
@@ -794,45 +837,33 @@ func (a *App) refreshInfos() {
 	a.apply(byID)
 }
 
-// poll asks the server what runs in each block, every half second,
-// until the window closes.
-func (a *App) poll(win *mygo.Window, client *rex.Client, session string) {
-	tick := time.NewTicker(500 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-client.Closed():
-			win.Update(func() {
-				if !a.quitting {
-					a.err = "Lost the connection to the session server."
-				}
-			})
-			return
-		case <-tick.C:
+// watchConnection tells the window once the connection to the server is
+// lost; what runs in the blocks comes as their events.
+func (a *App) watchConnection(win *mygo.Window, client *rex.Client) {
+	<-client.Closed()
+	win.Update(func() {
+		if !a.quitting {
+			a.err = "Lost the connection to the session server."
 		}
-		infos, err := client.Blocks(session)
-		if err != nil {
-			continue
-		}
-		byID := make(map[string]rex.BlockInfo, len(infos))
-		for _, in := range infos {
-			byID[in.ID] = in
-		}
-		win.Update(func() {
-			if a.win == win {
-				a.apply(byID)
-			}
-		})
-	}
+	})
 }
 
 // apply takes what the server said of the blocks.
 func (a *App) apply(byID map[string]rex.BlockInfo) {
-	a.infos = byID
+	for _, in := range byID {
+		a.applyOne(in)
+	}
+}
+
+// applyOne takes what the server said of a block.
+func (a *App) applyOne(in rex.BlockInfo) {
+	if a.infos == nil {
+		a.infos = map[string]rex.BlockInfo{}
+	}
+	a.infos[in.ID] = in
 	for ti, t := range a.tabs {
 		for _, p := range t.panes() {
-			in, ok := byID[p.Block]
-			if !ok {
+			if p.Block != in.ID {
 				continue
 			}
 			was := p.info

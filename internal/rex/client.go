@@ -296,6 +296,24 @@ func (c *Client) Blocks(session string) ([]BlockInfo, error) {
 	return out, nil
 }
 
+// ProcessChanged is what a block's process_changed event says runs in
+// it, as Blocks says it.
+func ProcessChanged(id string, payload json.RawMessage) (BlockInfo, error) {
+	var ev struct {
+		Foreground *procDesc  `json:"foreground"`
+		Ancestors  []procDesc `json:"ancestors"`
+	}
+	if err := json.Unmarshal(payload, &ev); err != nil {
+		return BlockInfo{}, err
+	}
+	// The last ancestor is the terminal's program, or the foreground is.
+	p := process{Child: ev.Foreground, Foreground: ev.Foreground}
+	if n := len(ev.Ancestors); n > 0 {
+		p.Child = &ev.Ancestors[n-1]
+	}
+	return p.info(id), nil
+}
+
 func (p process) info(id string) BlockInfo {
 	in := BlockInfo{ID: id, Exited: p.LastExit != nil}
 	if p.Child == nil || p.Foreground == nil {

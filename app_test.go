@@ -72,17 +72,6 @@ func newTestApp(t *testing.T) (*App, *ui.Tester) {
 	return a, tt
 }
 
-// refresh asks the server what runs in the sessions, as the window does
-// every half second.
-func refresh(a *App) {
-	infos, _ := a.client.Blocks(a.session)
-	byID := map[string]rex.BlockInfo{}
-	for _, in := range infos {
-		byID[in.ID] = in
-	}
-	a.apply(byID)
-}
-
 // waitFor runs frames until cond holds, or fails after a few seconds.
 func waitFor(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
 	t.Helper()
@@ -154,7 +143,6 @@ func TestPanesAndTabs(t *testing.T) {
 	tt.Type(testShell.run)
 	tt.Key(0, ui.KeyEnter)
 	waitFor(t, tt, testShell.program+" in the header", func() bool {
-		refresh(a)
 		name, detail := p.label()
 		return strings.EqualFold(name, testShell.program) && samePath(detail, shortDir(testShell.dir))
 	})

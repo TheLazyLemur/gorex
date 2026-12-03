@@ -115,7 +115,7 @@ func (a *App) open() {
 	if a.err == "" {
 		a.start()
 	}
-	go a.poll(win, client, a.session)
+	go a.watchConnection(win, client)
 	a.debugHook()
 	win.OnClosed(func() {
 		a.quitting = true
