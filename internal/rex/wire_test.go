@@ -146,7 +146,7 @@ func TestSeq(t *testing.T) {
 	}
 
 	// then
-	// ... the events count from 1 without a gap, the window's response follows none of them, and the view's follows them all
+	// ... the events count from 1 without a gap, the window's response follows only the attach's client_connected, and the view's follows them all
 	want := make([]uint64, len(events))
 	for i := range want {
 		want[i] = uint64(i + 1)
@@ -154,7 +154,7 @@ func TestSeq(t *testing.T) {
 	if len(events) < 4 || !slices.Equal(events, want) {
 		t.Errorf("event seqs %v", events)
 	}
-	if seqOf["a"] != 0 || seqOf["b"] != 0 || seqOf["d"] != uint64(len(events)) {
+	if seqOf["a"] != 0 || seqOf["b"] != 1 || seqOf["d"] != uint64(len(events)) {
 		t.Errorf("response seqs %v, %d events", seqOf, len(events))
 	}
 }

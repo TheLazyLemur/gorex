@@ -119,7 +119,8 @@ func (s *Server) clientList(_ *ctrl, in clientListIn) (clientListOut, error) {
 	}
 	all := make([]*ctrl, 0, len(s.ctrls))
 	for c := range s.ctrls {
-		if (in.SessionID == "" || c.sessions[in.SessionID]) && (len(in.Kinds) == 0 || c.info.Kind != "" && slices.Contains(in.Kinds, c.info.Kind)) {
+		_, attached := c.sessions[in.SessionID]
+		if (in.SessionID == "" || attached) && (len(in.Kinds) == 0 || c.info.Kind != "" && slices.Contains(in.Kinds, c.info.Kind)) {
 			all = append(all, c)
 		}
 	}

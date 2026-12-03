@@ -229,16 +229,29 @@ func (s *Server) sessionListBlocks(_ *ctrl, in inSession) (listBlocksOut, error)
 	if err != nil {
 		return listBlocksOut{}, err
 	}
-	var out listBlocksOut
-	for _, w := range rs.model.Windows {
-		w.Layout.walk(func(b *LayoutBlock) {
-			label := b.Label
-			if label == "" {
-				label = DefaultBlockLabel(b.ID)
-			}
-			out.Blocks = append(out.Blocks, listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: TerminalCreator, Flavor: ShellFlavor, Placement: "placed", WindowID: ID(w.ID)})
-		})
+	return listBlocksOut{Blocks: s.listBlocks(rs)}, nil
+}
+
+// listBlocks lists a session's blocks, placed and detached, sorted by ID.
+func (s *Server) listBlocks(rs *rsession) []listedBlock {
+	out := []listedBlock{}
+	add := func(b *LayoutBlock, w *windowModel) {
+		label := b.Label
+		if label == "" {
+			label = DefaultBlockLabel(b.ID)
+		}
+		l := listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: TerminalCreator, Flavor: ShellFlavor, Placement: "detached", Owner: s.ownerOf(b.ID)}
+		if w != nil {
+			l.Placement, l.WindowID = "placed", ID(w.ID)
+		}
+		out = append(out, l)
 	}
-	slices.SortFunc(out.Blocks, func(a, b listedBlock) int { return strings.Compare(string(a.BlockID), string(b.BlockID)) })
-	return out, nil
+	for _, w := range rs.model.Windows {
+		w.Layout.walk(func(b *LayoutBlock) { add(b, w) })
+	}
+	for _, b := range rs.model.Detached {
+		add(b, nil)
+	}
+	slices.SortFunc(out, func(a, b listedBlock) int { return strings.Compare(string(a.BlockID), string(b.BlockID)) })
+	return out
 }

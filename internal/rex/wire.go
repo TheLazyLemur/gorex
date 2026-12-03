@@ -249,6 +249,14 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 		APIRevision: apiRevision, APIServerRevision: apiRevision, APIMinRevision: apiRevision,
 	})
 	conn.queue(welcome, false)
+	if resumed {
+		s.mu.Lock()
+		if !c.lostAt.IsZero() {
+			c.lostAt = time.Time{}
+			s.connectionBack(c)
+		}
+		s.mu.Unlock()
+	}
 	go conn.write(ctx)
 	go keepalive(ctx, ws)
 	// Requests run one at a time, in the order they came: Rex runs some
@@ -365,7 +373,7 @@ func (s *Server) join(conn *wsConn, who principal, h hello) (c *ctrl, resumed bo
 	}
 	if c == nil {
 		s.ctrlSeq++
-		c = &ctrl{id: newID("client"), seq: s.ctrlSeq, connected: time.Now(), sessions: map[string]bool{}}
+		c = &ctrl{id: newID("client"), seq: s.ctrlSeq, connected: time.Now(), sessions: map[string]time.Time{}}
 		s.ctrls[c] = struct{}{}
 	}
 	if c.expire != nil {
@@ -375,7 +383,7 @@ func (s *Server) join(conn *wsConn, who principal, h hello) (c *ctrl, resumed bo
 	if old := c.conn; old != nil {
 		old.close(websocket.StatusPolicyViolation, "replaced by a reconnection")
 	}
-	c.conn, c.lostAt, c.principal, c.token = conn, time.Time{}, who, b64(newToken())
+	c.conn, c.principal, c.token = conn, who, b64(newToken())
 	if h.Client != nil {
 		label := c.label
 		c.info = clean(*h.Client)
@@ -410,6 +418,7 @@ func (s *Server) leave(c *ctrl, conn *wsConn, dropped bool) {
 	s.idleFrom = time.Now()
 	if dropped && len(c.sessions) > 0 && !s.stopping {
 		c.lostAt = time.Now()
+		s.connectionLost(c)
 		c.expire = time.AfterFunc(reconnectWindow, func() {
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -422,10 +431,15 @@ func (s *Server) leave(c *ctrl, conn *wsConn, dropped bool) {
 	s.endClient(c)
 }
 
-// endClient forgets a client, ending the data streams it opened.
+// endClient forgets a client, taking it out of its sessions and ending
+// the data streams it opened.
 func (s *Server) endClient(c *ctrl) {
+	for _, rs := range s.rsessions {
+		s.detach(c, rs)
+	}
 	delete(s.ctrls, c)
 	for _, b := range s.blocks {
+		delete(b.desired, c)
 		b.endStreams(func(st *stream) bool { return st.client == c }, websocket.StatusGoingAway, "data provider canceled")
 	}
 }

@@ -93,9 +93,10 @@ func (s *Server) terminalWrite(_ *ctrl, b *block, in writeIn) (writeOut, error) 
 	return writeOut{BytesWritten: len(in.Data)}, nil
 }
 
-// terminalResize sizes the block at once: GoRex's blocks have no owner
-// yet, and Rex applies the size of a block without one at once.
-func (s *Server) terminalResize(_ *ctrl, b *block, in resizeIn) (struct{}, error) {
+// terminalResize keeps the size a client asks for, and sizes the block
+// at once when the client owns it or none does; otherwise the block
+// takes it when the client becomes its owner.
+func (s *Server) terminalResize(c *ctrl, b *block, in resizeIn) (struct{}, error) {
 	inRange := func(v uint32) bool { return v >= 1 && v <= 0xFFFF }
 	switch {
 	case !inRange(in.Columns) || !inRange(in.Rows):
@@ -105,12 +106,24 @@ func (s *Server) terminalResize(_ *ctrl, b *block, in resizeIn) (struct{}, error
 	case in.CellWidth != nil && (!inRange(*in.CellWidth) || !inRange(*in.CellHeight)):
 		return struct{}{}, apiErr(CodeBadRequest, "cell_width_px and cell_height_px must be from 1 to 65535")
 	}
+	sz := termSize{cols: int(in.Columns), rows: int(in.Rows)}
 	if in.CellWidth != nil {
-		b.mu.Lock()
-		b.cellW, b.cellH = int(*in.CellWidth), int(*in.CellHeight)
-		b.mu.Unlock()
+		sz.cellW, sz.cellH = int(*in.CellWidth), int(*in.CellHeight)
 	}
-	b.resize(int(in.Columns), int(in.Rows))
+	s.mu.Lock()
+	if b.desired == nil {
+		b.desired = map[*ctrl]termSize{}
+	}
+	b.desired[c] = sz
+	apply := b.owner == nil || b.owner == c
+	owner := ""
+	if b.owner != nil {
+		owner = b.owner.id
+	}
+	s.mu.Unlock()
+	if apply {
+		b.applySize(sz, owner)
+	}
 	return struct{}{}, nil
 }
 
@@ -217,7 +230,7 @@ func (s *Server) callBlock(c *ctrl, sessionID, blockID, name string, args json.R
 		return nil, err
 	}
 	b := s.blocks[blockID]
-	if rs.windowOf(blockID) == nil || b == nil {
+	if !rs.hasBlock(blockID) || b == nil {
 		s.mu.Unlock()
 		return nil, apiErr(CodeNotFound, "no block %q in the session", blockID)
 	}

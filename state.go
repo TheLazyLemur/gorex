@@ -90,9 +90,12 @@ type App struct {
 	active   int
 	// panes are the panes by their blocks, and keys the keys of the
 	// server's IDs, which name tabs, splits and panes in the view.
-	panes  map[string]*Pane
-	keys   map[string]int
-	nextID int
+	panes map[string]*Pane
+	// claimed are the blocks the app is in line to own, which take the
+	// size of its panes while it owns them.
+	claimed map[string]bool
+	keys    map[string]int
+	nextID  int
 	// infos are what the server last said of the blocks.
 	infos map[string]rex.BlockInfo
 
@@ -269,11 +272,29 @@ func (a *App) onEvent(e rex.Event) {
 	})
 }
 
-// sync fetches the session's view and shows it.
+// sync fetches the session's view and shows it. A terminal takes the
+// size its owner asks for, so the app gets in line for each block it
+// shows that it did not start, and owns those no other client does.
 func (a *App) sync() {
 	var v rex.SessionView
-	if a.call("session.view", map[string]any{}, &v) == nil {
-		a.show(v)
+	if a.call("session.view", map[string]any{}, &v) != nil {
+		return
+	}
+	a.show(v)
+	if a.claimed == nil {
+		a.claimed = map[string]bool{}
+	}
+	var claim []string
+	for _, w := range v.Windows {
+		for _, b := range w.Layers[0].Blocks {
+			if !a.claimed[string(b.BlockID)] {
+				a.claimed[string(b.BlockID)] = true
+				claim = append(claim, string(b.BlockID))
+			}
+		}
+	}
+	if len(claim) > 0 {
+		a.call("session.own_block", map[string]any{"block_ids": claim, "mode": "request"}, nil)
 	}
 }
 

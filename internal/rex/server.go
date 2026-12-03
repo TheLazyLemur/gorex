@@ -39,6 +39,8 @@ type Server struct {
 	// reconnect.
 	stopping bool
 	tickets  map[string]*ticket
+	// focusSeq numbers the sessions' focus changes, to order them.
+	focusSeq uint64
 	idleFrom time.Time
 	quit     chan struct{}
 	quitOnce sync.Once

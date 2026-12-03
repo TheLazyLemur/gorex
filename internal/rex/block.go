@@ -37,9 +37,21 @@ type block struct {
 	exited     bool
 	code       int
 	cols, rows int
-	// cellW and cellH are a cell's size in pixels, 0 when no client said.
+	// cellW and cellH are a cell's size in pixels, 0 when no client said;
+	// sizeOwner is the block's owner when its size was set.
 	cellW, cellH int
+	sizeOwner    string
 	done         chan struct{}
+
+	// owner is the client whose size the terminal takes, line the
+	// clients that claimed it, the latest last, and desired the size each
+	// client asked for. lostBy is the owner whose connection dropped,
+	// which gets the block back as it reconnects while lostTo still owns
+	// it. They are the server's, under its lock.
+	owner          *ctrl
+	line           []claim
+	desired        map[*ctrl]termSize
+	lostBy, lostTo *ctrl
 }
 
 func newBlock(id string, o BlockOptions) (*block, error) {
@@ -220,10 +232,26 @@ func (s *block) resyncScreen() {
 	}
 }
 
-// resizeMsg is the stream's message of the block's size. GoRex's blocks
-// have no owner yet.
+// applySize sizes the terminal as a client asked, owner being the
+// block's owner then.
+func (s *block) applySize(sz termSize, owner string) {
+	s.mu.Lock()
+	if sz.cellW > 0 {
+		s.cellW, s.cellH = sz.cellW, sz.cellH
+	}
+	s.sizeOwner = owner
+	s.mu.Unlock()
+	s.resize(sz.cols, sz.rows)
+}
+
+// resizeMsg is the stream's message of the block's size.
 func (s *block) resizeMsg() resizeMsg {
-	return resizeMsg{Type: "resize", Cols: s.cols, Rows: s.rows, CellW: s.cellW, CellH: s.cellH}
+	m := resizeMsg{Type: "resize", Cols: s.cols, Rows: s.rows, CellW: s.cellW, CellH: s.cellH}
+	if s.sizeOwner != "" {
+		owner := s.sizeOwner
+		m.Owner = &owner
+	}
+	return m
 }
 
 // kill hangs up the block and waits a little for it to end.

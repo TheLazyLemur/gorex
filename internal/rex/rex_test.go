@@ -307,6 +307,7 @@ func TestSessions(t *testing.T) {
 	}
 	c, _ = serve(t, dir)
 	defer c.Shutdown()
+	call("session.attach", map[string]any{}, nil)
 	after := view()
 	if len(after.Windows) != 1 || !slices.Equal(blocksOf(after.Windows[0]), blocksOf(before.Windows[0])) ||
 		after.Windows[0].Layers[0].Layout.Split.Ratio != 0.6 || after.ActiveWindowID != before.ActiveWindowID ||
@@ -342,7 +343,10 @@ func TestCreateWithWindows(t *testing.T) {
 		{"layout": shellBlock()},
 	}}, &created)
 	var v SessionView
-	viewErr := c.Call("session.view", map[string]any{"session_id": created.SessionID}, &v)
+	viewErr := c.Call("session.attach", map[string]any{"session_id": created.SessionID}, nil)
+	if viewErr == nil {
+		viewErr = c.Call("session.view", map[string]any{"session_id": created.SessionID}, &v)
+	}
 
 	// then
 	// ... the view has both windows in order, the first active and labelled, with the blocks the answer named
@@ -377,6 +381,7 @@ func TestCreateWithWindows(t *testing.T) {
 			ID string `json:"session_id"`
 		}
 		json.Unmarshal(id, &sess)
+		c.Call("session.attach", map[string]any{"session_id": sess.ID}, nil)
 		bs, _ := c.Blocks(sess.ID)
 		blocks += len(bs)
 	}
@@ -399,10 +404,10 @@ func TestHelp(t *testing.T) {
 	err := c.Call("help.all", map[string]any{}, &help)
 
 	// then
-	// ... the methods are sorted and documented, help.all and block.method without a result's schema, and the terminal's block methods are listed
+	// ... the methods are sorted and documented, help.all, block.method and session.help without a result's schema, and the terminal's block methods are listed
 	undocumented := slices.ContainsFunc(help.Methods, func(m MethodHelp) bool {
 		schemas := m.InputSchema != nil && m.OutputSchema != nil && m.RequestExample != "" && m.ResponseExample != ""
-		return m.Description == "" || m.Invoke.Method != m.Name || len(m.ValidationNotes) == 0 || schemas == (m.Name == "help.all" || m.Name == "block.method")
+		return m.Description == "" || m.Invoke.Method != m.Name || len(m.ValidationNotes) == 0 || schemas == (m.Name == "help.all" || m.Name == "block.method" || m.Name == "session.help")
 	})
 	sorted := slices.IsSortedFunc(help.Methods, func(a, b MethodHelp) int { return strings.Compare(a.Name, b.Name) })
 	if err != nil || len(help.Methods) != len(methods) || undocumented || !sorted {
@@ -620,6 +625,7 @@ func TestRelabel(t *testing.T) {
 		return types
 	}
 	call("session.attach", map[string]any{})
+	sent()
 
 	// A new label is trimmed, shown in the list and the view, and sent as
 	// its event and then the view's; the same label again sends nothing.
@@ -714,6 +720,7 @@ func TestRelabel(t *testing.T) {
 	}
 	c, _ = serve(t, dir)
 	defer c.Shutdown()
+	call("session.attach", map[string]any{})
 	if a, _ := labels(); a != "build" || listed() != "kept" {
 		t.Fatalf("after a restart: block %q session %q", a, listed())
 	}

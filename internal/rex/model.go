@@ -15,16 +15,27 @@ import (
 	"unicode"
 )
 
-// rsession is a session of the server: its view, and per window the
-// blocks by when they had the focus last, the latest last, so that
-// closing a block gives the focus back to the one before.
+// rsession is a session of the server: its view, and its focus history.
 type rsession struct {
 	model sessionModel
 	// chosen is the label the server picked for the session, which an
 	// empty session.set_label restores.
 	chosen string
-	recent map[string][]string
+	// history is where the focus has been, the latest last: closing a
+	// block gives the focus back to the one before, and
+	// focus_history.reverse steps back through it.
+	history []focusEntry
 }
+
+// focusEntry is a block that had the session's focus: the focused block
+// of its active window. Seq orders the entries of every session.
+type focusEntry struct {
+	Seq   uint64 `json:"seq"`
+	Block string `json:"block_id"`
+}
+
+// maxHistory is how many focus changes a session keeps.
+const maxHistory = 256
 
 // sessionModel is the server's record of a session, saved as it is;
 // session.view shows it as Rex's view.
@@ -34,6 +45,8 @@ type sessionModel struct {
 	Revision uint64         `json:"revision"`
 	Active   string         `json:"active_window_id,omitempty"`
 	Windows  []*windowModel `json:"windows"`
+	// Detached are the blocks of the session in no window.
+	Detached []*LayoutBlock `json:"detached_blocks,omitempty"`
 }
 
 // windowModel is a window of a session: its one layer, the tiled one,
@@ -63,7 +76,23 @@ type ctrl struct {
 	principal principal
 	info      clientInfo
 	label     string
-	sessions  map[string]bool
+	// sessions are those it attached to with session.attach or
+	// session.bootstrap, with when; scope is the event_scope of its
+	// session.attach_all, which lets it use every session.
+	sessions map[string]time.Time
+	scope    string
+}
+
+// attached reports whether the client may use a session.
+func (c *ctrl) attached(id string) bool {
+	_, ok := c.sessions[id]
+	return ok || c.scope != ""
+}
+
+// hears reports whether the client hears an event of a session.
+func (c *ctrl) hears(id, typ string) bool {
+	_, ok := c.sessions[id]
+	return c.conn != nil && (ok || c.scope == "all" || c.scope == "session" && typ != "block_event")
 }
 
 // start starts the blocks of a layout a request gives, returning the
@@ -102,12 +131,21 @@ func (s *Server) start(req *LayoutNode) (*LayoutNode, []*block, error) {
 	return layout, started, nil
 }
 
-// adopt makes started blocks the server's.
-func (s *Server) adopt(rs *rsession, started []*block) {
+// adopt makes started blocks the server's, owned by the client that
+// started them when it is attached to their session.
+func (s *Server) adopt(rs *rsession, started []*block, c *ctrl) {
+	owns := false
+	if c != nil {
+		_, owns = c.sessions[rs.model.ID]
+	}
 	for _, b := range started {
 		s.blocks[b.id] = b
 		s.blockOrder = append(s.blockOrder, b.id)
 		s.emit(rs, "block_created", map[string]string{"block_id": b.id})
+		if owns {
+			b.inLine(c, true)
+			s.setOwner(rs, b, c, "create")
+		}
 		go s.watch(b)
 	}
 }
@@ -122,9 +160,13 @@ func (s *Server) watch(b *block) {
 		return
 	}
 	for _, rs := range s.rsessions {
-		if w := rs.windowOf(b.id); w != nil {
+		if w := rs.placedIn(b.id); w != nil {
 			s.removeBlock(rs, w, b.id)
 			s.bump(rs)
+			break
+		}
+		if rs.takeDetached(b.id) != nil {
+			s.emit(rs, "block_closed", map[string]string{"block_id": b.id})
 			break
 		}
 	}
@@ -136,13 +178,28 @@ func (s *Server) watch(b *block) {
 // removeBlock takes a block out of its window, the other side of its
 // split taking the split's place, or closes the window it was alone in.
 func (s *Server) removeBlock(rs *rsession, w *windowModel, id string) *block {
-	n, parent := find(w.Layout, id)
-	if parent == nil {
+	if w.Layout.Block != nil {
 		if bs := s.removeWindow(rs, w); len(bs) > 0 {
 			return bs[0]
 		}
 		return nil
 	}
+	s.unplace(rs, w, id)
+	s.emit(rs, "block_closed", map[string]string{"block_id": id})
+	return s.dropBlock(id)
+}
+
+// unplace takes a block out of its window, the other side of its split
+// taking the split's place, or closes the window it was alone in. It
+// returns the block's node and the split it left, if any.
+func (s *Server) unplace(rs *rsession, w *windowModel, id string) (*LayoutBlock, string) {
+	n, parent := find(w.Layout, id)
+	b := n.Block
+	if parent == nil {
+		s.dropWindow(rs, w)
+		return b, ""
+	}
+	removed := parent.Split.ID
 	other := parent.Split.Before
 	if other == n {
 		other = parent.Split.After
@@ -151,17 +208,23 @@ func (s *Server) removeBlock(rs *rsession, w *windowModel, id string) *block {
 	if w.Zoom == id {
 		w.Zoom = ""
 	}
-	rs.recent[w.ID] = slices.DeleteFunc(rs.recent[w.ID], func(b string) bool { return b == id })
 	if w.Focus == id {
 		w.Focus = ""
-		if r := rs.recent[w.ID]; len(r) > 0 {
-			rs.focus(w, r[len(r)-1])
-		} else {
-			rs.focus(w, w.Layout.Blocks()[0])
+		rs.focus(w, rs.lastFocused(w))
+	}
+	return b, removed
+}
+
+// lastFocused returns the block of a window that had the focus last, or
+// its first block when none of them had it.
+func (rs *rsession) lastFocused(w *windowModel) string {
+	blocks := w.Layout.Blocks()
+	for i := len(rs.history) - 1; i >= 0; i-- {
+		if id := rs.history[i].Block; slices.Contains(blocks, id) {
+			return id
 		}
 	}
-	s.emit(rs, "block_closed", map[string]string{"block_id": id})
-	return s.dropBlock(id)
+	return blocks[0]
 }
 
 // removeWindow closes a window, returning its blocks; the window after
@@ -174,9 +237,14 @@ func (s *Server) removeWindow(rs *rsession, w *windowModel) []*block {
 			out = append(out, b)
 		}
 	}
+	s.dropWindow(rs, w)
+	return out
+}
+
+// dropWindow takes a window out of its session, leaving its blocks be.
+func (s *Server) dropWindow(rs *rsession, w *windowModel) {
 	i := slices.Index(rs.model.Windows, w)
 	rs.model.Windows = slices.Delete(rs.model.Windows, i, i+1)
-	delete(rs.recent, w.ID)
 	s.emit(rs, "window_closed", map[string]string{"window_id": w.ID})
 	if rs.model.Active == w.ID {
 		rs.model.Active = ""
@@ -184,7 +252,6 @@ func (s *Server) removeWindow(rs *rsession, w *windowModel) []*block {
 			s.activate(rs, rs.model.Windows[min(i, len(rs.model.Windows)-1)])
 		}
 	}
-	return out
 }
 
 // dropBlock forgets a block, returning it.
@@ -228,24 +295,30 @@ func (rs *rsession) focus(w *windowModel, id string) bool {
 	if w.Zoom != "" && w.Zoom != id {
 		w.Zoom = ""
 	}
-	r := slices.DeleteFunc(rs.recent[w.ID], func(b string) bool { return b == id })
-	rs.recent[w.ID] = append(r, id)
 	return true
 }
 
 // bump raises the session's revision and tells the clients the view
-// changed.
+// changed. Where the focus is now goes in the focus history when it
+// moved.
 func (s *Server) bump(rs *rsession) {
 	rs.model.Revision++
+	if w := rs.window(rs.model.Active); w != nil && w.Focus != "" && (len(rs.history) == 0 || rs.history[len(rs.history)-1].Block != w.Focus) {
+		s.focusSeq++
+		rs.history = append(rs.history, focusEntry{Seq: s.focusSeq, Block: w.Focus})
+		if len(rs.history) > maxHistory {
+			rs.history = slices.Delete(rs.history, 0, len(rs.history)-maxHistory)
+		}
+	}
 	s.emit(rs, "session_view_changed", map[string]uint64{"revision": rs.model.Revision})
 }
 
-// emit sends a session's event to the connections attached to it.
+// emit sends a session's event to the connections that hear it.
 func (s *Server) emit(rs *rsession, typ string, payload any) {
 	p, _ := json.Marshal(payload)
 	se, _ := json.Marshal(SessionEvent{SessionID: rs.model.ID, Event: Event{Type: typ, Payload: p}})
 	for c := range s.ctrls {
-		if c.conn != nil && c.sessions[rs.model.ID] {
+		if c.hears(rs.model.ID, typ) {
 			c.conn.event(Event{Type: "session_event", Payload: se}, rs.model.ID, typ)
 		}
 	}
@@ -282,6 +355,55 @@ func (rs *rsession) windowOrActive(id string) (*windowModel, error) {
 		return w, nil
 	}
 	return nil, apiErr(CodeNotFound, "window %s is not in the session", id)
+}
+
+// placedIn returns the window whose layout holds a block; nil for a
+// split, or a block in no window.
+func (rs *rsession) placedIn(id string) *windowModel {
+	w := rs.windowOf(id)
+	if w == nil {
+		return nil
+	}
+	if n, _ := find(w.Layout, id); n.Block == nil {
+		return nil
+	}
+	return w
+}
+
+// detached returns a detached block of the session, or nil.
+func (rs *rsession) detached(id string) *LayoutBlock {
+	for _, b := range rs.model.Detached {
+		if b.ID == id {
+			return b
+		}
+	}
+	return nil
+}
+
+// takeDetached takes a block out of the session's detached ones,
+// returning it, or nil when it is not one.
+func (rs *rsession) takeDetached(id string) *LayoutBlock {
+	b := rs.detached(id)
+	if b != nil {
+		rs.model.Detached = slices.DeleteFunc(rs.model.Detached, func(o *LayoutBlock) bool { return o == b })
+	}
+	return b
+}
+
+// hasBlock reports whether a block is in the session, placed or not.
+func (rs *rsession) hasBlock(id string) bool { return rs.placedIn(id) != nil || rs.detached(id) != nil }
+
+// blockIDs returns the IDs of the session's blocks: those in windows, in
+// order, then the detached ones.
+func (m sessionModel) blockIDs() []string {
+	var out []string
+	for _, w := range m.Windows {
+		out = append(out, w.Layout.Blocks()...)
+	}
+	for _, b := range m.Detached {
+		out = append(out, b.ID)
+	}
+	return out
 }
 
 // windowOf returns the window whose layout holds a block or a split.
@@ -338,13 +460,13 @@ func border(n *LayoutNode, direction, before, after string) *LayoutSplit {
 }
 
 // viewOf returns a session's view as Rex's session.view shows it.
-func viewOf(rs *rsession) SessionView {
+func (s *Server) viewOf(rs *rsession) SessionView {
 	v := SessionView{Revision: rs.model.Revision, SessionID: ID(rs.model.ID), Label: rs.model.Label, ActiveWindowID: ID(rs.model.Active)}
 	for _, w := range rs.model.Windows {
 		l := LayerView{LayerID: ID(w.LayerID), Kind: "tiled", Bounds: [4]float64{0, 0, 1, 1}, Layout: viewNode(w.Layout, [4]float64{0, 0, 1, 1}), Blocks: []ViewBlock{}}
 		w.Layout.walk(func(b *LayoutBlock) {
 			// The shell is the one flavor GoRex's terminal creator has.
-			l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: TerminalCreator, Flavor: ShellFlavor})
+			l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: TerminalCreator, Flavor: ShellFlavor, Owner: s.ownerOf(b.ID)})
 		})
 		v.Windows = append(v.Windows, WindowView{
 			WindowID: ID(w.ID), Label: labelOf(w), FocusedBlockID: ID(w.Focus), TiledZoomedBlockID: ID(w.Zoom), Layers: []LayerView{l},
@@ -360,7 +482,16 @@ func viewNode(n *LayoutNode, rect [4]float64) *ViewNode {
 		return &ViewNode{Rect: rect, BlockID: ID(n.Block.ID)}
 	}
 	sp := n.Split
-	before, after := rect, rect
+	before, after := splitRect(sp, rect)
+	return &ViewNode{Rect: rect, Split: &ViewSplit{
+		SplitID: ID(sp.ID), Direction: sp.Direction, Ratio: sp.Ratio,
+		Before: viewNode(sp.Before, before), After: viewNode(sp.After, after),
+	}}
+}
+
+// splitRect divides a split's rect between its before and after sides.
+func splitRect(sp *LayoutSplit, rect [4]float64) (before, after [4]float64) {
+	before, after = rect, rect
 	if sp.Direction == "horizontal" {
 		before[2] = rect[2] * sp.Ratio
 		after[0], after[2] = rect[0]+before[2], rect[2]*(1-sp.Ratio)
@@ -368,10 +499,7 @@ func viewNode(n *LayoutNode, rect [4]float64) *ViewNode {
 		before[3] = rect[3] * sp.Ratio
 		after[1], after[3] = rect[1]+before[3], rect[3]*(1-sp.Ratio)
 	}
-	return &ViewNode{Rect: rect, Split: &ViewSplit{
-		SplitID: ID(sp.ID), Direction: sp.Direction, Ratio: sp.Ratio,
-		Before: viewNode(sp.Before, before), After: viewNode(sp.After, after),
-	}}
+	return before, after
 }
 
 func labelOf(w *windowModel) string {
@@ -394,13 +522,7 @@ func checkLayout(n *LayoutNode) error {
 	case n == nil || (n.Block == nil) == (n.Split == nil):
 		return apiErr(CodeBadRequest, "a layout node holds either block or split")
 	case n.Block != nil:
-		if n.Block.Flavor == "" {
-			return apiErr(CodeBadRequest, "a block needs a flavor")
-		}
-		if n.Block.Flavor != ShellFlavor {
-			return apiErr(CodeNotFound, "no creator provides %q", n.Block.Flavor)
-		}
-		return nil
+		return checkFlavor(n.Block.Flavor)
 	}
 	sp := n.Split
 	if !validDirection(sp.Direction) || sp.Ratio < 0 || sp.Ratio >= 1 {
@@ -410,6 +532,17 @@ func checkLayout(n *LayoutNode) error {
 		return err
 	}
 	return checkLayout(sp.After)
+}
+
+// checkFlavor checks that a creator provides a flavor.
+func checkFlavor(f string) error {
+	switch {
+	case f == "":
+		return apiErr(CodeBadRequest, "a block needs a flavor")
+	case f != ShellFlavor:
+		return apiErr(CodeNotFound, "no creator provides %q", f)
+	}
+	return nil
 }
 
 func validDirection(d string) bool { return d == "horizontal" || d == "vertical" }
@@ -442,10 +575,10 @@ type savedState struct {
 }
 
 type savedSession struct {
-	View   sessionModel            `json:"view"`
-	Chosen string                  `json:"chosen,omitempty"`
-	Recent map[string][]string     `json:"recent,omitempty"`
-	Blocks map[string]BlockOptions `json:"blocks"`
+	View    sessionModel            `json:"view"`
+	Chosen  string                  `json:"chosen,omitempty"`
+	History []focusEntry            `json:"history,omitempty"`
+	Blocks  map[string]BlockOptions `json:"blocks"`
 }
 
 func (s *Server) statePath() string { return filepath.Join(s.dir, "state.json") }
@@ -459,11 +592,9 @@ func (s *Server) save() {
 	st := savedState{Sessions: []savedSession{}}
 	blocks := map[string]*block{}
 	for _, rs := range s.rsessions {
-		ss := savedSession{View: rs.model, Chosen: rs.chosen, Recent: rs.recent, Blocks: map[string]BlockOptions{}}
-		for _, w := range rs.model.Windows {
-			for _, id := range w.Layout.Blocks() {
-				blocks[id] = s.blocks[id]
-			}
+		ss := savedSession{View: rs.model, Chosen: rs.chosen, History: rs.history, Blocks: map[string]BlockOptions{}}
+		for _, id := range rs.model.blockIDs() {
+			blocks[id] = s.blocks[id]
 		}
 		st.Sessions = append(st.Sessions, ss)
 	}
@@ -478,19 +609,17 @@ func (s *Server) save() {
 	st = savedState{}
 	json.Unmarshal(b, &st)
 	for i, ss := range st.Sessions {
-		for _, w := range ss.View.Windows {
-			for _, id := range w.Layout.Blocks() {
-				blk := blocks[id]
-				if blk == nil {
-					continue
-				}
-				o := blk.opts
-				o.Dir, o.Cols, o.Rows = blk.dir()
-				if o.Dir == "" {
-					o.Dir = blk.opts.Dir
-				}
-				st.Sessions[i].Blocks[id] = o
+		for _, id := range ss.View.blockIDs() {
+			blk := blocks[id]
+			if blk == nil {
+				continue
 			}
+			o := blk.opts
+			o.Dir, o.Cols, o.Rows = blk.dir()
+			if o.Dir == "" {
+				o.Dir = blk.opts.Dir
+			}
+			st.Sessions[i].Blocks[id] = o
 		}
 	}
 	b, _ = json.Marshal(st)
@@ -515,36 +644,46 @@ func (s *Server) load() {
 		return
 	}
 	for _, ss := range st.Sessions {
-		rs := &rsession{model: ss.View, chosen: ss.Chosen, recent: ss.Recent}
+		rs := &rsession{model: ss.View, chosen: ss.Chosen, history: ss.History}
 		if rs.chosen == "" { // saved before the server kept it
 			rs.chosen = rs.model.Label
 		}
-		if rs.recent == nil {
-			rs.recent = map[string][]string{}
+		for _, e := range rs.history {
+			s.focusSeq = max(s.focusSeq, e.Seq)
 		}
 		var started []*block
+		again := func(id string) bool {
+			o := ss.Blocks[id]
+			if st, err := os.Stat(o.Dir); err != nil || !st.IsDir() {
+				o.Dir = ""
+			}
+			blk, err := newBlock(id, o)
+			if err != nil {
+				log.Printf("rex: starting block %s again: %v", id, err)
+				return false
+			}
+			started = append(started, blk)
+			return true
+		}
 		for _, w := range slices.Clone(rs.model.Windows) {
 			if w.LayerID == "" { // saved before windows had layers
 				w.LayerID = newID("layer")
 			}
 			for _, id := range w.Layout.Blocks() {
-				o := ss.Blocks[id]
-				if st, err := os.Stat(o.Dir); err != nil || !st.IsDir() {
-					o.Dir = ""
+				if !again(id) {
+					s.removeBlock(rs, w, id)
 				}
-				blk, err := newBlock(id, o)
-				if err == nil {
-					started = append(started, blk)
-					continue
-				}
-				log.Printf("rex: starting block %s again: %v", id, err)
-				s.removeBlock(rs, w, id)
+			}
+		}
+		for _, b := range slices.Clone(rs.model.Detached) {
+			if !again(b.ID) {
+				rs.takeDetached(b.ID)
 			}
 		}
 		if rs.model.Windows == nil {
 			rs.model.Windows = []*windowModel{}
 		}
 		s.rsessions = append(s.rsessions, rs)
-		s.adopt(rs, started)
+		s.adopt(rs, started, nil)
 	}
 }

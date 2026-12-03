@@ -53,11 +53,6 @@ type listedSession struct {
 	Label     string `json:"label" jsonschema:"The session's label."`
 }
 
-type attachOut struct {
-	ClientID string      `json:"client_id" jsonschema:"The connection's client."`
-	View     SessionView `json:"view" jsonschema:"The session's view as it was once the connection started hearing its events."`
-}
-
 type newWindowIn struct {
 	inSession
 	WindowLabel    string      `json:"window_label,omitempty" jsonschema:"The window's label."`
@@ -180,10 +175,6 @@ func sessionMethods() []*method {
 		def("session.list", "List the sessions.", (*Server).sessionList).readsOnly().
 			example(struct{}{}, listOut{Sessions: []listedSession{{SessionID: exSession, Label: "work"}}}).
 			note("The sessions come in the order they were created."),
-		def("session.attach", "Attach the connection to a session, to hear its events, and return its view.", (*Server).sessionAttach).readsOnly().
-			example(inSession{SessionID: exSession}, attachOut{ClientID: "client:<uuid>", View: SessionView{SessionID: exSession, Label: "work"}}).
-			note("The connection hears every event of the session from then on. Calling it again is safe: it names the same client and returns a fresh view.",
-				"If the session does not exist, the call fails with session_not_found."),
 		def("session.view", "Return a session's windows, their layers and layouts, and the focus.", (*Server).sessionView).readsOnly().
 			example(inSession{SessionID: exSession}, SessionView{Revision: 3, SessionID: exSession, Label: "work"}).
 			note("revision starts at zero and goes up by one with each change of the view. A session_view_changed event carries only the new revision: fetch the view when it is above the one you hold.",
@@ -267,11 +258,11 @@ func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 	if label == "" {
 		label = chosen
 	}
-	rs := &rsession{model: sessionModel{ID: newID("session"), Label: label, Windows: []*windowModel{}}, chosen: chosen, recent: map[string][]string{}}
+	rs := &rsession{model: sessionModel{ID: newID("session"), Label: label, Windows: []*windowModel{}}, chosen: chosen}
 	s.rsessions = append(s.rsessions, rs)
 	out := createOut{SessionID: rs.model.ID}
 	for i, w := range in.InitialWindows {
-		nw := s.addWindow(rs, strings.TrimSpace(w.WindowLabel), layouts[i], started[i], false)
+		nw := s.addWindow(rs, nil, strings.TrimSpace(w.WindowLabel), layouts[i], started[i], false)
 		out.InitialWindows = append(out.InitialWindows, createdWindow{WindowID: nw.ID, BlockIDs: layouts[i].Blocks(), Revision: rs.model.Revision})
 	}
 	return out, nil
@@ -287,17 +278,6 @@ func (s *Server) sessionList(*ctrl, struct{}) (listOut, error) {
 	return out, nil
 }
 
-func (s *Server) sessionAttach(c *ctrl, in inSession) (attachOut, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rs, err := s.rsession(in.SessionID)
-	if err != nil {
-		return attachOut{}, err
-	}
-	c.sessions[in.SessionID] = true
-	return attachOut{ClientID: c.id, View: viewOf(rs)}, nil
-}
-
 func (s *Server) sessionView(_ *ctrl, in inSession) (SessionView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -305,10 +285,10 @@ func (s *Server) sessionView(_ *ctrl, in inSession) (SessionView, error) {
 	if err != nil {
 		return SessionView{}, err
 	}
-	return viewOf(rs), nil
+	return s.viewOf(rs), nil
 }
 
-func (s *Server) sessionNewWindow(_ *ctrl, in newWindowIn) (newWindowOut, error) {
+func (s *Server) sessionNewWindow(c *ctrl, in newWindowIn) (newWindowOut, error) {
 	label := strings.TrimSpace(in.WindowLabel)
 	if err := checkLabel(label); err != nil {
 		return newWindowOut{}, err
@@ -333,17 +313,17 @@ func (s *Server) sessionNewWindow(_ *ctrl, in newWindowIn) (newWindowOut, error)
 		kill(started)
 		return newWindowOut{}, err
 	}
-	w := s.addWindow(rs, label, layout, started, in.Focus == nil || *in.Focus)
+	w := s.addWindow(rs, c, label, layout, started, in.Focus == nil || *in.Focus)
 	return newWindowOut{WindowID: ID(w.ID), BlockIDs: ids(layout.Blocks()), Revision: rs.model.Revision}, nil
 }
 
-// addWindow adds a window of started blocks to a session, the active one
-// when focus is set or the session has none.
-func (s *Server) addWindow(rs *rsession, label string, layout *LayoutNode, started []*block, focus bool) *windowModel {
+// addWindow adds a window of blocks a client started to a session, the
+// active one when focus is set or the session has none.
+func (s *Server) addWindow(rs *rsession, c *ctrl, label string, layout *LayoutNode, started []*block, focus bool) *windowModel {
 	w := &windowModel{ID: newID("window"), LayerID: newID("layer"), Label: label, Layout: layout}
 	rs.model.Windows = append(rs.model.Windows, w)
 	rs.focus(w, layout.Blocks()[0])
-	s.adopt(rs, started)
+	s.adopt(rs, started, c)
 	s.emit(rs, "window_created", map[string]string{"window_id": w.ID, "label": labelOf(w)})
 	if focus || rs.model.Active == "" {
 		s.activate(rs, w)
@@ -352,7 +332,7 @@ func (s *Server) addWindow(rs *rsession, label string, layout *LayoutNode, start
 	return w
 }
 
-func (s *Server) sessionNewSplit(_ *ctrl, in newSplitIn) (newSplitOut, error) {
+func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	if in.AnchorID != "" && in.WindowID != "" {
 		return newSplitOut{}, apiErr(CodeBadRequest, "send anchor_id or window_id, not both")
 	}
@@ -405,7 +385,7 @@ func (s *Server) sessionNewSplit(_ *ctrl, in newSplitIn) (newSplitOut, error) {
 	}
 	*n = LayoutNode{Split: sp}
 	w.Zoom = ""
-	s.adopt(rs, started)
+	s.adopt(rs, started, c)
 	blocks := layout.Blocks()
 	if in.Focus {
 		s.activate(rs, w)
@@ -447,8 +427,17 @@ func (s *Server) blockClose(_ *ctrl, in blockCloseIn) (blockCloseOut, error) {
 	}
 	id := in.BlockID
 	var w *windowModel
+	if id != "" && rs.takeDetached(id) != nil {
+		// A detached block is not in the view, whose revision stays.
+		s.emit(rs, "block_closed", map[string]string{"block_id": id})
+		b := s.dropBlock(id)
+		out := blockCloseOut{BlockID: id, Revision: rs.model.Revision}
+		s.mu.Unlock()
+		kill([]*block{b})
+		return out, nil
+	}
 	if id != "" {
-		if w = rs.windowOf(id); w == nil {
+		if w = rs.placedIn(id); w == nil {
 			s.mu.Unlock()
 			return blockCloseOut{}, apiErr(CodeNotFound, "block %s is not in the session", id)
 		}

@@ -135,7 +135,7 @@ func (a *App) open() {
 // reset forgets the state of a window that closed, keeping the server's
 // connection, for the next window.
 func (a *App) reset() {
-	a.tabs, a.active, a.focusReq, a.panes = nil, 0, nil, nil
+	a.tabs, a.active, a.focusReq, a.panes, a.claimed = nil, 0, nil, nil, nil
 	a.session, a.revision = "", 0
 	a.paletteOpen, a.hostOpen, a.renaming = false, false, nil
 	a.quitting, a.title = false, ""

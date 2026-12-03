@@ -74,12 +74,17 @@ func (s *Server) dataConnect(c *ctrl, in dataConnectIn) (dataConnectOut, error) 
 	if err != nil {
 		return dataConnectOut{}, err
 	}
-	if !c.sessions[in.SessionID] {
+	if _, ok := c.sessions[in.SessionID]; !ok {
 		return dataConnectOut{}, apiErr(CodeConflict, "attach to session %s with session.attach first", in.SessionID)
 	}
-	if rs.windowOf(in.BlockID) == nil || s.blocks[in.BlockID] == nil {
+	if !rs.hasBlock(in.BlockID) || s.blocks[in.BlockID] == nil {
 		return dataConnectOut{}, apiErr(CodeNotFound, "no block %q in the session", in.BlockID)
 	}
+	return s.issueTicket(c, in.SessionID, in.BlockID, in.DataRefID, in.Subprotocol), nil
+}
+
+// issueTicket issues a ticket for a data connection to a block.
+func (s *Server) issueTicket(c *ctrl, session, block, ref, sub string) dataConnectOut {
 	now := time.Now()
 	for k, t := range s.tickets {
 		if now.After(t.expires) {
@@ -88,10 +93,10 @@ func (s *Server) dataConnect(c *ctrl, in dataConnectIn) (dataConnectOut, error) 
 	}
 	raw := newToken()
 	s.tickets[string(raw)] = &ticket{
-		client: c, who: c.principal.key(), session: in.SessionID, block: in.BlockID,
-		ref: in.DataRefID, subprotocol: in.Subprotocol, expires: now.Add(ticketLife),
+		client: c, who: c.principal.key(), session: session, block: block,
+		ref: ref, subprotocol: sub, expires: now.Add(ticketLife),
 	}
-	return dataConnectOut{Ticket: b64(raw), ExpiresInMS: uint32(ticketLife / time.Millisecond)}, nil
+	return dataConnectOut{Ticket: b64(raw), ExpiresInMS: uint32(ticketLife / time.Millisecond)}
 }
 
 // stream is a block's data streamed to a client: it outlives its
@@ -299,9 +304,9 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, byte) {
 		return nil, rejectSubprotocol
 	}
 	b := s.blocks[t.block]
-	inWindow := rs.windowOf(t.block) != nil
+	inSession := rs.hasBlock(t.block)
 	s.mu.Unlock()
-	if b == nil || !inWindow {
+	if b == nil || !inSession {
 		return nil, rejectUnavailable
 	}
 	b.mu.Lock()

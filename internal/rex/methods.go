@@ -185,7 +185,8 @@ func init() {
 		},
 		run: func(*Server, *ctrl, json.RawMessage) (any, error) { return helpAll(), nil },
 	}
-	all := slices.Concat(sessionMethods(), listBlocksMethods(), clientMethods(), dataMethods(), blockMethods(), serverMethods(), []*method{help})
+	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), listBlocksMethods(),
+		clientMethods(), dataMethods(), blockMethods(), serverMethods(), []*method{help})
 	for _, m := range all {
 		if methods[m.name] != nil {
 			panic("rex: method " + m.name + " is defined twice")
@@ -234,12 +235,16 @@ func helpAll() HelpAll {
 // call runs one of Rex's methods.
 func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *method, error) {
 	m := methods[name]
-	if m == nil && strings.HasPrefix(name, TerminalCreator+".") {
+	byName := m == nil && strings.HasPrefix(name, TerminalCreator+".")
+	if m == nil && !byName {
+		return nil, nil, apiErr(CodeMethodNotFound, "no method %q", name)
+	}
+	if err := s.checkAttached(c, name, params); err != nil {
+		return nil, m, err
+	}
+	if byName {
 		out, err := s.callBlockByName(c, name, params)
 		return out, methods["block.method"], err
-	}
-	if m == nil {
-		return nil, nil, apiErr(CodeMethodNotFound, "no method %q", name)
 	}
 	out, err := m.run(s, c, params)
 	return out, m, err
