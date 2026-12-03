@@ -99,7 +99,7 @@ The work is done in phases. Each phase depends on the one before it.
     - Rex's close codes (1002 protocol error, 1008 no common revision or event backlog over 8 MiB, 1009 message too large) and reconnection with the reconnect token;
     - argument fields the server doesn't know ignored, not rejected, so that a newer client can call an older server, as Rex does although its schemas say `additionalProperties: false`;
     - `GET /api/help` and `GET /llms.txt` serving the reference that `help.all` describes.
-19. As a client author, I want `data.connect` tickets and a data connection that streams a block's content as Rex's does: a WebSocket at `GET /api/data`, Rex's binary HELLO, RESUME, WELCOME and REJECT messages with its seven REJECT reasons, and a `rex.data.terminal.v1` stream that starts with a snapshot of the terminal and carries Rex's messages (resize, theme, child exited) as `ESC _ rex1;…` sequences, so that terminal output streams the way Rex's does.
+19. As a client author, I want `data.connect` tickets and a data connection that streams a block's content as Rex's does: a WebSocket at `GET /api/data`, Rex's binary HELLO, RESUME, WELCOME and REJECT messages with its seven REJECT reasons, and a `rex.data.terminal.v1` stream that starts with libghostty's snapshot of the terminal and carries Rex's messages (resize, theme, child exited) as `ESC _ rex1;…` sequences, so that terminal output streams the way Rex's does.
 
 ### Events (phase 1)
 
@@ -215,6 +215,37 @@ The work is done in phases. Each phase depends on the one before it.
   output schema is generated from its Go argument and result structs, using
   the same library Rex uses (`github.com/google/jsonschema-go`) and struct
   tags, so `help.all` cannot drift from the code.
+- **Terminals run on libghostty-vt.** Rex's server keeps each terminal in
+  libghostty-vt, through the Go module `go.mitchellh.com/libghostty` (MIT),
+  and a terminal stream's snapshot is that library's binary snapshot
+  (`GHOSTSNP`, version 1, from `ghostty_snapshot_encode`). GoRex's server
+  replaces its per-block MyGo terminal with the same module, pinned to the
+  version Rex uses (`v0.0.0-20261123035439-5bbe1d0d0990` for preview.27),
+  because the snapshot format is not promised to stay the same between
+  versions. That gives byte-identical snapshots and Rex's own answers for
+  `format`, `modes`, `title` and the other terminal methods. It brings cgo and
+  a built `libghostty-vt-static`. The GoRex app keeps drawing with MyGo's
+  terminal: it decodes a stream's snapshot with libghostty and hands MyGo the
+  screen as escape sequences from libghostty's formatter.
+- **Names and locations.** GoRex keeps its own state directory and socket
+  (`GOREX_DIR`, by default `GoRex` in the user config directory), so GoRex and
+  Rex can be installed side by side. Its terminals get Rex's variables
+  (`REX_SERVER`, `REX_SESSION`, `REX_BLOCK`, `REX_CLIENT`), with `REX_SERVER`
+  naming GoRex's socket as a `unix://` URL, so Rex's own `rex` talks to GoRex
+  inside GoRex and to Rex elsewhere. The configuration file is Rex's:
+  `$XDG_CONFIG_HOME/rex/init.lua`, else `~/.config/rex/init.lua`, so one file
+  configures both.
+- **No actions of GoRex's own.** Rex has no Clear Screen and Scrollback action
+  and no Quit and End All Sessions. GoRex drops both: clearing is the block
+  method `com.superlogical.terminal.clear`, which a key can be bound to, and
+  ending every session is `server.stop` (`rex server stop`, or Restart
+  Server… in the app). `block.set_font_size` gets no CLI command of its own;
+  `rex api call block.set_font_size` reaches it.
+- **Following Rex.** GoRex speaks one API revision at a time. Moving to a newer
+  Rex is deliberate: install it, compare its `help.all` with GoRex's, ticket
+  the differences, then raise GoRex's revision. Rex released new API notes
+  twice in November 2026, so expect a revision every week or two; the
+  maintainer decides when to move.
 - **The server owns the model.** The session server stops storing the app's
   layout as an opaque blob. It holds sessions → windows → layouts of blocks,
   plus focus, zoom and labels, and every change goes through
@@ -255,7 +286,7 @@ The work is done in phases. Each phase depends on the one before it.
   client. In GoRex they keep their names and shortcuts but act on the focused
   block only, as Ghostty's do on a split. The size is a property of the block
   on the server, so it survives a restart, every attached client sees it, and
-  scripts can set it through `block.set_font_size` (a GoRex extra). A block
+  scripts can set it through `block.set_font_size`, GoRex's only extra method. A block
   split from another takes that block's size; a new window's first block
   starts at the Terminal Font Size setting, and reset returns the focused block
   to it. The parity test lists the three actions as deliberately different.
@@ -288,6 +319,14 @@ The work is done in phases. Each phase depends on the one before it.
   scope, which are listed in the table as excluded. The same applies to
   `rex api list` against the Server API Methods page, and to the CLI's
   commands against the CLI Commands page.
+- **Where the parity tables come from.** Rex's docs and what a Rex server
+  serves carry no licence, so nothing of theirs is committed. The tables are
+  transcribed and cite their source. Rex's Mac app has more actions than its
+  docs page lists (185 action names in the app, copy mode among them), so the
+  action table is checked against an installed app's list as well.
+- **`help.all` against Rex.** Where Rex is installed, a check compares the
+  method names and schemas from Rex's `help.all` with GoRex's, without storing
+  Rex's copy. It is how a newer Rex's differences are found.
 - **Rex's CLI against GoRex.** Where Rex is installed, Rex's own `rex` binary
   runs against a GoRex server (`REX_SERVER` pointed at it): `rex api list`,
   `rex ls`, `rex new` and `rex capture` must work as they do against Rex. This
@@ -297,28 +336,9 @@ The work is done in phases. Each phase depends on the one before it.
 
 ## Open Questions
 
-- **The terminal snapshot.** A `rex.data.terminal.v1` stream starts with a
-  snapshot of the terminal in the format of `libghostty`, which Rex builds on.
-  GoRex's terminal is MyGo's, not Ghostty's. Producing Ghostty's snapshot lets
-  Rex's app show a GoRex terminal; starting the stream with GoRex's own
-  snapshot or a replay of recent output is cheaper but works only with GoRex
-  clients. Which one?
-- **Copying the docs into the repo.** A snapshot of the reference pages in the
-  repo would let the parity tests be regenerated, but the docs are
-  Superlogical's, so it needs their licence or permission. The same goes for
-  what a running Rex serves at `/llms.txt` and `/api/help`, from which the
-  method list could be generated. Without it, the parity tables are
-  transcribed and cite the source pages.
-- **GoRex's own extras.** Quit and End All Sessions (`⌥⌘Q`) and Clear Screen
-  and Scrollback have no Rex action. Keep them under new names, or drop them?
-  `block.set_font_size` is decided (see Implementation Decisions); its CLI
-  command name isn't.
-- **State and binary names.** Rex's state locations, socket path (on macOS
-  `~/Library/Application Support/rex/server.sock`) and `REX_*` variables vs
-  GoRex's current `GOREX_DIR`. Adopting Rex's exactly
-  means GoRex and a real Rex can't be installed side by side.
-- **Docs drift.** Rex changes quickly. How often should GoRex move to a newer
-  docs revision, and who decides?
+- **libghostty-vt on Windows.** The server's terminals move to libghostty-vt
+  (see Implementation Decisions). Whether it builds for Windows, where the
+  GoRex app and server also run, is unchecked.
 
 ## Out of Scope
 
