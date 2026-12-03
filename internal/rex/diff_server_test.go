@@ -72,6 +72,8 @@ func tr(kinds, queries, more string) string {
 	return `{"kinds":` + kinds + `,"queries":` + queries + more + `}`
 }
 
+// targetSteps asks target.resolve for each step of matching, defaults with
+// and without a context, scopes, and the arguments it refuses.
 var targetSteps = append(slices.Clone(targetSetup), []call{
 	{actor, "target.resolve", tr(`["block"]`, `["","shell","SHELL","logs","bg","1","2","block#2","window#1","block#6","nonexistent"," logs ","log","block:zzz","Block:x","foo:bar"]`, ``)},
 	{actor, "target.resolve", tr(`["block"]`, `["block#2~6","block#2~4","block#2~3","block#2~12","block#2~16","block#2~32","block#6~6","window#1~6"]`, ``)},
@@ -111,6 +113,8 @@ var targetSteps = append(slices.Clone(targetSetup), []call{
 // noID is an ID's UUID that nothing has.
 const noID = "00000000-0000-7000-8000-000000000000"
 
+// targetSteps2 asks for labels over positions, IDs of things gone and of
+// the wrong kind, defaults without a window, and scopes of every form.
 var targetSteps2 = append(slices.Clone(targetSetup), []call{
 	{actor, "session.set_window_label", `{"session_id":"session#1","window_id":"window#3","label":"1"}`},
 	{actor, "target.resolve", tr(`["window"]`, `["1","3","  "]`, `,"context":{"session_id":"session#1"}`)},
@@ -135,6 +139,7 @@ var targetSteps2 = append(slices.Clone(targetSetup), []call{
 	{actor, "target.resolve", tr(`["block","window","session"]`, `[""]`, ``)},
 }...)
 
+// targetSteps3 asks for the reasons of each kind of miss.
 var targetSteps3 = append(slices.Clone(targetSetup), []call{
 	{actor, "target.resolve", tr(`["session","window","block"]`, `["zzz","client#actor"]`, ``)},
 	{actor, "target.resolve", tr(`["window","block"]`, `["zzz","client#actor","session#1"]`, ``)},
@@ -156,6 +161,8 @@ func tc(kinds, prefix, more string) string {
 	return `{"kinds":` + kinds + `,"prefix":"` + prefix + `"` + more + `}`
 }
 
+// targetSteps4 asks target.complete for each form, and target.resolve for the
+// end of an ID, a default label and a window scope across sessions.
 var targetSteps4 = append(slices.Clone(targetSetup), []call{
 	{actor, "target.resolve", tr(`["window"]`, `["Window window#3~8","window#3~8","WINDOW#3~6"]`, `,"scope":{"session":"diff"}`)},
 	{actor, "target.resolve", tr(`["block"]`, `["","shell"]`, `,"scope":{"window":"2"}`)},
