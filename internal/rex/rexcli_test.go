@@ -45,10 +45,11 @@ func rexTarget(sock string) (string, error) {
 		return "", errors.New("no target socket")
 	}
 	resolved, err := filepath.EvalSymlinks(sock)
-	missing := errors.Is(err, fs.ErrNotExist)
+	_, lerr := os.Lstat(sock)
+	missing := errors.Is(lerr, fs.ErrNotExist)
 	if missing {
 		// None there yet, as for a server GoRex's CLI starts: its
-		// directory decides.
+		// directory decides. A symlink, even to nothing, is never missing.
 		dir, derr := filepath.EvalSymlinks(filepath.Dir(sock))
 		resolved, err = filepath.Join(dir, filepath.Base(sock)), derr
 	}
@@ -443,7 +444,8 @@ func TestRexCLIGuard(t *testing.T) {
 	// given
 	// ... a socket the test made, a symlink to the live Rex's socket in a
 	// directory it made, a socket in a directory it did not make, a plain
-	// file, and sockets not there yet in each directory
+	// file, sockets not there yet in each directory, and a symlink to one
+	// not there yet in the directory it did not make
 	dir := testDir(t)
 	ours := filepath.Join(dir, "server.sock")
 	l, err := net.Listen("unix", ours)
@@ -470,6 +472,10 @@ func TestRexCLIGuard(t *testing.T) {
 	if err := os.WriteFile(plain, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	dangling := filepath.Join(dir, "dangling.sock")
+	if err := os.Symlink(filepath.Join(foreignDir, "later.sock"), dangling); err != nil {
+		t.Fatal(err)
+	}
 
 	// when
 	// ... the guard judges each, and the test's own socket
@@ -480,12 +486,13 @@ func TestRexCLIGuard(t *testing.T) {
 	_, plainErr := rexTarget(plain)
 	_, missingErr := rexTarget(filepath.Join(dir, "later.sock"))
 	_, foreignMissingErr := rexTarget(filepath.Join(foreignDir, "later.sock"))
+	_, danglingErr := rexTarget(dangling)
 	got, oursErr := rexTarget(ours)
 
 	// then
 	// ... it refuses all but the test's own socket, which it names as a
 	// unix URL, and one not there yet in the test's directory
-	for name, err := range map[string]error{"unset": emptyErr, "live": liveErr, "symlink to live": linkErr, "foreign": foreignErr, "plain file": plainErr, "missing foreign": foreignMissingErr} {
+	for name, err := range map[string]error{"unset": emptyErr, "live": liveErr, "symlink to live": linkErr, "foreign": foreignErr, "plain file": plainErr, "missing foreign": foreignMissingErr, "dangling symlink": danglingErr} {
 		if err == nil {
 			t.Errorf("the guard let the %s target through", name)
 		}
