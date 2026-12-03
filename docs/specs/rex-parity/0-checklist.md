@@ -8,9 +8,11 @@ this phase. Story numbers run across all phases.
 
 **Status:** not a phase of its own any more. The `help.all` check below is
 phase 1's `TestParity`, which compares every method and event schema with
-an installed Rex. The CLI command table is the first task of
-[phase 2](2-cli.md), and the action table the first task of
-[phase 3](3-actions-lua.md), each the test its phase finishes against.
+an installed Rex. The CLI command table, the first task of
+[phase 2](2-cli.md), is [cli-commands.txt](cli-commands.txt), checked
+against an installed Rex's help and against GoRex's CLI. The action table is
+the first task of [phase 3](3-actions-lua.md). Each table is the test its
+phase finishes against.
 
 ## Testing Decisions
 

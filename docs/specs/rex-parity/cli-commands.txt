@@ -1,0 +1,578 @@
+# Rex's rex commands and flags: phase 0's CLI table (see 0-checklist.md).
+#
+# Transcribed from Rex's CLI Commands page
+# (https://www.superlogical.com/rex/docs/reference/cli.md, fetched
+# 3 December 2026) and checked against the help of the Rex installed then
+# (1.0.1, commit fd6318a2, API revision 31), which list the same commands
+# and flags. Names, usage lines, value names and defaults only, none of
+# Rex's prose. TestCLITableRex checks the table against an installed Rex's
+# help; TestCommandTable checks GoRex's CLI against it.
+#
+# Each command is its usage line, then a tab-indented line for each alias
+# and each flag but --help; the root's flags are the global options. A
+# command or flag GoRex does not have yet ends with "  # " and the unit or
+# phase that brings it; one GoRex leaves out says so.
+
+rex [command] [flags]
+	--autostart (default true)
+	-C, --client CLIENT
+	--color WHEN (default auto)
+	-S, --server SERVER
+	--timeout DURATION (default 10s)
+	-v, --verbose count
+
+rex actions [flags]  # 2.4
+	--json
+
+rex api [command] [flags]  # 2.4
+
+rex api call METHOD [ARGS] [flags]  # 2.4
+	-s, --session SESSION
+
+rex api describe METHOD [flags]  # 2.4
+	--json
+
+rex api list [flags]  # 2.4
+	alias ls
+	--json
+	-q, --quiet
+
+rex block [command] [flags]  # 2.3
+
+rex block call METHOD [ARGS] [flags]  # 2.3
+	-b, --block BLOCK
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex block capture [flags]  # 2.3
+	-b, --block BLOCK
+	--format FORMAT (default text)
+	-s, --session SESSION
+	--trim
+	--unwrap
+	-w, --window WINDOW
+
+rex block close BLOCK... [flags]  # 2.3
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex block focus [BLOCK] [flags]  # 2.3
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex block inspect [BLOCK] [flags]  # 2.3
+	--json
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex block ls [flags]  # 2.3
+	alias list
+	-A, --all
+	--json
+	-q, --quiet
+	-s, --session SESSION
+	--short (default true)
+	-w, --window WINDOW
+
+rex block move [BLOCK] DIRECTION ANCHOR [flags]  # 2.3
+	--ratio PCT (default 50)
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex block new FLAVOR [flags]  # 2.3
+
+rex block rename [BLOCK] LABEL [flags]  # 2.3
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex block send [TEXT] [flags]  # 2.3
+	-b, --block BLOCK
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex block send-key KEY... [flags]  # 2.3
+	--action ACTION
+	-b, --block BLOCK
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex block stream BLOCK [DATA_REF] [flags]  # 2.3
+
+rex block swap BLOCK OTHER [flags]  # 2.3
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex block types [flags]  # 2.3
+	--json
+
+rex block zoom [BLOCK] [flags]  # 2.3
+	-b, --block BLOCK
+	--off
+	--on
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex capture [flags]  # 2.2
+	-b, --block BLOCK
+	--format FORMAT (default text)
+	-s, --session SESSION
+	--trim
+	--unwrap
+	-w, --window WINDOW
+
+rex client [command] [flags]  # 2.3
+
+rex client inspect [CLIENT] [flags]  # 2.3
+	--json
+
+rex client ls [flags]  # 2.3
+	alias list
+	--all
+	--json
+	-q, --quiet
+	-s, --session SESSION
+	--short (default true)
+
+rex completion [command] [flags]  # 2.5
+
+rex completion bash [flags]  # 2.5
+
+rex completion fish [flags]  # 2.5
+
+rex completion nu [flags]  # 2.5
+
+rex completion powershell [flags]  # 2.5
+
+rex completion zsh [flags]  # 2.5
+
+rex config [command] [flags]  # 2.4
+
+rex config check [PATH] [flags]  # 2.4
+	--json
+
+rex config reload [flags]  # 2.4
+	--json
+
+rex cp [-r] SOURCE... DEST [flags]  # phase 6
+	--progress
+	-r, --recursive
+	-s, --session SESSION
+
+rex do (ACTION | SCRIPT | -e CODE) [KEY=VALUE...] [flags]  # phase 3
+	-a, --action NAME
+	--all
+	--args JSON
+	-b, --block BLOCK
+	-e, --eval CODE
+	--fail-fast
+	--for DURATION
+	--json
+	--origin ORIGIN (default cli)
+	-s, --session SESSION
+
+rex events [flags]  # 2.4
+	--all
+	--json
+	-s, --session SESSION
+
+rex focus TARGET|DIRECTION [flags]  # 2.2
+	-s, --session SESSION
+	-w, --window WINDOW
+	--wrap
+
+rex forward [command] [flags]  # phase 6
+	alias fwd
+
+rex forward close [FORWARD...] [flags]  # phase 6
+	--all
+	--orphaned
+	-s, --session SESSION
+
+rex forward ls [flags]  # phase 6
+	alias list
+	-A, --all
+	--json
+	-q, --quiet
+	-s, --session SESSION
+	--short (default true)
+
+rex forward new (-L|-R) ([bind_address:]port|socket):(host:hostport|socket)... [flags]  # phase 6
+	-L, --local stringArray
+	-R, --remote stringArray
+	-s, --session SESSION
+
+rex forward open [flags] (URL | [host:]port | BLOCK)  # phase 6
+	-b, --bind ADDRESS (default 127.0.0.1)
+	-p, --port PORT
+	-s, --session SESSION
+	--url-only
+
+rex forward share [flags] (URL | [host:]port)  # phase 6
+	-b, --bind ADDRESS (default 127.0.0.1)
+	-p, --port PORT
+	-s, --session SESSION
+
+rex forward ssh-agent [flags]  # phase 6
+	--agent PATH
+	-s, --session SESSION
+
+rex help [command] [flags]
+
+rex hosts [command] [flags]  # phase 6
+	--json
+
+rex hosts add LABEL ENDPOINT... [flags]  # phase 6
+	--icon NAME
+
+rex hosts check [LABEL...] [flags]  # phase 6
+	--json
+
+rex hosts edit LABEL [flags]  # phase 6
+	--endpoint ENDPOINT
+	--icon NAME
+	--label NEW
+
+rex hosts list [flags]  # phase 6
+	--json
+
+rex hosts remove LABEL [flags]  # phase 6
+
+rex keymap [flags]  # 2.4
+	--json
+	--request FILE
+
+rex kill SESSION... [flags]
+
+rex login-server [flags]  # out of scope
+	--accounts FILE
+	--allow-anonymous
+	--extra-listen ENDPOINT
+	--listen ENDPOINT
+	--log-format FORMAT (default text)
+	--pam
+	--pam-service NAME (default rex-login-server)
+	--runtime-root DIR
+	--tailscaled-socket PATH
+
+rex ls [flags]
+	alias list
+	--json
+	-q, --quiet
+	--short (default true)
+
+rex move [BLOCK] DIRECTION ANCHOR [flags]  # 2.2
+	--ratio PCT (default 50)
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex new [LABEL] [-- COMMAND...] [flags]  # 2.2
+	-c, --cwd DIR
+	--env NAME
+	--interactive
+	--json
+	--keep-open
+	--shell SHELL
+	--window LABEL
+
+rex open URL|FILE... [flags]  # phase 6
+
+rex resize [BLOCK] [flags]  # 2.2
+
+rex run [flags] -- COMMAND...  # 2.2
+	-b, --block BLOCK
+	-c, --cwd DIR
+	--env NAME
+	--focus (default true)
+	--interactive
+	--json
+	--keep-open
+	--label TEXT
+	--ratio PCT (default 50)
+	-s, --session SESSION
+	--shell SHELL
+	--split DIRECTION
+	--wait
+	-w, --window WINDOW
+
+rex send [TEXT] [flags]  # 2.2
+	-b, --block BLOCK
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex send-key KEY... [flags]  # 2.2
+	--action ACTION
+	-b, --block BLOCK
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex server [command] [flags]
+
+rex server install [flags] [ssh://[USER@]HOST[:PORT]] [-- SERVER-FLAG...]  # phase 6
+	--channel NAME
+	--json
+	--label LABEL (default its host name)
+	--package
+	--user
+	--yes
+
+rex server logs [flags]  # 2.4
+	--all
+	--follow
+	-n, --lines N (default 200)
+	--state-dir DIR
+
+rex server run [flags]
+	--allow-anonymous  # phase 6
+	--block-dir DIR  # 2.4
+	--block-plugin-reload  # 2.4
+	--config PATH  # 2.4
+	--exit-empty  # 2.4
+	--extra-listen ENDPOINT  # phase 6
+	--listen ENDPOINT  # 2.4
+	--log-format FORMAT (default text)  # 2.4
+	--log-level LEVEL  # 2.4
+	--log-max-size SIZE  # 2.4
+	--max-blocks N (default 1024)  # 2.4
+	--max-panes N (default 64)  # 2.4
+	--max-sessions N (default 64)  # 2.4
+	--max-windows N (default 64)  # 2.4
+	--no-fs  # phase 6
+	--restore (default true)  # 2.4
+	--socket-mode MODE  # 2.4
+	--state-dir DIR  # 2.4
+	--tailnet-allow-identified  # phase 6
+	--tailscale  # phase 6
+	--tailscale-advertise-tag TAG  # phase 6
+	--tailscale-allow-tailnet-members  # phase 6
+	--tailscale-auth-key-file FILE  # phase 6
+	--tailscale-control-url URL  # phase 6
+	--tailscale-hostname NAME (default rex)  # phase 6
+	--tailscaled-socket PATH  # phase 6
+	--websocket-origin-pattern PATTERN  # phase 6
+
+rex server start [flags]  # 2.4
+	--allow-anonymous
+	--block-dir DIR
+	--block-plugin-reload
+	--config PATH
+	--elevated
+	--env NAME
+	--extra-listen ENDPOINT
+	--json
+	--log-format FORMAT (default text)
+	--log-level LEVEL
+	--log-max-size SIZE (default 50MiB)
+	--max-blocks N (default 1024)
+	--max-panes N (default 64)
+	--max-sessions N (default 64)
+	--max-windows N (default 64)
+	--restore (default true)
+	--socket-mode MODE
+	--state-dir DIR
+	--tailnet-allow-identified
+	--tailscale
+	--tailscale-advertise-tag TAG
+	--tailscale-allow-tailnet-members
+	--tailscale-auth-key-file FILE
+	--tailscale-control-url URL
+	--tailscale-hostname NAME (default rex)
+	--tailscaled-socket PATH
+	--websocket-origin-pattern PATTERN
+
+rex server status [flags]  # 2.4
+	--json
+
+rex server stop [flags]  # 2.4
+	--discard
+	--if-idle
+	--state-dir DIR
+
+rex server tailscale [command] [flags]  # phase 6
+
+rex server tailscale login [flags]  # phase 6
+	--json
+
+rex server tailscale logout [flags]  # phase 6
+	--json
+
+rex server tailscale off [flags]  # phase 6
+	--json
+
+rex server tailscale on [flags]  # phase 6
+	--advertise-tag TAG
+	--allow-tailnet-members
+	--auth-key-file FILE
+	--control-url URL
+	--hostname NAME
+	--json
+
+rex server tailscale pair [flags]  # phase 6
+	--json
+
+rex server tailscale rename NAME [flags]  # phase 6
+	--json
+
+rex server uninstall [ssh://[USER@]HOST[:PORT]] [flags]  # phase 6
+	--json
+	--user
+	--yes
+
+rex session [command] [flags]  # 2.3
+
+rex session inspect [SESSION] [flags]  # 2.3
+	--json
+
+rex session kill SESSION... [flags]  # 2.3
+
+rex session ls [flags]  # 2.3
+	alias list
+	--json
+	-q, --quiet
+	--short (default true)
+
+rex session move [SESSION] (--before S | --after S | --index N) [flags]  # 2.3
+	--after S
+	--before S
+	--index N
+
+rex session new [LABEL] [-- COMMAND...] [flags]  # 2.3
+	-c, --cwd DIR
+	--env NAME
+	--interactive
+	--json
+	--keep-open
+	--shell SHELL
+	--window LABEL
+
+rex session rename [SESSION] LABEL [flags]  # 2.3
+
+rex skill [command] [flags]  # phase 5
+
+rex skill remove [flags]  # phase 5
+	--agent AGENT
+	--dry-run
+	--json
+	--project
+
+rex skill setup [flags]  # phase 5
+	--agent AGENT
+	--dry-run
+	--force
+	--json
+	--project
+	--session-naming
+
+rex skill show [flags]  # phase 5
+
+rex skill status [flags]  # phase 5
+	--json
+	--project
+
+rex split [flags] [-- COMMAND...]  # 2.2
+	-b, --block BLOCK
+	-c, --cwd DIR
+	--env NAME
+	--focus (default true)
+	--interactive
+	--json
+	--keep-open
+	--label TEXT
+	--ratio PCT (default 50)
+	-s, --session SESSION
+	--shell SHELL
+	--split DIRECTION (default right)
+	--wait
+	-w, --window WINDOW
+
+rex swap BLOCK OTHER [flags]  # 2.2
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex terminfo [command] [flags]  # 2.5
+
+rex terminfo host [command] [flags]  # 2.5
+
+rex terminfo host forget HOST [flags]  # 2.5
+
+rex terminfo host install DESTINATION [-- SSH_OPTIONS...] [flags]  # 2.5
+
+rex terminfo host ls [flags]  # 2.5
+	alias list
+	--json
+
+rex terminfo remove [flags]  # 2.5
+	--dry-run
+	--json
+	--system
+
+rex terminfo setup [flags]  # 2.5
+	--dry-run
+	--entry-only
+	--json
+	--system
+
+rex terminfo show [flags]  # 2.5
+
+rex terminfo status [flags]  # 2.5
+	--json
+
+rex version [flags]
+	--json
+
+rex wait TARGET [flags]  # 2.4
+	--for DURATION
+	--json
+	-s, --session SESSION
+	-w, --window WINDOW
+
+rex whoami [flags]
+	--json
+
+rex window [command] [flags]  # 2.3
+
+rex window close WINDOW... [flags]  # 2.3
+	-s, --session SESSION
+
+rex window focus [WINDOW|next|prev] [flags]  # 2.3
+	-s, --session SESSION
+	--wrap
+
+rex window inspect [WINDOW] [flags]  # 2.3
+	--json
+	-s, --session SESSION
+
+rex window ls [flags]  # 2.3
+	alias list
+	-A, --all
+	--json
+	-q, --quiet
+	-s, --session SESSION
+	--short (default true)
+
+rex window move [WINDOW] (--before W | --after W | --index N | --to SESSION) [-s SESSION] [flags]  # 2.3
+	--after W
+	--before W
+	--focus
+	--index N
+	-s, --session SESSION
+	--to SESSION
+
+rex window new [-s SESSION] [LABEL] [-- COMMAND...] [flags]  # 2.3
+	-c, --cwd DIR
+	--env NAME
+	--focus (default true)
+	--interactive
+	--json
+	--keep-open
+	-s, --session SESSION
+	--shell SHELL
+
+rex window rename [WINDOW] LABEL [flags]  # 2.3
+	-s, --session SESSION
+
+rex zoom [BLOCK] [flags]  # 2.2
+	-b, --block BLOCK
+	--off
+	--on
+	-s, --session SESSION
+	-w, --window WINDOW
