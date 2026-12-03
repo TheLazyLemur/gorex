@@ -2,6 +2,8 @@
 
 package rex
 
+import "strings"
+
 // stateScript prints, with its input unseen, a title, a directory, a
 // copy to the clipboard, its environment, coloured lines, a line that
 // wraps and modes, then waits.
@@ -45,6 +47,7 @@ func tm(name string) string { return TerminalCreator + "." + name }
 // starts after the prologue, with session#1 made and both the actor and
 // the observer attached to it.
 var scenarios = []scenario{
+	{"no session_id", noSessionSteps()},
 	{"destroy", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
 		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
@@ -382,4 +385,19 @@ var scenarios = []scenario{
 		{actor, "block.event", `{"session_id":"session#1","block_id":"block:01a23af2-0000-7000-8000-000000000000","event":{"type":"paste"}}`},
 		{stranger, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"paste"}}`},
 	}},
+}
+
+// noSessionSteps call each method that acts on a session with none:
+// most fail with bad_request, but those Rex looks for the session in
+// first, which fail with session_not_found.
+func noSessionSteps() []call {
+	var steps []call
+	for _, m := range strings.Fields(`session.view session.new_window session.new_split session.new_block session.close_window
+		session.focus_block session.focus_direction session.focus_next_pane session.focus_window session.move_block
+		session.move_window session.swap_blocks session.zoom_block session.resize_pane session.set_label
+		session.set_window_label session.set_block_label session.detach_block session.list_blocks session.describe_block
+		session.own_block session.disown_block block.close block.event block.method data.connect client.key client.action`) {
+		steps = append(steps, call{actor, m, `{}`})
+	}
+	return append(steps, call{actor, tm("pwd"), `{}`})
 }

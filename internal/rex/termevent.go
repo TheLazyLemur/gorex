@@ -76,9 +76,11 @@ func blockEventMethods() []*method {
 			"On one connection, block.event calls run one at a time, in the order sent, so that the block gets them in that order.",
 			"The call returns once the block has the event, maybe before it has acted on it.",
 			"A missing event, an empty or unknown type, a type only the server sends, or a payload of the wrong shape fails with bad_request; a session that does not exist with session_not_found, and a block not in the session with not_found.")
-	// As Rex, a missing block_id names no block, which is not found.
+	// As Rex, the server looks for the session before it reads the rest:
+	// a missing session_id names no session, a missing block_id no
+	// block, which is not found, and a missing event is one of no type.
 	relaxed := *m.input
-	relaxed.Required = slices.DeleteFunc(slices.Clone(m.input.Required), func(f string) bool { return f == "block_id" })
+	relaxed.Required = nil
 	m.run = func(s *Server, c *ctrl, params json.RawMessage) (any, error) {
 		var in blockEventIn
 		if err := decode(&relaxed, params, &in); err != nil {
@@ -93,6 +95,13 @@ func blockEventMethods() []*method {
 
 func (s *Server) blockEvent(c *ctrl, in blockEventIn) (struct{}, error) {
 	e := in.Event
+	// As in Rex, the session is looked for before the event is read.
+	s.mu.Lock()
+	_, err := s.rsession(in.SessionID)
+	s.mu.Unlock()
+	if err != nil {
+		return struct{}{}, err
+	}
 	switch {
 	case e.Type == "":
 		return struct{}{}, apiErr(CodeBadRequest, "decoding args for \"block.event\": event type is required")

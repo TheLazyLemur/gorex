@@ -54,7 +54,7 @@ type dataConnectOut struct {
 
 func dataMethods() []*method {
 	return []*method{
-		def("data.connect", "Issue a ticket to open a data connection that streams a block's data.", (*Server).dataConnect).readsOnly().
+		def("data.connect", "Issue a ticket to open a data connection that streams a block's data.", (*Server).dataConnect).readsOnly().optional("session_id", "block_id", "data_ref_id").
 			example(dataConnectIn{SessionID: exSession, BlockID: exBlock, DataRefID: terminalDataRef, Subprotocol: terminalProtocol},
 				dataConnectOut{Ticket: "AAECAwQFBgcICQoLDA0ODw", ExpiresInMS: uint32(ticketLife / time.Millisecond)}).
 			note("The connection must have attached to the session with session.attach; otherwise the call fails with conflict.",
@@ -64,15 +64,16 @@ func dataMethods() []*method {
 	}
 }
 
+// As in Rex, the session is looked for before the rest is read.
 func (s *Server) dataConnect(c *ctrl, in dataConnectIn) (dataConnectOut, error) {
-	if in.DataRefID == "" {
-		return dataConnectOut{}, apiErr(CodeBadRequest, "data_ref_id is empty")
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rs, err := s.rsession(in.SessionID)
 	if err != nil {
 		return dataConnectOut{}, err
+	}
+	if in.DataRefID == "" {
+		return dataConnectOut{}, apiErr(CodeBadRequest, "data_ref_id is empty")
 	}
 	if _, ok := c.sessions[in.SessionID]; !ok {
 		return dataConnectOut{}, apiErr(CodeConflict, "attach to session %s with session.attach first", in.SessionID)

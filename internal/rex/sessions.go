@@ -195,7 +195,7 @@ func sessionMethods() []*method {
 			example(closeWindowIn{inSession: inSession{exSession}, WindowID: exWindow}, outRevision{Revision: 6}).
 			note("If the window was the active one, the one after it becomes active, or the one before when it was last.",
 				"A window that is not in the session fails with not_found; with no window_id and no windows, the call fails with conflict."),
-		def("block.close", "Close a block and end its program.", (*Server).blockClose).
+		def("block.close", "Close a block and end its program.", (*Server).blockClose).optional("session_id").
 			example(blockCloseIn{inSession: inSession{exSession}, BlockID: exBlock}, blockCloseOut{BlockID: exBlock, Revision: 7}).
 			note("Send exactly one of block_id and window_id, or the call fails with bad_request.",
 				"Closing the last block of a window closes the window, unless keep_last is set: then the call fails with bad_request and closes nothing.",
