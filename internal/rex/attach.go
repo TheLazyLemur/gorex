@@ -175,10 +175,11 @@ func (s *Server) detach(c *ctrl, rs *rsession) {
 		}
 	}
 	delete(c.sessions, rs.model.ID)
-	s.emit(rs, "client_disconnected", clientEvent{ClientID: c.id, Principal: c.principal})
+	// As Rex: the view changes before the client is gone.
 	if changed {
 		s.bump(rs)
 	}
+	s.emit(rs, "client_disconnected", clientEvent{ClientID: c.id, Principal: c.principal})
 }
 
 // connectionLost tells a client's sessions its connection dropped, its
