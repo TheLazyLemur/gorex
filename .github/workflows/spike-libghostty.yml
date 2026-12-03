@@ -1,0 +1,54 @@
+# Spike: build libghostty-vt at the commit Rex's Go module pins, and run the
+# snapshot test against it on platforms we have no machine for. Throwaway.
+name: spike-libghostty
+on:
+  push:
+    branches: [spike/libghostty-windows]
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            zig_target: x86_64-windows-gnu
+          - os: ubuntu-latest
+            zig_target: x86_64-linux-gnu
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: spike/libghostty/go.mod
+          cache: false
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: pkg-config (Windows)
+        if: runner.os == 'Windows'
+        run: choco install -y pkgconfiglite
+      - name: Build libghostty-vt
+        run: |
+          git init -q ghostty && cd ghostty
+          git fetch -q --depth 1 https://github.com/ghostty-org/ghostty.git 74d1983f27eb004ef442c8353bd703eba19c93b6
+          git checkout -q FETCH_HEAD
+          zig build -Demit-lib-vt -Demit-xcframework=false -Doptimize=ReleaseFast \
+            -Dtarget=${{ matrix.zig_target }} --prefix "$GITHUB_WORKSPACE/gvt"
+          find "$GITHUB_WORKSPACE/gvt" -type f
+          cat "$GITHUB_WORKSPACE"/gvt/lib/pkgconfig/libghostty-vt-static.pc
+      - name: Test
+        working-directory: spike/libghostty
+        env:
+          CGO_ENABLED: "1"
+          # The Windows .pc names the archive as ghostty-vt-static.lib, which cgo refuses without this.
+          CGO_LDFLAGS_ALLOW: '.*\.lib'
+          CC: zig cc -target ${{ matrix.zig_target }}
+          CXX: zig c++ -target ${{ matrix.zig_target }}
+        run: |
+          export PKG_CONFIG_PATH="$GITHUB_WORKSPACE/gvt/lib/pkgconfig"
+          go test -v ./...
