@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"log"
 	mrand "math/rand/v2"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,20 +47,23 @@ type windowModel struct {
 	Zoom    string      `json:"zoomed_block_id,omitempty"`
 }
 
-// ctrl is a control connection: its lines go out in order through out,
-// and it hears the events of the sessions it attached to.
+// ctrl is a client of the server. Its connection, conn, may drop and be
+// taken over by a reconnection; meanwhile conn is nil, and lostAt when it
+// dropped. All of it is the server's to change, under its lock.
 type ctrl struct {
-	conn net.Conn
-	out  chan []byte
-	// id never changes, and seq is the order the connections opened in.
-	// label and sessions are the server's to change, under its lock.
+	conn *wsConn
+	// id never changes, and seq is the order the clients joined in.
 	id        string
 	seq       int
 	connected time.Time
-	// kind is the kind of client the connection said it is; none yet.
-	kind     string
-	label    string
-	sessions map[string]bool
+	lostAt    time.Time
+	expire    *time.Timer
+	// token continues the client on a new connection.
+	token     string
+	principal principal
+	info      clientInfo
+	label     string
+	sessions  map[string]bool
 }
 
 // start starts the blocks of a layout a request gives, returning the
@@ -238,23 +240,13 @@ func (s *Server) bump(rs *rsession) {
 	s.emit(rs, "session_view_changed", map[string]uint64{"revision": rs.model.Revision})
 }
 
-// emit sends a session's event to the connections attached to it. A
-// connection too far behind to take it is dropped.
+// emit sends a session's event to the connections attached to it.
 func (s *Server) emit(rs *rsession, typ string, payload any) {
 	p, _ := json.Marshal(payload)
 	se, _ := json.Marshal(SessionEvent{SessionID: rs.model.ID, Event: Event{Type: typ, Payload: p}})
-	line, _ := json.Marshal(Response{Event: &Event{Type: "session_event", Payload: se}})
-	line = append(line, '\n')
 	for c := range s.ctrls {
-		if !c.sessions[rs.model.ID] {
-			continue
-		}
-		select {
-		case c.out <- line:
-		default:
-			log.Print("rex: a client fell behind on events; dropping it")
-			c.conn.Close()
-			delete(s.ctrls, c)
+		if c.conn != nil && c.sessions[rs.model.ID] {
+			c.conn.event(Event{Type: "session_event", Payload: se}, rs.model.ID, typ)
 		}
 	}
 }
@@ -456,7 +448,7 @@ type savedSession struct {
 	Blocks map[string]BlockOptions `json:"blocks"`
 }
 
-func statePath() string { return filepath.Join(Dir(), "state.json") }
+func (s *Server) statePath() string { return filepath.Join(s.dir, "state.json") }
 
 // save writes the sessions to disk, each block with the directory it
 // works in now.
@@ -491,8 +483,7 @@ func (s *Server) save() {
 					continue
 				}
 				o := blk.opts
-				in := blk.info()
-				o.Dir, o.Cols, o.Rows = in.Dir, in.Cols, in.Rows
+				o.Dir, o.Cols, o.Rows = blk.dir()
 				if o.Dir == "" {
 					o.Dir = blk.opts.Dir
 				}
@@ -501,18 +492,18 @@ func (s *Server) save() {
 		}
 	}
 	b, _ = json.Marshal(st)
-	tmp := statePath() + ".tmp"
+	tmp := s.statePath() + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		log.Printf("rex: saving the sessions: %v", err)
 		return
 	}
-	os.Rename(tmp, statePath())
+	os.Rename(tmp, s.statePath())
 }
 
 // load starts the saved sessions again, each block anew in the directory
 // it worked in; a block that cannot start leaves its window's layout.
 func (s *Server) load() {
-	b, err := os.ReadFile(statePath())
+	b, err := os.ReadFile(s.statePath())
 	if err != nil {
 		return
 	}

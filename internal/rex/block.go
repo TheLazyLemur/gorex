@@ -5,11 +5,9 @@ package rex
 import (
 	"bytes"
 	"io"
-	"net"
 	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
@@ -34,46 +32,14 @@ type block struct {
 	// of it at its size, as the block shows it now.
 	vt         *terminal.Terminal
 	vtIn       *io.PipeWriter
-	output     uint64
-	bells      atomic.Int64
-	clients    map[*attached]struct{}
-	lastOutput time.Time
-	lastInput  time.Time
+	streams    map[*stream]struct{}
 	resync     *time.Timer
 	exited     bool
 	code       int
 	cols, rows int
-	done       chan struct{}
-}
-
-// attached is a connection attached to a block, whose output a
-// goroutine writes so that a slow client never holds up the others.
-type attached struct {
-	conn net.Conn
-	out  chan []byte
-	once sync.Once
-}
-
-func (a *attached) send(p []byte) bool {
-	select {
-	case a.out <- p:
-		return true
-	default:
-		return false // too far behind: drop it, it attaches again
-	}
-}
-
-func (a *attached) finish() { a.once.Do(func() { close(a.out) }) }
-
-func (a *attached) writer() {
-	for p := range a.out {
-		if _, err := a.conn.Write(p); err != nil {
-			break
-		}
-	}
-	a.conn.Close()
-	for range a.out {
-	}
+	// cellW and cellH are a cell's size in pixels, 0 when no client said.
+	cellW, cellH int
+	done         chan struct{}
 }
 
 func newBlock(id string, o BlockOptions) (*block, error) {
@@ -96,13 +62,13 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 	}
 	s := &block{
 		id: id, shell: name, created: time.Now(), p: p, opts: o,
-		clients: map[*attached]struct{}{},
+		streams: map[*stream]struct{}{},
 		cols:    cols, rows: rows, done: make(chan struct{}),
 	}
 	// The emulator's Conn reads nothing, and what it would answer programs
 	// is dropped: the windows' terminals answer them.
 	pr, pw := io.Pipe()
-	vt, err := terminal.New(terminal.Options{Conn: discard{pr}, Scrollback: scrollback, OnBell: func() { s.bells.Add(1) }})
+	vt, err := terminal.New(terminal.Options{Conn: discard{pr}, Scrollback: scrollback})
 	if err != nil {
 		p.hangup()
 		return nil, err
@@ -126,10 +92,11 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 		}
 		s.mu.Lock()
 		s.exited, s.code = true, code
-		for a := range s.clients {
-			a.finish()
+		// The block closes as its program exits.
+		for st := range s.streams {
+			st.message(exitMsg{Type: "child_exited", ExitCode: code})
+			st.finish(4000, "block closed", true)
 		}
-		clear(s.clients)
 		s.mu.Unlock()
 		close(s.done)
 		s.vtIn.Close()
@@ -179,13 +146,9 @@ func (s *block) read() {
 			data := append([]byte(nil), buf[:n]...)
 			s.mu.Lock()
 			s.vt.Feed(data)
-			s.output += uint64(n)
-			s.lastOutput = time.Now()
-			for a := range s.clients {
-				if !a.send(data) {
-					a.finish()
-					delete(s.clients, a)
-				}
+			// shortcut: Rex's messages go between reads, which may split a program's escape sequence; libghostty finds safe places in unit 8.
+			for st := range s.streams {
+				st.push(data)
 			}
 			s.mu.Unlock()
 		}
@@ -195,57 +158,8 @@ func (s *block) read() {
 	}
 }
 
-// attach attaches a connection: it gets a snapshot of the block's
-// screen and scrollback at its size, then what the block prints, and
-// what it sends is typed.
-func (s *block) attach(conn net.Conn, cols, rows int) {
-	a := &attached{conn: conn, out: make(chan []byte, 2048)}
-	s.mu.Lock()
-	if cols > 0 && rows > 0 {
-		// The screen reflows to the window's size, which the program
-		// learns next.
-		s.vt.Resize(cols, rows)
-	}
-	snap := s.vt.Snapshot()
-	if title := s.vt.Title(); title != "" {
-		snap = append([]byte("\x1b]2;"+title+"\x07"), snap...)
-	}
-	a.out <- snap
-	exited := s.exited
-	if exited {
-		a.finish()
-	} else {
-		s.clients[a] = struct{}{}
-	}
-	s.mu.Unlock()
-	go a.writer()
-	if exited {
-		return
-	}
-	if cols > 0 && rows > 0 {
-		s.resize(cols, rows)
-	}
-	buf := make([]byte, 32<<10)
-	for {
-		n, err := conn.Read(buf)
-		if n > 0 {
-			s.input(buf[:n])
-		}
-		if err != nil {
-			break
-		}
-	}
-	s.mu.Lock()
-	if _, ok := s.clients[a]; ok {
-		delete(s.clients, a)
-		a.finish()
-	}
-	s.mu.Unlock()
-}
-
 func (s *block) input(p []byte) {
 	s.mu.Lock()
-	s.lastInput = time.Now()
 	exited := s.exited
 	s.mu.Unlock()
 	if !exited {
@@ -261,6 +175,9 @@ func (s *block) resize(cols, rows int) bool {
 	exited := s.exited
 	if changed {
 		s.vt.Resize(cols, rows)
+		for st := range s.streams {
+			st.message(s.resizeMsg())
+		}
 		// Once the program drew its screen at the new size, the windows
 		// get it again.
 		if s.resync == nil {
@@ -289,7 +206,7 @@ const resyncDelay = 150 * time.Millisecond
 func (s *block) resyncScreen() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.exited || len(s.clients) == 0 {
+	if s.exited || len(s.streams) == 0 {
 		return
 	}
 	snap := s.vt.Snapshot()
@@ -298,12 +215,15 @@ func (s *block) resyncScreen() {
 	}
 	// Clear the alternate screen the window shows, then draw it anew.
 	msg := append([]byte("\x1b[?1049h\x1b[H\x1b[2J"), snap...)
-	for a := range s.clients {
-		if !a.send(msg) {
-			a.finish()
-			delete(s.clients, a)
-		}
+	for st := range s.streams {
+		st.push(msg)
 	}
+}
+
+// resizeMsg is the stream's message of the block's size. GoRex's blocks
+// have no owner yet.
+func (s *block) resizeMsg() resizeMsg {
+	return resizeMsg{Type: "resize", Cols: s.cols, Rows: s.rows, CellW: s.cellW, CellH: s.cellH}
 }
 
 // kill hangs up the block and waits a little for it to end.
@@ -321,34 +241,23 @@ func (s *block) kill() {
 	}
 }
 
-// info describes the block and what runs in its foreground.
-func (s *block) info() BlockInfo {
+// dir returns the working directory of the program in the foreground,
+// or of the shell when that cannot be read, and the block's size.
+func (s *block) dir() (dir string, cols, rows int) {
 	s.mu.Lock()
-	in := BlockInfo{
-		ID: s.id, Shell: s.shell, Created: s.created,
-		Title: s.vt.Title(), LastOutput: s.lastOutput, LastInput: s.lastInput,
-		Output: s.output, Bells: int(s.bells.Load()), Exited: s.exited, ExitCode: s.code,
-		Attached: len(s.clients), Cols: s.cols, Rows: s.rows,
-	}
+	cols, rows, exited := s.cols, s.rows, s.exited
 	s.mu.Unlock()
-	in.PID = s.p.pid()
-	if in.Exited {
-		return in
+	if exited {
+		return "", cols, rows
 	}
-	fg := s.p.foreground()
-	if fg <= 0 {
-		fg = in.PID
+	pid := s.p.pid()
+	if fg := s.p.foreground(); fg > 0 {
+		dir = inspect(fg).dir
 	}
-	in.Idle = fg == in.PID
-	p := inspect(fg)
-	in.Program, in.Args, in.Dir = p.programName(), p.args, p.dir
-	if in.Program == "" {
-		in.Program = s.shell
+	if dir == "" {
+		dir = inspect(pid).dir
 	}
-	if in.Dir == "" && !in.Idle {
-		in.Dir = inspect(in.PID).dir
-	}
-	return in
+	return dir, cols, rows
 }
 
 // discard is the Conn of a block's emulator: it reads from a pipe that

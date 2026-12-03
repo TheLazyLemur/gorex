@@ -104,7 +104,7 @@ resizes from its sides and bottom, not its top.
 | `view.go`, `tabs.go`, `host.go`, `commands.go` | the interface: title bar, tabs, panes, host popover, menus and palette |
 | `programs.go` | how programs show: names, glyphs, tile colors |
 | `style.go`, `settings.go` | colors, fonts, terminal themes; appearance and text size |
-| `internal/rex` | the session server and its client: PTYs, foreground processes, headless screens, the socket protocol |
+| `internal/rex` | the session server and its client: PTYs, foreground processes, headless screens, Rex's wire protocol on the socket |
 
 Not replicated: Rex's connections to servers on other machines; GoRex's
 server listens on a local socket only.

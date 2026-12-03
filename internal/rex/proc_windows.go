@@ -1,6 +1,8 @@
 package rex
 
 import (
+	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -192,3 +194,15 @@ func started(pid uint32) (int64, bool) {
 	}
 	return created.Nanoseconds() / 100, true
 }
+
+// peerPrincipal is who is at the other end of a connection to the
+// socket.
+// shortcut: Windows's Unix sockets give no peer's credentials, so the
+// socket, which only the server's user can open, stands for that user;
+// read the peer's token once the server listens on a named pipe.
+func peerPrincipal(net.Conn) principal {
+	return principal{Kind: "anonymous", Transport: "unix", Display: os.Getenv("USERNAME")}
+}
+
+// uidOf is 0 on Windows, which has no Unix user IDs.
+func uidOf(int) int { return 0 }

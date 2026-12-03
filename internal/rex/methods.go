@@ -83,6 +83,8 @@ var typeSchemas = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[side]():       {Type: "string", Enum: []any{"before", "after"}},
 	reflect.TypeFor[LayoutNode](): {Type: "object"},
 	reflect.TypeFor[ViewNode]():   viewNodeSchema(),
+	// A block method's own arguments, which block.method leaves open.
+	reflect.TypeFor[json.RawMessage](): {},
 }
 
 // direction is a split's direction, and side the side of a split a new
@@ -183,7 +185,8 @@ func init() {
 		},
 		run: func(*Server, *ctrl, json.RawMessage) (any, error) { return helpAll(), nil },
 	}
-	for _, m := range append(append(sessionMethods(), clientMethods()...), help) {
+	all := slices.Concat(sessionMethods(), listBlocksMethods(), clientMethods(), dataMethods(), blockMethods(), serverMethods(), []*method{help})
+	for _, m := range all {
 		if methods[m.name] != nil {
 			panic("rex: method " + m.name + " is defined twice")
 		}
@@ -194,9 +197,8 @@ func init() {
 // HelpAll is help.all's answer.
 type HelpAll struct {
 	Methods []MethodHelp `json:"methods"`
-	// BlockTypes stays empty until GoRex's terminals have methods of
-	// their own.
-	BlockTypes []json.RawMessage `json:"block_types"`
+	// BlockTypes are the creators whose blocks have methods of their own.
+	BlockTypes []blockType `json:"block_types"`
 }
 
 // MethodHelp is what help.all says of a method.
@@ -217,7 +219,7 @@ type Invoke struct {
 }
 
 func helpAll() HelpAll {
-	out := HelpAll{Methods: []MethodHelp{}, BlockTypes: []json.RawMessage{}}
+	out := HelpAll{Methods: []MethodHelp{}, BlockTypes: blockTypes()}
 	for _, m := range methods {
 		out.Methods = append(out.Methods, MethodHelp{
 			Name: m.name, Description: m.description, Invoke: Invoke{m.name},
@@ -232,6 +234,10 @@ func helpAll() HelpAll {
 // call runs one of Rex's methods.
 func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *method, error) {
 	m := methods[name]
+	if m == nil && strings.HasPrefix(name, TerminalCreator+".") {
+		out, err := s.callBlockByName(c, name, params)
+		return out, methods["block.method"], err
+	}
 	if m == nil {
 		return nil, nil, apiErr(CodeMethodNotFound, "no method %q", name)
 	}

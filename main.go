@@ -72,13 +72,13 @@ func (a *App) open() {
 		return
 	}
 	a.client = client
-	a.hello, err = client.Hello()
-	if err == nil && mygo.IsDev() && staleServer(a.hello) {
+	err = client.Call("server.status", map[string]any{}, &a.server)
+	if err == nil && mygo.IsDev() && staleServer(client) {
 		// A server a build before this one started runs that build's
 		// code: start one of this build's, ending its sessions.
-		if client, err = client.Restart(a.hello.PID); err == nil {
+		if client, err = client.Restart(a.server.PID); err == nil {
 			a.client = client
-			a.hello, err = client.Hello()
+			err = client.Call("server.status", map[string]any{}, &a.server)
 		} else {
 			log.Print(err)
 			mygo.Dialog.Error("GoRex could not restart its session server", err.Error())
@@ -86,9 +86,13 @@ func (a *App) open() {
 			return
 		}
 	}
-	if err == nil && a.hello.Version != rex.ProtocolVersion {
-		a.err = "The session server is of another version of GoRex: quit and end all sessions to restart it."
+	if err != nil {
+		a.err = err.Error()
 	}
+	go func() {
+		h := rex.Host()
+		a.update(func() { a.host = h })
+	}()
 	a.reset()
 	opts := mygo.WindowOptions{
 		Title:                "GoRex",
@@ -111,7 +115,7 @@ func (a *App) open() {
 	if a.err == "" {
 		a.start()
 	}
-	go a.poll(win, client)
+	go a.poll(win, client, a.session)
 	a.debugHook()
 	win.OnClosed(func() {
 		a.quitting = true
@@ -138,10 +142,14 @@ func (a *App) reset() {
 }
 
 // staleServer reports whether the server runs another build of the app
-// than this one, as after mygo dev rebuilt it.
-func staleServer(h rex.Hello) bool {
-	exe, at := rex.Executable()
-	return h.Exe != exe || !h.ExeTime.Equal(at)
+// than this one, as after mygo dev rebuilt it: its server.version says
+// when its executable was built.
+func staleServer(c *rex.Client) bool {
+	var v struct {
+		BuiltAt *time.Time `json:"built_at"`
+	}
+	_, at := rex.Executable()
+	return c.Call("server.version", map[string]any{}, &v) != nil || v.BuiltAt == nil || !v.BuiltAt.Equal(at)
 }
 
 // stopServer stops the server and waits for it to go, returning the exit

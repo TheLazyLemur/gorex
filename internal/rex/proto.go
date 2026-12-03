@@ -4,13 +4,15 @@
 // Rex's, it holds sessions, whose windows (the app's tabs) hold layouts of
 // blocks, each block a terminal. Shells keep running when the app quits,
 // and the next launch attaches to them again, with what they printed
-// replayed. The app talks to it over a Unix socket: a control connection
-// of JSON lines (requests, their responses, and events), and one
-// connection per attached block that carries the terminal's bytes both
-// ways.
+// replayed. It speaks Rex's protocol on a Unix socket: a WebSocket control
+// connection of JSON messages (requests, their responses, and events),
+// and a WebSocket data connection per block shown, which streams what
+// the terminal prints.
 package rex
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
@@ -19,34 +21,55 @@ import (
 	"time"
 )
 
-// ProtocolVersion changes whenever the wire protocol does.
-const ProtocolVersion = 2
+// The control connection's subprotocol, and the one API revision GoRex
+// speaks: Rex's, with no older one to translate to.
+const (
+	controlProtocol  = "rex.control.v1"
+	terminalProtocol = "rex.data.terminal.v1"
+	apiRevision      = 31
+)
 
-// Request is a line of the control connection, from the client: a call
-// of one of Rex's methods, by Method and Params, or one of GoRex's own
-// operations, by Op.
-type Request struct {
-	ID     int64           `json:"id"`
-	Method string          `json:"method,omitempty"`
-	Params json.RawMessage `json:"params,omitempty"`
-	Op     string          `json:"op,omitempty"`
-	SID    string          `json:"sid,omitempty"`
-	Cols   int             `json:"cols,omitempty"`
-	Rows   int             `json:"rows,omitempty"`
-}
+// The limits of the control connection, as Rex's.
+const (
+	maxMessageBytes = 1 << 20
+	maxBacklog      = 8 << 20
+	helloTimeout    = 5 * time.Second
+	// reconnectWindow is how long a client whose connection dropped is
+	// kept for it to reconnect, and a data stream for it to resume.
+	reconnectWindow = 60 * time.Second
+)
 
-// Response answers the Request with the same ID. A line with an Event and
-// no ID is an event of a session the connection attached to.
-type Response struct {
-	ID int64 `json:"id,omitempty"`
-	// Error, Code and Status are a failure's message, Rex's code for it,
-	// and the code's HTTP status.
-	Error  string          `json:"error,omitempty"`
-	Code   string          `json:"code,omitempty"`
-	Status int             `json:"status,omitempty"`
-	Data   json.RawMessage `json:"data,omitempty"`
-	Event  *Event          `json:"event,omitempty"`
-}
+// The data connection's limits, as Rex's.
+const (
+	ticketLife      = 60 * time.Second
+	maxDataMessage  = 64 << 10
+	welcomeSize     = 32
+	terminalDataRef = "terminal"
+	// keepBehind is how much of a stream is kept behind what was sent, for
+	// a resume to send again; maxAhead how much may wait to be sent before
+	// the client must start over.
+	keepBehind = 4 << 20
+	maxAhead   = 16 << 20
+)
+
+// The handshake's message kinds, and REJECT's reasons.
+const (
+	msgHello   = 0x01
+	msgResume  = 0x02
+	msgWelcome = 0x81
+	msgReject  = 0x82
+
+	rejectUnknown     = 0x01
+	rejectConnected   = 0x02
+	rejectUnavailable = 0x03
+	rejectLimit       = 0x04
+	rejectMalformed   = 0x05
+	rejectFailed      = 0x06
+	rejectSubprotocol = 0x07
+)
+
+// Version is GoRex's version.
+const Version = "0.1.0"
 
 // BlockOptions are the options of a terminal block, as a layout gives
 // them: Rex documents command; cwd and the size are GoRex's own.
@@ -57,45 +80,6 @@ type BlockOptions struct {
 	Env     []string `json:"env,omitempty"`
 	Cols    int      `json:"cols,omitempty"`
 	Rows    int      `json:"rows,omitempty"`
-}
-
-// BlockInfo describes a block and what runs in it now.
-type BlockInfo struct {
-	ID      string    `json:"id"`
-	PID     int       `json:"pid"`
-	Shell   string    `json:"shell"`
-	Created time.Time `json:"created"`
-	// Program is the name of the program in the foreground, and Args its
-	// arguments; Idle tells that it is the shell itself, at its prompt.
-	Program string   `json:"program"`
-	Args    []string `json:"args,omitempty"`
-	Idle    bool     `json:"idle"`
-	// Dir is the working directory of the program in the foreground.
-	Dir string `json:"dir"`
-	// Title is the last title a program set (OSC 0, OSC 2).
-	Title      string    `json:"title,omitempty"`
-	LastOutput time.Time `json:"lastOutput"`
-	LastInput  time.Time `json:"lastInput"`
-	Output     uint64    `json:"output"`
-	Bells      int       `json:"bells"`
-	Exited     bool      `json:"exited"`
-	ExitCode   int       `json:"exitCode"`
-	Attached   int       `json:"attached"`
-	Cols       int       `json:"cols"`
-	Rows       int       `json:"rows"`
-}
-
-// Hello is the server's answer to "hello".
-type Hello struct {
-	Version int       `json:"version"`
-	PID     int       `json:"pid"`
-	Started time.Time `json:"started"`
-	Host    HostInfo  `json:"host"`
-	// Exe is the server's executable, and ExeTime when it was modified
-	// last as the server started: a development build compares them with
-	// its own, to replace a server of an older build.
-	Exe     string    `json:"exe,omitempty"`
-	ExeTime time.Time `json:"exeTime,omitzero"`
 }
 
 // HostInfo describes the machine the server runs on.
@@ -112,13 +96,82 @@ type HostInfo struct {
 	Portable bool `json:"portable,omitempty"`
 }
 
-// Attach is the first line of a connection attaching to a block.
-type Attach struct {
-	Op   string `json:"op"` // "attach"
-	SID  string `json:"sid"`
-	Cols int    `json:"cols"`
-	Rows int    `json:"rows"`
+// hello is a client's first message on the control connection.
+type hello struct {
+	Type           string      `json:"type"`
+	ReconnectToken string      `json:"reconnect_token,omitempty"`
+	Client         *clientInfo `json:"client,omitempty"`
+	APIRevision    int         `json:"api_revision,omitempty"`
+	APIMinRevision int         `json:"api_min_revision,omitempty"`
 }
+
+// clientInfo is what a client says of itself.
+type clientInfo struct {
+	Kind     string `json:"kind,omitempty" jsonschema:"The kind of client, such as app or cli."`
+	Platform string `json:"platform,omitempty" jsonschema:"The client's platform."`
+	Name     string `json:"name,omitempty" jsonschema:"The client's name."`
+	Version  string `json:"version,omitempty" jsonschema:"The client's version."`
+	Label    string `json:"label,omitempty" jsonschema:"The client's label."`
+}
+
+// welcomeMsg is the server's answer to a hello.
+type welcomeMsg struct {
+	Type              string         `json:"type"`
+	Protocol          string         `json:"protocol"`
+	Limits            limits         `json:"limits"`
+	Client            *welcomeClient `json:"client,omitempty"`
+	APIRevision       int            `json:"api_revision,omitempty"`
+	APIServerRevision int            `json:"api_server_revision,omitempty"`
+	APIMinRevision    int            `json:"api_min_revision,omitempty"`
+}
+
+type limits struct {
+	MaxMessageBytes int `json:"max_message_bytes"`
+}
+
+type welcomeClient struct {
+	ID             string `json:"id"`
+	ReconnectToken string `json:"reconnect_token"`
+	Resumed        bool   `json:"resumed,omitempty"`
+}
+
+// request, response and eventMsg are the messages of the control
+// connection after the hello.
+type request struct {
+	Type    string          `json:"type"`
+	ID      string          `json:"id"`
+	Method  string          `json:"method"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+}
+
+type response struct {
+	Type    string          `json:"type"`
+	ID      string          `json:"id"`
+	Seq     uint64          `json:"seq"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+	Error   *wireError      `json:"error,omitempty"`
+}
+
+type wireError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Status  int    `json:"status"`
+}
+
+type eventMsg struct {
+	Type    string `json:"type"`
+	Seq     uint64 `json:"seq"`
+	Payload Event  `json:"payload"`
+}
+
+// newToken returns 16 random bytes, as a ticket or reconnect token is.
+func newToken() []byte {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return b
+}
+
+func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 // Dir returns the directory of the server's socket, log and state.
 func Dir() string {

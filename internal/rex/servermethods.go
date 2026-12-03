@@ -1,0 +1,244 @@
+//go:build darwin || linux || windows
+
+package rex
+
+import (
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type versionOut struct {
+	RexVersion     string     `json:"rex_version" jsonschema:"The server's version."`
+	Platform       string     `json:"platform" jsonschema:"The system and processor the server was built for, as darwin_arm64."`
+	Commit         string     `json:"commit,omitempty" jsonschema:"The Git commit it was built from, when known."`
+	BuiltAt        *time.Time `json:"built_at,omitempty" jsonschema:"When it was built, when known."`
+	Dirty          bool       `json:"dirty" jsonschema:"Whether it was built with changes not committed."`
+	APIRevision    uint32     `json:"api_revision,omitempty" jsonschema:"The newest API revision it speaks; left out when 0."`
+	APIMinRevision uint32     `json:"api_min_revision,omitempty" jsonschema:"The oldest API revision it speaks; left out when 0."`
+}
+
+type statusOut struct {
+	PID            int             `json:"pid" jsonschema:"The server's process ID."`
+	InstanceID     string          `json:"instance_id" jsonschema:"A random ID of this run of the server."`
+	HostID         string          `json:"host_id,omitempty" jsonschema:"Who and where the server runs, the same for servers that share files; left out when unknown."`
+	StartedAt      time.Time       `json:"started_at" jsonschema:"When the server started."`
+	ExitEmpty      bool            `json:"exit_empty" jsonschema:"Whether the server stops by itself a while after its last block and client are gone."`
+	SessionCount   int             `json:"session_count" jsonschema:"How many sessions it has."`
+	Tailscale      tailscaleStatus `json:"tailscale,omitzero" jsonschema:"Built-in Tailscale, when the server can run it."`
+	Pairing        pairingStatus   `json:"pairing,omitzero" jsonschema:"Pairing, when the server can pair devices, for a caller of the local socket."`
+	APIRevision    uint32          `json:"api_revision,omitempty" jsonschema:"The newest API revision it speaks; left out when 0."`
+	APIMinRevision uint32          `json:"api_min_revision,omitempty" jsonschema:"The oldest API revision it speaks; left out when 0."`
+	Config         configStatus    `json:"config" jsonschema:"The configuration file loaded last."`
+	Listeners      []listener      `json:"listeners,omitempty" jsonschema:"Where the server takes connections, the primary endpoint first."`
+}
+
+// tailscaleStatus and pairingStatus are Rex's; GoRex has neither, and
+// leaves them out.
+type tailscaleStatus struct {
+	Error               string         `json:"error,omitempty" jsonschema:"Why Tailscale turned off."`
+	State               string         `json:"state" jsonschema:"disabled, starting, needs_login, needs_machine_approval or running."`
+	DNSName             string         `json:"dns_name,omitempty" jsonschema:"The device's MagicDNS name."`
+	AuthURL             string         `json:"auth_url,omitempty" jsonschema:"The link that signs the device in."`
+	Account             tailscaleLogin `json:"account,omitzero" jsonschema:"The account the device signed in with."`
+	TailnetName         string         `json:"tailnet_name,omitempty" jsonschema:"The tailnet's name."`
+	AllowTailnetMembers bool           `json:"allow_tailnet_members" jsonschema:"Whether any member the tailnet's rules allow may connect."`
+	Tags                []string       `json:"tags,omitempty" jsonschema:"The device's tags."`
+	HTTPS               tailscaleHTTPS `json:"https,omitzero" jsonschema:"The device's HTTPS listener."`
+	ControlURL          string         `json:"control_url,omitempty" jsonschema:"The control server, when not Tailscale's own."`
+}
+
+type tailscaleLogin struct {
+	LoginName string `json:"login_name" jsonschema:"The login name."`
+}
+
+type tailscaleHTTPS struct {
+	State string `json:"state" jsonschema:"pending or available."`
+	URL   string `json:"url,omitempty" jsonschema:"The server's address on the tailnet."`
+}
+
+type pairingStatus struct {
+	State     string         `json:"state" jsonschema:"off, starting or on."`
+	Error     string         `json:"error,omitempty" jsonschema:"Why pairing could not come online."`
+	OpenUntil string         `json:"open_until,omitempty" jsonschema:"Until when a new device may ask to pair."`
+	Request   pairingRequest `json:"request,omitzero" jsonschema:"The device waiting for an answer."`
+	Devices   []pairedDevice `json:"devices,omitempty" jsonschema:"The paired devices, oldest first."`
+}
+
+type pairingRequest struct {
+	DeviceID    string `json:"device_id" jsonschema:"The device."`
+	Name        string `json:"name,omitempty" jsonschema:"What the device calls itself."`
+	Code        string `json:"code" jsonschema:"The six digits the device shows too."`
+	RequestedAt string `json:"requested_at" jsonschema:"When it asked."`
+}
+
+type pairedDevice struct {
+	ID        string `json:"id" jsonschema:"The device."`
+	Name      string `json:"name,omitempty" jsonschema:"What the device called itself."`
+	PairedAt  string `json:"paired_at,omitempty" jsonschema:"When it paired."`
+	Connected bool   `json:"connected,omitempty" jsonschema:"Whether it is connected now."`
+}
+
+type configStatus struct {
+	Generation uint64 `json:"generation" jsonschema:"How many times the configuration was loaded since the server started."`
+	Hash       string `json:"hash" jsonschema:"The SHA-256 of the configuration, empty when there is none."`
+}
+
+type listener struct {
+	Endpoint  string   `json:"endpoint" jsonschema:"The endpoint, as unix:///path."`
+	Addresses []string `json:"addresses,omitempty" jsonschema:"The addresses it is bound to."`
+	Transport string   `json:"transport" jsonschema:"unix, named_pipe, tcp or tailscale."`
+	Admission string   `json:"admission,omitempty" jsonschema:"Which callers it lets in."`
+	Primary   bool     `json:"primary,omitempty" jsonschema:"Whether it is the primary endpoint."`
+}
+
+type stopIn struct {
+	IfIdle bool `json:"if_idle,omitempty" jsonschema:"Stop only when the server has no sessions and no client but the caller."`
+}
+
+func serverMethods() []*method {
+	return []*method{
+		def("server.version", "Return the server's version and how it was built.", (*Server).serverVersion).readsOnly().
+			example(struct{}{}, versionOut{RexVersion: Version, Platform: "darwin_arm64", APIRevision: apiRevision, APIMinRevision: apiRevision}).
+			note("A missing api_revision or api_min_revision means 0.",
+				"built_at is when the server's executable was last written."),
+		def("server.status", "Return who the server is, how many sessions it has, and where it listens.", (*Server).serverStatus).readsOnly().
+			example(struct{}{}, statusOut{PID: 1234, InstanceID: "7d7e9aca-9a92-41b1-b849-418e76d8f84b", SessionCount: 1, Config: configStatus{Generation: 1}}).
+			note("instance_id changes with each run of the server, even when the pid is the same.",
+				"GoRex has no configuration file yet: config's generation is 1 and its hash empty. It has no built-in Tailscale or pairing, so tailscale and pairing are left out."),
+		def("server.stop", "Stop the server, or with if_idle, only when nothing uses it.", (*Server).serverStop).readsOnly().
+			example(stopIn{IfIdle: true}, struct{}{}).
+			note("Only a client of the server's local socket may call it.",
+				"Without if_idle the server stops whatever it is doing, and the programs of its sessions end.",
+				"With if_idle, a server that has a session, or a client other than the caller, keeps running and the call fails with conflict, the message saying what uses it.",
+				"The server answers first, then waits up to a second for the caller to close its connection before it stops."),
+	}
+}
+
+func (s *Server) serverVersion(*ctrl, struct{}) (versionOut, error) {
+	out := versionOut{RexVersion: Version, Platform: runtime.GOOS + "_" + runtime.GOARCH, APIRevision: apiRevision, APIMinRevision: apiRevision}
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, kv := range bi.Settings {
+			switch kv.Key {
+			case "vcs.revision":
+				out.Commit = kv.Value
+			case "vcs.modified":
+				out.Dirty = kv.Value == "true"
+			}
+		}
+	}
+	// A development build compares it with its own executable's, to
+	// replace a server of an older build.
+	if !s.exeTime.IsZero() {
+		at := s.exeTime.UTC()
+		out.BuiltAt = &at
+	}
+	return out, nil
+}
+
+func (s *Server) serverStatus(*ctrl, struct{}) (statusOut, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sock := s.sock
+	return statusOut{
+		PID: os.Getpid(), InstanceID: s.instance, StartedAt: s.started, ExitEmpty: true, SessionCount: len(s.rsessions),
+		APIRevision: apiRevision, APIMinRevision: apiRevision, Config: configStatus{Generation: 1},
+		Listeners: []listener{{Endpoint: "unix://" + (&url.URL{Path: filepath.ToSlash(sock)}).EscapedPath(), Addresses: []string{sock},
+			Transport: "unix", Admission: "peer_credentials", Primary: true}},
+	}, nil
+}
+
+func (s *Server) serverStop(c *ctrl, in stopIn) (struct{}, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c.principal.Transport != "unix" {
+		return struct{}{}, &APIError{Code: CodeInternal, Msg: "server.stop is accepted only over the local socket", Status: 403}
+	}
+	if in.IfIdle {
+		var using []string
+		if n := len(s.rsessions); n > 0 {
+			using = append(using, plural(n, "session"))
+		}
+		others := 0
+		for o := range s.ctrls {
+			if o != c && o.conn != nil {
+				others++
+			}
+		}
+		if others > 0 {
+			using = append(using, plural(others, "other client"))
+		}
+		if len(using) > 0 {
+			return struct{}{}, apiErr(CodeConflict, "the server is in use: %s", strings.Join(using, " and "))
+		}
+	}
+	// Checked and stopping in one step: no client joins once it is set.
+	s.stopping = true
+	conn := c.conn
+	go func() {
+		select {
+		case <-conn.done:
+		case <-time.After(time.Second):
+		}
+		s.shutdown()
+	}()
+	return struct{}{}, nil
+}
+
+func plural(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return strconv.Itoa(n) + " " + what + "s"
+}
+
+type listBlocksOut struct {
+	Blocks []listedBlock `json:"blocks" jsonschema:"The session's blocks, detached ones too, sorted by ID."`
+}
+
+type listedBlock struct {
+	BlockID     ID     `json:"block_id" jsonschema:"The block."`
+	Label       string `json:"label" jsonschema:"The block's label."`
+	CreatorName string `json:"creator_name,omitempty" jsonschema:"The creator that made it."`
+	Flavor      string `json:"flavor,omitempty" jsonschema:"The flavor it was made from."`
+	HostID      string `json:"host_id,omitempty" jsonschema:"Who and where it runs."`
+	Placement   string `json:"placement" jsonschema:"placed when it is in a window, detached when not."`
+	WindowID    ID     `json:"window_id,omitempty" jsonschema:"Its window, left out when detached."`
+	Owner       ID     `json:"owner,omitempty" jsonschema:"The client that owns it, left out when none does."`
+}
+
+func listBlocksMethods() []*method {
+	return []*method{
+		def("session.list_blocks", "List the session's blocks, detached ones too.", (*Server).sessionListBlocks).readsOnly().
+			example(inSession{SessionID: exSession}, listBlocksOut{Blocks: []listedBlock{{BlockID: exBlock, Label: "Block 89abcdef", CreatorName: TerminalCreator, Flavor: ShellFlavor, Placement: "placed", WindowID: exWindow}}}).
+			note("The blocks are sorted by block_id. A placement other than placed is to be read as detached.",
+				"session.view tells where each block is in its window, and which has the focus."),
+	}
+}
+
+func (s *Server) sessionListBlocks(_ *ctrl, in inSession) (listBlocksOut, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rs, err := s.rsession(in.SessionID)
+	if err != nil {
+		return listBlocksOut{}, err
+	}
+	var out listBlocksOut
+	for _, w := range rs.model.Windows {
+		w.Layout.walk(func(b *LayoutBlock) {
+			label := b.Label
+			if label == "" {
+				label = DefaultBlockLabel(b.ID)
+			}
+			out.Blocks = append(out.Blocks, listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: TerminalCreator, Flavor: ShellFlavor, Placement: "placed", WindowID: ID(w.ID)})
+		})
+	}
+	slices.SortFunc(out.Blocks, func(a, b listedBlock) int { return strings.Compare(string(a.BlockID), string(b.BlockID)) })
+	return out, nil
+}

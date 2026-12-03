@@ -3,10 +3,7 @@
 package rex
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"os"
@@ -30,14 +27,18 @@ type Server struct {
 	quitting bool
 	saveMu   sync.Mutex
 	started  time.Time
-	host     HostInfo
-	hostDone chan struct{}
-	ln       net.Listener
-	exe      string
-	exeTime  time.Time
-	controls int
-	// ctrlSeq counts the control connections opened, to order them.
-	ctrlSeq  int
+	// dir and sock are the server's directory and socket, fixed as it
+	// starts.
+	dir, sock string
+	exe       string
+	exeTime   time.Time
+	instance  string
+	// ctrlSeq counts the clients that joined, to order them.
+	ctrlSeq int
+	// stopping keeps a client whose connection drops from waiting to
+	// reconnect.
+	stopping bool
+	tickets  map[string]*ticket
 	idleFrom time.Time
 	quit     chan struct{}
 	quitOnce sync.Once
@@ -70,50 +71,29 @@ func Serve() error {
 	}
 	os.Chmod(sock, 0o600)
 	s := &Server{
-		blocks: map[string]*block{}, ctrls: map[*ctrl]struct{}{}, started: time.Now(), ln: ln,
-		hostDone: make(chan struct{}), idleFrom: time.Now(), quit: make(chan struct{}),
+		blocks: map[string]*block{}, ctrls: map[*ctrl]struct{}{}, tickets: map[string]*ticket{}, started: time.Now(),
+		idleFrom: time.Now(), quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock,
 	}
 	// The app's layout of before the server kept sessions.
 	os.Remove(filepath.Join(dir, "layout.json"))
 	s.load()
 	s.exe, s.exeTime = Executable()
-	go func() {
-		s.host = hostInfo()
-		close(s.hostDone)
-	}()
 	go s.watchIdle()
-	go func() {
-		<-s.quit
-		ln.Close()
-	}()
 	log.Printf("rex: serving on %s (pid %d)", sock, os.Getpid())
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			select {
-			case <-s.quit:
-				s.save()
-				s.mu.Lock()
-				s.quitting = true
-				all := make([]*block, 0, len(s.blocks))
-				for _, b := range s.blocks {
-					all = append(all, b)
-				}
-				s.mu.Unlock()
-				for _, b := range all {
-					b.kill()
-				}
-				os.Remove(sock)
-				return nil
-			default:
-			}
-			if ne, ok := err.(net.Error); ok && ne.Timeout() {
-				continue
-			}
-			return err
-		}
-		go s.handle(conn)
+	s.serve(ln)
+	s.save()
+	s.mu.Lock()
+	s.quitting = true
+	all := make([]*block, 0, len(s.blocks))
+	for _, b := range s.blocks {
+		all = append(all, b)
 	}
+	s.mu.Unlock()
+	for _, b := range all {
+		b.kill()
+	}
+	os.Remove(sock)
+	return nil
 }
 
 func (s *Server) watchIdle() {
@@ -126,7 +106,7 @@ func (s *Server) watchIdle() {
 		case <-t.C:
 		}
 		s.mu.Lock()
-		idle := len(s.blocks) == 0 && s.controls == 0 && time.Since(s.idleFrom) > idleTimeout
+		idle := len(s.blocks) == 0 && len(s.ctrls) == 0 && time.Since(s.idleFrom) > idleTimeout
 		s.mu.Unlock()
 		if idle {
 			log.Print("rex: idle, exiting")
@@ -137,158 +117,6 @@ func (s *Server) watchIdle() {
 }
 
 func (s *Server) shutdown() { s.quitOnce.Do(func() { close(s.quit) }) }
-
-func (s *Server) handle(conn net.Conn) {
-	r := bufio.NewReaderSize(conn, 64<<10)
-	first, err := r.ReadBytes('\n')
-	if err != nil {
-		conn.Close()
-		return
-	}
-	var a Attach
-	if json.Unmarshal(first, &a) == nil && a.Op == "attach" {
-		s.mu.Lock()
-		b := s.blocks[a.SID]
-		s.mu.Unlock()
-		if b == nil {
-			conn.Write([]byte(`{"error":"no such block"}` + "\n"))
-			conn.Close()
-			return
-		}
-		conn.Write([]byte(`{"ok":true}` + "\n"))
-		// What the reader buffered past the first line is input.
-		if n := r.Buffered(); n > 0 {
-			p, _ := r.Peek(n)
-			b.input(p)
-		}
-		b.attach(conn, a.Cols, a.Rows)
-		return
-	}
-	s.control(conn, r, first)
-}
-
-// control serves a control connection: a request per line, answered in
-// order with the events of the sessions it attached to.
-func (s *Server) control(conn net.Conn, r *bufio.Reader, first []byte) {
-	c := &ctrl{conn: conn, out: make(chan []byte, 4096), id: newID("client"), connected: time.Now(), sessions: map[string]bool{}}
-	s.mu.Lock()
-	s.ctrlSeq++
-	c.seq = s.ctrlSeq
-	s.controls++
-	s.ctrls[c] = struct{}{}
-	s.mu.Unlock()
-	written := make(chan struct{})
-	go func() {
-		defer close(written)
-		for line := range c.out {
-			if _, err := conn.Write(line); err != nil {
-				conn.Close()
-				for range c.out {
-				}
-				return
-			}
-		}
-	}()
-	defer func() {
-		s.mu.Lock()
-		s.controls--
-		delete(s.ctrls, c)
-		s.idleFrom = time.Now()
-		s.mu.Unlock()
-		close(c.out)
-		<-written
-		conn.Close()
-	}()
-	line := first
-	for {
-		var req Request
-		if err := json.Unmarshal(line, &req); err == nil {
-			b, _ := json.Marshal(s.request(c, req))
-			c.out <- append(b, '\n')
-		}
-		var err error
-		line, err = r.ReadBytes('\n')
-		if err != nil {
-			return
-		}
-	}
-}
-
-func (s *Server) request(c *ctrl, req Request) Response {
-	var data any
-	var err error
-	if req.Method != "" {
-		var m *method
-		data, m, err = s.call(c, req.Method, req.Params)
-		if err == nil && !m.readOnly {
-			s.save()
-		}
-		var ae *APIError
-		if err != nil && !errors.As(err, &ae) {
-			err = apiErr(CodeInternal, "%v", err)
-		}
-	} else {
-		data, err = s.do(req)
-	}
-	res := Response{ID: req.ID}
-	if err != nil {
-		res.Error = err.Error()
-		var ae *APIError
-		if errors.As(err, &ae) {
-			res.Code, res.Status = ae.Code, ae.Status
-		}
-	} else if data != nil {
-		res.Data, _ = json.Marshal(data)
-	}
-	return res
-}
-
-func (s *Server) block(id string) (*block, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if b := s.blocks[id]; b != nil {
-		return b, nil
-	}
-	return nil, fmt.Errorf("no block %q", id)
-}
-
-// do runs one of GoRex's own operations.
-func (s *Server) do(req Request) (any, error) {
-	switch req.Op {
-	case "hello":
-		select {
-		case <-s.hostDone:
-		case <-time.After(3 * time.Second):
-		}
-		return Hello{Version: ProtocolVersion, PID: os.Getpid(), Started: s.started, Host: s.host, Exe: s.exe, ExeTime: s.exeTime}, nil
-	case "list":
-		s.mu.Lock()
-		all := make([]*block, 0, len(s.blockOrder))
-		for _, id := range s.blockOrder {
-			all = append(all, s.blocks[id])
-		}
-		s.mu.Unlock()
-		infos := make([]BlockInfo, len(all))
-		for i, b := range all {
-			infos[i] = b.info()
-		}
-		return infos, nil
-	case "resize":
-		b, err := s.block(req.SID)
-		if err != nil {
-			return nil, err
-		}
-		b.resize(req.Cols, req.Rows)
-		return nil, nil
-	case "shutdown":
-		go func() {
-			time.Sleep(50 * time.Millisecond)
-			s.shutdown()
-		}()
-		return nil, nil
-	}
-	return nil, fmt.Errorf("unknown op %q", req.Op)
-}
 
 // Spawn starts a server in the background, as a process of its own that
 // outlives the app: the executable run with -server.

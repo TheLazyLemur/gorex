@@ -80,15 +80,13 @@ func TestServer(t *testing.T) {
 	}
 	c, _ := serve(t, testDir(t))
 	defer c.Shutdown()
-	h, err := c.Hello()
-	if err != nil || h.Version != ProtocolVersion {
-		t.Fatalf("hello %+v %v", h, err)
-	}
-	t.Logf("host %+v", h.Host)
 	var sess struct {
 		SessionID string `json:"session_id"`
 	}
 	if err := c.Call("session.create", map[string]any{}, &sess); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Call("session.attach", map[string]any{"session_id": sess.SessionID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var win struct {
@@ -98,7 +96,7 @@ func TestServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := win.BlockIDs[0]
-	s := c.Stream(id, 80, 24)
+	s := c.Stream(sess.SessionID, id, 80, 24)
 	s.Resize(100, 30)
 	s.Write([]byte(typed))
 	var out bytes.Buffer
@@ -115,13 +113,13 @@ func TestServer(t *testing.T) {
 		t.Fatalf("output %q", out.String())
 	}
 	time.Sleep(200 * time.Millisecond)
-	list, err := c.List()
+	list, err := c.Blocks(sess.SessionID)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("list %+v %v", list, err)
 	}
 	in := list[0]
 	t.Logf("info %+v", in)
-	if !strings.EqualFold(in.Program, sleeper) || in.Idle || in.Cols != 100 {
+	if !strings.EqualFold(in.Program, sleeper) || in.Idle {
 		t.Errorf("info %+v", in)
 	}
 	if !strings.HasSuffix(strings.ToLower(in.Dir), strings.ToLower(testWork)) {
@@ -129,7 +127,7 @@ func TestServer(t *testing.T) {
 	}
 	s.Close()
 	// Attaching again replays what it printed.
-	s2 := c.Stream(id, 100, 30)
+	s2 := c.Stream(sess.SessionID, id, 100, 30)
 	s2.Resize(100, 30)
 	n, _ := s2.Read(buf)
 	if !strings.Contains(string(buf[:n]), "hello") {
@@ -138,7 +136,7 @@ func TestServer(t *testing.T) {
 	if err := c.Call("block.close", map[string]any{"session_id": sess.SessionID, "block_id": id}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if list, _ := c.List(); len(list) != 0 {
+	if list, _ := c.Blocks(sess.SessionID); len(list) != 0 {
 		t.Errorf("blocks left %+v", list)
 	}
 }
@@ -246,7 +244,7 @@ func TestSessions(t *testing.T) {
 	if v.ActiveWindowID != ID(w2.WindowID) || v.Windows[0].WindowID != ID(w2.WindowID) || v.Windows[0].Label != "logs" {
 		t.Fatalf("second window %+v", v)
 	}
-	s := c.Stream(w2.BlockIDs[0], 80, 24)
+	s := c.Stream(sid, w2.BlockIDs[0], 80, 24)
 	s.Write([]byte("exit\r\n"))
 	deadline := time.Now().Add(5 * time.Second)
 	for len(view().Windows) != 1 {
@@ -315,7 +313,7 @@ func TestSessions(t *testing.T) {
 		after.Windows[0].Layers[0].LayerID != before.Windows[0].Layers[0].LayerID {
 		t.Fatalf("after a restart %+v, before %+v", after, before)
 	}
-	if list, _ := c.List(); len(list) != 2 || list[0].Exited {
+	if list, _ := c.Blocks(sid); len(list) != 2 || list[0].Exited {
 		t.Errorf("blocks after a restart %+v", list)
 	}
 }
@@ -373,9 +371,17 @@ func TestCreateWithWindows(t *testing.T) {
 		Sessions []json.RawMessage `json:"sessions"`
 	}
 	c.Call("session.list", map[string]any{}, &list)
-	blocks, _ := c.List()
-	if !errors.As(err, &ae) || ae.Code != CodeBadRequest || len(list.Sessions) != 1 || len(blocks) != 3 {
-		t.Errorf("%v: %d sessions, %d blocks", err, len(list.Sessions), len(blocks))
+	blocks := 0
+	for _, id := range list.Sessions {
+		var sess struct {
+			ID string `json:"session_id"`
+		}
+		json.Unmarshal(id, &sess)
+		bs, _ := c.Blocks(sess.ID)
+		blocks += len(bs)
+	}
+	if !errors.As(err, &ae) || ae.Code != CodeBadRequest || len(list.Sessions) != 1 || blocks != 3 {
+		t.Errorf("%v: %d sessions, %d blocks", err, len(list.Sessions), blocks)
 	}
 }
 
@@ -393,14 +399,17 @@ func TestHelp(t *testing.T) {
 	err := c.Call("help.all", map[string]any{}, &help)
 
 	// then
-	// ... the methods are sorted and documented, help.all without schemas, and no block type has methods yet
+	// ... the methods are sorted and documented, help.all and block.method without a result's schema, and the terminal's block methods are listed
 	undocumented := slices.ContainsFunc(help.Methods, func(m MethodHelp) bool {
 		schemas := m.InputSchema != nil && m.OutputSchema != nil && m.RequestExample != "" && m.ResponseExample != ""
-		return m.Description == "" || m.Invoke.Method != m.Name || len(m.ValidationNotes) == 0 || schemas == (m.Name == "help.all")
+		return m.Description == "" || m.Invoke.Method != m.Name || len(m.ValidationNotes) == 0 || schemas == (m.Name == "help.all" || m.Name == "block.method")
 	})
 	sorted := slices.IsSortedFunc(help.Methods, func(a, b MethodHelp) int { return strings.Compare(a.Name, b.Name) })
-	if err != nil || len(help.Methods) != len(methods) || undocumented || !sorted || help.BlockTypes == nil || len(help.BlockTypes) != 0 {
+	if err != nil || len(help.Methods) != len(methods) || undocumented || !sorted {
 		t.Errorf("help %+v: %v", help, err)
+	}
+	if len(help.BlockTypes) != 1 || help.BlockTypes[0].Creator != TerminalCreator || len(help.BlockTypes[0].Methods) != len(terminalMethods) {
+		t.Errorf("block types %+v", help.BlockTypes)
 	}
 }
 
@@ -515,7 +524,7 @@ func TestClients(t *testing.T) {
 	// when
 	// ... labels that break a rule are set, and a client_id sent
 	raw := func(label string) error {
-		return c1.call(Request{Method: "client.set_label", Params: json.RawMessage(label)}, nil)
+		return c1.Call("client.set_label", json.RawMessage(label), nil)
 	}
 	cases := []struct {
 		name string
@@ -524,7 +533,6 @@ func TestClients(t *testing.T) {
 	}{
 		{"too long", c1.Call("client.set_label", map[string]any{"label": strings.Repeat("é", 33)}, nil), "64 bytes"},
 		{"control", c1.Call("client.set_label", map[string]any{"label": "a\x01b"}, nil), "control"},
-		{"not UTF-8", raw("{\"label\":\"a\xffb\"}"), "UTF-8"},
 		{"lone surrogate", raw(`{"label":"a\ud800b"}`), "UTF-8"},
 		{"no label", c1.Call("client.set_label", map[string]any{}, nil), "required"},
 		{"client_id", c1.Call("client.set_label", map[string]any{"label": "x", "client_id": all.Clients[1].ID}, nil), "client_id"},

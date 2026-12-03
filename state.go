@@ -73,8 +73,14 @@ type Pane struct {
 type App struct {
 	win    *mygo.Window
 	client *rex.Client
-	hello  rex.Hello
-	err    string
+	// server is what server.status said of the server, and host the
+	// machine it runs on.
+	server struct {
+		PID       int       `json:"pid"`
+		StartedAt time.Time `json:"started_at"`
+	}
+	host rex.HostInfo
+	err  string
 
 	// session is the server's session the window shows, and revision the
 	// revision of its view the tabs show.
@@ -340,10 +346,8 @@ func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]
 		if p == nil {
 			in := a.infos[id]
 			p = &Pane{ID: a.key(id), Block: id, info: in, startDir: in.Dir}
-			if in.Cols == 0 {
-				in.Cols, in.Rows = 80, 24
-			}
-			a.attach(p, in.Cols, in.Rows)
+			// The view sizes the terminal, and the block, as it draws it.
+			a.attach(p, 80, 24)
 			a.panes[id] = p
 		}
 		live[id] = true
@@ -359,7 +363,7 @@ func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]
 
 // attach makes the pane's terminal, attached to its block.
 func (a *App) attach(p *Pane, cols, rows int) {
-	p.stream = a.client.Stream(p.Block, cols, rows)
+	p.stream = a.client.Stream(a.session, p.Block, cols, rows)
 	p.stream.OnData = func(int) { p.lastData.Store(time.Now().UnixNano()) }
 	term, err := terminal.New(terminal.Options{
 		Conn:        p.stream,
@@ -754,7 +758,7 @@ func (t *Tab) label() (name, detail string) {
 
 // refreshInfos asks the server what runs in each block.
 func (a *App) refreshInfos() {
-	infos, err := a.client.List()
+	infos, err := a.client.Blocks(a.session)
 	if err != nil {
 		return
 	}
@@ -767,7 +771,7 @@ func (a *App) refreshInfos() {
 
 // poll asks the server what runs in each block, every half second,
 // until the window closes.
-func (a *App) poll(win *mygo.Window, client *rex.Client) {
+func (a *App) poll(win *mygo.Window, client *rex.Client, session string) {
 	tick := time.NewTicker(500 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -781,7 +785,7 @@ func (a *App) poll(win *mygo.Window, client *rex.Client) {
 			return
 		case <-tick.C:
 		}
-		infos, err := client.List()
+		infos, err := client.Blocks(session)
 		if err != nil {
 			continue
 		}
@@ -815,7 +819,7 @@ func (a *App) apply(byID map[string]rex.BlockInfo) {
 				if !seen {
 					p.attention = true
 				}
-				if !a.focusedWin && time.Since(was.LastInput) > 8*time.Second {
+				if !a.focusedWin && time.Since(p.stream.LastInput()) > 8*time.Second {
 					prog := programOf(was.Program)
 					n := mygo.NewNotification(mygo.NotificationOptions{
 						Title: prog.Name + " finished",

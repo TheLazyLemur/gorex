@@ -3,6 +3,8 @@ package rex
 import (
 	"bytes"
 	"encoding/binary"
+	"net"
+	"strconv"
 	"sync"
 	"unsafe"
 
@@ -86,4 +88,36 @@ func sysctlString(name string) string {
 func sysctlUint64(name string) uint64 {
 	v, _ := unix.SysctlUint64(name)
 	return v
+}
+
+// peerPrincipal is who is at the other end of a connection to the
+// socket, by the credentials the kernel gives.
+func peerPrincipal(c net.Conn) principal {
+	p := principal{Kind: "peer", Transport: "unix"}
+	uc, ok := c.(*net.UnixConn)
+	if !ok {
+		panic("rex: a connection that is not the Unix socket's")
+	}
+	raw, err := uc.SyscallConn()
+	if err != nil {
+		return p
+	}
+	raw.Control(func(fd uintptr) {
+		if cred, err := unix.GetsockoptXucred(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERCRED); err == nil {
+			uid, gid := int(cred.Uid), int(cred.Groups[0])
+			p.UID, p.GID, p.Display = &uid, &gid, "uid "+strconv.Itoa(uid)
+		}
+		if pid, err := unix.GetsockoptInt(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERPID); err == nil {
+			p.PID = &pid
+		}
+	})
+	return p
+}
+
+// uidOf returns the user a process runs as.
+func uidOf(pid int) int {
+	if k, err := unix.SysctlKinfoProc("kern.proc.pid", pid); err == nil {
+		return int(k.Eproc.Ucred.Uid)
+	}
+	return 0
 }

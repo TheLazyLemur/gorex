@@ -2,8 +2,12 @@ package rex
 
 import (
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // inspect returns the name, arguments and working directory of a process.
@@ -24,3 +28,33 @@ func inspect(pid int) (p procInfo) {
 func sysctlString(string) string { return "" }
 
 func sysctlUint64(string) uint64 { return 0 }
+
+// peerPrincipal is who is at the other end of a connection to the
+// socket, by the credentials the kernel gives.
+func peerPrincipal(c net.Conn) principal {
+	p := principal{Kind: "peer", Transport: "unix"}
+	uc, ok := c.(*net.UnixConn)
+	if !ok {
+		panic("rex: a connection that is not the Unix socket's")
+	}
+	raw, err := uc.SyscallConn()
+	if err != nil {
+		return p
+	}
+	raw.Control(func(fd uintptr) {
+		if cred, err := unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED); err == nil {
+			uid, gid, pid := int(cred.Uid), int(cred.Gid), int(cred.Pid)
+			p.UID, p.GID, p.PID, p.Display = &uid, &gid, &pid, "uid "+strconv.Itoa(uid)
+		}
+	})
+	return p
+}
+
+// uidOf returns the user a process runs as.
+func uidOf(pid int) int {
+	var st unix.Stat_t
+	if unix.Stat(fmt.Sprintf("/proc/%d", pid), &st) == nil {
+		return int(st.Uid)
+	}
+	return 0
+}

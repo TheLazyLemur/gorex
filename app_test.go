@@ -75,7 +75,7 @@ func newTestApp(t *testing.T) (*App, *ui.Tester) {
 // refresh asks the server what runs in the sessions, as the window does
 // every half second.
 func refresh(a *App) {
-	infos, _ := a.client.List()
+	infos, _ := a.client.Blocks(a.session)
 	byID := map[string]rex.BlockInfo{}
 	for _, in := range infos {
 		byID[in.ID] = in

@@ -184,6 +184,15 @@ func newID(kind string) string {
 	return kind + ":" + h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
 
+// newUUID returns a random UUID, of version 4.
+func newUUID() string {
+	b := newToken()
+	b[6] = 0x40 | b[6]&0x0f
+	b[8] = 0x80 | b[8]&0x3f
+	h := hex.EncodeToString(b)
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+}
+
 // DefaultWindowLabel is a window's label when it has none of its own, as
 // Rex makes it from the window's ID: "Window 89abcdef".
 func DefaultWindowLabel(id string) string { return defaultLabel("Window", id) }

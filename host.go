@@ -13,7 +13,7 @@ import (
 // hostChip shows the machine the sessions run on; a click shows more of
 // it, and of the session server.
 func (a *App) hostChip(c *ui.Context, k *colors) {
-	h := a.hello.Host
+	h := a.host
 	name, model := h.Name, h.Model
 	if name == "" {
 		name, _ = os.Hostname()
@@ -51,7 +51,7 @@ func (a *App) hostChip(c *ui.Context, k *colors) {
 }
 
 func (a *App) hostPanel(c *ui.Context, k *colors, name, glyph string) {
-	h := a.hello.Host
+	h := a.host
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 		ui.Box(c).Size(38, 38).Radius(10).Background(k.hover).Center().Children(func() {
 			ui.Icon(c, icon(glyph)).Size(24, 24).TextColor(k.text)
@@ -94,7 +94,7 @@ func (a *App) hostPanel(c *ui.Context, k *colors, name, glyph string) {
 		}
 	}
 	ui.Column(c).Gap(7).Children(func() {
-		row("Server", fmt.Sprintf("pid %d · up %s", a.hello.PID, roundDur(time.Since(a.hello.Started))))
+		row("Server", fmt.Sprintf("pid %d · up %s", a.server.PID, roundDur(time.Since(a.server.StartedAt))))
 		row("Sessions", fmt.Sprintf("%d open, %d running a program", sessions, running))
 	})
 	ui.Text(c, "Sessions live in the server: quit GoRex and they keep running, and come back as they were when it opens again.").

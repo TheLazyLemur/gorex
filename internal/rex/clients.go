@@ -5,13 +5,10 @@ package rex
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 )
 
 type setClientLabelIn struct {
@@ -45,14 +42,6 @@ type listedClient struct {
 	SessionIDs       []string   `json:"session_ids,omitempty" jsonschema:"The sessions the client attached to, sorted."`
 }
 
-type clientInfo struct {
-	Kind     string `json:"kind,omitempty" jsonschema:"The kind of client, such as app or cli."`
-	Platform string `json:"platform,omitempty" jsonschema:"The client's platform."`
-	Name     string `json:"name,omitempty" jsonschema:"The client's name."`
-	Version  string `json:"version,omitempty" jsonschema:"The client's version."`
-	Label    string `json:"label,omitempty" jsonschema:"The client's label."`
-}
-
 type principal struct {
 	Kind       string   `json:"kind" jsonschema:"How the server identified the client, such as peer for a Unix socket's credentials."`
 	Transport  string   `json:"transport" jsonschema:"How the client reached the server, such as unix."`
@@ -77,18 +66,16 @@ func clientMethods() []*method {
 				"It is trimmed of spaces; one of only spaces removes the label. Labels need not be unique.",
 				"A label of more than 64 bytes, not UTF-8, or with a control character fails with bad_request, the message naming the rule."),
 		def("client.list", "List the connected clients.", (*Server).clientList).readsOnly().
-			example(clientListIn{}, clientListOut{Clients: []listedClient{{ClientID: "client:<uuid>", Principal: localPrincipal(), ConnectionState: "connected"}}}).
+			example(clientListIn{}, clientListOut{Clients: []listedClient{{ClientID: "client:<uuid>", Principal: examplePrincipal(), ConnectionState: "connected"}}}).
 			note("session_id keeps the clients attached to that session with session.attach.",
 				"kinds keeps the clients that said they are of one of those kinds; a client that said none matches no kind."),
 	}
 }
 
 func (s *Server) clientSetLabel(c *ctrl, in setClientLabelIn) (struct{}, error) {
-	// The JSON decoder swaps bytes that are not UTF-8, and a lone
-	// surrogate escape, for U+FFFD, so the check is of the request itself.
-	if !utf8.Valid(in.raw) {
-		return struct{}{}, apiErr(CodeBadRequest, "a label must be valid UTF-8")
-	}
+	// The JSON decoder swaps a lone surrogate escape for U+FFFD, so the
+	// check is of the request itself; bytes that are not UTF-8 close the
+	// connection before they reach a method.
 	var fields map[string]json.RawMessage
 	json.Unmarshal(in.raw, &fields)
 	if _, ok := fields["client_id"]; ok {
@@ -101,16 +88,25 @@ func (s *Server) clientSetLabel(c *ctrl, in setClientLabelIn) (struct{}, error) 
 		return struct{}{}, apiErr(CodeBadRequest, "a label must be valid UTF-8")
 	}
 	label := strings.TrimSpace(in.Label)
-	switch {
-	case len(label) > 64:
-		return struct{}{}, apiErr(CodeBadRequest, "a client's label has at most 64 bytes")
-	case strings.IndexFunc(label, unicode.IsControl) >= 0:
-		return struct{}{}, apiErr(CodeBadRequest, "a client's label has no control characters")
+	if err := checkClientLabel(label); err != nil {
+		return struct{}{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c.label = label
 	return struct{}{}, nil
+}
+
+// checkClientLabel checks a client's label, trimmed of spaces, against
+// Rex's rules.
+func checkClientLabel(label string) error {
+	switch {
+	case len(label) > 64:
+		return apiErr(CodeBadRequest, "a client's label has at most 64 bytes")
+	case strings.IndexFunc(label, unicode.IsControl) >= 0:
+		return apiErr(CodeBadRequest, "a client's label has no control characters")
+	}
+	return nil
 }
 
 func (s *Server) clientList(_ *ctrl, in clientListIn) (clientListOut, error) {
@@ -123,9 +119,7 @@ func (s *Server) clientList(_ *ctrl, in clientListIn) (clientListOut, error) {
 	}
 	all := make([]*ctrl, 0, len(s.ctrls))
 	for c := range s.ctrls {
-		// GoRex's clients say no kind until Rex's hello, so a kinds filter
-		// keeps none of them.
-		if (in.SessionID == "" || c.sessions[in.SessionID]) && (len(in.Kinds) == 0 || c.kind != "" && slices.Contains(in.Kinds, c.kind)) {
+		if (in.SessionID == "" || c.sessions[in.SessionID]) && (len(in.Kinds) == 0 || c.info.Kind != "" && slices.Contains(in.Kinds, c.info.Kind)) {
 			all = append(all, c)
 		}
 	}
@@ -137,23 +131,22 @@ func (s *Server) clientList(_ *ctrl, in clientListIn) (clientListOut, error) {
 			sessions = append(sessions, id)
 		}
 		slices.Sort(sessions)
+		info := c.info
+		info.Label = c.label
 		out.Clients[i] = listedClient{
-			ClientID: c.id, Info: clientInfo{Kind: c.kind, Label: c.label}, Principal: localPrincipal(),
+			ClientID: c.id, Info: info, Principal: c.principal,
 			ConnectedAt: c.connected, ConnectionState: "connected", SessionIDs: sessions,
+		}
+		if c.conn == nil {
+			lost := c.lostAt
+			out.Clients[i].ConnectionState, out.Clients[i].ConnectionLostAt = "lost", &lost
 		}
 	}
 	return out, nil
 }
 
-// localPrincipal is who a client of the local socket is. The socket admits
-// only the server's own user, so the client is that user.
-// shortcut: the server's IDs stand in for the peer's credentials, which
-// would also give a pid and tell root apart; read them when Rex's wire
-// lands.
-func localPrincipal() principal {
-	uid, gid := os.Getuid(), os.Getgid()
-	if uid < 0 { // Windows has no Unix IDs
-		return principal{Kind: "anonymous", Transport: "unix", Display: os.Getenv("USERNAME")}
-	}
-	return principal{Kind: "peer", Transport: "unix", Display: "uid " + strconv.Itoa(uid), UID: &uid, GID: &gid}
+// examplePrincipal is a client of the local socket, for the examples.
+func examplePrincipal() principal {
+	uid, gid := 501, 20
+	return principal{Kind: "peer", Transport: "unix", Display: "uid 501", UID: &uid, GID: &gid}
 }

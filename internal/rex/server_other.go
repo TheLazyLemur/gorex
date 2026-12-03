@@ -13,3 +13,7 @@ func Serve() error { return errUnsupported }
 func Spawn() error { return errUnsupported }
 
 func processAlive(int) bool { return false }
+
+func hostInfo() HostInfo { return HostInfo{} }
+
+func inspect(int) procInfo { return procInfo{} }
