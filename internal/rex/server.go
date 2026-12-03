@@ -88,7 +88,7 @@ func Serve() error {
 	s.load()
 	s.exe, s.exeTime = Executable()
 	go s.watchIdle()
-	// rex server stop sends SIGTERM, which stops the server as server.stop does.
+	// A SIGTERM stops the server as server.stop does, its sessions saved.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM)
 	defer signal.Stop(sig)
@@ -99,7 +99,6 @@ func Serve() error {
 		case <-s.quit:
 		}
 	}()
-	defer writeRuntime(sock, s.instance)()
 	log.Printf("rex: serving on %s (pid %d)", sock, os.Getpid())
 	s.serve(ln)
 	s.save()

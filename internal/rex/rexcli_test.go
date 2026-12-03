@@ -150,7 +150,7 @@ var cliSteps = []cliStep{
 	{args: []string{"block", "inspect", "-s", "job"}, outputDiffers: true},
 	{args: []string{"actions"}, outputDiffers: true},
 	{args: []string{"keymap"}, outputDiffers: true},
-	{args: []string{"server", "stop"}},
+	{args: []string{"api", "call", "server.stop"}},
 }
 
 var (
@@ -193,9 +193,9 @@ func runCLI(t *testing.T, sock string) []cliOutcome {
 }
 
 // serveProcess runs a GoRex server in a directory of the test's own, in a
-// process of its own, as rex server stop stops a server by its pid and
-// waits for it to end: the test binary, running TestServeProcess. The
-// channel gets how the process ended; the server stops as the test ends.
+// process of its own, so that a test can signal it: the test binary,
+// running TestServeProcess. The channel gets how the process ended; the
+// server stops as the test ends.
 func serveProcess(t *testing.T, dir string) chan error {
 	t.Helper()
 	testHome(t)
@@ -254,7 +254,10 @@ func TestServeProcess(t *testing.T) {
 
 // TestRexCLI runs Rex's own CLI against a throwaway Rex and a GoRex server,
 // each with a client of GoRex's connected, and compares what each command
-// prints and how it ends, the last one stopping the server.
+// prints and how it ends, the last one stopping the server with
+// server.stop. Rex's rex server stop is not among them: it finds a server
+// by the runtime file Rex's server writes in Rex's own folder, and GoRex,
+// a separate app, writes nothing there.
 func TestRexCLI(t *testing.T) {
 	// given
 	// ... a throwaway Rex and a GoRex server, each with a client connected
@@ -291,7 +294,7 @@ func TestRexCLI(t *testing.T) {
 	}
 
 	// then
-	// ... each prints the same and ends the same, and server stop drops the
+	// ... each prints the same and ends the same, and server.stop drops the
 	// other client with no close frame, as Rex does
 	for i, st := range cliSteps {
 		if theirs[i] != got[i] {
@@ -302,7 +305,57 @@ func TestRexCLI(t *testing.T) {
 		t.Errorf("GoRex's server: %v", served)
 	}
 	if rs, os := websocket.CloseStatus(rexWatcher.err), websocket.CloseStatus(ourWatcher.err); rs != -1 || os != -1 {
-		t.Errorf("server stop left the other client with close status %d on Rex, %d on GoRex: %v, %v", rs, os, rexWatcher.err, ourWatcher.err)
+		t.Errorf("server.stop left the other client with close status %d on Rex, %d on GoRex: %v, %v", rs, os, rexWatcher.err, ourWatcher.err)
+	}
+}
+
+// TestSIGTERM checks that a SIGTERM stops the server as server.stop does,
+// its sessions saved for the next server in its directory.
+func TestSIGTERM(t *testing.T) {
+	// given
+	// ... a GoRex server in a process of its own, with a session
+	dir := testDir(t)
+	done := serveProcess(t, dir)
+	c, err := Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st struct {
+		PID int `json:"pid"`
+	}
+	if err := c.Call("session.create", map[string]any{"label": "kept", "initial_windows": []any{map[string]any{"layout": map[string]any{"block": map[string]any{
+		"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"shell": "none", "command": []string{"/bin/cat"}}}}}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Call("server.status", map[string]any{}, &st); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+
+	// when
+	// ... it gets a SIGTERM, then a server starts in its directory
+	if err := syscall.Kill(st.PID, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	var served error
+	select {
+	case served = <-done:
+	case <-time.After(10 * time.Second):
+		served = errors.New("the server still runs")
+	}
+	next, _ := serve(t, dir)
+	defer next.Shutdown()
+	var list struct {
+		Sessions []struct {
+			Label string `json:"label"`
+		} `json:"sessions"`
+	}
+	listErr := next.Call("session.list", map[string]any{}, &list)
+
+	// then
+	// ... the process ended cleanly and the next server has the session
+	if served != nil || listErr != nil || len(list.Sessions) != 1 || list.Sessions[0].Label != "kept" {
+		t.Errorf("served %v; sessions after %+v, %v", served, list, listErr)
 	}
 }
 

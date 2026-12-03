@@ -76,8 +76,8 @@ func serverDir(t *testing.T) string {
 	dir := testDir(t)
 	t.Setenv("GOREX_DIR", dir)
 	if runtime.GOOS == "darwin" {
-		// The runtime file the server keeps for Rex's CLI goes in a home of
-		// the test's, whose caches, as mygo's libghostty, are the user's.
+		// The test's server and shells get a home of the test's, whose
+		// caches, as mygo's libghostty, are the user's.
 		home, _ := os.UserHomeDir()
 		if err := os.MkdirAll(filepath.Join(dir, "Library"), 0o700); err != nil {
 			t.Fatal(err)
