@@ -246,9 +246,14 @@ func (b *block) pollProcess(force bool) {
 	ev := processChanged{}
 	var gone bool
 	_, ev.Foreground, ev.Ancestors, gone = b.processes()
-	if gone && !force {
-		return // a moment's state, until the shell takes the terminal back
+	// A foreground that has exited but not been reaped is none, as Rex
+	// has it, once it lasts a poll: as a command ends, its shell takes the
+	// terminal back a moment later.
+	if gone && !force && !b.procGone {
+		b.procGone = true
+		return
 	}
+	b.procGone = gone
 	key, _ := json.Marshal(ev)
 	if !force && string(key) == b.procLast {
 		return

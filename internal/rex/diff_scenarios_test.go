@@ -50,9 +50,12 @@ var scenarios = []scenario{
 	{"no session_id", noSessionSteps()},
 	{"a zombie in the foreground", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + zombieLayout + `}`},
+		{observer, "events.block until generation:2", `{"names":["process_changed"]}`},
+		{actor, tm("process"), `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"\n"}}`},
 		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
-		{actor, tm("process") + " until last_exit", `{"session_id":"session#1","block_id":"block#1"}`},
-		{actor, "events.block", `{"names":["process_changed"]}`},
+		{actor, tm("process"), `{"session_id":"session#1","block_id":"block#1"}`},
+		{observer, "events.block until generation:3", `{"names":["process_changed"]}`},
 	}},
 	{"destroy", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
@@ -408,8 +411,9 @@ func noSessionSteps() []call {
 	return append(steps, call{actor, tm("pwd"), `{}`})
 }
 
-// zombieLayout is a block whose program gives the terminal to a child
-// of its own process group, which exits but is never reaped.
+// zombieLayout is a block whose program holds the terminal until a line
+// is typed, then gives it to a child of its own process group once the
+// child has exited, never reaping it.
 const zombieLayout = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/usr/bin/perl","-e",` +
-	`"use POSIX; $SIG{TTOU} = 'IGNORE'; my $p = fork; if (!$p) { setpgid(0, 0); exit 0 } setpgid($p, $p); tcsetpgrp(0, $p); select(undef, undef, undef, 0.3); print \"READY\\n\"; sleep 600"` +
+	`"use POSIX; $SIG{TTOU} = 'IGNORE'; my $done = 0; $SIG{CHLD} = sub { $done = 1 }; my $line = <STDIN>; my $p = fork; if (!$p) { setpgid(0, 0); exit 0 } setpgid($p, $p); select(undef, undef, undef, 0.01) until $done; tcsetpgrp(0, $p); print \"READY\\n\"; sleep 600"` +
 	`],"cwd":"/tmp","size":{"columns":40,"rows":10}}}}`

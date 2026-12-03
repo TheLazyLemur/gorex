@@ -91,13 +91,15 @@ type block struct {
 
 	// events wait for the server's watch of the block, which wake wakes,
 	// to send them; evMu guards them, under b.mu or not. procGen and
-	// procLast are what the last process_changed said, the watch's alone.
+	// procLast are what the last process_changed said, and procGone
+	// whether the last poll found the foreground exited, the watch's alone.
 	evMu     sync.Mutex
 	events   []blockEvt
 	held     map[string]*held
 	wake     chan struct{}
 	procGen  uint64
 	procLast string
+	procGone bool
 	// reprocess asks the watch for a process_changed, as a client starts
 	// receiving the terminal's output.
 	reprocess atomic.Bool
