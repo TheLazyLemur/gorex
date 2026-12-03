@@ -1,0 +1,63 @@
+# Rex parity, phase 3: Actions, keys and Lua
+
+Part of [Rex parity](README.md). Its problem statement, shared decisions,
+testing seams and scope apply here; this page holds what is particular to
+this phase. Story numbers run across all phases.
+
+**Delivers:** Rex's action names and default shortcuts; `init.lua` with bindings, sequences, modes and custom actions; `rex do` scripts and Lua events.
+
+## User Stories
+
+### Actions, keys and Lua (phase 3)
+
+39. As a Rex user, I want every app action named as Rex names it (`client.tab.new`, `pane.split.right`, `session.switch`, …), so that `rex.bind` and `rex do` take the same names.
+40. As a Rex user, I want every action's default shortcut to be Rex's, so that my muscle memory works.
+41. As a Rex user, I want `⌘K` to open Change Session, `⇧⌘W` to close the window, `⌥⌘W` to close the tab, `⌘]`/`⌘[` to focus the next/previous pane, `⌃Tab`/`⌃⇧Tab` to change tab, `⇧⌘=` to increase the font size and `⌘R` to refresh sessions, so that GoRex no longer contradicts Rex.
+42. As a user, I want the command palette to list every action under Rex's groups (Window, App, Session, Host, Tab, Pane, Keys, Find, View), so that I can find any action.
+43. As a user, I want `init.lua` in Rex's location, loaded at start and reloaded with `client.config.reload` or `rex config reload`, so that I configure GoRex as I configure Rex.
+44. As a user, I want `rex.bind` and `rex.unbind` for actions, actions with arguments and Lua functions, so that I can change shortcuts.
+45. As a user, I want key sequences (two or more keys in a row), so that I can use leader-style bindings.
+46. As a user, I want key modes (`rex.mode`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`), so that ordinary keys can do something else for a while, such as resizing panes with arrows.
+47. As a user, I want custom actions (`rex.action{…}`) that work like built-in ones, so that they can be bound, run from the palette and called with `rex do`.
+48. As a user, I want `rex do` to run an action, a script file or `-e` code, with `KEY=VALUE` arguments in `rex.args`, so that I can script GoRex.
+49. As a script author, I want `rex.call`, `rex.session.<method>`, `rex.block.call`, `rex.layout`, `rex.invoke` and `rex.client.queue`, so that scripts can do anything the API can.
+50. As a script author, I want `rex.on`, `rex.wait`, `rex.sleep`, `rex.stop`, `rex.after` and `rex.every`, so that scripts can react to events and keep running.
+51. As a script author, I want `rex.exec`, `rex.exec.start`, `rex.json.encode|decode` and `rex.log`, so that scripts can run programs and handle JSON.
+52. As a script author, I want each Lua function to work, warn, fail or be missing in exactly the contexts Rex's "Where Each Function Works" table says, so that shared config files behave the same.
+53. As a user, I want `rex config check` to report errors in `init.lua` without applying it, so that a bad config doesn't break my keys.
+54. As a user, I want Change Shortcut… (`client.shortcuts.edit`), so that I can rebind a key from the app.
+
+## Implementation Decisions
+
+- **Lua is Lua 5.1** with the full standard library, matching Rex. One Lua
+  runtime serves both the configuration file and `rex do` scripts, with the
+  per-context rules from Rex's "Where Each Function Works" table.
+- **Actions are a registry.** The app's commands become a registry keyed by
+  Rex's action names, with Rex's titles, groups and default shortcuts. Menus,
+  the palette, the keymap, `client.action`, `client.perform`, `rex do` and
+  `rex actions` all read from it.
+- **Shortcuts on other platforms.** On macOS the defaults are exactly Rex's.
+  Elsewhere GoRex keeps its current translation, where `⌘` becomes `Ctrl+Shift`
+  so Control and a letter still reach the terminal. Rex documents no Windows
+  or Linux client to follow.
+- **Current shortcuts that change to match Rex:**
+
+  | GoRex today | Rex |
+  | --- | --- |
+  | `⌘K` clears the screen | `⌘K` is Change Session (`session.switch`) |
+  | `⇧⌘W` closes the tab | `⇧⌘W` closes the window; Close Tab is `⌥⌘W` |
+  | `⇧⌘]` / `⇧⌘[` change tab | `⌃Tab` / `⌃⇧Tab` change tab; `⌘]` / `⌘[` focus the next/previous pane |
+  | `⇧⌘R` renames the tab | Rename Tab has no default; `⌘R` is Refresh Sessions |
+  | `⌃⌘`+arrows move a divider | Resize Pane has no default (Rex resizes through a key mode); `⌥⇧⌘`+arrows move the pane |
+  | `⌃⌘=` equalises panes | Balance Splits has no default |
+  | `⌘P` opens the palette at panes | `⌘P` is Go to Anything |
+
+- **Font size is per block, unlike Rex.** Rex's `client.font.increase`,
+  `client.font.decrease` and `client.font.reset` change the size for the whole
+  client. In GoRex they keep their names and shortcuts but act on the focused
+  block only, as Ghostty's do on a split. The size is a property of the block
+  on the server, so it survives a restart, every attached client sees it, and
+  scripts can set it through `block.set_font_size`, GoRex's only extra method. A block
+  split from another takes that block's size; a new window's first block
+  starts at the Terminal Font Size setting, and reset returns the focused block
+  to it. The parity test lists the three actions as deliberately different.

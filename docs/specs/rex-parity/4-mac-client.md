@@ -1,0 +1,28 @@
+# Rex parity, phase 4: The Mac client
+
+Part of [Rex parity](README.md). Its problem statement, shared decisions,
+testing seams and scope apply here; this page holds what is particular to
+this phase. Story numbers run across all phases.
+
+**Delivers:** The rest of the Mac client: multiple sessions and windows, sidebar and Activity, floating panes, remaining pane and tab actions, find, prompts, Go to Anything, Quick Look.
+
+## User Stories
+
+### Mac client (phase 4)
+
+55. As a user, I want several sessions on one server, with New Session (`⇧⌘N`), Change Session (`⌘K`), Go to Session, Next/Previous Session, Rename Session and Close Session, so that I can keep projects apart.
+56. As a user, I want several app windows (`⌘N`, `⇧⌘W`, `⌃⌘F`), so that I can put sessions on different screens.
+57. As a user, I want `⌘W` (`client.close`) to close the focused pane, else the selected tab, else the window, and `client.undo_close` to reopen what I closed last, so that it behaves as in Rex.
+58. As a user, I want a sidebar (`⌘/`) listing sessions and their tabs, with collapse and expand, a tab filter and Activity (`⌘.`) by session or by priority, so that I can see all my work at once.
+59. As a user, I want tabs I can close (others too), rename, go to by number (`⌘1…9`), move backward and forward (`⌃⇧PageUp`/`PageDown`), move to a new window and move to another session (`session.transfer_window`), so that tab management matches Rex.
+60. As a user, I want to split left, right, up, down and best fit (`⇧⌘←`, `⌘D`, `⇧⌘↑`, `⇧⌘D`, `⌘↩`), so that I can split any way.
+61. As a user, I want to move panes (`⌥⇧⌘`+arrows), swap them, move a pane to a new tab or another tab, close other panes, balance splits and resize, so that I can rearrange a layout.
+62. As a user, I want floating panes: float a pane (`⌥⌘↩`), a new floating pane, minimise one (`⌥⌘M`) or all (`⌥⇧⌘↩`), raise, lower and resize them, held by the server as layers on the window (`session.new_layer`, `close_layer`, `raise_layer`, `lower_layer`, `resize_layer`, `set_layer_state`, `float_block`), so that I can keep a terminal on top.
+63. As a user, I want Zoom Pane (`⇧⌘↩`), Rename Pane, Copy Pane ID, Paste into Pane, Copy from Pane, Select All in Pane and Send Key (`⌘⌫`), so that pane actions match Rex.
+64. As a user, I want Find (`⌘F`, `⌘G`, `⇧⌘G`) in a pane's scrollback, and Rex's copy mode (`pane.copy_mode.*`) to select and copy from it with the keyboard, so that I can search and take output.
+65. As a user, I want Jump to Previous/Next Prompt (`⌘↑`/`⌘↓`) using OSC 133, so that I can move between commands.
+66. As a user, I want Go to Anything (`⌘P`), Go to Directory (`⇧⌘G`), Insert Path (`⌃⌘I`) and View Activity, so that I can navigate quickly.
+67. As a user, I want Quick Look (`⌘Y`), so that I can preview a file named on screen.
+68. As a user, I want the notice banner and Dismiss Notice (`⇧⌘.`), so that in-app notifications behave as in Rex.
+69. As a user, I want Rex Diagnostics (`⇧⌘,`), Copy Version Info, Copy Debug Info and Restart Server…, so that I can troubleshoot.
+70. As a user, I want Toggle Visibility as a global hotkey, so that I can summon GoRex from any app.

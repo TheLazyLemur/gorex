@@ -1,0 +1,164 @@
+# Rex parity
+
+## Problem Statement
+
+GoRex is meant to be a faithful Go version of Rex, Superlogical's terminal
+multiplexer. Today it copies Rex's look and its single-session basics: tabs,
+splits, pane headers, sessions that outlive the app, activity dots,
+notifications, a command palette. It has roughly 20 of the ~120 actions Rex for
+Mac documents, and none of what makes Rex a platform: a server that owns the
+model, the `rex` CLI, Lua configuration and scripting, the program status
+protocol for agents, multiple sessions and windows, floating panes, the
+sidebar, find, theming, and remote servers.
+
+Several of the shortcuts GoRex does have conflict with Rex's: `⌘K` clears the
+screen instead of changing session, and `⇧⌘W` closes a tab instead of the
+window. Someone who knows Rex is wrong-footed, and a Rex `init.lua`, script or
+agent skill can't run against GoRex.
+
+The cause is architectural. In GoRex the app owns the layout and the server
+stores it as an opaque blob next to a flat list of PTY sessions. In Rex the
+server owns sessions → windows → blocks, and the Mac app, the CLI, Lua scripts,
+agents and remote clients are all clients of one documented API. Until GoRex
+has the same structure, every missing feature has to be built separately.
+
+## Solution
+
+GoRex adopts Rex's model, vocabulary and public surfaces, so that anything
+documented for Rex does the same thing in GoRex:
+
+- The server owns sessions, windows (tabs), blocks (panes), layers (floating
+  panes) and clients, exposes Rex's Server API methods with the same names,
+  arguments, results and error codes, and emits Rex's events.
+- A `rex` CLI with Rex's commands, flags, target rules, `--json` output and
+  exit codes.
+- Lua 5.1 configuration (`init.lua`) and scripts (`rex do`) with Rex's `rex.*`
+  API.
+- The app's actions use Rex's action names and default shortcuts, and its
+  settings use Rex's settings.
+- Terminals implement the Program Status Protocol (OSC 7501), and the agent
+  skill and hooks work the same way.
+- Servers can be reached remotely the way Rex documents.
+
+**What "faithful" means here.** The Rex documentation at
+https://www.superlogical.com/rex/docs is the specification. Its reference
+pages (Server API Methods, CLI Commands, Mac Actions, Mac Settings, Lua API,
+Events, Program Status Protocol) are the checklist. Where this spec and those
+pages disagree, the pages win, except where this spec deliberately leaves
+something out of scope. This spec targets the documentation as of 11 November
+2026 (Rex Beta 0.1.0, Program Status Protocol revision 0.4). For the wire
+protocol and the full method list, which the public pages don't give, it
+targets what an installed Rex server reports about itself: Rex
+0.1.0-preview.27, API revision 31, observed 3 December 2026 through its
+`help.all` method and the API guide it serves at `/llms.txt`. Rex is in beta
+and changes quickly, so updating to a later docs revision is its own
+deliberate piece of work.
+
+The work is done in phases, each with its own spec. Each phase depends on the
+one before it.
+
+| Phase | Delivers | Status |
+| --- | --- | --- |
+| [0](0-checklist.md) | A parity checklist derived from the reference pages, and a parity test that enforces the action table | Not started |
+| [1](1-server.md) | The server owns the model: sessions, windows, blocks, clients; Rex's wire protocol, methods and events; the app becomes a client | In progress: model and vocabulary done |
+| [2](2-cli.md) | The `rex` CLI | Not started |
+| [3](3-actions-lua.md) | Rex's action names and default shortcuts; `init.lua` with bindings, sequences, modes and custom actions; `rex do` scripts and Lua events | Not started |
+| [4](4-mac-client.md) | The rest of the Mac client: multiple sessions and windows, sidebar and Activity, floating panes, remaining pane and tab actions, find, prompts, Go to Anything, Quick Look | Not started |
+| [5](5-agents.md) | Agents: OSC 7501, `rex skill`, the Coding Agents and Program Activity settings | Not started |
+| [6](6-remote.md) | Remote: listeners, hosts, Tailscale, `rex server install` over SSH, Linux and FreeBSD servers | Not started |
+| [7](7-look-settings.md) | Look and settings: themes, imports, typography, cursor, padding, toolbar layouts, onboarding | Not started |
+
+## Implementation Decisions
+
+These hold for every phase. Decisions that only one phase uses are in that
+phase's spec.
+
+- **Rex's docs are the specification.** Names, arguments, results, error
+  codes, event shapes, CLI commands and flags, exit codes, action names,
+  default shortcuts, settings and Lua functions follow the reference pages
+  exactly. GoRex does not invent its own names for anything Rex documents.
+- **Compatible on the wire.** GoRex speaks Rex's protocol byte for byte: the
+  control and data connections ([stories 18 and 19](1-server.md)), method names, JSON
+  arguments and results, schemas, error codes and event JSON. A Rex script,
+  `init.lua` or agent skill then runs against GoRex unchanged, and so do Rex's
+  own CLI and app. GoRex's current line-delimited JSON protocol is replaced,
+  not kept beside it, and the app moves to the new protocol in the same change.
+- **One API revision.** Rex translates messages between API revisions 0 and
+  31. GoRex speaks only revision 31: its `welcome` sets the lowest revision it
+  accepts to 31, so an older client gets close code 1008, as Rex does when no
+  revision is common.
+- **Names and locations.** GoRex keeps its own state directory and socket
+  (`GOREX_DIR`, by default `GoRex` in the user config directory), so GoRex and
+  Rex can be installed side by side. Its terminals get Rex's variables
+  (`REX_SERVER`, `REX_SESSION`, `REX_BLOCK`, `REX_CLIENT`), with `REX_SERVER`
+  naming GoRex's socket as a `unix://` URL, so Rex's own `rex` talks to GoRex
+  inside GoRex and to Rex elsewhere. The configuration file is Rex's:
+  `$XDG_CONFIG_HOME/rex/init.lua`, else `~/.config/rex/init.lua`, so one file
+  configures both.
+- **No actions of GoRex's own.** Rex has no Clear Screen and Scrollback action
+  and no Quit and End All Sessions. GoRex drops both: clearing is the block
+  method `com.superlogical.terminal.clear`, which a key can be bound to, and
+  ending every session is `server.stop` (`rex server stop`, or Restart
+  Server… in the app). `block.set_font_size` gets no CLI command of its own;
+  `rex api call block.set_font_size` reaches it.
+- **Following Rex.** GoRex speaks one API revision at a time. Moving to a newer
+  Rex is deliberate: install it, compare its `help.all` with GoRex's, ticket
+  the differences, then raise GoRex's revision. Rex released new API notes
+  twice in November 2026, so expect a revision every week or two; the
+  maintainer decides when to move.
+- **Platforms.** The server runs on macOS, Linux, FreeBSD and Windows. The app
+  runs on macOS and, as today, on Windows.
+
+## Testing Decisions
+
+- Tests check behaviour seen from outside: API results and events, CLI output
+  and exit codes, and what the app shows and does. Not internal structures.
+- **Seam 1: the server's API through a client.** It covers phases 1, 2, 5 and
+  6. Each test starts a server with its own state directory and drives it
+  through the client package, as the existing server test does. CLI tests run
+  `rex` commands against that server and assert on output and exit status.
+  OSC 7501 tests write sequences into a terminal block and assert on
+  `program_status_changed`/`program_status_removed` and the records the server
+  reports.
+- **Seam 2: the app's view through the UI tester.** It covers phases 3, 4 and
+  7. Tests send keys and run actions in a headless app on its own server, as
+  the existing app tests do, and assert on what is shown and on the server's
+  view. Lua configuration is tested here: load an `init.lua`, press a key,
+  assert on the result.
+- Prior art: the existing server test and the existing app tests (panes and
+  tabs, restore, labels, close buttons, palette scrolling) set up both seams.
+
+## Open Questions
+
+None.
+
+## Out of Scope
+
+- Rex for iOS and its actions and settings.
+- The web client and the Web Client Origins setting.
+- Automatic updates and update channels (`client.update.*`).
+- The shared server and login server modes on Linux (the `rex` system
+  account, PAM), and packaging with system package managers and Nix modules.
+  They follow once remote access works.
+- macOS privacy helpers (`server.apple.*`, Grant System Permissions…), unless
+  GoRex hits the same permission prompts.
+- The Rex community MCP server and Discord integration.
+- Pair Device with QR Code and the `server.pairing.*` methods, which only
+  exist to pair Rex for iOS.
+
+## Further Notes
+
+- **Vocabulary changes.** GoRex's "session" (one PTY) becomes a terminal
+  block. Rex's "session" is a group of windows. GoRex's "tab" is Rex's
+  "window", and the app's OS window is a client window.
+- Sources, all fetched 11 November 2026: the Rex docs index
+  (https://www.superlogical.com/rex/docs.md) and its reference pages for
+  Server API Methods, CLI Commands, Mac Actions, Mac Settings, Lua API,
+  Events, and the Program Status Protocol (revision 0.4, 2026-10-10). Every
+  page is available as markdown by adding `.md` to its address.
+- Observed 3 December 2026 from an installed Rex 0.1.0-preview.27 (commit
+  e48af6d, API revision 31): its `help.all` (82 methods and the block
+  methods), the API guide it serves at `/llms.txt`, a control connection's
+  handshake and read-only calls, and the binary's Go build information. Rex
+  is a Go program built on `libghostty`, with `gopher-lua` for Lua and
+  `github.com/coder/websocket` for its connections.

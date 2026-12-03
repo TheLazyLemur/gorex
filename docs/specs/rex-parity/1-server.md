@@ -1,0 +1,89 @@
+# Rex parity, phase 1: The server
+
+Part of [Rex parity](README.md). Its problem statement, shared decisions,
+testing seams and scope apply here; this page holds what is particular to
+this phase. Story numbers run across all phases.
+
+**Delivers:** The server owns the model: sessions, windows, blocks, clients; Rex's wire protocol, methods and events; the app becomes a client.
+
+## User Stories
+
+### Model and vocabulary (phase 1)
+
+1. As a Rex user, I want GoRex to use Rex's terms (session, window, block, client, layer), so that Rex's docs describe GoRex. **Done.**
+2. As a user, I want a session to be a group of related work that keeps running whether or not any app is looking at it, so that I can close the app and come back. **Done.**
+3. As a user, I want a window to be a tab within a session holding a layout of blocks, so that tabs behave as in Rex. **Done.**
+4. As a user, I want every session, window, block and client to have an ID that never changes and is never reused (`session:<uuid>`, `window:<uuid>`, `block:<uuid>`, `client:<uuid>`), so that scripts can hold on to them. **Done.**
+5. As a user, I want to give sessions, windows, blocks and clients labels I can change, so that I can refer to them by name. **Done.**
+6. As a user, I want the layout to live on the server, so that two apps attached to the same session see the same windows and splits. **Done.**
+7. As a user, I want the server to tell every attached client when the layout changes (`session_view_changed` with a `revision`), so that all clients stay in step. **Done.**
+8. As a user upgrading GoRex, I accept a one-time reset: the first server of the new model deletes the old saved layout (`layout.json`) once and starts with a fresh session, so that the new server never has to read the old format. **Done.**
+
+### Server API (phase 1)
+
+9. As a script author, I want the server to implement Rex's `session.*` methods (`create`, `list`, `view`, `new_window`, `new_split`, `new_block`, `close_window`, `focus_block`, `focus_direction`, `focus_next_pane`, `focus_previous_pane`, `focus_window`, `focus_next_window`, `focus_previous_window`, `move_block`, `move_window`, `move`, `swap_blocks`, `zoom_block`, `resize_pane`, `set_label`, `set_window_label`, `set_block_label`, `destroy`, `attach`, `attach_all`, `bootstrap`, `detach`, `detach_block`, `list_blocks`, `list_clients`, `describe_block`, `help`, `own_block`, `disown_block`), plus `focus_history.reverse` and `block_creator.list`, so that calls written for Rex work against GoRex. `own_block` and `disown_block` decide which client's size and colours a terminal uses. Done so far: `create`, `list`, `view`, `new_window`, `new_split`, `close_window`, `focus_block`, `focus_window`, `move_window`, `zoom_block`, `resize_pane`, `set_label`, `set_window_label`, `set_block_label`, `attach`.
+10. As a script author, I want `block.close`, `block.event` and `block.method` with Rex's rules (exactly one of `block_id` or `window_id`, `keep_last`, events limited to `key`, `paste`, `mouse`, `wheel`, `focus`), so that block control behaves the same. Done so far: `block.close`.
+11. As a script author, I want terminal blocks to offer Rex's block methods under `com.superlogical.terminal.` (`format`, `pwd`, `title`, `size`, `modes`, `process`, `input_mode`, `write`, `reset`, `clear`, `resize`, `set_theme`, `blob_read`, `clipboard_read`), so that I can read and drive a terminal. The terminal creator's other methods arrive with the features that need them: `list_dir`, `ports`, `download_begin` and `upload_begin` in phase 4, `program_status` and `program_resume_records` in phase 5. So do Rex's other creators: `com.superlogical.fs` in phase 4, `com.superlogical.tunnel` in phase 6, `com.superlogical.onboarding` in phase 7.
+12. As a script author, I want `client.*` methods (`list`, `inspect`, `action`, `perform`, `key`, `keymap`, `reply`, `set_label`, `set_script`), so that I can drive a connected app.
+13. As a script author, I want `server.version`, `server.status`, `server.stop`, `server.whoami` and `server.config_reload`, so that I can manage the server.
+14. As a user, I want `rex server stop` to stop the server and end every program in it, `--if-idle` to stop it only when it has no sessions and no other client (exit 1 and say what's using it otherwise), and `--discard` to delete the saved sessions too, with `server.stop` accepted only over the local socket or named pipe, so that I can stop the server safely and nobody can stop it remotely. As in Rex, `server.stop` takes only `if_idle`; `--discard` is the CLI's, done once the server has stopped.
+15. As a script author, I want `target.resolve` and `target.complete`, with each query answered `resolved`, `not_found` or `ambiguous`, so that target matching is the same everywhere.
+16. As a script author, I want `help.all` and per-method schemas (input schema, output schema, request and response examples, validation notes), so that the API documents itself as Rex's does.
+17. As a script author, I want errors as Rex sends them, `{"code", "message", "status"}` in the response's `error`, with Rex's codes and statuses (`bad_request` 400, `not_found` 404, `method_not_found` 404, `session_not_found` 404, `conflict` 409, `not_supported` 400, `refused` 403, `client_unavailable` 409, `too_large` 413, `revision_too_low` 400, `timeout` 504, `internal` 500), so that my error handling ports unchanged.
+18. As a client author, I want the control connection to be Rex's, so that Rex's own CLI and app, and any client written for Rex, can talk to a GoRex server:
+    - a WebSocket at `GET /api/control` with subprotocol `rex.control.v1`, one JSON object per text message, and a 1 MiB message limit;
+    - the client's `hello` (API revision, client kind, name and version, reconnect token) within five seconds, answered by `welcome` (client ID, reconnect token, limits, revision);
+    - requests `{"type": "request", "id", "method", "payload"}`, responses `{"type": "response", "id", "seq", "payload" | "error"}` and events `{"type": "event", "seq", "payload"}`;
+    - `seq` counting each connection's events from 1 without gaps, a response's `seq` being the last event queued when its request started;
+    - Rex's close codes (1002 protocol error, 1008 no common revision or event backlog over 8 MiB, 1009 message too large) and reconnection with the reconnect token;
+    - argument fields the server doesn't know ignored, not rejected, so that a newer client can call an older server, as Rex does although its schemas say `additionalProperties: false`;
+    - `GET /api/help` and `GET /llms.txt` serving the reference that `help.all` describes.
+19. As a client author, I want `data.connect` tickets and a data connection that streams a block's content as Rex's does: a WebSocket at `GET /api/data`, Rex's binary HELLO, RESUME, WELCOME and REJECT messages with its seven REJECT reasons, and a `rex.data.terminal.v1` stream that starts with libghostty's snapshot of the terminal and carries Rex's messages (resize, theme, child exited) as `ESC _ rex1;…` sequences, so that terminal output streams the way Rex's does.
+
+### Events (phase 1)
+
+20. As a script author, I want session events (`window_created`, `window_closed`, `window_label_changed`, `active_window_changed`, `block_created`, `block_closed`, `session_label_changed`, `session_view_changed`, `client_connected`, `client_disconnected`, `client_connection_changed`, `creator_changed`, `block_owner_changed`, and `block_event`, which carries a block's own events), so that I can react to layout changes.
+21. As a script author, I want terminal events (`child_exited`, `pwd_changed`, `title_changed`, `bell`, `process_changed`, `desktop_notification`, `progress_report`, `clipboard_written`, `size_changed`, `selection_copied`, `url_clicked`) with Rex's fields, so that I can react to what programs do. `ports_changed` arrives in phase 4 with `ports`; `program_status_changed`, `program_status_removed` and `program_resume_changed` arrive in phase 5.
+22. As a script author, I want server events (`session_created`, `session_destroyed`, `session_moved`, `client_joined`, `client_left`, `client_changed`, `keymap_changed`, `event_dropped`), so that I can watch the whole server. The events that ask a client to do something (`client_call_requested`, `client_perform_requested`, `client_prompt_requested`, `client_prompt_ended`, `client_performed`, `client_script_events_dropped`) come with the `client.*` methods of story 12; `hosts_changed` and `tailscale_status_changed` come in phase 6.
+23. As a script author, I want events wrapped exactly as Rex wraps them (`session_event` → `block_event` → payload) in JSON, so that consumers of `rex events --json` work unchanged.
+
+## Implementation Decisions
+
+- **Schemas come from the argument types.** As in Rex, each method's input and
+  output schema is generated from its Go argument and result structs, using
+  the same library Rex uses (`github.com/google/jsonschema-go`) and struct
+  tags, so `help.all` cannot drift from the code.
+- **Terminals run on libghostty-vt.** Rex's server keeps each terminal in
+  libghostty-vt, through the Go module `go.mitchellh.com/libghostty` (MIT),
+  and a terminal stream's snapshot is that library's binary snapshot
+  (`GHOSTSNP`, version 1, from `ghostty_snapshot_encode`). GoRex's server
+  replaces its per-block MyGo terminal with the same module, pinned to the
+  version Rex uses (`v0.0.0-20261123035439-5bbe1d0d0990` for preview.27),
+  because the snapshot format is not promised to stay the same between
+  versions. That gives byte-identical snapshots and Rex's own answers for
+  `format`, `modes`, `title` and the other terminal methods. It brings cgo and
+  a built `libghostty-vt-static`: GoRex has no cgo today, so every build
+  needs Zig (0.17.1 for that Ghostty commit), used as the C compiler. A spike
+  (December 2026) built it and passed a snapshot round trip on macOS, Linux
+  and Windows x64, and decoded a snapshot taken from Rex's own server. On
+  Windows it links statically against only system DLLs (the Universal C
+  Runtime, so Windows 10 and later), and cgo needs
+  `CGO_LDFLAGS_ALLOW='.*\.lib'` to accept the archive. The GoRex app keeps drawing with MyGo's
+  terminal: it decodes a stream's snapshot with libghostty and hands MyGo the
+  screen as escape sequences from libghostty's formatter.
+- **The server owns the model.** The session server stops storing the app's
+  layout as an opaque blob. It holds sessions → windows → layouts of blocks,
+  plus focus, zoom and labels, and every change goes through
+  an API method and emits events. The app keeps no layout state of its own: it
+  renders `session.view` and applies `session_view_changed`.
+- **Blocks have creators.** A block is created by a block creator; the
+  terminal's creator is `com.superlogical.terminal`, and its methods and events
+  live under that name, as in Rex. Today's PTY session becomes the terminal
+  block's implementation.
+
+## Testing Decisions
+
+- **Rex's CLI against GoRex.** Where Rex is installed, Rex's own `rex` binary
+  runs against a GoRex server (`REX_SERVER` pointed at it): `rex api list`,
+  `rex ls`, `rex new` and `rex capture` must work as they do against Rex. This
+  checks the wire protocol with a client GoRex didn't write.
