@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -347,5 +348,51 @@ func TestUnknownCreator(t *testing.T) {
 	p := a.panes["block:fake"]
 	if p == nil || p.term != nil || p.stream != nil || !tt.HasText("GoRex cannot show com.example.fake blocks.") {
 		t.Fatalf("fake block's pane %+v, texts %q", p, tt.Texts())
+	}
+}
+
+// TestPerform checks that the app declares the actions it has under
+// Rex's names, performs one another client asks for, and that the server
+// refuses one it lacks.
+func TestPerform(t *testing.T) {
+	// given
+	// ... the app, and another client asking it to split its pane right, then for a new window
+	a, tt := newTestApp(t)
+	other, err := rex.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	var inspected struct {
+		Actions []struct {
+			Name string `json:"name"`
+		} `json:"actions"`
+	}
+	if err := other.Call("client.inspect", map[string]any{"client_id": a.client.ID}, &inspected); err != nil {
+		t.Fatal(err)
+	}
+	split := make(chan error, 1)
+	go func() {
+		split <- other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "pane.split.right"}, nil)
+	}()
+
+	// when
+	// ... the app runs frames until it has answered
+	var splitErr error
+	waitFor(t, tt, "the answer", func() bool {
+		select {
+		case splitErr = <-split:
+			return true
+		default:
+			return false
+		}
+	})
+	lacks := other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.window.new"}, nil)
+
+	// then
+	// ... it listed its actions, split the pane, and the server refused what it lacks with not_supported
+	var ae *rex.APIError
+	if len(inspected.Actions) != len(rexActions) || splitErr != nil || len(a.tab().panes()) != 2 || !errors.As(lacks, &ae) || ae.Code != rex.CodeNotSupported {
+		t.Errorf("actions %+v, split %v with %d panes, new window %v", inspected.Actions, splitErr, len(a.tab().panes()), lacks)
 	}
 }

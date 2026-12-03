@@ -243,6 +243,7 @@ func (a *App) start() {
 		a.session = s.ID
 	}
 	a.client.OnEvent(a.onEvent)
+	a.declareActions()
 	if a.call("session.attach", map[string]any{}, nil) != nil {
 		return
 	}
@@ -255,9 +256,14 @@ func (a *App) start() {
 }
 
 // onEvent takes an event of the session, on the client's goroutine: a
-// view newer than the tabs show is fetched on the main thread, and a
-// block's events reach its pane there.
+// view newer than the tabs show is fetched on the main thread, a block's
+// events reach its pane there, and a request to perform an action is
+// answered.
 func (a *App) onEvent(e rex.Event) {
+	if e.Type == "client_perform_requested" {
+		a.perform(e.Payload)
+		return
+	}
 	var se rex.SessionEvent
 	if e.Type != "session_event" || json.Unmarshal(e.Payload, &se) != nil {
 		return
