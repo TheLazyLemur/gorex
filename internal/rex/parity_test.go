@@ -24,9 +24,32 @@ type methodSchemas struct {
 	Output any    `json:"output_schema"`
 }
 
-// TestParity checks GoRex's methods against those of the Rex running on
-// this machine, when one is: each is one of Rex's, with Rex's schemas of
-// arguments and result, descriptions aside.
+// helpSchemas are help.all's methods and block methods; a block method
+// goes by its full name, its arguments' schema as its input's.
+type helpSchemas struct {
+	Methods    []methodSchemas `json:"methods"`
+	BlockTypes []struct {
+		Methods []struct {
+			Invoke Invoke `json:"invoke"`
+			Args   any    `json:"args_schema"`
+			Output any    `json:"output_schema"`
+		} `json:"methods"`
+	} `json:"block_types"`
+}
+
+func (h helpSchemas) all() []methodSchemas {
+	out := h.Methods
+	for _, t := range h.BlockTypes {
+		for _, m := range t.Methods {
+			out = append(out, methodSchemas{Name: m.Invoke.Method, Input: m.Args, Output: m.Output})
+		}
+	}
+	return out
+}
+
+// TestParity checks GoRex's methods and block methods against those of
+// the Rex running on this machine, when one is: each is one of Rex's,
+// with Rex's schemas of arguments and result, descriptions aside.
 func TestParity(t *testing.T) {
 	// given
 	// ... Rex's methods, from its server, and a GoRex server
@@ -36,21 +59,20 @@ func TestParity(t *testing.T) {
 
 	// when
 	// ... GoRex's help.all is asked for
-	var ours struct {
-		Methods []methodSchemas `json:"methods"`
-	}
-	if err := c.Call("help.all", map[string]any{}, &ours); err != nil {
+	var help helpSchemas
+	if err := c.Call("help.all", map[string]any{}, &help); err != nil {
 		t.Fatal(err)
 	}
+	ours := help.all()
 
 	// then
 	// ... every method of GoRex's has Rex's name and schemas
 	var diffs []string
-	for _, m := range ours.Methods {
+	for _, m := range ours {
 		diffs = append(diffs, methodDiff(m, rex)...)
 	}
-	if len(ours.Methods) == 0 || len(diffs) > 0 {
-		t.Errorf("%d methods, %d differ from Rex's:\n%s", len(ours.Methods), len(diffs), strings.Join(diffs, "\n"))
+	if len(help.Methods) == 0 || len(help.BlockTypes) == 0 || len(diffs) > 0 {
+		t.Errorf("%d methods, %d differ from Rex's:\n%s", len(ours), len(diffs), strings.Join(diffs, "\n"))
 	}
 }
 
@@ -70,14 +92,12 @@ func rexMethods(t *testing.T) map[string]methodSchemas {
 		t.Skipf("no Rex server reachable at %s: %v", sock, err)
 	}
 	defer res.Body.Close()
-	var help struct {
-		Methods []methodSchemas `json:"methods"`
-	}
+	var help helpSchemas
 	if err := json.NewDecoder(res.Body).Decode(&help); err != nil || res.StatusCode != http.StatusOK {
 		t.Fatalf("Rex's help: %s %v", res.Status, err)
 	}
 	out := map[string]methodSchemas{}
-	for _, m := range help.Methods {
+	for _, m := range help.all() {
 		out[m.Name] = m
 	}
 	return out
