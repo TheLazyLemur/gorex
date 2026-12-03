@@ -11,6 +11,7 @@ var scenarios = []scenario{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
 		{actor, "session.set_label", `{"session_id":"session#1","label":"renamed"}`},
 		{actor, "session.set_block_label", `{"session_id":"session#1","block_id":"block#1","label":"tests"}`},
+		{actor, "session.set_block_label", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, "session.set_window_label", `{"session_id":"session#1","window_id":"window#1","label":""}`},
 		{actor, "session.create", `{"label":"second"}`},
 		{actor, "session.create", `{"label":"second"}`},

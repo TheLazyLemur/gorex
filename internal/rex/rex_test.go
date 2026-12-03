@@ -655,8 +655,8 @@ func TestRelabel(t *testing.T) {
 		t.Errorf("a missing label restored %q, not %q", listed(), chosen)
 	}
 
-	// A new block has no label until one is set; clearing it restores the
-	// default made from its ID.
+	// A new block is labelled after its flavor; clearing its label
+	// restores the default made from its ID.
 	var w struct {
 		BlockIDs []string `json:"block_ids"`
 	}
@@ -669,12 +669,12 @@ func TestRelabel(t *testing.T) {
 		bs := view().Windows[0].Layers[0].Blocks
 		return bs[0].Label, bs[1].Label
 	}
-	if a, b := labels(); a != "" || b != "" {
+	if a, b := labels(); a != "shell" || b != "shell" {
 		t.Fatalf("new blocks' labels %q %q", a, b)
 	}
 	sent()
 	call("session.set_block_label", map[string]any{"block_id": first, "label": " build "})
-	if a, b := labels(); a != "build" || b != "" {
+	if a, b := labels(); a != "build" || b != "shell" {
 		t.Fatalf("labels %q %q", a, b)
 	}
 	if got := sent(); !slices.Equal(got, []string{"session_view_changed"}) {

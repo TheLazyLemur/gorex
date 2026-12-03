@@ -217,9 +217,6 @@ func (s *Server) sessionHelp(*ctrl, inSession) (any, error) {
 
 func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	label := strings.TrimSpace(in.Label)
-	if label == "" {
-		label = "shell"
-	}
 	if err := checkLabel(label); err != nil {
 		return newBlockOut{}, err
 	}

@@ -121,7 +121,12 @@ func (s *Server) start(req *LayoutNode) (*LayoutNode, []*block, error) {
 			return nil, err
 		}
 		started = append(started, b)
-		return &LayoutNode{Block: &LayoutBlock{ID: b.id, Label: n.Block.Label}}, nil
+		// A block is labelled after its flavor, as Rex labels it, unless the layout names it.
+		label := strings.TrimSpace(n.Block.Label)
+		if label == "" {
+			label = "shell"
+		}
+		return &LayoutNode{Block: &LayoutBlock{ID: b.id, Label: label}}, nil
 	}
 	layout, err := walk(req)
 	if err != nil {
