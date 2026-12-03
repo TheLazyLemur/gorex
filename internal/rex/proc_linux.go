@@ -22,6 +22,16 @@ func inspect(pid int) (p procInfo) {
 		p.args = strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
 	}
 	p.dir, _ = os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
+	p.path, _ = os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
+		// The name, in parentheses, may hold spaces; the state and the
+		// parent's ID follow it.
+		if i := strings.LastIndexByte(string(b), ')'); i >= 0 {
+			if f := strings.Fields(string(b[i+1:])); len(f) > 1 {
+				p.ppid, _ = strconv.Atoi(f[1])
+			}
+		}
+	}
 	return p
 }
 

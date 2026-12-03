@@ -76,6 +76,62 @@ func TestParity(t *testing.T) {
 	}
 }
 
+// TestParityEvents checks the terminal's events, as block_creator.list
+// lists them, against those of the Rex running on this machine, when one
+// is: the same events, each with Rex's schema, descriptions aside.
+func TestParityEvents(t *testing.T) {
+	// given
+	// ... the terminal's events as the Rex on this machine lists them, and a GoRex server
+	rexMethods(t)
+	home, _ := os.UserHomeDir()
+	t.Setenv("GOREX_DIR", filepath.Join(home, "Library", "Application Support", "rex"))
+	rex := terminalEventSchemas(t)
+	t.Setenv("GOREX_DIR", testDir(t))
+	c, _ := serve(t, os.Getenv("GOREX_DIR"))
+	defer c.Shutdown()
+
+	// when
+	// ... GoRex lists its creators
+	ours := terminalEventSchemas(t)
+
+	// then
+	// ... GoRex's terminal sends Rex's events, but those of later phases, each with Rex's schema
+	for _, later := range []string{"ports_changed", "program_status_changed", "program_status_removed", "program_resume_changed"} {
+		delete(rex, later)
+	}
+	if diffs := schemaDiff("events", rex, ours); len(diffs) > 0 {
+		t.Errorf("the terminal's events differ from Rex's:\n%s", strings.Join(diffs, "\n"))
+	}
+}
+
+// terminalEventSchemas returns the terminal creator's events from the
+// server Dial reaches, by name.
+func terminalEventSchemas(t *testing.T) map[string]any {
+	t.Helper()
+	c, err := Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	type creator struct {
+		Name string `json:"name"`
+		API  struct {
+			Events map[string]any `json:"events"`
+		} `json:"api"`
+	}
+	var out struct {
+		Creators []creator `json:"creators"`
+	}
+	if err := c.Call("block_creator.list", map[string]any{}, &out); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(out.Creators, func(cr creator) bool { return cr.Name == TerminalCreator })
+	if i < 0 {
+		t.Fatalf("no %s creator", TerminalCreator)
+	}
+	return out.Creators[i].API.Events
+}
+
 // rexMethods fetches the methods of the Rex running on this machine, and
 // skips the test when none is.
 func rexMethods(t *testing.T) map[string]methodSchemas {

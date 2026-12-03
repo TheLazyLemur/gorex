@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/user"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -127,33 +131,49 @@ func (s *Server) terminalResize(c *ctrl, b *block, in TerminalSize) (struct{}, e
 	if b.owner != nil {
 		owner = b.owner.id
 	}
+	who := c.principal
 	s.mu.Unlock()
 	if apply {
-		b.applySize(sz, owner)
+		b.applySize(sz, owner, c.id, &who)
 	}
 	return struct{}{}, nil
 }
 
 func (s *Server) terminalProcess(_ *ctrl, b *block, _ struct{}) (processOut, error) {
 	b.mu.Lock()
-	exited, code := b.exited, b.code
+	exited, code, why := b.exited, b.code, b.why
 	b.mu.Unlock()
 	home, _ := os.UserHomeDir()
 	out := processOut{Home: home}
 	if exited {
-		out.LastExit = &lastExit{ExitCode: code}
+		out.LastExit = &lastExit{ExitCode: code, Error: why}
 		return out, nil
 	}
-	pid := b.p.pid()
-	child := describe(pid)
-	out.Child = &child
-	if fg := b.p.foreground(); fg > 0 && fg != pid {
-		d := describe(fg)
-		out.Foreground = &d
-	} else {
-		out.Foreground = &child
-	}
+	child, fg, ancestors := b.processes()
+	out.Child, out.Foreground, out.Ancestors = &child, fg, ancestors
 	return out, nil
+}
+
+// processes describes the terminal's program, the process in its
+// foreground, the program itself when it cannot tell, and the processes
+// from the foreground's parent up to the program.
+// shortcut: Windows gives no parents here, so no ancestors; until a Windows user needs them.
+func (b *block) processes() (child processDesc, fg *processDesc, ancestors []processDesc) {
+	pid := b.p.pid()
+	child = describe(pid)
+	fgPID := b.p.foreground()
+	if fgPID <= 0 || fgPID == pid {
+		return child, &child, nil
+	}
+	d := describe(fgPID)
+	for up := inspect(fgPID).ppid; up > 1 && len(ancestors) < 64; up = inspect(up).ppid {
+		if up == pid {
+			ancestors = append(ancestors, child)
+			break
+		}
+		ancestors = append(ancestors, describe(up))
+	}
+	return child, &d, ancestors
 }
 
 // check checks a size and returns it as the server keeps it.
@@ -179,7 +199,10 @@ func (in TerminalSize) check() (termSize, error) {
 // describe describes a process as Rex's process method does.
 func describe(pid int) processDesc {
 	p := inspect(pid)
-	d := processDesc{PID: pid, UserID: uidOf(pid), Name: p.name, CWD: p.dir}
+	d := processDesc{PID: pid, UserID: uidOf(pid), Name: p.name, Path: p.path, InvokedPath: p.invoked, CWD: p.dir}
+	if runtime.GOOS != "windows" {
+		d.User = userName(d.UserID)
+	}
 	if len(p.args) > 0 {
 		d.Argv0 = p.args[0]
 		if len(d.Argv0) > 256 {
@@ -190,6 +213,22 @@ func describe(pid int) processDesc {
 	return d
 }
 
+// userNames are the accounts' names by user ID, as looked up.
+var userNames sync.Map
+
+// userName returns the name of a user's account, empty when unknown.
+func userName(uid int) string {
+	if v, ok := userNames.Load(uid); ok {
+		return v.(string)
+	}
+	name := ""
+	if u, err := user.LookupId(strconv.Itoa(uid)); err == nil {
+		name = u.Username
+	}
+	userNames.Store(uid, name)
+	return name
+}
+
 // script returns the absolute path of the script an interpreter runs:
 // its first argument that is not a flag.
 func (p procInfo) script() string {
@@ -197,6 +236,9 @@ func (p procInfo) script() string {
 		return ""
 	}
 	for _, a := range p.args[1:] {
+		if a == "-c" || a == "-e" {
+			return "" // the program is in the arguments, not a file
+		}
 		if strings.HasPrefix(a, "-") {
 			continue
 		}

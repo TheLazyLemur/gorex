@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"net"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"unsafe"
@@ -46,13 +47,14 @@ func inspect(pid int) (p procInfo) {
 			comm = comm[:i]
 		}
 		p.name = string(comm)
+		p.ppid = int(k.Eproc.Ppid)
 	}
 	if raw, err := unix.SysctlRaw("kern.procargs2", pid); err == nil && len(raw) > 4 {
 		argc := int(binary.LittleEndian.Uint32(raw))
 		rest := raw[4:]
 		// The executable's path, then NULs up to the arguments.
 		if i := bytes.IndexByte(rest, 0); i >= 0 {
-			rest = rest[i:]
+			p.invoked, rest = string(rest[:i]), rest[i:]
 		}
 		for len(rest) > 0 && rest[0] == 0 {
 			rest = rest[1:]
@@ -76,6 +78,12 @@ func inspect(pid int) (p procInfo) {
 			}
 			p.dir = string(path)
 		}
+	}
+	if filepath.IsAbs(p.invoked) {
+		p.path, _ = filepath.EvalSymlinks(p.invoked)
+	}
+	if p.path == "" {
+		p.invoked = ""
 	}
 	return p
 }

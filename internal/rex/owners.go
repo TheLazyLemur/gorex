@@ -91,7 +91,7 @@ func (s *Server) setOwner(rs *rsession, b *block, c *ctrl, reason string) bool {
 	if c != nil {
 		ev.Owner = c.id
 		if sz, ok := b.desired[c]; ok {
-			b.applySize(sz, c.id)
+			b.applySize(sz, c.id, c.id, nil)
 		}
 		if t, ok := b.themes[c]; ok {
 			b.setTheme(t)

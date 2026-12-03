@@ -101,18 +101,18 @@ func (p *pty) inputMode() (echo, canonical, signals bool, err error) {
 
 // wait waits for the process and returns its exit code, 128 plus the
 // signal's number for a process a signal ended.
-func (p *pty) wait() int {
+func (p *pty) wait() (code int, why string) {
 	err := p.cmd.Wait()
 	if e, ok := errors.AsType[*exec.ExitError](err); ok {
 		if ws, ok := e.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			return 128 + int(ws.Signal())
+			return -1, e.Error()
 		}
-		return e.ExitCode()
+		return e.ExitCode(), e.Error()
 	}
 	if err != nil {
-		return -1
+		return -1, err.Error()
 	}
-	return 0
+	return 0, ""
 }
 
 // hangup ends the session: its processes get SIGHUP, as when a terminal

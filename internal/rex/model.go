@@ -158,14 +158,33 @@ func (s *Server) adopt(rs *rsession, started []*block, c *ctrl) {
 			b.inLine(c, true)
 			s.setOwner(rs, b, c, "create")
 		}
+		// As Rex: the program starts with no foreground yet to tell.
+		b.procGen, b.procLast = 1, "null"
+		b.send("process_changed", processChanged{Generation: 1})
 		go s.watch(b)
 	}
 }
 
-// watch closes a block once its program exits, unless the server is
-// quitting, which keeps the blocks to start again.
+// watch sends a block's events as it queues them, tells when its
+// foreground process changes, and closes the block once its program
+// exits, after its last events, unless the server is quitting, which
+// keeps the blocks to start again.
 func (s *Server) watch(b *block) {
-	<-b.done
+	tick := time.NewTicker(processPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-b.wake:
+			s.sendEvents(b)
+			continue
+		case <-tick.C:
+			b.pollProcess(b.reprocess.Swap(false))
+			continue
+		case <-b.done:
+		}
+		break
+	}
+	s.sendEvents(b)
 	s.mu.Lock()
 	if s.quitting || s.blocks[b.id] != b {
 		s.mu.Unlock()
@@ -340,9 +359,13 @@ func (s *Server) closed(rs *rsession) {
 func (s *Server) emit(rs *rsession, typ string, payload any) {
 	p, _ := json.Marshal(payload)
 	se, _ := json.Marshal(SessionEvent{SessionID: rs.model.ID, Event: Event{Type: typ, Payload: p}})
+	drop := dropped{EventType: typ, SessionID: rs.model.ID}
+	if be, ok := payload.(blockEventOut); ok {
+		drop.BlockID, drop.CreatorName, drop.BlockEventName = be.BlockID, be.CreatorName, be.Name
+	}
 	for c := range s.ctrls {
 		if c.hears(rs.model.ID, typ) {
-			c.conn.event(Event{Type: "session_event", Payload: se}, rs.model.ID, typ)
+			c.conn.event(Event{Type: "session_event", Payload: se}, drop)
 		}
 	}
 }

@@ -94,9 +94,23 @@ func (w *wsConn) queue(b []byte, event bool) {
 	}
 }
 
+// dropped is the payload of an event_dropped, but for its size.
+type dropped struct {
+	EventType      string `json:"event_type"`
+	SessionID      string `json:"session_id,omitempty"`
+	BlockID        string `json:"block_id,omitempty"`
+	CreatorName    string `json:"creator_name,omitempty"`
+	BlockEventName string `json:"block_event_name,omitempty"`
+	Size           int    `json:"size"`
+}
+
+// maxEvent is the largest message an event may be, the message limit
+// but in tests.
+var maxEvent = maxMessageBytes
+
 // event numbers an event and puts it out. One larger than a message may
-// be goes as an event_dropped of the same number.
-func (w *wsConn) event(e Event, sessionID, inner string) {
+// be goes as an event_dropped of the same number, which drop describes.
+func (w *wsConn) event(e Event, drop dropped) {
 	w.mu.Lock()
 	if w.closed {
 		w.mu.Unlock()
@@ -106,8 +120,10 @@ func (w *wsConn) event(e Event, sessionID, inner string) {
 	seq := w.seq
 	w.mu.Unlock()
 	b, _ := json.Marshal(eventMsg{Type: "event", Seq: seq, Payload: e})
-	if len(b) > maxMessageBytes {
-		d, _ := json.Marshal(map[string]any{"event_type": inner, "session_id": sessionID, "size": len(e.Payload)})
+	if len(b) > maxEvent {
+		inner, _ := json.Marshal(e)
+		drop.Size = len(inner)
+		d, _ := json.Marshal(drop)
 		b, _ = json.Marshal(eventMsg{Type: "event", Seq: seq, Payload: Event{Type: "event_dropped", Payload: d}})
 	}
 	w.queue(b, true)

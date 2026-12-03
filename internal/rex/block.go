@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.mitchellh.com/libghostty"
@@ -45,6 +46,7 @@ type block struct {
 	resync     *time.Timer
 	exited     bool
 	code       int
+	why        string
 	cols, rows int
 	// cellW and cellH are a cell's size in pixels, Rex's 8 by 16 until a
 	// client gives one; sizeOwner is the block's owner when its size was
@@ -74,6 +76,19 @@ type block struct {
 	line           []claim
 	desired        map[*ctrl]termSize
 	lostBy, lostTo *ctrl
+
+	// events wait for the server's watch of the block, which wake wakes,
+	// to send them; evMu guards them, under b.mu or not. procGen and
+	// procLast are what the last process_changed said, the watch's alone.
+	evMu     sync.Mutex
+	events   []blockEvt
+	held     map[string]*held
+	wake     chan struct{}
+	procGen  uint64
+	procLast string
+	// reprocess asks the watch for a process_changed, as a client starts
+	// receiving the terminal's output.
+	reprocess atomic.Bool
 }
 
 func newBlock(id string, o BlockOptions, sock string) (*block, error) {
@@ -111,7 +126,7 @@ func newBlock(id string, o BlockOptions, sock string) (*block, error) {
 	s := &block{
 		id: id, shell: name, created: time.Now(), p: p, opts: o,
 		streams: map[*stream]struct{}{}, results: newBlobs(5 * time.Minute), copies: newBlobs(time.Minute),
-		cols: cols, rows: rows, cellW: cellW, cellH: cellH, done: make(chan struct{}),
+		cols: cols, rows: rows, cellW: cellW, cellH: cellH, done: make(chan struct{}), wake: make(chan struct{}, 1),
 	}
 	vt, err := newVT(cols, rows)
 	if err == nil {
@@ -129,12 +144,31 @@ func newBlock(id string, o BlockOptions, sock string) (*block, error) {
 	s.vt, s.theme = vt, o.Theme
 	s.applyTheme()
 	// The callbacks run as the terminal reads output, under s.mu.
-	vt.SetEffectTitleChanged(func(*libghostty.Terminal) { s.titleBy = s.foregroundRef() })
-	vt.SetEffectPwdChanged(func(*libghostty.Terminal) { s.pwdBy = s.foregroundRef() })
+	vt.SetEffectTitleChanged(func(t *libghostty.Terminal) {
+		s.titleBy = s.foregroundRef()
+		title, _ := t.Title()
+		s.send("title_changed", titleChanged{Title: title, Owner: s.titleBy})
+	})
+	vt.SetEffectPwdChanged(func(t *libghostty.Terminal) {
+		s.pwdBy = s.foregroundRef()
+		pwd, _ := t.Pwd()
+		s.send("pwd_changed", pwdChanged{Pwd: pwd, Owner: s.pwdBy})
+	})
+	vt.SetEffectBell(func(*libghostty.Terminal) { s.send("bell", bellRung{}) })
+	vt.SetEffectDesktopNotification(func(_ *libghostty.Terminal, n libghostty.TerminalDesktopNotification) {
+		s.send("desktop_notification", desktopNotification{Title: n.Title, Body: n.Body})
+	})
+	vt.SetEffectProgressReport(func(_ *libghostty.Terminal, r libghostty.TerminalProgressReport) {
+		s.send("progress_report", progressOf(r))
+	})
 	vt.SetEffectClipboardWrite(func(_ *libghostty.Terminal, w libghostty.ClipboardWrite) libghostty.ClipboardWriteReply {
 		for _, c := range w.Contents {
 			if strings.HasPrefix(c.MIME, "text/plain") {
-				s.copies.keep(c.Data)
+				// An empty copy clears the clipboard, which Rex does not tell.
+				// A copy the throttle skips is not kept, as in Rex.
+				if data := c.Data; len(data) > 0 {
+					s.send("clipboard_written", func() any { return copiedPayload(data, s.copies.keep(data), nil) })
+				}
 				break
 			}
 		}
@@ -147,7 +181,7 @@ func newBlock(id string, o BlockOptions, sock string) (*block, error) {
 		close(read)
 	}()
 	go func() {
-		code := p.wait()
+		code, why := p.wait()
 		// What it printed last is still to read; then hang up whatever
 		// else holds the terminal, as terminal apps do.
 		select {
@@ -159,7 +193,7 @@ func newBlock(id string, o BlockOptions, sock string) (*block, error) {
 		s.mu.Lock()
 		// The block closes as its program exits. Nothing more will reach
 		// ground, so held messages go now, before the last one.
-		s.exited, s.code = true, code
+		s.exited, s.code, s.why = true, code, why
 		s.release()
 		for st := range s.streams {
 			st.message(exitMsg{Type: "child_exited", ExitCode: code})
@@ -167,9 +201,23 @@ func newBlock(id string, o BlockOptions, sock string) (*block, error) {
 		}
 		s.vt.Close()
 		s.mu.Unlock()
+		s.sendLast("child_exited", childExited{ExitCode: code, Error: why})
 		close(s.done)
 	}()
 	return s, nil
+}
+
+// progressOf is a progress report as Rex sends it.
+func progressOf(r libghostty.TerminalProgressReport) progressReport {
+	states := map[libghostty.TerminalProgressState]string{libghostty.TerminalProgressStateSet: "set",
+		libghostty.TerminalProgressStateIndeterminate: "indeterminate", libghostty.TerminalProgressStatePause: "pause",
+		libghostty.TerminalProgressStateError: "error", libghostty.TerminalProgressStateRemove: "remove"}
+	p := progressReport{State: states[r.State]}
+	if r.Progress >= 0 {
+		v := uint8(r.Progress)
+		p.Progress = &v
+	}
+	return p
 }
 
 // program returns the program a block's options start: path its file,
@@ -468,12 +516,19 @@ func (s *block) resyncScreen() {
 }
 
 // applySize sizes the terminal as a client asked, owner being the
-// block's owner then.
-func (s *block) applySize(sz termSize, owner string) {
+// block's owner then, and tells the session the size the client's is,
+// by whom when who is set; without who, only when it changed.
+func (s *block) applySize(sz termSize, owner, client string, who *principal) {
 	s.mu.Lock()
 	s.sizeOwner = owner
 	s.mu.Unlock()
-	s.resize(sz.cols, sz.rows, sz.cellW, sz.cellH)
+	if !s.resize(sz.cols, sz.rows, sz.cellW, sz.cellH) && who == nil {
+		return
+	}
+	s.mu.Lock()
+	ev := sizeChanged{Columns: uint32(s.cols), Rows: uint32(s.rows), CellWidth: uint32(s.cellW), CellHeight: uint32(s.cellH), Owner: &client, Principal: who}
+	s.mu.Unlock()
+	s.send("size_changed", ev)
 }
 
 // resizeMsg is the stream's message of the block's size.

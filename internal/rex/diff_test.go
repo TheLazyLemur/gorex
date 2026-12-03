@@ -22,12 +22,15 @@ import (
 // a GoRex server, through GoRex's client, and compares what each answers
 // and what an observer attached to the session hears.
 
-// call is a step of a scenario: on connection conn (actor, observer or
-// stranger), with arguments as JSON in which a placeholder, such as
-// "block#2", stands for the ID it was given on that server. A method
+// call is a step of a scenario: on connection conn (actor, observer,
+// stranger or extra), with arguments as JSON in which a placeholder, such
+// as "block#2", stands for the ID it was given on that server. A method
 // written "m until text" calls m again until its result holds text, for
 // a program's output to arrive; the stream steps of diff_stream_test.go
-// read a block's stream.
+// read a block's stream. events.block gives the block events the
+// observer heard so far, those named in names, or all but
+// process_changed; conn.open connects the extra connection and
+// conn.close closes it.
 type call struct {
 	conn   int
 	method string
@@ -36,11 +39,13 @@ type call struct {
 
 // The connections of a scenario: the actor makes most calls; the
 // observer attaches to the session and its events are compared; the
-// stranger attaches to nothing.
+// stranger attaches to nothing; the extra connects only when a step
+// opens it.
 const (
 	actor = iota
 	observer
 	stranger
+	extra
 )
 
 // scenario is a list of calls, run after the prologue: the actor creates
@@ -83,10 +88,9 @@ type outcome struct {
 //     block_closed events by block: Rex sends those of a destroyed session
 //     in no fixed order.
 //   - A block's api, in session.describe_block, is left out: the parity
-//     test checks its schemas, and units 4 and 5 bring its methods and
-//     events.
-//   - block_event events are left out: they are terminal events, which
-//     unit 5 brings, and they come as the program runs, not as a step does.
+//     tests check its schemas.
+//   - block_event events are left out of a step's: they come as the
+//     program runs, not as a step does. events.block compares them.
 var (
 	idPattern   = regexp.MustCompile(`^([a-z_]+):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	timePattern = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$`)
@@ -217,21 +221,30 @@ func (r *recorder) take() []any {
 // run runs a scenario's steps on three connections to one server,
 // returning what each step gave. With want, it waits after each step
 // until the observer has heard as many events as want gives for it.
-func run(t *testing.T, conns [3]*Client, steps []call, want []int) []outcome {
+func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
 	t.Helper()
+	conns := append(three[:], nil)
 	m := newPlaceholders()
 	m.name(conns[actor].ID, "client#actor")
 	m.name(conns[observer].ID, "client#observer")
 	m.name(conns[stranger].ID, "client#stranger")
-	rec := &recorder{}
+	rec, blockRec := &recorder{}, &recorder{}
 	ss := streams{}
 	defer ss.close()
+	defer func() {
+		if conns[extra] != nil {
+			conns[extra].Close()
+		}
+	}()
 	conns[observer].OnEvent(func(e Event) {
 		var v map[string]any
 		if json.Unmarshal(e.Payload, &v) != nil {
 			return
 		}
 		if inner, _ := v["event"].(map[string]any); inner != nil && inner["type"] == "block_event" {
+			blockRec.mu.Lock()
+			blockRec.events = append(blockRec.events, inner["payload"])
+			blockRec.mu.Unlock()
 			return
 		}
 		rec.mu.Lock()
@@ -248,11 +261,28 @@ func run(t *testing.T, conns [3]*Client, steps []call, want []int) []outcome {
 		var o outcome
 		method, until, _ := strings.Cut(s.method, " until ")
 		call := func() error { return conns[s.conn].Call(method, m.resolve(args), &res) }
-		if strings.HasPrefix(method, "stream.") {
+		switch {
+		case strings.HasPrefix(method, "stream."):
 			call = func() (err error) {
 				res, err = ss.call(conns[s.conn], method, m.resolve(args).(map[string]any))
 				return err
 			}
+		case method == "events.block":
+			call = func() error {
+				res = blockEvents(blockRec, args.(map[string]any))
+				return nil
+			}
+		case method == "conn.open":
+			call = func() error {
+				c, err := Dial()
+				if err == nil {
+					conns[extra] = c
+					m.name(c.ID, "client#extra")
+				}
+				return err
+			}
+		case method == "conn.close":
+			call = func() error { return conns[extra].Close() }
 		}
 		err := call()
 		for deadline := time.Now().Add(10 * time.Second); err == nil && until != "" && !strings.Contains(fmt.Sprint(res), until) && time.Now().Before(deadline); {
@@ -289,6 +319,22 @@ func run(t *testing.T, conns [3]*Client, steps []call, want []int) []outcome {
 		}
 		sortUnordered(o.Events)
 		out = append(out, o)
+	}
+	return out
+}
+
+// blockEvents returns the block events a recorder holds, those whose
+// name args lists in names, or all but process_changed.
+func blockEvents(r *recorder, args map[string]any) []any {
+	names, _ := args["names"].([]any)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []any{}
+	for _, e := range r.events {
+		name := e.(map[string]any)["name"]
+		if names == nil && name != "process_changed" || slices.Contains(names, name) {
+			out = append(out, e)
+		}
 	}
 	return out
 }
@@ -409,7 +455,7 @@ func differences(path string, rex, ours any) []string {
 // server, and compares them step by step, stopping a scenario at the first
 // step that differs.
 func TestDifferential(t *testing.T) {
-	for _, sc := range scenarios {
+	for _, sc := range slices.Concat(scenarios, eventScenarios) {
 		t.Run(sc.name, func(t *testing.T) {
 			// given
 			// ... a throwaway Rex and a GoRex server, each with three connections

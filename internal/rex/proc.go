@@ -5,11 +5,15 @@ import (
 	"strings"
 )
 
-// procInfo is what inspect finds of a process.
+// procInfo is what inspect finds of a process: path is its executable
+// with links followed, invoked the path it was started by, ppid its
+// parent's ID, each zero when unknown.
 type procInfo struct {
-	name string
-	args []string
-	dir  string
+	name          string
+	args          []string
+	dir           string
+	path, invoked string
+	ppid          int
 }
 
 // interpreters run a script named by their first argument, which names

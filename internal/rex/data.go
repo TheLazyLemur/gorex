@@ -354,6 +354,7 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, byte) {
 		st.message(themeMsg{Type: "theme", Theme: b.theme})
 	}
 	b.streams[st] = struct{}{}
+	b.reprocess.Store(true)
 	return st, 0
 }
 

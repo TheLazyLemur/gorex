@@ -189,7 +189,7 @@ func blockPlaceMethods() []*method {
 
 // terminalAPI is the methods and events of a terminal block.
 func terminalAPI() blockAPI {
-	api := blockAPI{Methods: map[string]apiMethod{}}
+	api := blockAPI{Methods: map[string]apiMethod{}, Events: terminalEvents}
 	for _, m := range terminalMethods {
 		api.Methods[m.name] = apiMethod{Description: m.description, InputSchema: m.args, OutputSchema: m.output}
 	}
@@ -431,7 +431,7 @@ func (s *Server) sessionDestroy(_ *ctrl, in destroyIn) (struct{}, error) {
 	s.rsessions = slices.DeleteFunc(s.rsessions, func(o *rsession) bool { return o == rs })
 	p, _ := json.Marshal(map[string]string{"session_id": rs.model.ID})
 	for _, c := range hearing {
-		c.conn.event(Event{Type: "session_destroyed", Payload: p}, rs.model.ID, "session_destroyed")
+		c.conn.event(Event{Type: "session_destroyed", Payload: p}, dropped{EventType: "session_destroyed", SessionID: rs.model.ID})
 	}
 	s.mu.Unlock()
 	kill(closed)

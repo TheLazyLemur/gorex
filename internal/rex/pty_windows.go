@@ -140,20 +140,23 @@ func (p *pty) resize(cols, rows int) error {
 func (p *pty) pid() int { return p.processID }
 
 // wait waits for the process and returns its exit code.
-func (p *pty) wait() int {
+func (p *pty) wait() (code int, why string) {
 	if _, err := windows.WaitForSingleObject(p.process, windows.INFINITE); err != nil {
-		return -1
+		return -1, err.Error()
 	}
-	var code uint32
-	err := windows.GetExitCodeProcess(p.process, &code)
+	var c uint32
+	err := windows.GetExitCodeProcess(p.process, &c)
 	p.mu.Lock()
 	windows.CloseHandle(p.process)
 	p.process = 0
 	p.mu.Unlock()
-	if err != nil {
-		return -1
+	switch {
+	case err != nil:
+		return -1, err.Error()
+	case c != 0:
+		return int(c), fmt.Sprintf("exit status %d", c)
 	}
-	return int(code)
+	return 0, ""
 }
 
 // hangup ends the session: closing the console ends its processes, as
