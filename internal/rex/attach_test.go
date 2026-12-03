@@ -187,7 +187,7 @@ func TestBootstrap(t *testing.T) {
 	if len(picked.DataTickets) != 1 || picked.DataTickets[0].BlockID != blocks[0] || picked.DataTickets[0].Ticket == "" {
 		t.Errorf("tickets %+v", picked.DataTickets)
 	}
-	if none.SelectedSession != nil || none.AttachedSessions == nil || len(none.AttachedSessions) != 0 || none.ClientID == "" {
+	if none.SelectedSession != nil || len(none.AttachedSessions) != 0 || none.ClientID == "" {
 		t.Errorf("bootstrap naming no session %+v", none)
 	}
 }

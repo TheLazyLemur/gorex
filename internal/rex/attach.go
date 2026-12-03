@@ -270,7 +270,6 @@ func (s *Server) sessionBootstrap(c *ctrl, in bootstrapIn) (bootstrapOut, error)
 	out := bootstrapOut{ClientID: c.id, ServerStatus: status, AttachAll: s.sessionsList()}
 	var attached []*rsession
 	if in.AttachSessionIDs != nil {
-		out.AttachedSessions = []attachedSession{}
 		for _, id := range in.AttachSessionIDs {
 			if rs, err := s.rsession(id); err == nil && !slices.Contains(attached, rs) {
 				attached = append(attached, rs)
