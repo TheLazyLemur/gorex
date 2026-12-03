@@ -46,7 +46,11 @@ pages (Server API Methods, CLI Commands, Mac Actions, Mac Settings, Lua API,
 Events, Program Status Protocol) are the checklist. Where this spec and those
 pages disagree, the pages win, except where this spec deliberately leaves
 something out of scope. This spec targets the documentation as of 11 November
-2026 (Rex Beta 0.1.0, Program Status Protocol revision 0.4). Rex is in beta
+2026 (Rex Beta 0.1.0, Program Status Protocol revision 0.4). For the wire
+protocol and the full method list, which the public pages don't give, it
+targets what an installed Rex server reports about itself: Rex
+0.1.0-preview.27, API revision 31, observed 3 December 2026 through its
+`help.all` method and the API guide it serves at `/llms.txt`. Rex is in beta
 and changes quickly, so updating to a later docs revision is its own
 deliberate piece of work.
 
@@ -55,7 +59,7 @@ The work is done in phases. Each phase depends on the one before it.
 | Phase | Delivers | Status |
 | --- | --- | --- |
 | 0 | A parity checklist derived from the reference pages, and a parity test that enforces the action table | Not started |
-| 1 | The server owns the model: sessions, windows, blocks, clients; Rex's methods and events; the app becomes a client | In progress: model and vocabulary done |
+| 1 | The server owns the model: sessions, windows, blocks, clients; Rex's wire protocol, methods and events; the app becomes a client | In progress: model and vocabulary done |
 | 2 | The `rex` CLI | Not started |
 | 3 | Rex's action names and default shortcuts; `init.lua` with bindings, sequences, modes and custom actions; `rex do` scripts and Lua events | Not started |
 | 4 | The rest of the Mac client: multiple sessions and windows, sidebar and Activity, floating panes, remaining pane and tab actions, find, prompts, Go to Anything, Quick Look | Not started |
@@ -78,17 +82,24 @@ The work is done in phases. Each phase depends on the one before it.
 
 ### Server API (phase 1)
 
-9. As a script author, I want the server to implement Rex's `session.*` methods (`create`, `list`, `view`, `new_window`, `new_split`, `new_block`, `close_window`, `focus_block`, `focus_direction`, `focus_next_pane`, `focus_previous_pane`, `focus_window`, `focus_next_window`, `focus_previous_window`, `move_block`, `move_window`, `move`, `swap_blocks`, `zoom_block`, `resize_pane`, `set_label`, `set_window_label`, `set_block_label`, `destroy`, `attach`, `attach_all`, `bootstrap`, `detach`, `detach_block`, `list_blocks`, `list_clients`, `describe_block`, `help`), so that calls written for Rex work against GoRex. Done so far: `create`, `list`, `view`, `new_window`, `new_split`, `close_window`, `focus_block`, `focus_window`, `move_window`, `zoom_block`, `resize_pane`, `set_label`, `set_window_label`, `set_block_label`, `attach`.
+9. As a script author, I want the server to implement Rex's `session.*` methods (`create`, `list`, `view`, `new_window`, `new_split`, `new_block`, `close_window`, `focus_block`, `focus_direction`, `focus_next_pane`, `focus_previous_pane`, `focus_window`, `focus_next_window`, `focus_previous_window`, `move_block`, `move_window`, `move`, `swap_blocks`, `zoom_block`, `resize_pane`, `set_label`, `set_window_label`, `set_block_label`, `destroy`, `attach`, `attach_all`, `bootstrap`, `detach`, `detach_block`, `list_blocks`, `list_clients`, `describe_block`, `help`, `own_block`, `disown_block`), plus `focus_history.reverse` and `block_creator.list`, so that calls written for Rex work against GoRex. `own_block` and `disown_block` decide which client's size and colours a terminal uses. Done so far: `create`, `list`, `view`, `new_window`, `new_split`, `close_window`, `focus_block`, `focus_window`, `move_window`, `zoom_block`, `resize_pane`, `set_label`, `set_window_label`, `set_block_label`, `attach`.
 10. As a script author, I want `block.close`, `block.event` and `block.method` with Rex's rules (exactly one of `block_id` or `window_id`, `keep_last`, events limited to `key`, `paste`, `mouse`, `wheel`, `focus`), so that block control behaves the same. Done so far: `block.close`.
-11. As a script author, I want terminal blocks to offer Rex's block methods (`com.superlogical.terminal.format`, `.pwd`, `.title`, and the rest of the terminal creator's methods), so that I can read a terminal's screen.
+11. As a script author, I want terminal blocks to offer Rex's block methods under `com.superlogical.terminal.` (`format`, `pwd`, `title`, `size`, `modes`, `process`, `input_mode`, `write`, `reset`, `clear`, `resize`, `set_theme`, `blob_read`, `clipboard_read`), so that I can read and drive a terminal. The terminal creator's other methods arrive with the features that need them: `list_dir`, `ports`, `download_begin` and `upload_begin` in phase 4, `program_status` and `program_resume_records` in phase 5. So do Rex's other creators: `com.superlogical.fs` in phase 4, `com.superlogical.tunnel` in phase 6, `com.superlogical.onboarding` in phase 7.
 12. As a script author, I want `client.*` methods (`list`, `inspect`, `action`, `perform`, `key`, `keymap`, `reply`, `set_label`, `set_script`), so that I can drive a connected app.
 13. As a script author, I want `server.version`, `server.status`, `server.stop`, `server.whoami` and `server.config_reload`, so that I can manage the server.
-14. As a user, I want `rex server stop` to stop the server and end every program in it, `--if-idle` to stop it only when it has no sessions and no other client (exit 1 and say what's using it otherwise), and `--discard` to delete the saved sessions too, with `server.stop` accepted only over the local socket or named pipe, so that I can stop the server safely and nobody can stop it remotely.
-15. As a script author, I want `target.resolve` and `target.complete`, so that target matching is the same everywhere.
+14. As a user, I want `rex server stop` to stop the server and end every program in it, `--if-idle` to stop it only when it has no sessions and no other client (exit 1 and say what's using it otherwise), and `--discard` to delete the saved sessions too, with `server.stop` accepted only over the local socket or named pipe, so that I can stop the server safely and nobody can stop it remotely. As in Rex, `server.stop` takes only `if_idle`; `--discard` is the CLI's, done once the server has stopped.
+15. As a script author, I want `target.resolve` and `target.complete`, with each query answered `resolved`, `not_found` or `ambiguous`, so that target matching is the same everywhere.
 16. As a script author, I want `help.all` and per-method schemas (input schema, output schema, request and response examples, validation notes), so that the API documents itself as Rex's does.
-17. As a script author, I want errors to carry Rex's codes (`bad_request`, `not_found`, `session_not_found`, `conflict`, `method_not_found`) and a status, so that my error handling ports unchanged.
-18. As a script author, I want misspelled arguments rejected (`additionalProperties: false`), so that typos fail loudly.
-19. As a client author, I want `data.connect` tickets and a data connection that streams a block's content, so that terminal output streams the way Rex's does.
+17. As a script author, I want errors as Rex sends them, `{"code", "message", "status"}` in the response's `error`, with Rex's codes and statuses (`bad_request` 400, `not_found` 404, `method_not_found` 404, `session_not_found` 404, `conflict` 409, `not_supported` 400, `refused` 403, `client_unavailable` 409, `too_large` 413, `revision_too_low` 400, `timeout` 504, `internal` 500), so that my error handling ports unchanged.
+18. As a client author, I want the control connection to be Rex's, so that Rex's own CLI and app, and any client written for Rex, can talk to a GoRex server:
+    - a WebSocket at `GET /api/control` with subprotocol `rex.control.v1`, one JSON object per text message, and a 1 MiB message limit;
+    - the client's `hello` (API revision, client kind, name and version, reconnect token) within five seconds, answered by `welcome` (client ID, reconnect token, limits, revision);
+    - requests `{"type": "request", "id", "method", "payload"}`, responses `{"type": "response", "id", "seq", "payload" | "error"}` and events `{"type": "event", "seq", "payload"}`;
+    - `seq` counting each connection's events from 1 without gaps, a response's `seq` being the last event queued when its request started;
+    - Rex's close codes (1002 protocol error, 1008 no common revision or event backlog over 8 MiB, 1009 message too large) and reconnection with the reconnect token;
+    - argument fields the server doesn't know ignored, not rejected, so that a newer client can call an older server, as Rex does although its schemas say `additionalProperties: false`;
+    - `GET /api/help` and `GET /llms.txt` serving the reference that `help.all` describes.
+19. As a client author, I want `data.connect` tickets and a data connection that streams a block's content as Rex's does: a WebSocket at `GET /api/data`, Rex's binary HELLO, RESUME, WELCOME and REJECT messages with its seven REJECT reasons, and a `rex.data.terminal.v1` stream that starts with a snapshot of the terminal and carries Rex's messages (resize, theme, child exited) as `ESC _ rex1;…` sequences, so that terminal output streams the way Rex's does.
 
 ### Events (phase 1)
 
@@ -138,12 +149,12 @@ The work is done in phases. Each phase depends on the one before it.
 
 55. As a user, I want several sessions on one server, with New Session (`⇧⌘N`), Change Session (`⌘K`), Go to Session, Next/Previous Session, Rename Session and Close Session, so that I can keep projects apart.
 56. As a user, I want several app windows (`⌘N`, `⇧⌘W`, `⌃⌘F`), so that I can put sessions on different screens.
-57. As a user, I want `⌘W` (`client.close`) to close the focused pane, else the selected tab, else the window, so that it behaves as in Rex.
+57. As a user, I want `⌘W` (`client.close`) to close the focused pane, else the selected tab, else the window, and `client.undo_close` to reopen what I closed last, so that it behaves as in Rex.
 58. As a user, I want a sidebar (`⌘/`) listing sessions and their tabs, with collapse and expand, a tab filter and Activity (`⌘.`) by session or by priority, so that I can see all my work at once.
-59. As a user, I want tabs I can close (others too), rename, go to by number (`⌘1…9`), move backward and forward (`⌃⇧PageUp`/`PageDown`) and move to a new window, so that tab management matches Rex.
+59. As a user, I want tabs I can close (others too), rename, go to by number (`⌘1…9`), move backward and forward (`⌃⇧PageUp`/`PageDown`), move to a new window and move to another session (`session.transfer_window`), so that tab management matches Rex.
 60. As a user, I want to split left, right, up, down and best fit (`⇧⌘←`, `⌘D`, `⇧⌘↑`, `⇧⌘D`, `⌘↩`), so that I can split any way.
 61. As a user, I want to move panes (`⌥⇧⌘`+arrows), swap them, move a pane to a new tab or another tab, close other panes, balance splits and resize, so that I can rearrange a layout.
-62. As a user, I want floating panes: float a pane (`⌥⌘↩`), a new floating pane, minimise one (`⌥⌘M`) or all (`⌥⇧⌘↩`), raise, lower and resize them, held by the server as layers on the window, so that I can keep a terminal on top.
+62. As a user, I want floating panes: float a pane (`⌥⌘↩`), a new floating pane, minimise one (`⌥⌘M`) or all (`⌥⇧⌘↩`), raise, lower and resize them, held by the server as layers on the window (`session.new_layer`, `close_layer`, `raise_layer`, `lower_layer`, `resize_layer`, `set_layer_state`, `float_block`), so that I can keep a terminal on top.
 63. As a user, I want Zoom Pane (`⇧⌘↩`), Rename Pane, Copy Pane ID, Paste into Pane, Copy from Pane, Select All in Pane and Send Key (`⌘⌫`), so that pane actions match Rex.
 64. As a user, I want Find (`⌘F`, `⌘G`, `⇧⌘G`) in a pane's scrollback, so that I can search output.
 65. As a user, I want Jump to Previous/Next Prompt (`⌘↑`/`⌘↓`) using OSC 133, so that I can move between commands.
@@ -168,9 +179,9 @@ The work is done in phases. Each phase depends on the one before it.
 78. As a user, I want a GoRex server to run on Linux and FreeBSD, so that I can use a remote machine as a host.
 79. As a user, I want the server to listen only on Unix sockets by default, and to add network listeners (`--listen`, `--extra-listen` with `unix://`, `tailnet://`, `tailnet-serve://`, plain HTTP only with `--allow-anonymous`), so that remote access is explicit and safe.
 80. As a user, I want to reach a remote server over a forwarded SSH socket, so that I can use it without opening a port.
-81. As a user, I want hosts (`rex hosts list|add|edit|remove|check`, `rex.host{…}`, `rex home`) and Switch Host, Add Remote Host and Remove Host in the app, so that I can move between servers.
+81. As a user, I want hosts (`rex hosts list|add|edit|remove|check`, `rex.host{…}`, `rex home`, and the `hosts.list`, `hosts.put` and `hosts.remove` methods) and Switch Host, Add Remote Host and Remove Host in the app, so that I can move between servers.
 82. As a user, I want `rex -S <host>` to act on another server, so that the CLI works across machines.
-83. As a user, I want Tailscale built into the server (`rex server tailscale on|off|login|logout|rename|pair`), so that devices on my tailnet can connect.
+83. As a user, I want Tailscale built into the server (`rex server tailscale on|off|login|logout|rename|pair`, and the `server.tailscale.*` methods), so that devices on my tailnet can connect.
 84. As a user, I want `rex server install ssh://…` and `rex server uninstall`, so that I can set up a remote server from my Mac.
 85. As a user, I want a client whose connection drops to show it and reconnect (`client_connection_changed`), so that a flaky network doesn't lose my place.
 
@@ -190,14 +201,20 @@ The work is done in phases. Each phase depends on the one before it.
   codes, event shapes, CLI commands and flags, exit codes, action names,
   default shortcuts, settings and Lua functions follow the reference pages
   exactly. GoRex does not invent its own names for anything Rex documents.
-- **Compatible at the API surface.** GoRex implements Rex's documented API
-  surface: method names, JSON arguments and results, schemas, error codes,
-  event JSON, the HTTP paths the docs name (`/api/app`, `/api/data`,
-  `/api/help`), and the data connection's ticket flow. A Rex script, `init.lua`
-  or agent skill should then run against GoRex unchanged. Byte-level
-  compatibility with Rex's own binaries (Rex's CLI or Mac app talking to a
-  GoRex server, or the reverse) depends on transport details the docs don't
-  give; see Open Questions.
+- **Compatible on the wire.** GoRex speaks Rex's protocol byte for byte: the
+  control and data connections (stories 18 and 19), method names, JSON
+  arguments and results, schemas, error codes and event JSON. A Rex script,
+  `init.lua` or agent skill then runs against GoRex unchanged, and so do Rex's
+  own CLI and app. GoRex's current line-delimited JSON protocol is replaced,
+  not kept beside it, and the app moves to the new protocol in the same change.
+- **One API revision.** Rex translates messages between API revisions 0 and
+  31. GoRex speaks only revision 31: its `welcome` sets the lowest revision it
+  accepts to 31, so an older client gets close code 1008, as Rex does when no
+  revision is common.
+- **Schemas come from the argument types.** As in Rex, each method's input and
+  output schema is generated from its Go argument and result structs, using
+  the same library Rex uses (`github.com/google/jsonschema-go`) and struct
+  tags, so `help.all` cannot drift from the code.
 - **The server owns the model.** The session server stops storing the app's
   layout as an opaque blob. It holds sessions → windows → layouts of blocks,
   plus focus, zoom and labels, and every change goes through
@@ -271,27 +288,34 @@ The work is done in phases. Each phase depends on the one before it.
   scope, which are listed in the table as excluded. The same applies to
   `rex api list` against the Server API Methods page, and to the CLI's
   commands against the CLI Commands page.
+- **Rex's CLI against GoRex.** Where Rex is installed, Rex's own `rex` binary
+  runs against a GoRex server (`REX_SERVER` pointed at it): `rex api list`,
+  `rex ls`, `rex new` and `rex capture` must work as they do against Rex. This
+  checks the wire protocol with a client GoRex didn't write.
 - Prior art: the existing server test and the existing app tests (panes and
   tabs, restore, labels, close buttons, palette scrolling) set up both seams.
 
 ## Open Questions
 
-- **Byte-level compatibility with Rex.** The docs give method semantics but
-  not the control connection's framing, its authentication handshake, or the
-  `rex.data.terminal.v1` data protocol (HELLO and REJECT messages are named,
-  their encoding isn't). Getting there would mean observing a real Rex
-  install. Should GoRex aim for it (Rex's CLI and app work with GoRex servers,
-  and the reverse), or stop at the documented surface?
+- **The terminal snapshot.** A `rex.data.terminal.v1` stream starts with a
+  snapshot of the terminal in the format of `libghostty`, which Rex builds on.
+  GoRex's terminal is MyGo's, not Ghostty's. Producing Ghostty's snapshot lets
+  Rex's app show a GoRex terminal; starting the stream with GoRex's own
+  snapshot or a replay of recent output is cheaper but works only with GoRex
+  clients. Which one?
 - **Copying the docs into the repo.** A snapshot of the reference pages in the
   repo would let the parity tests be regenerated, but the docs are
-  Superlogical's, so it needs their licence or permission. Without it, the
-  parity tables are transcribed and cite the source pages.
+  Superlogical's, so it needs their licence or permission. The same goes for
+  what a running Rex serves at `/llms.txt` and `/api/help`, from which the
+  method list could be generated. Without it, the parity tables are
+  transcribed and cite the source pages.
 - **GoRex's own extras.** Quit and End All Sessions (`⌥⌘Q`) and Clear Screen
   and Scrollback have no Rex action. Keep them under new names, or drop them?
   `block.set_font_size` is decided (see Implementation Decisions); its CLI
   command name isn't.
-- **State and binary names.** Rex's state locations, socket path and
-  `REX_*` variables vs GoRex's current `GOREX_DIR`. Adopting Rex's exactly
+- **State and binary names.** Rex's state locations, socket path (on macOS
+  `~/Library/Application Support/rex/server.sock`) and `REX_*` variables vs
+  GoRex's current `GOREX_DIR`. Adopting Rex's exactly
   means GoRex and a real Rex can't be installed side by side.
 - **Docs drift.** Rex changes quickly. How often should GoRex move to a newer
   docs revision, and who decides?
@@ -307,7 +331,8 @@ The work is done in phases. Each phase depends on the one before it.
 - macOS privacy helpers (`server.apple.*`, Grant System Permissions…), unless
   GoRex hits the same permission prompts.
 - The Rex community MCP server and Discord integration.
-- Pair Device with QR Code, which only exists to pair Rex for iOS.
+- Pair Device with QR Code and the `server.pairing.*` methods, which only
+  exist to pair Rex for iOS.
 
 ## Further Notes
 
@@ -319,3 +344,9 @@ The work is done in phases. Each phase depends on the one before it.
   Server API Methods, CLI Commands, Mac Actions, Mac Settings, Lua API,
   Events, and the Program Status Protocol (revision 0.4, 2026-10-10). Every
   page is available as markdown by adding `.md` to its address.
+- Observed 3 December 2026 from an installed Rex 0.1.0-preview.27 (commit
+  e48af6d, API revision 31): its `help.all` (82 methods and the block
+  methods), the API guide it serves at `/llms.txt`, a control connection's
+  handshake and read-only calls, and the binary's Go build information. Rex
+  is a Go program built on `libghostty`, with `gopher-lua` for Lua and
+  `github.com/coder/websocket` for its connections.
