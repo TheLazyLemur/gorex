@@ -473,7 +473,9 @@ func (s *Server) save() {
 		log.Printf("rex: saving the sessions: %v", err)
 		return
 	}
-	// The blocks' directories, found without holding the server.
+	// The blocks' directories, found without holding the server, in a
+	// copy: st still points into the live model.
+	st = savedState{}
 	json.Unmarshal(b, &st)
 	for i, ss := range st.Sessions {
 		for _, w := range ss.View.Windows {
