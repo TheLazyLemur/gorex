@@ -54,7 +54,8 @@ var prologue = []call{
 }
 
 // sh is a layout of one block whose program prints nothing and runs
-// longer than any scenario.
+// longer than any scenario. shell none keeps Rex from starting it through
+// the user's login shell; GoRex always starts a command directly.
 const sh = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}}`
 
 // outcome is what one step gave: its result or error code, and the
@@ -76,6 +77,9 @@ type outcome struct {
 //     is unit 6's.
 //   - A run of client_disconnected events is sorted by client: Rex sends
 //     those of a destroyed session in no fixed order.
+//   - A block's api, in session.describe_block, is left out: the parity
+//     test checks its schemas, and units 4 and 5 bring its methods and
+//     events.
 //   - block_event events are left out: they are terminal events, which
 //     unit 5 brings, and they come as the program runs, not as a step does.
 var (
@@ -131,6 +135,7 @@ func (m *placeholders) normalise(v any) any {
 			}
 		}
 		delete(out, "server_status")
+		delete(out, "api")
 		return out
 	case []any:
 		out := make([]any, len(v))
@@ -195,8 +200,8 @@ func (r *recorder) take() []any {
 	return out
 }
 
-// run runs a scenario's steps on three connections to the server at dial
-// (one that Dial reaches), returning what each step gave.
+// run runs a scenario's steps on three connections to one server,
+// returning what each step gave.
 func run(t *testing.T, conns [3]*Client, steps []call) []outcome {
 	t.Helper()
 	m := newPlaceholders()
