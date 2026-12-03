@@ -3,6 +3,7 @@ module gorex
 go 1.27.1
 
 require (
+	github.com/Microsoft/go-winio v0.6.2
 	github.com/coder/websocket v1.8.13
 	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v0.3.5-0.20261008155018-bad73d119dc8

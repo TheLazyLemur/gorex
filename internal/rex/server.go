@@ -5,7 +5,6 @@ package rex
 import (
 	"errors"
 	"log"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,12 +73,10 @@ func Serve() error {
 	}
 	defer lock.Close()
 	sock := SocketPath()
-	os.Remove(sock)
-	ln, err := net.Listen("unix", sock)
+	ln, err := listenLocal(sock)
 	if err != nil {
 		return err
 	}
-	os.Chmod(sock, 0o600)
 	s := &Server{
 		blocks: map[string]*block{}, ctrls: map[*ctrl]struct{}{}, tickets: map[string]*ticket{}, started: time.Now(),
 		idleFrom: time.Now(), configGen: 1, limits: defaultLimits, quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock, hostID: hostID(dir),

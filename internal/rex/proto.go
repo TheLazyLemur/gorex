@@ -18,6 +18,7 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -247,18 +248,19 @@ func Dir() string {
 	return filepath.Join(base, "GoRex")
 }
 
-// SocketPath returns the path of the server's socket: in Dir, unless that
-// is too long a path for a socket, then in the temporary directory.
+// SocketPath returns where the server listens: its Unix socket, in Dir
+// unless that is too long a path for a socket, then in the temporary
+// directory; on Windows, as Rex, a named pipe, named after Dir.
 func SocketPath() string {
 	p := filepath.Join(Dir(), "server.sock")
-	if len(p) < 100 {
-		return p
-	}
 	h := fnv.New32a()
 	h.Write([]byte(p))
-	name := fmt.Sprintf("gorex-%x.sock", h.Sum32())
-	if uid := os.Getuid(); uid >= 0 { // Windows has none, and a temporary directory per user
-		name = fmt.Sprintf("gorex-%d-%x.sock", uid, h.Sum32())
+	switch {
+	case runtime.GOOS == "windows":
+		// shortcut: Rex's own pipe name is not documented, so GoRex names its pipe after its directory; take Rex's convention once known.
+		return fmt.Sprintf(`\\.\pipe\gorex-%x`, h.Sum32())
+	case len(p) < 100:
+		return p
 	}
-	return filepath.Join(os.TempDir(), name)
+	return filepath.Join(os.TempDir(), fmt.Sprintf("gorex-%d-%x.sock", os.Getuid(), h.Sum32()))
 }

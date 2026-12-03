@@ -39,7 +39,7 @@ type Client struct {
 // httpClient reaches the server on its socket; a URL's host is ignored.
 var httpClient = &http.Client{Transport: &http.Transport{
 	DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", SocketPath())
+		return dialServer(ctx)
 	},
 }}
 

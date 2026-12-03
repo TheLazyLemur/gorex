@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -30,13 +29,12 @@ func serve(t *testing.T, dir string) (*Client, chan error) {
 	t.Setenv("GOREX_DIR", dir)
 	done := make(chan error, 1)
 	go func() { done <- Serve() }()
-	for i := 0; i < 100; i++ {
-		if _, err := os.Stat(filepath.Join(dir, "server.sock")); err == nil {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	// Dialled until it answers: a named pipe, on Windows, is no file.
 	c, err := Dial()
+	for i := 0; i < 100 && err != nil; i++ {
+		time.Sleep(20 * time.Millisecond)
+		c, err = Dial()
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

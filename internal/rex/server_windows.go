@@ -1,6 +1,7 @@
 package rex
 
 import (
+	"net"
 	"os"
 	"os/user"
 	"strconv"
@@ -8,9 +9,23 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
+
+// localTransport is how a client of the server's named pipe reaches it.
+const localTransport = "named_pipe"
+
+// listenLocal listens on the server's named pipe, which only the server's user
+// may open, and, as go-winio makes pipes, no other machine.
+func listenLocal(pipe string) (net.Listener, error) {
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	return winio.ListenPipe(pipe, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;" + u.User.Sid.String() + ")"})
+}
 
 // lockFile locks f for this process, or fails at once when another holds
 // it.

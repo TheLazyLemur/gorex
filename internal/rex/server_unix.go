@@ -4,6 +4,7 @@ package rex
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"os/user"
@@ -14,6 +15,20 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+// localTransport is how a client of the server's socket reaches it.
+const localTransport = "unix"
+
+// listenLocal listens on the server's Unix socket, which only its user may
+// open.
+func listenLocal(sock string) (net.Listener, error) {
+	os.Remove(sock)
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		return nil, err
+	}
+	return ln, os.Chmod(sock, 0o600)
+}
 
 // lockFile locks f for this process, or fails at once when another holds
 // it.

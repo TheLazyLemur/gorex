@@ -188,7 +188,7 @@ func (s *Server) serverStatus(*ctrl, struct{}) (statusOut, error) {
 		PID: os.Getpid(), InstanceID: s.instance, HostID: s.hostID, StartedAt: s.started, ExitEmpty: true, SessionCount: len(s.rsessions),
 		APIRevision: apiRevision, Config: configStatus{Generation: s.configGen},
 		Listeners: []listener{{Endpoint: endpoint(sock), Addresses: []string{sock},
-			Transport: "unix", Admission: "peer_credentials", Primary: true}},
+			Transport: localTransport, Admission: "peer_credentials", Primary: true}},
 	}, nil
 }
 
@@ -311,7 +311,11 @@ func (s *Server) listBlocks(rs *rsession) []listedBlock {
 	return out
 }
 
-// endpoint is the server's socket as Rex writes an endpoint: unix:///path.
+// endpoint is the server's socket or pipe as Rex writes an endpoint:
+// unix:///path, or npipe:////./pipe/name.
 func endpoint(sock string) string {
+	if localTransport == "named_pipe" {
+		return "npipe://" + filepath.ToSlash(sock)
+	}
 	return "unix://" + (&url.URL{Path: filepath.ToSlash(sock)}).EscapedPath()
 }

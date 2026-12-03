@@ -2,7 +2,6 @@ package rex
 
 import (
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -197,12 +196,39 @@ func started(pid uint32) (int64, bool) {
 }
 
 // peerPrincipal is who is at the other end of a connection to the
-// socket.
-// shortcut: Windows's Unix sockets give no peer's credentials, so the
-// socket, which only the server's user can open, stands for that user;
-// read the peer's token once the server listens on a named pipe.
-func peerPrincipal(net.Conn) principal {
-	return principal{Kind: "anonymous", Transport: "unix", Display: os.Getenv("USERNAME")}
+// server's named pipe: the process the pipe names, and its account.
+func peerPrincipal(c net.Conn) principal {
+	p := principal{Kind: "windows_peer", Transport: "named_pipe", Display: "unknown"}
+	f, ok := c.(interface{ Fd() uintptr })
+	if !ok {
+		panic("rex: a connection that is not to the server's named pipe")
+	}
+	var pid uint32
+	if windows.GetNamedPipeClientProcessId(windows.Handle(f.Fd()), &pid) != nil {
+		return p
+	}
+	n := int(pid)
+	p.PID = &n
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return p
+	}
+	defer windows.CloseHandle(h)
+	var tok windows.Token
+	if windows.OpenProcessToken(h, windows.TOKEN_QUERY, &tok) != nil {
+		return p
+	}
+	defer tok.Close()
+	u, err := tok.GetTokenUser()
+	if err != nil {
+		return p
+	}
+	p.SID, p.Display = u.User.Sid.String(), u.User.Sid.String()
+	// shortcut: Rex's display for a Windows peer is not documented; GoRex shows DOMAIN\account, as Windows writes it.
+	if account, domain, _, err := u.User.Sid.LookupAccount(""); err == nil {
+		p.Display = domain + `\` + account
+	}
+	return p
 }
 
 // uidOf is 0 on Windows, which has no Unix user IDs.
