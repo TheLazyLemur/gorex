@@ -487,9 +487,12 @@ func (s *Server) viewOf(rs *rsession) SessionView {
 			// The shell is the one flavor GoRex's terminal creator has.
 			l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: TerminalCreator, Flavor: ShellFlavor, HostID: s.hostID, Owner: s.ownerOf(b.ID)})
 		})
-		v.Windows = append(v.Windows, WindowView{
-			WindowID: ID(w.ID), Label: labelOf(w), FocusedBlockID: ID(w.Focus), TiledZoomedBlockID: ID(w.Zoom), Layers: []LayerView{l},
-		})
+		wv := WindowView{WindowID: ID(w.ID), Label: labelOf(w), FocusedBlockID: ID(w.Focus), TiledZoomedBlockID: ID(w.Zoom), Layers: []LayerView{l}}
+		// zoomed_block_id is the focused block, when it is the zoomed one.
+		if w.Zoom == w.Focus {
+			wv.ZoomedBlockID = wv.TiledZoomedBlockID
+		}
+		v.Windows = append(v.Windows, wv)
 	}
 	return v
 }
