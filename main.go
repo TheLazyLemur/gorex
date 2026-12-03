@@ -111,7 +111,7 @@ func (a *App) open() {
 		opts.TitleBarStyle, opts.Frameless = mygo.TitleBarDefault, true
 	}
 	win := mygo.NewWindow(opts)
-	a.win = win
+	a.win, a.closeWindow = win, win.Close
 	if a.err == "" {
 		a.start()
 	}
@@ -128,7 +128,7 @@ func (a *App) open() {
 			}
 		}
 		a.client.Close()
-		a.win = nil
+		a.win, a.closeWindow = nil, nil
 	})
 }
 

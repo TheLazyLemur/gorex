@@ -73,8 +73,10 @@ type Pane struct {
 
 // App is the state of GoRex's window.
 type App struct {
-	win    *mygo.Window
-	client *rex.Client
+	win *mygo.Window
+	// closeWindow closes the window, nil without one; tests set their own.
+	closeWindow func()
+	client      *rex.Client
 	// server is what server.status said of the server, and host the
 	// machine it runs on.
 	server struct {
@@ -363,6 +365,7 @@ func (a *App) show(v rex.SessionView) {
 	if t := a.tab(); t != nil {
 		focusBefore = t.Focus
 	}
+	hadTabs := len(a.tabs) > 0
 	byWID := map[string]*Tab{}
 	for _, t := range a.tabs {
 		byWID[t.WID] = t
@@ -414,8 +417,10 @@ func (a *App) show(v rex.SessionView) {
 	if t := a.tab(); t != nil && t.Focus != focusBefore {
 		a.focusReq = t.Focus
 	}
-	if len(tabs) == 0 && a.win != nil {
-		a.win.Close()
+	// The last tab closing closes the window; a session that had none, as
+	// on a launch, gets a tab from start instead.
+	if hadTabs && len(tabs) == 0 && a.closeWindow != nil {
+		a.closeWindow()
 	}
 }
 

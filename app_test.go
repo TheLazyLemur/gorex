@@ -295,6 +295,29 @@ func TestRestore(t *testing.T) {
 	}
 }
 
+// TestEmptySession checks that an app launched on a session with no
+// windows opens a tab in its window instead of closing the window, which
+// is for the last tab closing.
+func TestEmptySession(t *testing.T) {
+	// given
+	// ... a session whose last tab an earlier app closed
+	a, tt := newTestApp(t)
+	a.closeTab(a.tabs[0])
+	tt.Frame()
+
+	// when
+	// ... another app, as the next launch, starts on it
+	closed := false
+	b := &App{client: a.client, closeWindow: func() { closed = true }}
+	b.start()
+
+	// then
+	// ... its window stays open with a new tab
+	if closed || len(b.tabs) != 1 {
+		t.Errorf("window closed %v, %d tabs", closed, len(b.tabs))
+	}
+}
+
 func TestLabels(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	site, short := filepath.Join(home, "Sites", "rex-snake"), filepath.Join("~", "Sites", "rex-snake")
