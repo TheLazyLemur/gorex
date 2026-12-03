@@ -16,10 +16,13 @@ import (
 // starts inside it finishes it, and the program's exit comes last.
 func TestMessagesAtGround(t *testing.T) {
 	// given
-	// ... a program that prints the start of an escape sequence, waits for a line, then ends it and exits
+	// ... a program that waits for a line, prints the start of an escape
+	// sequence, waits for another, then ends it and exits, its first
+	// line sent once a stream is open, so that the start is in the stream
+	// and not in its snapshot
 	c, _ := serve(t, testDir(t))
 	defer c.Shutdown()
-	script := `stty -echo; printf '\033[3'; read x; printf '1mX'`
+	script := `stty -echo; read x; printf '\033[3'; read x; printf '1mX'`
 	var sess struct {
 		ID      string `json:"session_id"`
 		Windows []struct {
@@ -43,6 +46,9 @@ func TestMessagesAtGround(t *testing.T) {
 	raw, _ := base64.RawURLEncoding.DecodeString(tk.Ticket)
 	ws, _, nonce, err := dialData(append([]byte{msgHello}, raw...))
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Call(TerminalCreator+".write", map[string]any{"session_id": sess.ID, "block_id": block, "args": map[string]string{"data": "\n"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var got []byte
