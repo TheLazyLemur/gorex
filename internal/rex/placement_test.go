@@ -252,3 +252,31 @@ func TestSessionHelp(t *testing.T) {
 		t.Errorf("help %v %+v", names, help.HTTP)
 	}
 }
+
+// TestSplitKeepsZoom checks that a new split leaves a zoom, unless its
+// block takes the focus.
+func TestSplitKeepsZoom(t *testing.T) {
+	// given
+	// ... a zoomed block
+	c, _ := serve(t, testDir(t))
+	defer c.Shutdown()
+	sid, blocks := newSession(t, c, shellBlock())
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	must(t, c, "session.zoom_block", map[string]any{"session_id": sid, "block_id": blocks[0]}, nil)
+	split := func(focus bool) ID {
+		must(t, c, "session.new_split", map[string]any{"session_id": sid, "anchor_id": blocks[0], "direction": "horizontal", "side": "after", "layout": shellBlock(), "focus": focus}, nil)
+		var v SessionView
+		must(t, c, "session.view", map[string]any{"session_id": sid}, &v)
+		return v.Windows[0].TiledZoomedBlockID
+	}
+
+	// when
+	// ... it is split without the focus, then with it
+	kept, ended := split(false), split(true)
+
+	// then
+	// ... the zoom stayed, then ended
+	if kept != ID(blocks[0]) || ended != "" {
+		t.Errorf("zoom %q after a split, %q after a focused one", kept, ended)
+	}
+}

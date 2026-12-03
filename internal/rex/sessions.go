@@ -189,6 +189,7 @@ func sessionMethods() []*method {
 			example(newSplitIn{inSession: inSession{exSession}, AnchorID: exBlock, Direction: "horizontal", Side: "after", Layout: &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor}}},
 				newSplitOut{AnchorID: exBlock, BlockIDs: []ID{"block:<uuid>"}, SplitIDs: []ID{"split:<uuid>"}, Revision: 5}).
 			note("The anchor is chosen before the new blocks start, so a change of focus meanwhile does not move the split.",
+				"A new split leaves a zoom, the new blocks hidden behind it, unless focus is set: the first new block takes the focus, which ends the zoom as session.focus_block says.",
 				"Sending both anchor_id and window_id, or a bad ratio or layout, fails with bad_request. An anchor or window that is not in the session fails with not_found; a session with no windows and no anchor, with conflict."),
 		def("session.close_window", "Close a window and end the programs of its blocks.", (*Server).sessionCloseWindow).
 			example(closeWindowIn{inSession: inSession{exSession}, WindowID: exWindow}, outRevision{Revision: 6}).
@@ -383,8 +384,9 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	if in.Side == "before" {
 		sp.Before, sp.After = layout, &old
 	}
+	// A zoom stays: the new blocks are hidden behind it unless they take
+	// the focus, which ends it.
 	*n = LayoutNode{Split: sp}
-	w.Zoom = ""
 	s.adopt(rs, started, c)
 	blocks := layout.Blocks()
 	if in.Focus {
