@@ -75,14 +75,29 @@ func (p *pty) kill() {
 
 func setSize(f *os.File, cols, rows int) error {
 	ws := &unix.Winsize{Col: uint16(clamp(cols)), Row: uint16(clamp(rows))}
-	return unix.IoctlSetWinsize(int(f.Fd()), unix.TIOCSWINSZ, ws)
+	return onFD(f, func(fd int) error { return unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, ws) })
+}
+
+// onFD runs fn on f's descriptor without f.Fd(), which races with a read
+// in progress and leaves f blocking; the descriptor stays open meanwhile.
+func onFD(f *os.File, fn func(fd int) error) error {
+	rc, err := f.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var ferr error
+	if err := rc.Control(func(fd uintptr) { ferr = fn(int(fd)) }); err != nil {
+		return err
+	}
+	return ferr
 }
 
 func clamp(v int) int { return max(1, min(v, 0xFFFF)) }
 
 // foreground returns the process group in the foreground of the terminal.
 func (p *pty) foreground() int {
-	pg, err := unix.IoctlGetInt(int(p.master.Fd()), unix.TIOCGPGRP)
+	var pg int
+	err := onFD(p.master, func(fd int) (err error) { pg, err = unix.IoctlGetInt(fd, unix.TIOCGPGRP); return })
 	if err != nil {
 		return 0
 	}
@@ -92,7 +107,8 @@ func (p *pty) foreground() int {
 // inputMode reports whether the terminal echoes what is typed, reads it
 // a line at a time, and turns keys into signals.
 func (p *pty) inputMode() (echo, canonical, signals bool, err error) {
-	t, err := unix.IoctlGetTermios(int(p.master.Fd()), ioctlGetTermios)
+	var t *unix.Termios
+	err = onFD(p.master, func(fd int) (err error) { t, err = unix.IoctlGetTermios(fd, ioctlGetTermios); return })
 	if err != nil {
 		return false, false, false, err
 	}
