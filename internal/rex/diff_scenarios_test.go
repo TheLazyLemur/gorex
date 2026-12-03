@@ -273,4 +273,15 @@ var scenarios = []scenario{
 		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#2","until":"theme"}`},
 		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#2","args":{"format":"html"}}`},
 	}},
+	{"cell size", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, "") + `}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
+		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":40,"rows":10,"cell_width_px":10,"cell_height_px":20}}`},
+		{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":41,"rows":10}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
+		{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":41,"rows":10,"cell_width_px":10}}`},
+	}},
 }

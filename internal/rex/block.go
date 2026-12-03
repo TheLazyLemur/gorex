@@ -402,11 +402,17 @@ func (s *block) input(p []byte) {
 	}
 }
 
-// resize sets the size of the terminal and reports whether it changed.
-func (s *block) resize(cols, rows int) bool {
+// resize sets the size of the terminal, in cells and of its cells in
+// pixels, cellW and cellH 0 keeping its cells' size, and reports whether
+// it changed.
+func (s *block) resize(cols, rows, cellW, cellH int) bool {
 	s.mu.Lock()
-	changed := cols != s.cols || rows != s.rows
-	s.cols, s.rows = cols, rows
+	if cellW == 0 {
+		cellW, cellH = s.cellW, s.cellH
+	}
+	cells := cols != s.cols || rows != s.rows
+	changed := cells || cellW != s.cellW || cellH != s.cellH
+	s.cols, s.rows, s.cellW, s.cellH = cols, rows, cellW, cellH
 	exited := s.exited
 	if changed && !exited {
 		if err := s.vt.Resize(uint16(cols), uint16(rows), uint32(s.cellW), uint32(s.cellH)); err != nil {
@@ -424,7 +430,7 @@ func (s *block) resize(cols, rows int) bool {
 		}
 	}
 	s.mu.Unlock()
-	if changed && !exited {
+	if cells && !exited {
 		s.p.resize(cols, rows)
 	}
 	return changed
@@ -460,12 +466,9 @@ func (s *block) resyncScreen() {
 // block's owner then.
 func (s *block) applySize(sz termSize, owner string) {
 	s.mu.Lock()
-	if sz.cellW > 0 {
-		s.cellW, s.cellH = sz.cellW, sz.cellH
-	}
 	s.sizeOwner = owner
 	s.mu.Unlock()
-	s.resize(sz.cols, sz.rows)
+	s.resize(sz.cols, sz.rows, sz.cellW, sz.cellH)
 }
 
 // resizeMsg is the stream's message of the block's size.
