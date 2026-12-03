@@ -6,6 +6,92 @@ this phase. Story numbers run across all phases.
 
 **Delivers:** The server owns the model: sessions, windows, blocks, clients; Rex's wire protocol, methods and events; the app becomes a client.
 
+## Status
+
+As of 3 December 2026, phase 1 is done but for the gaps below. Every story
+of this page is delivered as its "Done so far" says: every phase-1 method and
+event with Rex's names, schemas, errors and wire protocol, terminals on
+libghostty-vt with Rex's snapshots, the creators table, and the app as a
+client of kind `app`. Three kinds of test check it against Rex itself (Testing
+Decisions): the differential test against a throwaway Rex, the parity tests
+against the `help.all` of the Rex on the machine, and the cross-compatibility
+tests, Rex's own CLI against GoRex and GoRex's app on a throwaway Rex.
+
+The installed Rex moved from 0.1.0-preview.27, which this page targets, to
+1.0.1 during the phase, still at API revision 31; every test passes against
+1.0.1. Moving the target is the deliberate step [Following Rex](README.md)
+describes.
+
+Left, and known differences from Rex:
+
+- A terminal's `exit` options are taken and not followed: a block closes as
+  its program exits, so `rex new --keep-open` and `rex run --keep-open` give
+  a block that closes, and a command that fails quickly takes its error away
+  with its block, where Rex keeps both open.
+- Rex's other creators (`com.superlogical.fs`, `.tunnel`, `.onboarding`) and
+  the terminal methods of later phases are absent, so `rex block types`,
+  `rex actions` and `rex block inspect` list fewer; `server.status` has no
+  `tailscale` (phase 6) and gives `exit_empty` true, as GoRex's server ends
+  once idle where `rex server run` does not by default.
+- Rex's `--max-sessions`, `--max-blocks`, `--max-windows` and `--max-panes`
+  flags have no GoRex equivalent; the limits are Rex's defaults.
+- `rex server stop` finds a GoRex server only on macOS, where GoRex keeps
+  Rex's runtime file.
+- Windows: the server and app build and vet for Windows, the named pipe
+  included, and have not been run there. Linux: the server builds and vets
+  for Linux; its tests were last run on macOS, and it has not been checked
+  against a Rex on Linux.
+- Rex's Mac app against GoRex has not been tried: it shares its settings and
+  saved hosts with the Rex the user runs (Testing Decisions has the manual
+  steps).
+- Unexplained: in `TestAppOnRex`, a second shell that exited left its block
+  open on Rex (its `last_exit` given, still placed after 12 seconds), where
+  GoRex closes it. The same steps through GoRex's client alone, with a data
+  stream, a zoom, a declared keymap or another owner, close it on both, so
+  the test closes that block with `block.close` instead.
+
+Every `shortcut:` in the code, each a limit taken on purpose with when to
+lift it:
+
+- `internal/rex/proto.go:91`: `exit` is taken and not followed (above).
+- `internal/rex/block.go:256`: a login program is marked by its `argv[0]`
+  alone; on macOS Rex runs it under `/usr/bin/login`.
+- `internal/rex/block.go:274`: on Windows a command starts itself, not
+  through the shell.
+- `internal/rex/block.go:421`: a stream opened while sequences are held
+  starts from a snapshot without them and never gets them.
+- `internal/rex/termwrite.go:44`: `clear` at a shell prompt marked with
+  OSC 133 clears as away from one, where Ghostty redraws the prompt.
+- `internal/rex/terminal.go:160`: on Windows a process has no ancestors.
+- `internal/rex/proc_windows.go:227`: a Windows peer is shown as
+  `DOMAIN\account`, Rex's display being undocumented.
+- `internal/rex/proto.go:260`: the Windows pipe is named after GoRex's
+  directory, Rex's convention being undocumented.
+- `internal/rex/runtime_other.go:7`: no runtime file for `rex server stop`
+  on Linux or Windows.
+- `internal/rex/focus.go:212`: every focus change counts as the caller's
+  until remote clients bring other principals (phase 6).
+- `internal/rex/action.go:152`: no configuration file defines actions until
+  phase 3.
+- `internal/rex/action.go:218`: no Lua function is bound to a key until
+  phase 3.
+- `internal/rex/keymap.go:108`: no configuration or script layers, bindings'
+  arguments unchecked, until phase 3.
+- `internal/rex/keymap.go:289`: key names keep the order and spelling they
+  were written with until phase 3.
+- `internal/rex/clients.go:211`: `client.set_script` loads only empty
+  scripts until phase 3.
+- `internal/rex/clients.go:242`: no close can be undone until phase 4.
+- `internal/rex/servermethods.go:203`: `server.config_reload` reads no file
+  until phase 3.
+- `internal/rex/client.go:331`: the app reads a program's arguments locally,
+  as Rex never sends them; a remote server (phase 6) needs another way.
+- `internal/rex/client.go:710`: the app reads the machine's model, chip and
+  memory locally; a remote host (phase 6) needs them from its server.
+- `.claude/pipeline/tracker.sh:14` and `:15`: the work tracker's limits, not
+  GoRex's (an issue's first 50 labels and 100 blockers; blockers in other
+  repositories by number alone).
+
 ## User Stories
 
 ### Model and vocabulary (phase 1)
@@ -138,3 +224,22 @@ this phase. Story numbers run across all phases.
   the window, splits a pane and closes a block. Its blocks run `/bin/sh`
   themselves: Rex starts the account's own shell, not `SHELL`'s, in a block
   that names none, and a test must not run the user's.
+- **Rex's Mac app against GoRex, by hand.** Not automated: Rex.app keeps one
+  set of settings and saved hosts per account, which the Rex a user runs
+  shares. In a macOS account of its own, with Rex installed there:
+  1. Run GoRex's server in the foreground: `eval "$(tools/libghostty.sh)"`,
+     then `go run . -server`. It listens on
+     `~/Library/Application Support/GoRex/server.sock`.
+  2. In Rex.app, add a host whose address is that socket as a URL,
+     `unix:///Users/<account>/Library/Application%20Support/GoRex/server.sock`,
+     and connect to it.
+  3. Check that Rex.app lists GoRex's sessions and draws a session's
+     windows and blocks; that typing reaches a shell and its output shows;
+     that splitting, zooming, closing a pane and renaming a window change
+     GoRex's view, which GoRex's own app, attached too, follows; that
+     `rex -S <that URL> client ls` lists Rex.app as a client of kind `app`
+     and `rex -S <that URL> client inspect <its ID>` its actions; and that
+     quitting Rex.app leaves GoRex's sessions running.
+  4. Write down each call Rex.app makes that GoRex refuses: methods of later
+     phases (`hosts.*`, `server.tailscale.*`, other creators') fail with
+     `method_not_found`.

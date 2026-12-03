@@ -60,7 +60,7 @@ one before it.
 | Phase | Delivers | Status |
 | --- | --- | --- |
 | [0](0-checklist.md) | A parity checklist derived from the reference pages, and a parity test that enforces the action table | Not started |
-| [1](1-server.md) | The server owns the model: sessions, windows, blocks, clients; Rex's wire protocol, methods and events; the app becomes a client | In progress: model, vocabulary and wire protocol done |
+| [1](1-server.md) | The server owns the model: sessions, windows, blocks, clients; Rex's wire protocol, methods and events; the app becomes a client | Done but for the gaps its [Status](1-server.md#status) lists: every phase-1 method and event, checked against a throwaway Rex and with Rex's own CLI; a terminal's `exit` options not followed; Windows never run |
 | [2](2-cli.md) | The `rex` CLI | Not started |
 | [3](3-actions-lua.md) | Rex's action names and default shortcuts; `init.lua` with bindings, sequences, modes and custom actions; `rex do` scripts and Lua events | Not started |
 | [4](4-mac-client.md) | The rest of the Mac client: multiple sessions and windows, sidebar and Activity, floating panes, remaining pane and tab actions, find, prompts, Go to Anything, Quick Look | Not started |
