@@ -87,6 +87,11 @@ type ctrl struct {
 	// session.attach_all, which lets it use every session.
 	sessions map[string]time.Time
 	scope    string
+	// line holds the client.perform requests for it, the one it was
+	// asked first. actions are those it declared with client.keymap, nil
+	// until it declares any.
+	line    []*pendingCall
+	actions []clientAction
 }
 
 // attached reports whether the client may use a session.

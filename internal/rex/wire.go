@@ -62,6 +62,11 @@ type wsConn struct {
 	backlog int
 	seq     uint64
 	pending map[string]bool
+	// calls are the client.perform requests waiting for this
+	// connection's reply, by the call_id of the event that asked, the
+	// last of which was callSeq.
+	calls   map[string]*pendingCall
+	callSeq uint64
 	closed  bool
 	wake    chan struct{}
 	// done is closed once the connection has ended.
@@ -69,7 +74,7 @@ type wsConn struct {
 }
 
 func newWSConn(ws *websocket.Conn) *wsConn {
-	return &wsConn{ws: ws, pending: map[string]bool{}, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	return &wsConn{ws: ws, pending: map[string]bool{}, calls: map[string]*pendingCall{}, wake: make(chan struct{}, 1), done: make(chan struct{})}
 }
 
 // queue puts a message out; an event counts to the backlog, past which
@@ -286,16 +291,21 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 			s.serveRequest(c, conn, req)
 		}
 	}()
-	err = s.readRequests(ctx, conn, reqs)
+	err = s.readRequests(ctx, c, conn, reqs)
 	close(reqs)
 	cancel()
 	close(conn.done)
 	s.leave(c, conn, websocket.CloseStatus(err) == -1)
 }
 
+// outOfLine are the methods that never wait in a connection's line: a
+// client.reply answers a client.perform, which may be the connection's
+// own, waiting in the line.
+var outOfLine = map[string]bool{"client.reply": true, "client.perform": true}
+
 // readRequests reads a connection's messages until it ends, closing it
 // when it breaks the protocol.
-func (s *Server) readRequests(ctx context.Context, conn *wsConn, reqs chan<- request) error {
+func (s *Server) readRequests(ctx context.Context, c *ctrl, conn *wsConn, reqs chan<- request) error {
 	for {
 		typ, b, err := conn.ws.Read(ctx)
 		if err != nil {
@@ -335,6 +345,10 @@ func (s *Server) readRequests(ctx context.Context, conn *wsConn, reqs chan<- req
 			continue
 		}
 		req.Payload = msg["payload"]
+		if outOfLine[req.Method] {
+			go s.serveRequest(c, conn, req)
+			continue
+		}
 		reqs <- req
 	}
 }
@@ -437,6 +451,7 @@ func clean(in clientInfo) clientInfo {
 func (s *Server) leave(c *ctrl, conn *wsConn, dropped bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.dropRequests(c, conn)
 	if c.conn != conn {
 		return // a reconnection took the client over
 	}

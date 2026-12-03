@@ -31,7 +31,11 @@ import (
 // read a block's stream. events.block gives the block events the
 // observer heard so far, those named in names, or all but
 // process_changed; conn.open connects the extra connection and
-// conn.close closes it.
+// conn.close closes it. app.answer makes a connection play an app: it
+// answers each client_perform_requested with the reply its arguments
+// give, call_id added, says nothing when they are empty, and closes its
+// connection when they are {"leave":true}; app.heard gives the requests
+// it heard since the last app.heard.
 type call struct {
 	conn   int
 	method string
@@ -285,6 +289,7 @@ func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
 	m.name(conns[observer].ID, "client#observer")
 	m.name(conns[stranger].ID, "client#stranger")
 	rec, blockRec := &recorder{}, &recorder{}
+	apps := map[int]*recorder{}
 	ss := streams{}
 	defer ss.close()
 	defer func() {
@@ -336,6 +341,19 @@ func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
 					m.name(c.ID, "client#extra")
 				}
 				return err
+			}
+		case method == "app.answer":
+			call = func() error {
+				answer(conns[s.conn], args.(map[string]any), apps, s.conn)
+				return nil
+			}
+		case method == "app.heard":
+			call = func() error {
+				res = apps[s.conn].take()
+				if res == nil {
+					res = []any{}
+				}
+				return nil
 			}
 		case method == "conn.close":
 			// It waits until the server has let the client go.
@@ -395,6 +413,36 @@ func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
 		out = append(out, o)
 	}
 	return out
+}
+
+// answer makes a connection answer the client_perform_requested events
+// it hears with reply, recording them in apps[conn]: with no reply, it
+// says nothing; with "leave", it closes its connection.
+func answer(c *Client, reply map[string]any, apps map[int]*recorder, conn int) {
+	if apps[conn] == nil {
+		apps[conn] = &recorder{}
+	}
+	r := apps[conn]
+	c.OnEvent(func(e Event) {
+		if e.Type != "client_perform_requested" {
+			return
+		}
+		var v map[string]any
+		json.Unmarshal(e.Payload, &v)
+		r.mu.Lock()
+		r.events = append(r.events, v)
+		r.mu.Unlock()
+		switch {
+		case reply["leave"] == true:
+			go c.Close()
+		case len(reply) > 0:
+			out := map[string]any{"call_id": v["call_id"]}
+			for k, x := range reply {
+				out[k] = x
+			}
+			go c.Call("client.reply", out, nil)
+		}
+	})
 }
 
 // blockEvents returns the block events a recorder holds, those whose
@@ -529,7 +577,7 @@ func differences(path string, rex, ours any) []string {
 // server, and compares them step by step, stopping a scenario at the first
 // step that differs.
 func TestDifferential(t *testing.T) {
-	for _, sc := range slices.Concat(scenarios, eventScenarios, serverScenarios) {
+	for _, sc := range slices.Concat(scenarios, eventScenarios, serverScenarios, clientScenarios) {
 		t.Run(sc.name, func(t *testing.T) { differ(t, sc) })
 	}
 }
