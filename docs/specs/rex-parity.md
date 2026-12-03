@@ -103,9 +103,9 @@ The work is done in phases. Each phase depends on the one before it.
 
 ### Events (phase 1)
 
-20. As a script author, I want session events (`window_created`, `window_closed`, `window_label_changed`, `active_window_changed`, `block_created`, `block_closed`, `session_label_changed`, `session_view_changed`, `client_connected`, `client_disconnected`, `client_connection_changed`, `creator_changed`), so that I can react to layout changes.
-21. As a script author, I want terminal events (`child_exited`, `pwd_changed`, `title_changed`, `bell`, `process_changed`, `desktop_notification`, `progress_report`, `clipboard_written`, `program_status_changed`, `program_status_removed`) with Rex's fields, so that I can react to what programs do.
-22. As a script author, I want server events (`session_created`, `session_destroyed`, `client_joined`, `client_left`, `client_changed`, `keymap_changed`, `hosts_changed`, `tailscale_status_changed`), so that I can watch the whole server.
+20. As a script author, I want session events (`window_created`, `window_closed`, `window_label_changed`, `active_window_changed`, `block_created`, `block_closed`, `session_label_changed`, `session_view_changed`, `client_connected`, `client_disconnected`, `client_connection_changed`, `creator_changed`, `block_owner_changed`, and `block_event`, which carries a block's own events), so that I can react to layout changes.
+21. As a script author, I want terminal events (`child_exited`, `pwd_changed`, `title_changed`, `bell`, `process_changed`, `desktop_notification`, `progress_report`, `clipboard_written`, `size_changed`, `selection_copied`, `url_clicked`) with Rex's fields, so that I can react to what programs do. `ports_changed` arrives in phase 4 with `ports`; `program_status_changed`, `program_status_removed` and `program_resume_changed` arrive in phase 5.
+22. As a script author, I want server events (`session_created`, `session_destroyed`, `session_moved`, `client_joined`, `client_left`, `client_changed`, `keymap_changed`, `event_dropped`), so that I can watch the whole server. The events that ask a client to do something (`client_call_requested`, `client_perform_requested`, `client_prompt_requested`, `client_prompt_ended`, `client_performed`, `client_script_events_dropped`) come with the `client.*` methods of story 12; `hosts_changed` and `tailscale_status_changed` come in phase 6.
 23. As a script author, I want events wrapped exactly as Rex wraps them (`session_event` → `block_event` → payload) in JSON, so that consumers of `rex events --json` work unchanged.
 
 ### CLI (phase 2)
@@ -156,7 +156,7 @@ The work is done in phases. Each phase depends on the one before it.
 61. As a user, I want to move panes (`⌥⇧⌘`+arrows), swap them, move a pane to a new tab or another tab, close other panes, balance splits and resize, so that I can rearrange a layout.
 62. As a user, I want floating panes: float a pane (`⌥⌘↩`), a new floating pane, minimise one (`⌥⌘M`) or all (`⌥⇧⌘↩`), raise, lower and resize them, held by the server as layers on the window (`session.new_layer`, `close_layer`, `raise_layer`, `lower_layer`, `resize_layer`, `set_layer_state`, `float_block`), so that I can keep a terminal on top.
 63. As a user, I want Zoom Pane (`⇧⌘↩`), Rename Pane, Copy Pane ID, Paste into Pane, Copy from Pane, Select All in Pane and Send Key (`⌘⌫`), so that pane actions match Rex.
-64. As a user, I want Find (`⌘F`, `⌘G`, `⇧⌘G`) in a pane's scrollback, so that I can search output.
+64. As a user, I want Find (`⌘F`, `⌘G`, `⇧⌘G`) in a pane's scrollback, and Rex's copy mode (`pane.copy_mode.*`) to select and copy from it with the keyboard, so that I can search and take output.
 65. As a user, I want Jump to Previous/Next Prompt (`⌘↑`/`⌘↓`) using OSC 133, so that I can move between commands.
 66. As a user, I want Go to Anything (`⌘P`), Go to Directory (`⇧⌘G`), Insert Path (`⌃⌘I`) and View Activity, so that I can navigate quickly.
 67. As a user, I want Quick Look (`⌘Y`), so that I can preview a file named on screen.
