@@ -6,6 +6,12 @@ this phase. Story numbers run across all phases.
 
 **Delivers:** A parity checklist derived from the reference pages, and a parity test that enforces the action table.
 
+**Status:** not a phase of its own any more. The `help.all` check below is
+phase 1's `TestParity`, which compares every method and event schema with
+an installed Rex. The CLI command table is the first task of
+[phase 2](2-cli.md), and the action table the first task of
+[phase 3](3-actions-lua.md), each the test its phase finishes against.
+
 ## Testing Decisions
 
 - **Parity test.** A table of Rex's Mac actions (name, group and default

@@ -6,6 +6,10 @@ this phase. Story numbers run across all phases.
 
 **Delivers:** The `rex` CLI.
 
+**First task:** phase 0's CLI table: Rex's commands and flags, transcribed
+from the CLI Commands page, and a parity test that fails on a command or
+flag GoRex lacks or spells differently. See [phase 0](0-checklist.md).
+
 ## User Stories
 
 ### CLI (phase 2)

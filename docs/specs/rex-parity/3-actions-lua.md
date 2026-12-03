@@ -6,6 +6,11 @@ this phase. Story numbers run across all phases.
 
 **Delivers:** Rex's action names and default shortcuts; `init.lua` with bindings, sequences, modes and custom actions; `rex do` scripts and Lua events.
 
+**First task:** phase 0's action table: Rex's Mac actions (name, group and
+default shortcut), transcribed from the Mac Actions page and checked against
+an installed Rex app's own list, and a parity test against GoRex's action
+registry. See [phase 0](0-checklist.md).
+
 ## User Stories
 
 ### Actions, keys and Lua (phase 3)
