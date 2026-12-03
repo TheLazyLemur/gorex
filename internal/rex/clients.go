@@ -152,6 +152,10 @@ func (c *ctrl) listed() listedClient {
 	return l
 }
 
+// local reports whether the client reached the server over its local
+// socket or pipe.
+func (p principal) local() bool { return p.Transport == "unix" || p.Transport == "named_pipe" }
+
 // examplePrincipal is a client of the local socket, for the examples.
 func examplePrincipal() principal {
 	uid, gid := 501, 20

@@ -144,14 +144,15 @@ func serverMethods() []*method {
 			example(struct{}{}, whoamiOut{Principal: examplePrincipal(), Account: "alice"}).
 			note("The principal's fields depend on its kind: a peer has uid, gid and usually pid.",
 				"The server decides who a client is as its connection opens, and that does not change while it lasts."),
-		def("server.config_reload", "Load the configuration again, and tell every client its keymap may have changed.", (*Server).serverConfigReload).readsOnly().
+		def("server.config_reload", "Load the configuration again, and tell every client its keymap may have changed.", (*Server).serverConfigReload).readsOnly().localOnly().
 			example(struct{}{}, configReloadOut{Generation: 2, Diagnostics: []diagnostic{}}).
 			note("generation counts every load, this one included, and server.status reports it in config.",
 				"Every connected client then hears keymap_changed with the new generation and hash.",
-				"GoRex has no configuration file yet: a reload finds none, its hash is empty and it reports nothing wrong."),
-		def("server.stop", "Stop the server, or with if_idle, only when nothing uses it.", (*Server).serverStop).readsOnly().
+				"GoRex has no configuration file yet: a reload finds none, its hash is empty and it reports nothing wrong.",
+				"Only a client on the server's own machine, over its Unix socket or named pipe, may call it; any other fails with status 403."),
+		def("server.stop", "Stop the server, or with if_idle, only when nothing uses it.", (*Server).serverStop).readsOnly().localOnly().
 			example(stopIn{IfIdle: true}, struct{}{}).
-			note("Only a client of the server's local socket may call it.",
+			note("Only a client on the server's own machine, over its Unix socket or named pipe, may call it; any other fails with status 403.",
 				"Without if_idle the server stops whatever it is doing, and the programs of its sessions end.",
 				"With if_idle, a server that has a session, or a client other than the caller, keeps running and the call fails with conflict, the message saying what uses it.",
 				"The server answers first, then waits up to a second for the caller to close its connection before it stops."),
@@ -213,9 +214,6 @@ func (s *Server) serverConfigReload(*ctrl, struct{}) (configReloadOut, error) {
 func (s *Server) serverStop(c *ctrl, in stopIn) (struct{}, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if c.principal.Transport != "unix" {
-		return struct{}{}, &APIError{Code: CodeInternal, Msg: "server.stop is accepted only over the local socket", Status: 403}
-	}
 	if in.IfIdle {
 		var using []string
 		if n := len(s.rsessions); n > 0 {
@@ -228,10 +226,10 @@ func (s *Server) serverStop(c *ctrl, in stopIn) (struct{}, error) {
 			}
 		}
 		if others > 0 {
-			using = append(using, plural(others, "other client"))
+			using = append(using, plural(others, "other client connection"))
 		}
 		if len(using) > 0 {
-			return struct{}{}, apiErr(CodeConflict, "the server is in use: %s", strings.Join(using, " and "))
+			return struct{}{}, apiErr(CodeConflict, "the server has %s", strings.Join(using, " and "))
 		}
 	}
 	// Checked and stopping in one step: no client joins once it is set.

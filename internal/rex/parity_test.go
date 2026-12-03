@@ -17,9 +17,11 @@ import (
 	"time"
 )
 
-// methodSchemas are a method's schemas as help.all gives them.
+// methodSchemas are a method's schemas as help.all gives them, and
+// whether only a local client may call it.
 type methodSchemas struct {
 	Name   string `json:"name"`
+	Local  bool   `json:"local"`
 	Input  any    `json:"input_schema"`
 	Output any    `json:"output_schema"`
 }
@@ -49,7 +51,8 @@ func (h helpSchemas) all() []methodSchemas {
 
 // TestParity checks GoRex's methods and block methods against those of
 // the Rex running on this machine, when one is: each is one of Rex's,
-// with Rex's schemas of arguments and result, descriptions aside.
+// with Rex's schemas of arguments and result, descriptions aside, local
+// where Rex's is.
 func TestParity(t *testing.T) {
 	// given
 	// ... Rex's methods, from its server, and a GoRex server
@@ -165,8 +168,12 @@ func methodDiff(ours methodSchemas, rex map[string]methodSchemas) []string {
 	if !ok {
 		return []string{ours.Name + ": Rex has no such method"}
 	}
-	return append(schemaDiff(ours.Name+" input_schema", theirs.Input, ours.Input),
+	diffs := append(schemaDiff(ours.Name+" input_schema", theirs.Input, ours.Input),
 		schemaDiff(ours.Name+" output_schema", theirs.Output, ours.Output)...)
+	if ours.Local != theirs.Local {
+		diffs = append(diffs, fmt.Sprintf("%s local: Rex has %v, GoRex %v", ours.Name, theirs.Local, ours.Local))
+	}
+	return diffs
 }
 
 // schemaDiff lists the paths where two schemas differ, leaving out

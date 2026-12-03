@@ -23,11 +23,12 @@ type method struct {
 	input, output    *jsonschema.Schema
 	request, respond string
 	notes            []string
-	// readOnly tells a method that changes nothing to save.
-	readOnly bool
-	inType   reflect.Type
-	outType  reflect.Type
-	run      func(s *Server, c *ctrl, params json.RawMessage) (any, error)
+	// readOnly tells a method that changes nothing to save, and local
+	// one that only a client of the local socket or pipe may call.
+	readOnly, local bool
+	inType          reflect.Type
+	outType         reflect.Type
+	run             func(s *Server, c *ctrl, params json.RawMessage) (any, error)
 }
 
 // def makes a method whose arguments decode into In and whose result is
@@ -49,6 +50,13 @@ func def[In, Out any](name, description string, fn func(*Server, *ctrl, In) (Out
 // readsOnly marks a method that changes nothing to save.
 func (m *method) readsOnly() *method {
 	m.readOnly = true
+	return m
+}
+
+// localOnly marks a method that only a client on the server's own
+// machine, over its socket or pipe, may call.
+func (m *method) localOnly() *method {
+	m.local = true
 	return m
 }
 
@@ -212,6 +220,7 @@ type MethodHelp struct {
 	Name            string             `json:"name"`
 	Description     string             `json:"description"`
 	Invoke          Invoke             `json:"invoke"`
+	Local           bool               `json:"local,omitempty"`
 	InputSchema     *jsonschema.Schema `json:"input_schema,omitempty"`
 	OutputSchema    *jsonschema.Schema `json:"output_schema,omitempty"`
 	RequestExample  string             `json:"request_example,omitempty"`
@@ -228,7 +237,7 @@ func helpAll() HelpAll {
 	out := HelpAll{Methods: []MethodHelp{}, BlockTypes: blockTypes()}
 	for _, m := range methods {
 		out.Methods = append(out.Methods, MethodHelp{
-			Name: m.name, Description: m.description, Invoke: Invoke{m.name},
+			Name: m.name, Description: m.description, Invoke: Invoke{m.name}, Local: m.local,
 			InputSchema: m.input, OutputSchema: m.output,
 			RequestExample: m.request, ResponseExample: m.respond, ValidationNotes: m.notes,
 		})
@@ -244,6 +253,10 @@ func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *metho
 	byName := m == nil && cr != nil
 	if m == nil && !byName {
 		return nil, nil, apiErr(CodeMethodNotFound, "no method %q", name)
+	}
+	if m != nil && m.local && !c.principal.local() {
+		// Rex's code and message, with a status of its own.
+		return nil, m, &APIError{Code: CodeInternal, Msg: fmt.Sprintf("method %q requires the local Unix socket", name), Status: 403}
 	}
 	if err := s.checkAttached(c, name, params); err != nil {
 		return nil, m, err
