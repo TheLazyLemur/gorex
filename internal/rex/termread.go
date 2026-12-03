@@ -77,7 +77,7 @@ type sizeOut struct {
 	Rows       uint32        `json:"rows" jsonschema:"Rows."`
 	CellWidth  uint32        `json:"cell_width_px" jsonschema:"A cell's width in pixels."`
 	CellHeight uint32        `json:"cell_height_px" jsonschema:"A cell's height in pixels."`
-	Owner      ID            `json:"owner" jsonschema:"The block's owner, whose size the terminal takes; null when none."`
+	Owner      *ID           `json:"owner" jsonschema:"The block's owner, whose size the terminal takes; null when none."`
 	Desired    []desiredSize `json:"desired" jsonschema:"The size each client asked for last, the owner's too, the latest first."`
 }
 
@@ -237,7 +237,10 @@ func (s *Server) terminalPwd(_ *ctrl, b *block, _ struct{}) (pwdOut, error) {
 
 func (s *Server) terminalSize(_ *ctrl, b *block, _ struct{}) (sizeOut, error) {
 	s.mu.Lock()
-	out := sizeOut{Owner: s.ownerOf(b.id), Desired: []desiredSize{}}
+	out := sizeOut{Desired: []desiredSize{}}
+	if owner := s.ownerOf(b.id); owner != "" {
+		out.Owner = &owner
+	}
 	for c, sz := range b.desired {
 		out.Desired = append(out.Desired, desiredSize{ClientID: ID(c.id), Columns: uint32(sz.cols), Rows: uint32(sz.rows), UpdatedAt: sz.at})
 	}

@@ -161,6 +161,16 @@ func (w *wsConn) closeLocked(code websocket.StatusCode, reason string) {
 	go w.ws.Close(code, reason)
 }
 
+// drop ends the connection without a close frame, its peer reading EOF.
+func (w *wsConn) drop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.closed {
+		w.closed = true
+		go w.ws.CloseNow()
+	}
+}
+
 // write writes what is queued until the connection ends.
 func (w *wsConn) write(ctx context.Context) {
 	for {
@@ -508,9 +518,10 @@ func (s *Server) serve(ln net.Listener) {
 	srv.Close()
 	s.mu.Lock()
 	s.stopping = true
+	// Rex drops its clients' connections as it stops, with no close frame.
 	for c := range s.ctrls {
 		if c.conn != nil {
-			c.conn.close(websocket.StatusGoingAway, "server stopping")
+			c.conn.drop()
 		}
 	}
 	for _, b := range s.blocks {

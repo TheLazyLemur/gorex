@@ -7,9 +7,11 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -86,6 +88,18 @@ func Serve() error {
 	s.load()
 	s.exe, s.exeTime = Executable()
 	go s.watchIdle()
+	// rex server stop sends SIGTERM, which stops the server as server.stop does.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	go func() {
+		select {
+		case <-sig:
+			s.shutdown()
+		case <-s.quit:
+		}
+	}()
+	defer writeRuntime(sock, s.instance)()
 	log.Printf("rex: serving on %s (pid %d)", sock, os.Getpid())
 	s.serve(ln)
 	s.save()
