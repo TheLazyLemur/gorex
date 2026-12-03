@@ -25,6 +25,9 @@ type rsession struct {
 	// block gives the focus back to the one before, and
 	// focus_history.reverse steps back through it.
 	history []focusEntry
+	// closing are the blocks a change closed: their block_closed goes out
+	// after the change's session_view_changed, as Rex sends it.
+	closing []string
 }
 
 // focusEntry is a block that had the session's focus: the focused block
@@ -190,7 +193,7 @@ func (s *Server) removeBlock(rs *rsession, w *windowModel, id string) *block {
 		return nil
 	}
 	s.unplace(rs, w, id)
-	s.emit(rs, "block_closed", map[string]string{"block_id": id})
+	rs.closing = append(rs.closing, id)
 	return s.dropBlock(id)
 }
 
@@ -237,7 +240,7 @@ func (rs *rsession) lastFocused(w *windowModel) string {
 func (s *Server) removeWindow(rs *rsession, w *windowModel) []*block {
 	var out []*block
 	for _, id := range w.Layout.Blocks() {
-		s.emit(rs, "block_closed", map[string]string{"block_id": id})
+		rs.closing = append(rs.closing, id)
 		if b := s.dropBlock(id); b != nil {
 			out = append(out, b)
 		}
@@ -316,6 +319,15 @@ func (s *Server) bump(rs *rsession) {
 		}
 	}
 	s.emit(rs, "session_view_changed", map[string]uint64{"revision": rs.model.Revision})
+	s.closed(rs)
+}
+
+// closed sends block_closed for the blocks a change closed.
+func (s *Server) closed(rs *rsession) {
+	for _, id := range rs.closing {
+		s.emit(rs, "block_closed", map[string]string{"block_id": id})
+	}
+	rs.closing = nil
 }
 
 // emit sends a session's event to the connections that hear it.
@@ -685,6 +697,7 @@ func (s *Server) load() {
 				rs.takeDetached(b.ID)
 			}
 		}
+		rs.closing = nil // no client hears a session start again
 		if rs.model.Windows == nil {
 			rs.model.Windows = []*windowModel{}
 		}

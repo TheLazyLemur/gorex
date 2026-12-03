@@ -257,7 +257,8 @@ func TestSessions(t *testing.T) {
 		t.Errorf("active %s, not the window left", v.ActiveWindowID)
 	}
 
-	// The events came wrapped as Rex's, each change's before its view's.
+	// The events came wrapped as Rex's, each change's before its view's,
+	// and the blocks it closed after.
 	var seen []string
 	for len(events) > 0 {
 		e := <-events
@@ -272,7 +273,7 @@ func TestSessions(t *testing.T) {
 			t.Errorf("no %s event in %v", want, seen)
 		}
 	}
-	if seen[len(seen)-1] != "session_view_changed" {
+	if seen[len(seen)-2] != "session_view_changed" || seen[len(seen)-1] != "block_closed" {
 		t.Errorf("last event %s", seen[len(seen)-1])
 	}
 
