@@ -172,6 +172,11 @@ func (p *pty) kill() {
 // foreground returns the program the shell runs: the child it started
 // last, past the command interpreters that run batch files; 0 when it
 // runs none.
+// inputMode fails: a console has no terminal settings to read.
+func (p *pty) inputMode() (echo, canonical, signals bool, err error) {
+	return false, false, false, errors.New("not supported on Windows")
+}
+
 func (p *pty) foreground() int {
 	tree := processTree()
 	fg := 0

@@ -3,10 +3,14 @@ package rex
 import (
 	"bytes"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"os"
 	"syscall"
 	"unsafe"
 )
+
+// ioctlGetTermios reads a terminal's settings.
+const ioctlGetTermios = unix.TIOCGETA
 
 const defaultShell = "/bin/zsh"
 

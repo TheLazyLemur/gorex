@@ -89,6 +89,16 @@ func (p *pty) foreground() int {
 	return pg
 }
 
+// inputMode reports whether the terminal echoes what is typed, reads it
+// a line at a time, and turns keys into signals.
+func (p *pty) inputMode() (echo, canonical, signals bool, err error) {
+	t, err := unix.IoctlGetTermios(int(p.master.Fd()), ioctlGetTermios)
+	if err != nil {
+		return false, false, false, err
+	}
+	return t.Lflag&unix.ECHO != 0, t.Lflag&unix.ICANON != 0, t.Lflag&unix.ISIG != 0, nil
+}
+
 // wait waits for the process and returns its exit code, 128 plus the
 // signal's number for a process a signal ended.
 func (p *pty) wait() int {

@@ -2,6 +2,23 @@
 
 package rex
 
+// stateScript prints, with its input unseen, a title, a directory, a
+// copy to the clipboard, its environment, coloured lines, a line that
+// wraps and modes, then waits.
+const stateScript = `stty -echo; printf '\033]2;diff title\007\033]7;file://localhost/tmp\007\033]52;c;aGVsbG8gY2xpcA==\007'
+printf 'env %s %s %s %s %s\n' "$A" "$B" "${TMPDIR-unset}" "$HOME" "$0"; i=0
+while [ $i -lt 12 ]; do printf 'line %d \033[1;3%dmcolour\033[0m  \n' $i $((i % 8)); i=$((i + 1)); done
+printf 'a long line that wraps around the forty column edge of this block\n\033[?2004h\033[?1hEND'; sleep 600`
+
+// stateBlock is a 40×10 block running stateScript. It starts the
+// script as no login program: on macOS Rex starts a login program under
+// login, which then owns the terminal's foreground, and GoRex does not.
+var stateBlock = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c",` + jsonString(stateScript) +
+	`],"login":false,"cwd":"/tmp","size":{"columns":40,"rows":10},"env":{"A":"x","B":3,"TMPDIR":null,"HOME":null}}}}`
+
+// tm is a terminal method's full name.
+func tm(name string) string { return TerminalCreator + "." + name }
+
 // scenarios are the differential test's: one for each behaviour Rex's
 // guide leaves open, and one for each family of session methods. Each
 // starts after the prologue, with session#1 made and both the actor and
@@ -171,5 +188,33 @@ var scenarios = []scenario{
 		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["true"],"size":{"columns":0,"rows":5}}}`},
 		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["true"],"size":{"columns":5}}}`},
 		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+	}},
+	{"terminal state", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + stateBlock + `}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"html"}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"vt"}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"vt","extra_charsets":true,"extra_cursor":true,"extra_hyperlink":true,"extra_keyboard":true,"extra_kitty_keyboard":true,"extra_modes":true,"extra_palette":true,"extra_protection":true,"extra_pwd":true,"extra_scrolling_region":true,"extra_style":true,"extra_tabstops":true}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"trim":true,"unwrap":true}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"html","trim":true,"extra_cursor":true}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"max_bytes":30}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{"offset":30,"max_bytes":50}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{"id":1,"offset":100000}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{"id":7}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{"offset":-1}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"bogus"}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"max_bytes":-1}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"max_bytes":100000}}`},
+		{actor, tm("title"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("pwd"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("clipboard_read"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("clipboard_read"), `{"session_id":"session#1","block_id":"block#1","args":{"max_bytes":4}}`},
+		{actor, tm("clipboard_read"), `{"session_id":"session#1","block_id":"block#1","args":{"id":9}}`},
+		{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("modes"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("input_mode"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":50,"rows":12}}`},
+		{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 	}},
 }

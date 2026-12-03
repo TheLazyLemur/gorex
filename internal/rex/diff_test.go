@@ -24,7 +24,9 @@ import (
 
 // call is a step of a scenario: on connection conn (actor, observer or
 // stranger), with arguments as JSON in which a placeholder, such as
-// "block#2", stands for the ID it was given on that server.
+// "block#2", stands for the ID it was given on that server. A method
+// written "m until text" calls m again until its result holds text, for
+// a program's output to arrive.
 type call struct {
 	conn   int
 	method string
@@ -72,6 +74,7 @@ type outcome struct {
 //     placeholder: a window's default label is made from its ID.
 //   - Timestamps become "<time>": each server reads its own clock.
 //   - host_id becomes "<host>": each server keeps its own host ID.
+//   - pid becomes "<pid>": each server starts its own processes.
 //   - server_status, in session.bootstrap, is left out: it describes the
 //     server process (its pid, socket, instance and config), and server.*
 //     is unit 6's.
@@ -131,8 +134,11 @@ func (m *placeholders) normalise(v any) any {
 		out := map[string]any{}
 		for k, e := range v {
 			out[k] = m.normalise(e)
-			if k == "host_id" {
+			switch k {
+			case "host_id":
 				out[k] = "<host>"
+			case "pid":
+				out[k] = "<pid>"
 			}
 		}
 		delete(out, "server_status")
@@ -237,7 +243,13 @@ func run(t *testing.T, conns [3]*Client, steps []call, want []int) []outcome {
 		}
 		var res any
 		var o outcome
-		err := conns[s.conn].Call(s.method, m.resolve(args), &res)
+		method, until, _ := strings.Cut(s.method, " until ")
+		err := conns[s.conn].Call(method, m.resolve(args), &res)
+		for deadline := time.Now().Add(10 * time.Second); err == nil && until != "" && !strings.Contains(fmt.Sprint(res), until) && time.Now().Before(deadline); {
+			time.Sleep(20 * time.Millisecond)
+			res = nil
+			err = conns[s.conn].Call(method, m.resolve(args), &res)
+		}
 		var ae *APIError
 		switch {
 		case errors.As(err, &ae):

@@ -150,6 +150,10 @@ func (s *Server) adopt(rs *rsession, started []*block, c *ctrl) {
 		s.blocks[b.id] = b
 		s.blockOrder = append(s.blockOrder, b.id)
 		s.emit(rs, "block_created", map[string]string{"block_id": b.id})
+		// The size a block starts with is its creator's request, as in Rex.
+		if sz := b.opts.Size; c != nil && sz != nil {
+			b.desired = map[*ctrl]termSize{c: {cols: int(sz.Columns), rows: int(sz.Rows), at: b.created}}
+		}
 		if owns {
 			b.inLine(c, true)
 			s.setOwner(rs, b, c, "create")

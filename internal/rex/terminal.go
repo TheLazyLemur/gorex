@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -36,18 +37,35 @@ func bdef[In, Out any](name, description string, fn func(*Server, *ctrl, *block,
 }
 
 // terminalMethods are the terminal blocks' methods, by short name.
-// shortcut: only those the app needs to type, size and name its panes; unit 4 brings the rest.
 var terminalMethods = func() map[string]*blockMethod {
 	out := map[string]*blockMethod{}
 	for _, m := range []*blockMethod{
 		bdef("write", "Type text into the terminal, as a person at its keyboard would. The call returns once the text is queued for the program.", (*Server).terminalWrite),
 		bdef("resize", "Ask for a size of the terminal, in columns and rows, and of its cells in pixels.", (*Server).terminalResize),
 		bdef("process", "Describe the terminal's processes: the one it started, the one in the foreground, and how its program exited.", (*Server).terminalProcess),
+		bdef("format", "Give the screen and scrollback as plain text, HTML, or escape sequences.", (*Server).terminalFormat),
+		bdef("blob_read", "Read a part of a result too large for one reply, as format's with max_bytes; each is kept for about five minutes.", (*Server).terminalBlobRead),
+		bdef("clipboard_read", "Read text a program in the terminal copied to the clipboard; each copy is kept for about a minute, for text too large for an event.", (*Server).terminalClipboardRead),
+		bdef("title", "Give the terminal's title and the process that set it.", (*Server).terminalTitle),
+		bdef("pwd", "Give the working directory a program in the terminal reported last; process tells where each process is.", (*Server).terminalPwd),
+		sizeMethod(),
+		bdef("modes", "List the modes programs can set in the terminal, such as the alternate screen, bracketed paste and mouse reporting, each with its name, number and whether it is on.", (*Server).terminalModes),
+		bdef("input_mode", "Tell how the terminal takes what is typed, such as whether it shows it; fails with not_found on Windows.", (*Server).terminalInputMode),
 	} {
 		out[m.name] = m
 	}
 	return out
 }()
+
+// sizeMethod is size, whose desired is never null and whose times are
+// date-times, as in Rex, which its Go types cannot say.
+func sizeMethod() *blockMethod {
+	m := bdef("size", "Give the terminal's size, its owner, and the size each client asked for last.", (*Server).terminalSize)
+	d := m.output.Properties["desired"]
+	d.Type, d.Types = "array", nil
+	d.Items.Properties["updated_at"].Format = "date-time"
+	return m
+}
 
 type writeIn struct {
 	Data string `json:"data" jsonschema:"The text to type; escape sequences type keys that are not text, as \u001b[A the up arrow."`
@@ -95,6 +113,7 @@ func (s *Server) terminalResize(c *ctrl, b *block, in TerminalSize) (struct{}, e
 	if err != nil {
 		return struct{}{}, apiErr(CodeBadRequest, "%v", err)
 	}
+	sz.at = time.Now()
 	s.mu.Lock()
 	if b.desired == nil {
 		b.desired = map[*ctrl]termSize{}

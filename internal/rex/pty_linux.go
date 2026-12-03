@@ -8,6 +8,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// ioctlGetTermios reads a terminal's settings.
+const ioctlGetTermios = unix.TCGETS
+
 const defaultShell = "/bin/sh"
 
 func openMaster() (*os.File, string, error) {

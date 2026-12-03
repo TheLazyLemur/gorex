@@ -2,7 +2,10 @@
 
 package rex
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // claim is a client in line for a block: take ahead of request.
 type claim struct {
@@ -10,9 +13,12 @@ type claim struct {
 	take bool
 }
 
-// termSize is a size a client asked a terminal for; cellW and cellH are
-// 0 when it kept the cells' size.
-type termSize struct{ cols, rows, cellW, cellH int }
+// termSize is a size a client asked a terminal for, at when it asked;
+// cellW and cellH are 0 when it kept the cells' size.
+type termSize struct {
+	cols, rows, cellW, cellH int
+	at                       time.Time
+}
 
 type ownIn struct {
 	inSession

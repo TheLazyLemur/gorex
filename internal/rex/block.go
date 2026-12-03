@@ -51,6 +51,11 @@ type block struct {
 	cellW, cellH int
 	sizeOwner    string
 	done         chan struct{}
+	// titleBy and pwdBy are the processes that set the title and
+	// reported the directory; results and copies keep format's results
+	// and what programs copied, to read in parts.
+	titleBy, pwdBy  *processRef
+	results, copies *blobs
 
 	// owner is the client whose size the terminal takes, line the
 	// clients that claimed it, the latest last, and desired the size each
@@ -83,7 +88,11 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 	if st, err := os.Stat(dir); dir == "" || err != nil || !st.IsDir() {
 		dir, _ = os.UserHomeDir()
 	}
-	env := blockEnv(id, o, path, dir)
+	shell := path
+	if o.Shell == "none" || len(o.Args) > 0 || len(o.Command) > 0 {
+		shell = userShell(o.Shell)
+	}
+	env := blockEnv(id, o, shell, dir)
 	p, err := startPTY(path, argv, dir, env, cols, rows)
 	if err != nil {
 		return nil, err
@@ -93,15 +102,10 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 	}
 	s := &block{
 		id: id, shell: name, created: time.Now(), p: p, opts: o,
-		streams: map[*stream]struct{}{},
-		cols:    cols, rows: rows, cellW: cellW, cellH: cellH, done: make(chan struct{}),
+		streams: map[*stream]struct{}{}, results: newBlobs(5 * time.Minute), copies: newBlobs(time.Minute),
+		cols: cols, rows: rows, cellW: cellW, cellH: cellH, done: make(chan struct{}),
 	}
-	// What the terminal would answer programs is dropped: the clients'
-	// terminals answer them.
-	vt, err := libghostty.NewTerminal(libghostty.WithSize(uint16(cols), uint16(rows)),
-		libghostty.WithMaxScrollbackBytes(scrollback), libghostty.WithContinuationMaxBytes(maxContinuation),
-		// Rex's terminals cluster graphemes from the start.
-		libghostty.WithModeDefault(libghostty.NewMode(2027, false), true))
+	vt, err := newVT(cols, rows)
 	if err == nil {
 		err = vt.Resize(uint16(cols), uint16(rows), uint32(s.cellW), uint32(s.cellH))
 	}
@@ -109,6 +113,19 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 		p.hangup()
 		return nil, err
 	}
+	// The callbacks run as the terminal reads output, under s.mu.
+	vt.SetEffectTitleChanged(func(*libghostty.Terminal) { s.titleBy = s.foregroundRef() })
+	vt.SetEffectPwdChanged(func(*libghostty.Terminal) { s.pwdBy = s.foregroundRef() })
+	vt.SetEffectClipboardWrite(func(_ *libghostty.Terminal, w libghostty.ClipboardWrite) libghostty.ClipboardWriteReply {
+		for _, c := range w.Contents {
+			if strings.HasPrefix(c.MIME, "text/plain") {
+				s.copies.keep(c.Data)
+				break
+			}
+		}
+		return libghostty.ClipboardWriteReply{Result: libghostty.ClipboardWriteSuccess}
+	})
+	vt.SetEffectReset(func(*libghostty.Terminal) { s.titleBy, s.pwdBy = nil, nil })
 	s.vt = vt
 	read := make(chan struct{})
 	go func() {
@@ -157,7 +174,12 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 		if len(o.Command) == 0 {
 			return "", nil, "", apiErr(CodeBadRequest, "shell none starts command, and there is none")
 		}
-		return shellCommand(o.Command)
+		path, argv, name, err = shellCommand(slices.Clone(o.Command))
+		if err == nil && (o.Login == nil || *o.Login) && runtime.GOOS != "windows" {
+			// shortcut: a login program is marked by its argv[0] alone; on macOS Rex runs it under /usr/bin/login, which then leads the terminal's foreground, until the server finds a foreground's directory and name past a wrapper.
+			argv[0] = "-" + filepath.Base(argv[0])
+		}
+		return path, argv, name, err
 	case len(o.Args) > 0:
 		return shellCommand(append([]string{shell}, o.Args...))
 	case len(o.Command) > 0 && runtime.GOOS != "windows":
@@ -184,10 +206,41 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 	return path, argv, name, err
 }
 
+// newVT makes a terminal of the server's: what it would answer programs
+// is dropped, as the clients' terminals answer them.
+func newVT(cols, rows int) (*libghostty.Terminal, error) {
+	return libghostty.NewTerminal(libghostty.WithSize(uint16(cols), uint16(rows)),
+		libghostty.WithMaxScrollbackBytes(scrollback), libghostty.WithContinuationMaxBytes(maxContinuation),
+		// Rex's terminals cluster graphemes from the start.
+		libghostty.WithModeDefault(libghostty.NewMode(2027, false), true))
+}
+
+// foregroundRef names the process in the terminal's foreground.
+func (s *block) foregroundRef() *processRef {
+	pid := s.p.foreground()
+	if pid <= 0 {
+		return nil
+	}
+	return &processRef{PID: pid, Name: inspect(pid).name}
+}
+
+// userShell returns the shell a block's SHELL names: the one its options
+// name, else the user's.
+func userShell(shell string) string {
+	if shell != "" && shell != "none" {
+		return shell
+	}
+	if sh := os.Getenv("SHELL"); sh != "" {
+		return sh
+	}
+	path, _, _, _ := shellCommand(nil)
+	return path
+}
+
 // blockEnv returns the environment of a block's program: the server's
 // with the options' changes, without what other terminals set, and what
-// terminal apps set.
-func blockEnv(id string, o BlockOptions, program, dir string) []string {
+// terminal apps set, as Rex sets them.
+func blockEnv(id string, o BlockOptions, shell, dir string) []string {
 	vars := map[string]string{}
 	var order []string
 	set := func(k, v string) {
@@ -230,8 +283,8 @@ func blockEnv(id string, o BlockOptions, program, dir string) []string {
 	set("TERM_PROGRAM_VERSION", Version)
 	set("REX_BLOCK", id)
 	set("PWD", dir)
-	if o.Shell != "none" && runtime.GOOS != "windows" {
-		set("SHELL", program)
+	if runtime.GOOS != "windows" {
+		set("SHELL", shell)
 	}
 	var env []string
 	for _, k := range order {
