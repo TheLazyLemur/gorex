@@ -61,6 +61,9 @@ type block struct {
 	// lock, the colours each client asked for.
 	theme  Theme
 	themes map[*ctrl]Theme
+	// pressed is set while a mouse button is down, and unfocused once
+	// a focus event took the focus away.
+	pressed, unfocused bool
 
 	// owner is the client whose size the terminal takes, line the
 	// clients that claimed it, the latest last, and desired the size each
