@@ -161,3 +161,103 @@ func examplePrincipal() principal {
 	uid, gid := 501, 20
 	return principal{Kind: "peer", Transport: "unix", Display: "uid 501", UID: &uid, GID: &gid}
 }
+
+type setScriptIn struct {
+	Scripts []luaScript `json:"scripts" jsonschema:"Every Lua source to load, run in order, in place of those loaded before; an empty list unloads them."`
+	// raw is the request as sent, for the fields the decoder cannot
+	// check.
+	raw json.RawMessage
+}
+
+func (in *setScriptIn) UnmarshalJSON(b []byte) error {
+	type plain setScriptIn
+	in.raw = b
+	return json.Unmarshal(b, (*plain)(in))
+}
+
+type luaScript struct {
+	Name   string `json:"name,omitempty" jsonschema:"A file name for messages and diagnostics, as init.lua."`
+	Source string `json:"source" jsonschema:"The Lua code."`
+}
+
+type setScriptOut struct {
+	Bindings    []string     `json:"bindings,omitempty" jsonschema:"The single keys the scripts bind to Lua functions, which alone reach them through client.key."`
+	AllKeys     bool         `json:"all_keys,omitempty" jsonschema:"Never sent: an older server sent true to have every key sent to client.key."`
+	Diagnostics []diagnostic `json:"diagnostics,omitempty" jsonschema:"What is wrong in the scripts, for people to read; the server skips what it cannot do and loads the rest."`
+}
+
+type undoCloseOut struct {
+	SessionID string `json:"session_id,omitempty" jsonschema:"The session of what came back, or the session that came back."`
+	WindowID  string `json:"window_id,omitempty" jsonschema:"The window of the reopened block, or the reopened window: its session's active one."`
+	BlockID   string `json:"block_id,omitempty" jsonschema:"The reopened block, or the focused block of what came back."`
+}
+
+// laterClientMethods are the client methods whose work comes in later
+// phases: Lua in phase 3, closes that can be undone in phase 4. Until
+// then they take Rex's arguments and refuse what Rex refuses.
+func laterClientMethods() []*method {
+	return []*method{
+		def("client.set_script", "Load this client's Lua scripts, in place of those it loaded before.", (*Server).clientSetScript).readsOnly().
+			example(setScriptIn{Scripts: []luaScript{{Name: "init.lua", Source: "rex.bind(\"ctrl+g\", function(ctx, ev)\n  return true\nend)"}}},
+				setScriptOut{Bindings: []string{"ctrl+g"}}).
+			note("The scripts are the client's own and apply in every session it attaches to: a request with session_id or client_id fails with bad_request, as does one without scripts or with a script without source.",
+				"A script that does not parse, raises an error, or runs for more than 5 seconds as it loads fails the call with bad_request, and the scripts loaded before stay.",
+				"Loading scripts changes the client's keymap without keymap_changed: call client.keymap again.",
+				"GoRex runs no Lua until phase 3: it takes an empty list, or scripts with nothing in them, and refuses any other with bad_request."),
+		undoClose(),
+	}
+}
+
+// shortcut: GoRex runs no Lua until phase 3, so it loads only scripts
+// with nothing in them.
+func (s *Server) clientSetScript(_ *ctrl, in setScriptIn) (setScriptOut, error) {
+	var fields map[string]json.RawMessage
+	json.Unmarshal(in.raw, &fields)
+	for _, f := range []string{"session_id", "client_id"} {
+		if _, ok := fields[f]; ok {
+			return setScriptOut{}, apiErr(CodeBadRequest, "%s is not accepted: a client's scripts apply in every session it attaches to", f)
+		}
+	}
+	if in.Scripts == nil {
+		return setScriptOut{}, apiErr(CodeBadRequest, "scripts is required, as a list")
+	}
+	var scripts []map[string]json.RawMessage
+	json.Unmarshal(fields["scripts"], &scripts)
+	for i, sc := range scripts {
+		if _, ok := sc["source"]; !ok {
+			return setScriptOut{}, apiErr(CodeBadRequest, "scripts[%d].source is required", i)
+		}
+	}
+	for _, sc := range in.Scripts {
+		if strings.TrimSpace(sc.Source) != "" {
+			return setScriptOut{}, apiErr(CodeBadRequest, "%q: this server cannot run Lua scripts yet", sc.Name)
+		}
+	}
+	return setScriptOut{}, nil
+}
+
+// undoClose is client.undo_close, which takes no arguments and refuses
+// a client_id.
+//
+// shortcut: no close can be undone until phase 4 keeps what an undoable
+// close takes away.
+func undoClose() *method {
+	m := def("client.undo_close", "Reopen the pane, window or session this client closed last, when it can still be undone.",
+		func(*Server, *ctrl, struct{}) (undoCloseOut, error) {
+			return undoCloseOut{}, apiErr(CodeNotFound, "nothing to undo")
+		}).
+		example(struct{}{}, undoCloseOut{SessionID: exSession, WindowID: exWindow, BlockID: exBlock}).
+		note("Each call reopens the caller's newest close that can still be undone, in any session; there is no redo. Only a close that asked with undoable can be.",
+			"With nothing left to reopen the call fails with not_found; a request with client_id with bad_request.",
+			"GoRex keeps no close to undo until phase 4, so the call always fails with not_found.")
+	run := m.run
+	m.run = func(s *Server, c *ctrl, params json.RawMessage) (any, error) {
+		var fields map[string]json.RawMessage
+		json.Unmarshal(params, &fields)
+		if _, ok := fields["client_id"]; ok {
+			return nil, apiErr(CodeBadRequest, "client_id is not accepted: a client undoes only its own closes")
+		}
+		return run(s, c, params)
+	}
+	return m
+}

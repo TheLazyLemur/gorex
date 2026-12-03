@@ -13,6 +13,22 @@ var clientScenarios = []scenario{
 	{"client.keymap declared actions", declaredSteps},
 	{"client.action", actionSteps},
 	{"client.key", keySteps},
+	{"client.set_script and client.undo_close", []call{
+		{actor, "client.set_script", `{"scripts":[]}`},
+		{actor, "client.set_script", `{"scripts":[{"source":""}]}`},
+		{actor, "client.set_script", `{"scripts":[{"name":"a.lua","source":""}]}`},
+		{actor, "client.set_script", `{}`},
+		{actor, "client.set_script", `{"scripts":null}`},
+		{actor, "client.set_script", `{"scripts":[],"session_id":"session#1"}`},
+		{actor, "client.set_script", `{"scripts":[],"client_id":"client#actor"}`},
+		{actor, "client.set_script", `{"scripts":[{"name":"a.lua","source":"syntax error here"}]}`},
+		{actor, "client.set_script", `{"scripts":[{"name":"a"}]}`},
+		{actor, "client.undo_close", `{}`},
+		{actor, "client.undo_close", `{"client_id":"client#actor"}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "block.close", `{` + in1 + `}`},
+		{actor, "client.undo_close", `{}`},
+	}},
 }
 
 // in1 is a request's session_id and block_id of block#1 in session#1.
