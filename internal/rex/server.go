@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -30,9 +31,12 @@ type Server struct {
 	// dir and sock are the server's directory and socket, fixed as it
 	// starts.
 	dir, sock string
-	exe       string
-	exeTime   time.Time
-	instance  string
+	// hostID names the machine and account, kept in dir as Rex keeps its
+	// own: servers that share files share it.
+	hostID   string
+	exe      string
+	exeTime  time.Time
+	instance string
 	// ctrlSeq counts the clients that joined, to order them.
 	ctrlSeq int
 	// stopping keeps a client whose connection drops from waiting to
@@ -74,7 +78,7 @@ func Serve() error {
 	os.Chmod(sock, 0o600)
 	s := &Server{
 		blocks: map[string]*block{}, ctrls: map[*ctrl]struct{}{}, tickets: map[string]*ticket{}, started: time.Now(),
-		idleFrom: time.Now(), quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock,
+		idleFrom: time.Now(), quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock, hostID: hostID(dir),
 	}
 	// The app's layout of before the server kept sessions.
 	os.Remove(filepath.Join(dir, "layout.json"))
@@ -147,4 +151,18 @@ func Spawn() error {
 		return err
 	}
 	return cmd.Process.Release()
+}
+
+// hostID returns the host ID kept in dir, making one the first time;
+// none when it can be neither read nor kept.
+func hostID(dir string) string {
+	p := filepath.Join(dir, "host-id")
+	if b, err := os.ReadFile(p); err == nil {
+		return strings.TrimSpace(string(b))
+	}
+	id := newUUID()
+	if err := os.WriteFile(p, []byte(id+"\n"), 0o600); err != nil {
+		return ""
+	}
+	return id
 }

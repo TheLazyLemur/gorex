@@ -197,7 +197,7 @@ func terminalAPI() blockAPI {
 
 func (s *Server) blockCreatorList(*ctrl, struct{}) (creatorsOut, error) {
 	return creatorsOut{Creators: []creator{{
-		Name: TerminalCreator, Title: "Terminal", Description: "A terminal that runs a shell, or a program of your choosing.",
+		Name: TerminalCreator, Title: "Terminal", Description: "A terminal that runs a shell, or a program of your choosing.", HostID: s.hostID,
 		Flavors: []flavor{{Name: "shell", Flavor: ShellFlavor, Title: "Shell",
 			Description: "A terminal running your shell, or the command you give.", OptionsSchema: schemaOf[BlockOptions]()}},
 		API: terminalAPI(),

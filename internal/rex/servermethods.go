@@ -147,7 +147,7 @@ func (s *Server) serverStatus(*ctrl, struct{}) (statusOut, error) {
 	defer s.mu.Unlock()
 	sock := s.sock
 	return statusOut{
-		PID: os.Getpid(), InstanceID: s.instance, StartedAt: s.started, ExitEmpty: true, SessionCount: len(s.rsessions),
+		PID: os.Getpid(), InstanceID: s.instance, HostID: s.hostID, StartedAt: s.started, ExitEmpty: true, SessionCount: len(s.rsessions),
 		APIRevision: apiRevision, APIMinRevision: apiRevision, Config: configStatus{Generation: 1},
 		Listeners: []listener{{Endpoint: "unix://" + (&url.URL{Path: filepath.ToSlash(sock)}).EscapedPath(), Addresses: []string{sock},
 			Transport: "unix", Admission: "peer_credentials", Primary: true}},
@@ -240,7 +240,7 @@ func (s *Server) listBlocks(rs *rsession) []listedBlock {
 		if label == "" {
 			label = DefaultBlockLabel(b.ID)
 		}
-		l := listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: TerminalCreator, Flavor: ShellFlavor, Placement: "detached", Owner: s.ownerOf(b.ID)}
+		l := listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: TerminalCreator, Flavor: ShellFlavor, HostID: s.hostID, Placement: "detached", Owner: s.ownerOf(b.ID)}
 		if w != nil {
 			l.Placement, l.WindowID = "placed", ID(w.ID)
 		}

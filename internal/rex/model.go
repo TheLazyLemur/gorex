@@ -471,7 +471,7 @@ func (s *Server) viewOf(rs *rsession) SessionView {
 		l := LayerView{LayerID: ID(w.LayerID), Kind: "tiled", Bounds: [4]float64{0, 0, 1, 1}, Layout: viewNode(w.Layout, [4]float64{0, 0, 1, 1}), Blocks: []ViewBlock{}}
 		w.Layout.walk(func(b *LayoutBlock) {
 			// The shell is the one flavor GoRex's terminal creator has.
-			l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: TerminalCreator, Flavor: ShellFlavor, Owner: s.ownerOf(b.ID)})
+			l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: TerminalCreator, Flavor: ShellFlavor, HostID: s.hostID, Owner: s.ownerOf(b.ID)})
 		})
 		v.Windows = append(v.Windows, WindowView{
 			WindowID: ID(w.ID), Label: labelOf(w), FocusedBlockID: ID(w.Focus), TiledZoomedBlockID: ID(w.Zoom), Layers: []LayerView{l},
