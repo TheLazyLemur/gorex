@@ -116,8 +116,11 @@ type stream struct {
 	buf   []byte
 	start uint64
 	sent  uint64
-	conn  *websocket.Conn
-	wake  chan struct{}
+	// held is what waits for the terminal to reach ground: Rex's
+	// messages, which must not land inside a program's escape sequence.
+	held []byte
+	conn *websocket.Conn
+	wake chan struct{}
 	// ended, with the status and reason to close with; drain sends what
 	// is left first.
 	ended  bool
@@ -149,7 +152,18 @@ func (st *stream) push(p []byte) {
 // message adds one of Rex's messages, marked with the stream's nonce.
 func (st *stream) message(v any) {
 	j, _ := json.Marshal(v)
-	st.push(fmt.Appendf(nil, "\x1b_rex1;%d;%s\x1b\\", st.nonce, j))
+	st.insert(fmt.Appendf(nil, "\x1b_rex1;%d;%s\x1b\\", st.nonce, j))
+}
+
+// insert adds what is not the program's output where the terminal is at
+// ground: now, or once the program's output reaches it.
+func (st *stream) insert(p []byte) {
+	if st.b.atGround() {
+		st.push(p)
+		return
+	}
+	st.held = append(st.held, p...)
+	st.b.holding = true
 }
 
 func (st *stream) poke() {
@@ -329,7 +343,7 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, byte) {
 	st := &stream{b: b, client: t.client, who: who, ref: t.ref, sub: ws.Subprotocol(), nonce: nonce,
 		token: string(newToken()), conn: ws, wake: make(chan struct{}, 1)}
 	// The stream starts with libghostty's snapshot of the terminal, as
-	// Rex's does.
+	// Rex's does; one taken inside an escape sequence carries its start.
 	snap, err := b.vt.Snapshot()
 	if err != nil {
 		return nil, rejectFailed

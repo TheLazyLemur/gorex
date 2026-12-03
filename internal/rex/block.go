@@ -32,8 +32,10 @@ type block struct {
 	mu sync.Mutex
 	// vt is the block's screen, kept by libghostty as Rex keeps it: a
 	// stream starts with a snapshot of it. It is closed once the program
-	// exits.
+	// exits. holding is set while a stream holds messages for the next
+	// time vt is at ground.
 	vt         *libghostty.Terminal
+	holding    bool
 	streams    map[*stream]struct{}
 	resync     *time.Timer
 	exited     bool
@@ -110,8 +112,10 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 			<-read
 		}
 		s.mu.Lock()
+		// The block closes as its program exits. Nothing more will reach
+		// ground, so held messages go now, before the last one.
 		s.exited, s.code = true, code
-		// The block closes as its program exits.
+		s.release()
 		for st := range s.streams {
 			st.message(exitMsg{Type: "child_exited", ExitCode: code})
 			st.finish(4000, "block closed", true)
@@ -163,17 +167,61 @@ func (s *block) read() {
 		if n > 0 {
 			data := append([]byte(nil), buf[:n]...)
 			s.mu.Lock()
-			s.vt.VTWrite(data)
-			// shortcut: Rex's messages go between reads, which may split a program's escape sequence; libghostty finds safe places in unit 8.
-			for st := range s.streams {
-				st.push(data)
-			}
+			s.feed(data)
 			s.mu.Unlock()
 		}
 		if err != nil {
 			return
 		}
 	}
+}
+
+// feed gives the terminal and the streams what the program printed.
+// While messages are held, it stops where the terminal reaches ground,
+// between the program's escape sequences and characters, and sends them
+// there.
+func (s *block) feed(p []byte) {
+	for len(p) > 0 && s.holding {
+		stop, err := s.vt.VTWriteUntil(p, libghostty.TerminalBoundaryGround)
+		if err != nil {
+			panic(err) // only a boundary libghostty lacks fails
+		}
+		for st := range s.streams {
+			st.push(p[:stop.Consumed])
+		}
+		p = p[stop.Consumed:]
+		if stop.Reached != 0 {
+			s.release()
+		}
+	}
+	if len(p) > 0 {
+		s.vt.VTWrite(p)
+		for st := range s.streams {
+			st.push(p)
+		}
+	}
+}
+
+// release sends the streams the messages they hold.
+func (s *block) release() {
+	for st := range s.streams {
+		st.push(st.held)
+		st.held = nil
+	}
+	s.holding = false
+}
+
+// atGround reports whether a message may go into the streams now: the
+// terminal is between the program's sequences, or the program is gone.
+func (s *block) atGround() bool {
+	if s.exited {
+		return true
+	}
+	ground, err := s.vt.VTGround()
+	if err != nil {
+		panic(err) // libghostty always has this
+	}
+	return ground
 }
 
 func (s *block) input(p []byte) {
@@ -235,7 +283,7 @@ func (s *block) resyncScreen() {
 	// Clear the alternate screen the window shows, then draw it anew.
 	msg := append([]byte("\x1b[?1049h\x1b[H\x1b[2J"), formatVT(s.vt)...)
 	for st := range s.streams {
-		st.push(msg)
+		st.insert(msg)
 	}
 }
 
