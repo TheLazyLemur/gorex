@@ -40,7 +40,7 @@ this phase. Story numbers run across all phases.
     - `GET /api/help` and `GET /llms.txt` serving the reference that `help.all` describes.
 
     Done so far: all of it; requests run one at a time per connection, an order Rex allows. A request that names a session the connection has not attached to fails with `conflict`, or `session_not_found` when the session does not exist, but in `session.attach`, `session.detach`, `client.list` and `client.perform`, as in Rex.
-19. As a client author, I want `data.connect` tickets and a data connection that streams a block's content as Rex's does: a WebSocket at `GET /api/data`, Rex's binary HELLO, RESUME, WELCOME and REJECT messages with its seven REJECT reasons, and a `rex.data.terminal.v1` stream that starts with libghostty's snapshot of the terminal and carries Rex's messages (resize, theme, child exited) as `ESC _ rex1;…` sequences, so that terminal output streams the way Rex's does. Done so far: all of it but `theme`, never sent, as no terminal has colours other than the built-in ones until `set_theme`. Rex's messages go in where libghostty's parser is at ground, so none lands inside a program's escape sequence, but for `child_exited`, sent as the program exits whatever state it left.
+19. As a client author, I want `data.connect` tickets and a data connection that streams a block's content as Rex's does: a WebSocket at `GET /api/data`, Rex's binary HELLO, RESUME, WELCOME and REJECT messages with its seven REJECT reasons, and a `rex.data.terminal.v1` stream that starts with libghostty's snapshot of the terminal and carries Rex's messages (resize, theme, child exited) as `ESC _ rex1;…` sequences, so that terminal output streams the way Rex's does. Done so far: all of it but `theme`, never sent, as no terminal has colours other than the built-in ones until `set_theme`. The snapshot is byte for byte the one Rex's stream starts with for the same output in a block of the same size, which the differential test checks. Rex's messages go in where libghostty's parser is at ground, so none lands inside a program's escape sequence, but for `child_exited`, sent as the program exits whatever state it left.
 
 ### Events (phase 1)
 
@@ -92,7 +92,9 @@ this phase. Story numbers run across all phases.
   runs each scenario against a throwaway Rex and a GoRex server through GoRex's
   client, and compares each step's result, error code and status, and the events
   a second connection attached to the session hears, IDs, times and host IDs
-  normalised. It settles what Rex's guide leaves undocumented.
+  normalised. It settles what Rex's guide leaves undocumented. It also
+  prints the same in a block of the same size on each, and compares the
+  snapshots their streams start with, which must be the same bytes.
 - **Rex's CLI against GoRex.** Where Rex is installed, Rex's own `rex` binary
   runs against a GoRex server (`REX_SERVER` pointed at it): `rex api list`,
   `rex ls`, `rex new` and `rex capture` must work as they do against Rex. This
