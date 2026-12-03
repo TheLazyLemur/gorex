@@ -2,6 +2,11 @@
 
 package rex
 
+import (
+	"fmt"
+	"slices"
+)
+
 // termEventsScript sets a title and a directory, rings the bell, asks
 // for notifications, reports progress, copies to the clipboard, reports
 // directories the two other ways and sets the title again, a quarter of
@@ -52,4 +57,50 @@ var eventScenarios = []scenario{
 		{observer, "session.own_block", `{"session_id":"session#1","block_ids":["block#1"],"mode":"take"}`},
 		{observer, "events.block until columns:33", `{"names":["size_changed"]}`},
 	}},
+}
+
+// linksScript prints three lines, a link in the second, then waits.
+const linksScript = `printf 'hello world https://example.com/x\n\033]8;;https://ex.org/l\033\\link\033]8;;\033\\ end two\nthird line here\n'; sleep 600`
+
+// mouse is a block.event of the mouse at a cell of block#1.
+func mouse(action, mods string, x, y int) call {
+	return call{actor, "block.event", fmt.Sprintf(`{"session_id":"session#1","block_id":"block#1","event":{"type":"mouse","payload":{"action":%q,"button":"left","mods":%q,"x":%d,"y":%d}}}`, action, mods, x, y)}
+}
+
+// drag drags the mouse from one cell to another of block#1.
+func drag(mods string, x0, y0, x1, y1 int) []call {
+	return []call{mouse("press", mods, x0, y0), mouse("motion", mods, x1, y1), mouse("release", mods, x1, y1)}
+}
+
+// clicks clicks a cell of block#1 n times in a row.
+func clicks(n, x, y int) []call {
+	var out []call
+	for range n {
+		out = append(out, mouse("press", "", x, y), mouse("release", "", x, y))
+	}
+	return out
+}
+
+func init() {
+	eventScenarios = append(eventScenarios,
+		scenario{"selections and links", slices.Concat([]call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(linksScript, "") + `}`},
+			{actor, tm("format") + " until here", `{"session_id":"session#1","block_id":"block#1"}`}},
+			drag("", 0, 0, 4, 0), drag("", 4, 0, 0, 0), drag("", 6, 0, 3, 2), drag("alt", 0, 2, 4, 2),
+			clicks(2, 13, 0), clicks(3, 2, 2), clicks(1, 20, 2), clicks(1, 1, 1),
+			[]call{{observer, "events.block until ex.org", `{"names":["selection_copied","url_clicked"]}`}})},
+		scenario{"selections where the program takes the mouse", slices.Concat([]call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`stty raw -echo; printf 'hello world\r\n\033]8;;https://ex.org/l\033\\link\033]8;;\033\\ end\r\n\033[?1000h\033[?1006hREADY'; exec cat -v`, "") + `}`},
+			{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`}},
+			drag("", 0, 0, 4, 0), drag("shift", 6, 0, 9, 0), clicks(1, 1, 1),
+			[]call{{observer, "events.block until ex.org", `{"names":["selection_copied","url_clicked"]}`},
+				{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"paste","payload":{"text":"\n"}}}`},
+				{actor, tm("format") + " until ^M", `{"session_id":"session#1","block_id":"block#1"}`}})},
+		scenario{"a large selection", slices.Concat([]call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","i=0; while [ $i -lt 119 ]; do printf '%0499d\\n' $i; i=$((i+1)); done; printf END; sleep 600"],"cwd":"/tmp","size":{"columns":500,"rows":120}}}}}`},
+			{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1"}`}},
+			drag("", 0, 0, 499, 119),
+			[]call{{observer, "events.block until bytes", `{"names":["selection_copied"]}`},
+				{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{"id":1,"offset":59000}}`}})},
+	)
 }

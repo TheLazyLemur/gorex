@@ -66,6 +66,15 @@ type block struct {
 	// pressed is set while a mouse button is down, and unfocused once
 	// a focus event took the focus away.
 	pressed, unfocused bool
+	// gesture makes the selection with the mouse: selecting while the
+	// left button that started it is down, selected the text it holds,
+	// pressAt the row and column of the press, and clicked the link
+	// there.
+	gesture   *libghostty.SelectionGesture
+	selecting bool
+	selected  []byte
+	pressAt   [2]int
+	clicked   string
 
 	// owner is the client whose size the terminal takes, line the
 	// clients that claimed it, the latest last, and desired the size each
@@ -198,6 +207,9 @@ func newBlock(id string, o BlockOptions, sock string) (*block, error) {
 		for st := range s.streams {
 			st.message(exitMsg{Type: "child_exited", ExitCode: code})
 			st.finish(4000, "block closed", true)
+		}
+		if s.gesture != nil {
+			s.gesture.Close(s.vt)
 		}
 		s.vt.Close()
 		s.mu.Unlock()

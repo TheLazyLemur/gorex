@@ -263,17 +263,28 @@ func (b *block) encodeMouse(e *mouseEvent) ([]byte, error) {
 	if err != nil {
 		button = libghostty.MouseButtonUnknown
 	}
+	m := mods(e.Mods)
 	switch a {
 	case libghostty.MouseActionPress:
 		// As in Rex, a press off the screen goes nowhere.
 		if e.X < 0 || e.Y < 0 || e.X >= b.cols || e.Y >= b.rows {
 			return nil, nil
 		}
+		if button == libghostty.MouseButtonLeft && b.selects(m, e.X, e.Y) {
+			return nil, b.selectPress(e.X, e.Y)
+		}
 		b.pressed = true
+	case libghostty.MouseActionMotion:
+		if b.selecting {
+			return nil, b.selectDrag(m, e.X, e.Y)
+		}
 	case libghostty.MouseActionRelease:
+		if b.selecting {
+			return nil, b.selectRelease(e.X, e.Y)
+		}
 		b.pressed = false
 	}
-	return b.mouse(a, button, mods(e.Mods), e.X, e.Y)
+	return b.mouse(a, button, m, e.X, e.Y)
 }
 
 // encodeWheel reports a turn of the wheel to a program that tracks the
