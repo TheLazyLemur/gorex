@@ -5,6 +5,7 @@ package rex
 import (
 	"net/url"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -98,6 +99,32 @@ type listener struct {
 	Primary   bool     `json:"primary,omitempty" jsonschema:"Whether it is the primary endpoint."`
 }
 
+type whoamiOut struct {
+	Principal principal `json:"principal" jsonschema:"Who the server found the caller to be as its connection opened."`
+	Account   string    `json:"account,omitempty" jsonschema:"The system account the server runs as; left out when unknown."`
+}
+
+type configReloadOut struct {
+	Generation  uint64       `json:"generation" jsonschema:"How many times the configuration was loaded since the server started, this load included."`
+	Diagnostics []diagnostic `json:"diagnostics" jsonschema:"What is wrong in the configuration, for people to read; empty when nothing is."`
+}
+
+type diagnostic struct {
+	Severity string `json:"severity" jsonschema:"warning or error."`
+	Source   string `json:"source,omitempty" jsonschema:"Where, as file:line, when known."`
+	Message  string `json:"message" jsonschema:"What is wrong, in a sentence."`
+	Action   string `json:"action,omitempty" jsonschema:"The action it is about, when one."`
+	Key      string `json:"key,omitempty" jsonschema:"The key it is about, when one."`
+	Mode     string `json:"mode,omitempty" jsonschema:"The mode it is about, when one."`
+}
+
+// keymapChanged tells every client that the configuration was loaded
+// again.
+type keymapChanged struct {
+	Generation uint64 `json:"generation"`
+	Hash       string `json:"hash"`
+}
+
 type stopIn struct {
 	IfIdle bool `json:"if_idle,omitempty" jsonschema:"Stop only when the server has no sessions and no client but the caller."`
 }
@@ -112,7 +139,16 @@ func serverMethods() []*method {
 		def("server.status", "Return who the server is, how many sessions it has, and where it listens.", (*Server).serverStatus).readsOnly().
 			example(struct{}{}, statusOut{PID: 1234, InstanceID: "7d7e9aca-9a92-41b1-b849-418e76d8f84b", SessionCount: 1, Config: configStatus{Generation: 1}}).
 			note("instance_id changes with each run of the server, even when the pid is the same.",
-				"GoRex has no configuration file yet: config's generation is 1 and its hash empty. It has no built-in Tailscale or pairing, so tailscale and pairing are left out."),
+				"GoRex has no configuration file yet: config's generation counts the server's start and each server.config_reload, and its hash is empty. It has no built-in Tailscale or pairing, so tailscale and pairing are left out."),
+		def("server.whoami", "Return who the server found the caller to be, and the account it runs as.", (*Server).serverWhoami).readsOnly().
+			example(struct{}{}, whoamiOut{Principal: examplePrincipal(), Account: "alice"}).
+			note("The principal's fields depend on its kind: a peer has uid, gid and usually pid.",
+				"The server decides who a client is as its connection opens, and that does not change while it lasts."),
+		def("server.config_reload", "Load the configuration again, and tell every client its keymap may have changed.", (*Server).serverConfigReload).readsOnly().
+			example(struct{}{}, configReloadOut{Generation: 2, Diagnostics: []diagnostic{}}).
+			note("generation counts every load, this one included, and server.status reports it in config.",
+				"Every connected client then hears keymap_changed with the new generation and hash.",
+				"GoRex has no configuration file yet: a reload finds none, its hash is empty and it reports nothing wrong."),
 		def("server.stop", "Stop the server, or with if_idle, only when nothing uses it.", (*Server).serverStop).readsOnly().
 			example(stopIn{IfIdle: true}, struct{}{}).
 			note("Only a client of the server's local socket may call it.",
@@ -149,10 +185,29 @@ func (s *Server) serverStatus(*ctrl, struct{}) (statusOut, error) {
 	sock := s.sock
 	return statusOut{
 		PID: os.Getpid(), InstanceID: s.instance, HostID: s.hostID, StartedAt: s.started, ExitEmpty: true, SessionCount: len(s.rsessions),
-		APIRevision: apiRevision, Config: configStatus{Generation: 1},
+		APIRevision: apiRevision, Config: configStatus{Generation: s.configGen},
 		Listeners: []listener{{Endpoint: endpoint(sock), Addresses: []string{sock},
 			Transport: "unix", Admission: "peer_credentials", Primary: true}},
 	}, nil
+}
+
+func (s *Server) serverWhoami(c *ctrl, _ struct{}) (whoamiOut, error) {
+	out := whoamiOut{Principal: c.principal}
+	if u, err := user.Current(); err == nil {
+		out.Account = u.Username[strings.LastIndexByte(u.Username, '\\')+1:] // without a Windows domain
+	}
+	return out, nil
+}
+
+// shortcut: a reload reads no configuration file, it only counts and
+// tells the clients; read init.lua once phase 3 brings it.
+func (s *Server) serverConfigReload(*ctrl, struct{}) (configReloadOut, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.configGen++
+	// Every connected client hears it, whatever it attached to.
+	s.serverEvent("keymap_changed", keymapChanged{Generation: s.configGen}, "", "session", "all")
+	return configReloadOut{Generation: s.configGen, Diagnostics: []diagnostic{}}, nil
 }
 
 func (s *Server) serverStop(c *ctrl, in stopIn) (struct{}, error) {

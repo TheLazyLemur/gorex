@@ -366,7 +366,7 @@ func dialThree(t *testing.T) [3]*Client {
 }
 
 // startRex runs a throwaway Rex server in a directory of the test's own,
-// with no config, no saved sessions and none of this terminal's Rex
+// with no config file, as GoRex has none, no saved sessions and none of this terminal's Rex
 // variables, and stops it as the test ends. The test is skipped when no
 // rex is installed.
 func startRex(t *testing.T) string {
@@ -377,7 +377,7 @@ func startRex(t *testing.T) string {
 	}
 	dir := testDir(t)
 	cmd := exec.Command(bin, "server", "run", "--listen", "unix://"+filepath.Join(dir, "server.sock"),
-		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", os.DevNull, "--no-fs")
+		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "none.lua"), "--no-fs")
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "REX_") {
 			cmd.Env = append(cmd.Env, kv)
@@ -466,7 +466,7 @@ func differences(path string, rex, ours any) []string {
 // server, and compares them step by step, stopping a scenario at the first
 // step that differs.
 func TestDifferential(t *testing.T) {
-	for _, sc := range slices.Concat(scenarios, eventScenarios) {
+	for _, sc := range slices.Concat(scenarios, eventScenarios, serverScenarios) {
 		t.Run(sc.name, func(t *testing.T) {
 			// given
 			// ... a throwaway Rex and a GoRex server, each with three connections
