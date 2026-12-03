@@ -84,6 +84,9 @@ var typeSchemas = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[compass]():    {Type: "string", Enum: []any{"left", "right", "up", "down"}},
 	reflect.TypeFor[LayoutNode](): {Type: "object"},
 	reflect.TypeFor[ViewNode]():   viewNodeSchema(),
+	// A variable's new value, or false or null to remove it.
+	reflect.TypeFor[EnvVars](): {Type: "object", AdditionalProperties: &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
+		{Types: []string{"string", "number", "null"}}, {Const: jsonschema.Ptr[any](false)}}}},
 	// A block method's own arguments, which block.method leaves open.
 	reflect.TypeFor[json.RawMessage](): {},
 }

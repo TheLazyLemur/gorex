@@ -3,7 +3,11 @@
 package rex
 
 import (
+	"maps"
 	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -60,27 +64,37 @@ type block struct {
 }
 
 func newBlock(id string, o BlockOptions) (*block, error) {
-	path, argv, name, err := shellCommand(o.Command)
+	path, argv, name, err := o.program()
 	if err != nil {
 		return nil, err
 	}
-	cols, rows := o.Cols, o.Rows
-	if cols <= 0 || rows <= 0 {
-		cols, rows = 80, 24
+	cols, rows, cellW, cellH := 80, 24, 8, 16
+	if o.Size != nil {
+		sz, err := o.Size.check()
+		if err != nil {
+			return nil, apiErr(CodeBadRequest, "validating shell options: %v", err)
+		}
+		cols, rows = sz.cols, sz.rows
+		if sz.cellW > 0 {
+			cellW, cellH = sz.cellW, sz.cellH
+		}
 	}
 	dir := o.Dir
-	if dir == "" {
+	if st, err := os.Stat(dir); dir == "" || err != nil || !st.IsDir() {
 		dir, _ = os.UserHomeDir()
 	}
-	env := blockEnv(id, o.Env)
+	env := blockEnv(id, o, path, dir)
 	p, err := startPTY(path, argv, dir, env, cols, rows)
 	if err != nil {
 		return nil, err
 	}
+	if o.InitialInput != "" {
+		p.write([]byte(o.InitialInput))
+	}
 	s := &block{
 		id: id, shell: name, created: time.Now(), p: p, opts: o,
 		streams: map[*stream]struct{}{},
-		cols:    cols, rows: rows, cellW: 8, cellH: 16, done: make(chan struct{}),
+		cols:    cols, rows: rows, cellW: cellW, cellH: cellH, done: make(chan struct{}),
 	}
 	// What the terminal would answer programs is dropped: the clients'
 	// terminals answer them.
@@ -127,37 +141,105 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 	return s, nil
 }
 
-// blockEnv returns the environment of a block's shell: the server's,
-// without what other terminals set, and what terminal apps set.
-func blockEnv(id string, extra []string) []string {
-	var env []string
-	hasLang := false
+// program returns the program a block's options start: path its file,
+// argv its arguments as it sees them, name what to call it.
+func (o BlockOptions) program() (path string, argv []string, name string, err error) {
+	shell := o.Shell
+	for _, sh := range []string{os.Getenv("SHELL"), "sh"} {
+		if shell == "" {
+			shell = sh
+		}
+	}
+	switch {
+	case len(o.Command) > 0 && len(o.Args) > 0:
+		return "", nil, "", apiErr(CodeBadRequest, "validating shell options: command and args are mutually exclusive")
+	case o.Shell == "none":
+		if len(o.Command) == 0 {
+			return "", nil, "", apiErr(CodeBadRequest, "shell none starts command, and there is none")
+		}
+		return shellCommand(o.Command)
+	case len(o.Args) > 0:
+		return shellCommand(append([]string{shell}, o.Args...))
+	case len(o.Command) > 0 && runtime.GOOS != "windows":
+		// The shell reads its startup files, then becomes the program.
+		args := []string{shell}
+		if o.Login == nil || *o.Login {
+			args = append(args, "-l")
+		}
+		if o.Interactive {
+			args = append(args, "-i")
+		}
+		path, argv, _, err = shellCommand(append(append(args, "-c", `exec "$@"`, "rex"), o.Command...))
+		return path, argv, filepath.Base(o.Command[0]), err
+	case len(o.Command) > 0:
+		// shortcut: on Windows a command starts itself, not through the shell; until a Windows user needs the shell's startup files.
+		return shellCommand(o.Command)
+	case o.Shell == "":
+		return shellCommand(nil)
+	}
+	path, argv, name, err = shellCommand([]string{shell})
+	if err == nil && (o.Login == nil || *o.Login) && runtime.GOOS != "windows" {
+		argv[0] = "-" + filepath.Base(shell) // a login shell, as terminal apps start it
+	}
+	return path, argv, name, err
+}
+
+// blockEnv returns the environment of a block's program: the server's
+// with the options' changes, without what other terminals set, and what
+// terminal apps set.
+func blockEnv(id string, o BlockOptions, program, dir string) []string {
+	vars := map[string]string{}
+	var order []string
+	set := func(k, v string) {
+		if _, ok := vars[k]; !ok {
+			order = append(order, k)
+		}
+		vars[k] = v
+	}
 	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
+		k, v, _ := strings.Cut(kv, "=")
+		set(k, v)
+	}
+	for _, k := range slices.Sorted(maps.Keys(o.Env)) {
+		if v := o.Env[k]; v != nil {
+			set(k, *v)
+		} else {
+			delete(vars, k)
+		}
+	}
+	if len(o.PathPrepend) > 0 {
+		set("PATH", strings.Join(append(slices.Clone(o.PathPrepend), vars["PATH"]), string(os.PathListSeparator)))
+	}
+	for k := range vars {
 		switch {
 		case k == "TERM", k == "COLORTERM", k == "TERM_PROGRAM", k == "TERM_PROGRAM_VERSION",
 			k == "TERM_SESSION_ID", k == "TMUX", k == "TMUX_PANE", k == "STY", k == "WINDOWID",
-			k == "COLUMNS", k == "LINES", k == "SHLVL", k == "OLDPWD", k == "PWD", k == "_",
+			k == "COLUMNS", k == "LINES", k == "SHLVL", k == "OLDPWD", k == "_",
 			strings.HasPrefix(k, "ITERM_"), strings.HasPrefix(k, "GHOSTTY_"), strings.HasPrefix(k, "KITTY_"),
 			strings.HasPrefix(k, "VSCODE_"), strings.HasPrefix(k, "WEZTERM_"), strings.HasPrefix(k, "ALACRITTY_"),
-			strings.HasPrefix(k, "GOREX_"), strings.HasPrefix(k, "MYGO_"):
-			continue
-		case k == "LANG" || k == "LC_ALL" || k == "LC_CTYPE":
-			hasLang = true
+			strings.HasPrefix(k, "GOREX_"), strings.HasPrefix(k, "MYGO_"), strings.HasPrefix(k, "REX_"):
+			delete(vars, k)
 		}
-		env = append(env, kv)
 	}
-	env = append(env,
-		"TERM=xterm-256color",
-		"COLORTERM=truecolor",
-		"TERM_PROGRAM=GoRex",
-		"TERM_PROGRAM_VERSION=0.1.0",
-		"REX_BLOCK="+id,
-	)
-	if !hasLang {
-		env = append(env, "LANG=en_US.UTF-8")
+	if vars["LANG"] == "" && vars["LC_ALL"] == "" && vars["LC_CTYPE"] == "" {
+		set("LANG", "en_US.UTF-8")
 	}
-	return append(env, extra...)
+	set("TERM", "xterm-256color")
+	set("COLORTERM", "truecolor")
+	set("TERM_PROGRAM", "GoRex")
+	set("TERM_PROGRAM_VERSION", Version)
+	set("REX_BLOCK", id)
+	set("PWD", dir)
+	if o.Shell != "none" && runtime.GOOS != "windows" {
+		set("SHELL", program)
+	}
+	var env []string
+	for _, k := range order {
+		if v, ok := vars[k]; ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
 }
 
 func (s *block) read() {

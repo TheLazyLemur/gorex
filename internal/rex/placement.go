@@ -4,6 +4,7 @@ package rex
 
 import (
 	"encoding/json"
+	"github.com/google/jsonschema-go/jsonschema"
 	"slices"
 	"strings"
 )
@@ -195,11 +196,21 @@ func terminalAPI() blockAPI {
 	return api
 }
 
+// optionsSchema is the shell flavor's options_schema, with the defaults
+// of exit, which struct tags cannot give.
+func optionsSchema() *jsonschema.Schema {
+	s := schemaOf[BlockOptions]()
+	exit := s.Properties["exit"].Properties
+	exit["on_completion"].Default = json.RawMessage("true")
+	exit["quick_exit_threshold_ms"].Default = json.RawMessage("250")
+	return s
+}
+
 func (s *Server) blockCreatorList(*ctrl, struct{}) (creatorsOut, error) {
 	return creatorsOut{Creators: []creator{{
 		Name: TerminalCreator, Title: "Terminal", Description: "A terminal that runs a shell, or a program of your choosing.", HostID: s.hostID,
 		Flavors: []flavor{{Name: "shell", Flavor: ShellFlavor, Title: "Shell",
-			Description: "A terminal running your shell, or the command you give.", OptionsSchema: schemaOf[BlockOptions]()}},
+			Description: "A terminal running your shell, or the command you give.", OptionsSchema: optionsSchema()}},
 		API: terminalAPI(),
 	}}}, nil
 }

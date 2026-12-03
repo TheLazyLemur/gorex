@@ -426,7 +426,11 @@ func (a *App) ring(p *Pane) {
 
 // shell is the layout of a block of the user's shell in dir.
 func shell(dir string, cols, rows int) *rex.LayoutNode {
-	return &rex.LayoutNode{Block: &rex.LayoutBlock{Flavor: rex.ShellFlavor, Options: &rex.BlockOptions{Dir: dir, Cols: cols, Rows: rows}}}
+	o := &rex.BlockOptions{Dir: dir}
+	if cols > 0 && rows > 0 {
+		o.Size = &rex.TerminalSize{Columns: uint32(cols), Rows: uint32(rows)}
+	}
+	return &rex.LayoutNode{Block: &rex.LayoutBlock{Flavor: rex.ShellFlavor, Options: o}}
 }
 
 // newTab opens a tab with a shell in dir, after the active tab.

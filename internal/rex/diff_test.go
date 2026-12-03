@@ -464,3 +464,56 @@ func jsonValue(b []byte) any {
 	json.Unmarshal(b, &v)
 	return v
 }
+
+// TestDifferentialOptions checks the shell flavor's options_schema
+// against a throwaway Rex's, descriptions aside.
+func TestDifferentialOptions(t *testing.T) {
+	// given
+	// ... a throwaway Rex and a GoRex server
+	t.Setenv("GOREX_DIR", startRex(t))
+	theirs := flavorOptions(t)
+	c, _ := serve(t, testDir(t))
+	defer c.Shutdown()
+
+	// when
+	// ... GoRex lists its creators
+	ours := flavorOptions(t)
+
+	// then
+	// ... the shell flavor takes the options Rex's does
+	if diffs := schemaDiff("options_schema", theirs, ours); len(diffs) > 0 {
+		t.Errorf("the shell flavor's options differ from Rex's:\n%s", strings.Join(diffs, "\n"))
+	}
+}
+
+// flavorOptions returns the shell flavor's options_schema from the
+// server Dial reaches.
+func flavorOptions(t *testing.T) any {
+	t.Helper()
+	c, err := Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var out struct {
+		Creators []struct {
+			Name    string `json:"name"`
+			Flavors []struct {
+				Flavor  string `json:"flavor"`
+				Options any    `json:"options_schema"`
+			} `json:"flavors"`
+		} `json:"creators"`
+	}
+	if err := c.Call("block_creator.list", map[string]any{}, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, cr := range out.Creators {
+		for _, f := range cr.Flavors {
+			if f.Flavor == ShellFlavor {
+				return f.Options
+			}
+		}
+	}
+	t.Fatalf("no %s flavor in %+v", ShellFlavor, out)
+	return nil
+}

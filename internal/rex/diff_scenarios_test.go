@@ -165,4 +165,11 @@ var scenarios = []scenario{
 		{actor, "session.destroy", `{"session_id":"session#2"}`},
 		{actor, "session.list", `{}`},
 	}},
+	{"shell options refused", []call{
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"command":["true"],"args":["x"]}}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["true"],"env":{"A":true}}}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["true"],"size":{"columns":0,"rows":5}}}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["true"],"size":{"columns":5}}}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+	}},
 }

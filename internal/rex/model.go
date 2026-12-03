@@ -637,10 +637,12 @@ func (s *Server) save() {
 				continue
 			}
 			o := blk.opts
-			o.Dir, o.Cols, o.Rows = blk.dir()
-			if o.Dir == "" {
-				o.Dir = blk.opts.Dir
+			dir, cols, rows := blk.dir()
+			if dir != "" {
+				o.Dir = dir
 			}
+			o.Size = &TerminalSize{Columns: uint32(cols), Rows: uint32(rows)}
+			o.InitialInput = "" // typed once, as the block started
 			st.Sessions[i].Blocks[id] = o
 		}
 	}

@@ -4,6 +4,7 @@ package rex
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,13 +57,6 @@ type writeOut struct {
 	BytesWritten int `json:"bytes_written" jsonschema:"How many bytes were queued: data's length in UTF-8."`
 }
 
-type resizeIn struct {
-	Columns    uint32  `json:"columns" jsonschema:"Columns, from 1 to 65535."`
-	Rows       uint32  `json:"rows" jsonschema:"Rows, from 1 to 65535."`
-	CellWidth  *uint32 `json:"cell_width_px,omitempty" jsonschema:"A cell's width in pixels, from 1 to 65535, sent with cell_height_px or not at all."`
-	CellHeight *uint32 `json:"cell_height_px,omitempty" jsonschema:"A cell's height in pixels, from 1 to 65535, sent with cell_width_px or not at all."`
-}
-
 type processOut struct {
 	LastExit   *lastExit     `json:"last_exit" jsonschema:"How the program exited; null while it runs."`
 	Child      *processDesc  `json:"child,omitempty" jsonschema:"The process the terminal started, often a shell."`
@@ -96,19 +90,10 @@ func (s *Server) terminalWrite(_ *ctrl, b *block, in writeIn) (writeOut, error) 
 // terminalResize keeps the size a client asks for, and sizes the block
 // at once when the client owns it or none does; otherwise the block
 // takes it when the client becomes its owner.
-func (s *Server) terminalResize(c *ctrl, b *block, in resizeIn) (struct{}, error) {
-	inRange := func(v uint32) bool { return v >= 1 && v <= 0xFFFF }
-	switch {
-	case !inRange(in.Columns) || !inRange(in.Rows):
-		return struct{}{}, apiErr(CodeBadRequest, "columns and rows must be from 1 to 65535")
-	case (in.CellWidth == nil) != (in.CellHeight == nil):
-		return struct{}{}, apiErr(CodeBadRequest, "send cell_width_px and cell_height_px together")
-	case in.CellWidth != nil && (!inRange(*in.CellWidth) || !inRange(*in.CellHeight)):
-		return struct{}{}, apiErr(CodeBadRequest, "cell_width_px and cell_height_px must be from 1 to 65535")
-	}
-	sz := termSize{cols: int(in.Columns), rows: int(in.Rows)}
-	if in.CellWidth != nil {
-		sz.cellW, sz.cellH = int(*in.CellWidth), int(*in.CellHeight)
+func (s *Server) terminalResize(c *ctrl, b *block, in TerminalSize) (struct{}, error) {
+	sz, err := in.check()
+	if err != nil {
+		return struct{}{}, apiErr(CodeBadRequest, "%v", err)
 	}
 	s.mu.Lock()
 	if b.desired == nil {
@@ -147,6 +132,26 @@ func (s *Server) terminalProcess(_ *ctrl, b *block, _ struct{}) (processOut, err
 		out.Foreground = &child
 	}
 	return out, nil
+}
+
+// check checks a size and returns it as the server keeps it.
+func (in TerminalSize) check() (termSize, error) {
+	inRange := func(v uint32) bool { return v >= 1 && v <= 0xFFFF }
+	switch {
+	case !inRange(in.Columns):
+		return termSize{}, errors.New("columns must be between 1 and 65535")
+	case !inRange(in.Rows):
+		return termSize{}, errors.New("rows must be between 1 and 65535")
+	case (in.CellWidth == nil) != (in.CellHeight == nil):
+		return termSize{}, errors.New("send cell_width_px and cell_height_px together")
+	case in.CellWidth != nil && (!inRange(*in.CellWidth) || !inRange(*in.CellHeight)):
+		return termSize{}, errors.New("cell_width_px and cell_height_px must be between 1 and 65535")
+	}
+	sz := termSize{cols: int(in.Columns), rows: int(in.Rows)}
+	if in.CellWidth != nil {
+		sz.cellW, sz.cellH = int(*in.CellWidth), int(*in.CellHeight)
+	}
+	return sz, nil
 }
 
 // describe describes a process as Rex's process method does.

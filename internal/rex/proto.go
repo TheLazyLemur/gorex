@@ -18,6 +18,7 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -71,15 +72,76 @@ const (
 // Version is GoRex's version.
 const Version = "0.1.0"
 
-// BlockOptions are the options of a terminal block, as a layout gives
-// them: Rex documents command; cwd and the size are GoRex's own.
+// BlockOptions are the options of a terminal block, in Rex's shape: the
+// shell flavor's options_schema.
 type BlockOptions struct {
-	// Command runs instead of the user's login shell.
-	Command []string `json:"command,omitempty"`
-	Dir     string   `json:"cwd,omitempty"`
-	Env     []string `json:"env,omitempty"`
-	Cols    int      `json:"cols,omitempty"`
-	Rows    int      `json:"rows,omitempty"`
+	Shell       string   `json:"shell,omitempty" jsonschema:"The shell to start, or to run command through, as /bin/zsh or fish; empty, the user's own. none starts command itself, with no shell."`
+	Command     []string `json:"command,omitempty" jsonschema:"A program and its arguments, run instead of an interactive shell. Unless shell is none, the shell reads its startup files first, which set the PATH the program is found on."`
+	Args        []string `json:"args,omitempty" jsonschema:"Deprecated, as command replaces it: start shell itself with these arguments. Not with command."`
+	Login       *bool    `json:"login,omitempty" jsonschema:"Whether the shell starts as a login shell, reading the account's profile; true when left out."`
+	Interactive bool     `json:"interactive,omitempty" jsonschema:"Whether the shell that runs command reads its interactive startup files too, as ~/.zshrc, so that the program starts as one typed at the user's prompt would."`
+	Dir         string   `json:"cwd,omitempty" jsonschema:"The directory to start in; the home directory when it is empty or cannot be entered."`
+	PathPrepend []string `json:"path_prepend,omitempty" jsonschema:"Directories put at the front of the program's PATH, in this order."`
+	Env         EnvVars  `json:"env,omitempty" jsonschema:"Variables to set or remove: a string sets one, a number sets it to its decimal text, and null or false removes it."`
+	// Size is the terminal's size to start with; 80×24 when left out.
+	Size         *TerminalSize `json:"size,omitempty" jsonschema:"The terminal's size to start with; 80 columns by 24 rows when left out."`
+	Theme        Theme         `json:"theme,omitzero" jsonschema:"The terminal's default colours, as set_theme takes them; the built-in ones when left out."`
+	InitialInput string        `json:"initial_input,omitempty" jsonschema:"Text typed into the terminal once its program starts, as it is: end it with a newline to run a command."`
+	Exit         *ExitOptions  `json:"exit,omitempty" jsonschema:"When the terminal closes after its program exits; left out, after most exits, though not after a quick failure, whose error stays to be read."`
+}
+
+// TerminalSize is a terminal's size in cells, and of its cells in
+// pixels, as resize takes it.
+type TerminalSize struct {
+	Columns    uint32  `json:"columns" jsonschema:"Columns, from 1 to 65535."`
+	Rows       uint32  `json:"rows" jsonschema:"Rows, from 1 to 65535."`
+	CellWidth  *uint32 `json:"cell_width_px,omitempty" jsonschema:"A cell's width in pixels, from 1 to 65535, sent with cell_height_px or not at all."`
+	CellHeight *uint32 `json:"cell_height_px,omitempty" jsonschema:"A cell's height in pixels, from 1 to 65535, sent with cell_width_px or not at all."`
+}
+
+// Theme is a terminal's default colours, as set_theme takes them.
+type Theme struct {
+	Foreground string   `json:"foreground,omitempty" jsonschema:"The text's colour, as RRGGBB or #RRGGBB; empty, the built-in one."`
+	Background string   `json:"background,omitempty" jsonschema:"The background's colour, as RRGGBB or #RRGGBB; empty, the built-in one."`
+	Cursor     string   `json:"cursor,omitempty" jsonschema:"The cursor's colour, as RRGGBB or #RRGGBB; empty, the built-in one."`
+	Palette    []string `json:"palette,omitempty" jsonschema:"Changes to the 256-colour palette, each as index=RRGGBB or index=#RRGGBB, as 1=#ef5350; the rest keep their built-in colours."`
+	Scheme     string   `json:"scheme,omitempty" jsonschema:"light or dark, which programs can ask for; empty, the background's brightness decides, no background counting as dark."`
+}
+
+// ExitOptions say when a terminal closes after its program exits.
+type ExitOptions struct {
+	OnCompletion       *bool   `json:"on_completion,omitempty" jsonschema:"Whether the terminal closes as its program exits; a quick failure leaves it open either way. true by default."`
+	QuickExitThreshold *uint32 `json:"quick_exit_threshold_ms,omitempty" jsonschema:"The longest run, in milliseconds, that counts as quick: a program failing sooner leaves the terminal open. 250 by default."`
+}
+
+// EnvVars are changes to a program's environment: a string sets a
+// variable, a number sets it to its decimal text, null or false removes
+// it.
+type EnvVars map[string]*string
+
+func (e *EnvVars) UnmarshalJSON(b []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	out := EnvVars{}
+	for k, v := range raw {
+		var str string
+		var num json.Number
+		switch t := strings.TrimSpace(string(v)); {
+		case t == "null" || t == "false":
+			out[k] = nil
+		case json.Unmarshal(v, &str) == nil:
+			out[k] = &str
+		case json.Unmarshal(v, &num) == nil:
+			s := num.String()
+			out[k] = &s
+		default:
+			return fmt.Errorf("env %s must be a string, a number, or null or false to remove it, got %s", k, t)
+		}
+	}
+	*e = out
+	return nil
 }
 
 // HostInfo describes the machine the server runs on.
