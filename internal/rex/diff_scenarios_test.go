@@ -210,6 +210,17 @@ var scenarios = []scenario{
 		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["true"],"size":{"columns":5}}}`},
 		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
 	}},
+	{"creators", []call{
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.example.nope.thing"}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.nope"}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":""}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.example.nope.thing"}}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, tm("nope"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "com.example.nope.write", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "block.method", `{"session_id":"session#1","block_id":"block#1","method":"nope"}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+	}},
 	{"terminal state", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + stateBlock + `}`},
 		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},

@@ -223,7 +223,7 @@ func (s *Server) sendEvents(b *block) {
 	for _, rs := range s.rsessions {
 		if rs.hasBlock(b.id) {
 			for _, e := range evs {
-				s.emit(rs, "block_event", blockEventOut{BlockID: b.id, CreatorName: TerminalCreator, Name: e.name, Payload: e.payload})
+				s.emit(rs, "block_event", blockEventOut{BlockID: b.id, CreatorName: b.creator.name, Name: e.name, Payload: e.payload})
 			}
 			return
 		}

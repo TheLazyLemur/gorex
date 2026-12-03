@@ -27,7 +27,10 @@ const maxContinuation = 64 << 10
 
 // block is a terminal block: pseudo-terminal of the server and its shell.
 type block struct {
-	id      string
+	id string
+	// creator made the block, from flavor.
+	creator *blockCreator
+	flavor  string
 	shell   string
 	created time.Time
 	p       *pty

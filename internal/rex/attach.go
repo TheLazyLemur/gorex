@@ -294,8 +294,9 @@ func (s *Server) sessionBootstrap(c *ctrl, in bootstrapIn) (bootstrapOut, error)
 			if rs.placedIn(id) == nil {
 				continue
 			}
+			creator, _ := s.kindOf(id)
 			for _, t := range in.DataTickets {
-				if t.CreatorName == TerminalCreator {
+				if t.CreatorName == creator {
 					tk := s.issueTicket(c, rs.model.ID, id, t.DataRefID, t.Subprotocol)
 					out.DataTickets = append(out.DataTickets, issuedTicket{SessionID: rs.model.ID, BlockID: id, DataRefID: t.DataRefID,
 						Subprotocol: t.Subprotocol, Ticket: tk.Ticket, ExpiresInMS: tk.ExpiresInMS})

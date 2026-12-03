@@ -84,7 +84,20 @@ this phase. Story numbers run across all phases.
 - **Blocks have creators.** A block is created by a block creator; the
   terminal's creator is `com.superlogical.terminal`, and its methods and events
   live under that name, as in Rex. Today's PTY session becomes the terminal
-  block's implementation.
+  block's implementation. One table of creators (`internal/rex/creators.go`),
+  the terminal its one entry in phase 1, gives `block_creator.list`,
+  `help.all`'s `block_types`, the `<creator>.<method>` names and the flavors a
+  layout or `session.new_block` may name; a flavor no creator provides fails
+  with `not_found`, an empty one with `bad_request`, a full method name no
+  creator has or a short one the block's creator lacks with
+  `method_not_found`, as in Rex. A block keeps the creator and flavor it was
+  made from, which `session.view`, `session.list_blocks`,
+  `session.describe_block`, `block_event` and the saved state take from it. A
+  creator is data (names, flavors, block methods, event schemas), not an
+  interface: the server's block is still a terminal, and the one place a
+  flavor turns into a block (`startBlock`) refuses any creator but the
+  terminal, so streams, sizes, ownership sizes and the process watch stay the
+  terminal's until a second creator arrives, which starts its blocks there.
 
 ## Testing Decisions
 

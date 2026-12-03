@@ -240,7 +240,8 @@ func helpAll() HelpAll {
 // call runs one of Rex's methods.
 func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *method, error) {
 	m := methods[name]
-	byName := m == nil && strings.HasPrefix(name, TerminalCreator+".")
+	cr, _ := creatorCalled(name)
+	byName := m == nil && cr != nil
 	if m == nil && !byName {
 		return nil, nil, apiErr(CodeMethodNotFound, "no method %q", name)
 	}

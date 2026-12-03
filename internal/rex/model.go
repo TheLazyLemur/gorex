@@ -122,7 +122,7 @@ func (s *Server) start(req *LayoutNode) (*LayoutNode, []*block, error) {
 		if n.Block.Options != nil {
 			o = *n.Block.Options
 		}
-		b, err := newBlock(newID("block"), o, s.sock)
+		b, err := s.startBlock(newID("block"), n.Block.Flavor, o)
 		if err != nil {
 			return nil, err
 		}
@@ -130,7 +130,7 @@ func (s *Server) start(req *LayoutNode) (*LayoutNode, []*block, error) {
 		// A block is labelled after its flavor, as Rex labels it, unless the layout names it.
 		label := strings.TrimSpace(n.Block.Label)
 		if label == "" {
-			label = "shell"
+			label = strings.TrimPrefix(b.flavor, b.creator.name+".")
 		}
 		return &LayoutNode{Block: &LayoutBlock{ID: b.id, Label: label}}, nil
 	}
@@ -517,8 +517,8 @@ func (s *Server) viewOf(rs *rsession) SessionView {
 	for _, w := range rs.model.Windows {
 		l := LayerView{LayerID: ID(w.LayerID), Kind: "tiled", Bounds: [4]float64{0, 0, 1, 1}, Layout: viewNode(w.Layout, [4]float64{0, 0, 1, 1}), Blocks: []ViewBlock{}}
 		w.Layout.walk(func(b *LayoutBlock) {
-			// The shell is the one flavor GoRex's terminal creator has.
-			l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: TerminalCreator, Flavor: ShellFlavor, HostID: s.hostID, Owner: s.ownerOf(b.ID)})
+			creator, flavor := s.kindOf(b.ID)
+			l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Owner: s.ownerOf(b.ID)})
 		})
 		wv := WindowView{WindowID: ID(w.ID), Label: labelOf(w), FocusedBlockID: ID(w.Focus), TiledZoomedBlockID: ID(w.Zoom), Layers: []LayerView{l}}
 		// zoomed_block_id is the focused block, when it is the zoomed one.
@@ -577,7 +577,8 @@ func checkLayout(n *LayoutNode) error {
 	case n == nil || (n.Block == nil) == (n.Split == nil):
 		return apiErr(CodeBadRequest, "a layout node holds either block or split")
 	case n.Block != nil:
-		return checkFlavor(n.Block.Flavor)
+		_, err := creatorOf(n.Block.Flavor)
+		return err
 	}
 	sp := n.Split
 	if !validDirection(sp.Direction) || sp.Ratio < 0 || sp.Ratio >= 1 {
@@ -587,17 +588,6 @@ func checkLayout(n *LayoutNode) error {
 		return err
 	}
 	return checkLayout(sp.After)
-}
-
-// checkFlavor checks that a creator provides a flavor.
-func checkFlavor(f string) error {
-	switch {
-	case f == "":
-		return apiErr(CodeBadRequest, "a block needs a flavor")
-	case f != ShellFlavor:
-		return apiErr(CodeNotFound, "no creator provides %q", f)
-	}
-	return nil
 }
 
 func validDirection(d string) bool { return d == "horizontal" || d == "vertical" }
@@ -634,6 +624,9 @@ type savedSession struct {
 	Chosen  string                  `json:"chosen,omitempty"`
 	History []focusEntry            `json:"history,omitempty"`
 	Blocks  map[string]BlockOptions `json:"blocks"`
+	// Flavors are the blocks' flavors; a block saved before blocks kept
+	// theirs is a shell.
+	Flavors map[string]string `json:"flavors"`
 }
 
 func (s *Server) statePath() string { return filepath.Join(s.dir, "state.json") }
@@ -647,7 +640,7 @@ func (s *Server) save() {
 	st := savedState{Sessions: []savedSession{}}
 	blocks := map[string]*block{}
 	for _, rs := range s.rsessions {
-		ss := savedSession{View: rs.model, Chosen: rs.chosen, History: rs.history, Blocks: map[string]BlockOptions{}}
+		ss := savedSession{View: rs.model, Chosen: rs.chosen, History: rs.history, Blocks: map[string]BlockOptions{}, Flavors: map[string]string{}}
 		for _, id := range rs.model.blockIDs() {
 			blocks[id] = s.blocks[id]
 		}
@@ -677,6 +670,7 @@ func (s *Server) save() {
 			o.Size = &TerminalSize{Columns: uint32(cols), Rows: uint32(rows)}
 			o.InitialInput = "" // typed once, as the block started
 			st.Sessions[i].Blocks[id] = o
+			st.Sessions[i].Flavors[id] = blk.flavor
 		}
 	}
 	b, _ = json.Marshal(st)
@@ -714,7 +708,11 @@ func (s *Server) load() {
 			if st, err := os.Stat(o.Dir); err != nil || !st.IsDir() {
 				o.Dir = ""
 			}
-			blk, err := newBlock(id, o, s.sock)
+			flavor := ss.Flavors[id]
+			if flavor == "" {
+				flavor = ShellFlavor
+			}
+			blk, err := s.startBlock(id, flavor, o)
 			if err != nil {
 				log.Printf("rex: starting block %s again: %v", id, err)
 				return false

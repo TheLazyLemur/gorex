@@ -1,0 +1,116 @@
+//go:build darwin || linux || windows
+
+package rex
+
+import (
+	"slices"
+	"strings"
+)
+
+// blockCreator is a creator GoRex has: the flavors it makes blocks from,
+// and its blocks' methods, called as <name>.<method>, and events. It is
+// what block_creator.list and help.all's block_types say of it.
+type blockCreator struct {
+	name, title, description string
+	flavors                  []flavor
+	methods                  map[string]*blockMethod
+	events                   map[string]any
+}
+
+// creators are the creators GoRex has, sorted by name. The terminal is
+// the one so far; Rex has more.
+var creators = []*blockCreator{terminal}
+
+var terminal = &blockCreator{
+	name: TerminalCreator, title: "Terminal", description: "A terminal that runs a shell, or a program of your choosing.",
+	flavors: []flavor{{Name: "shell", Flavor: ShellFlavor, Title: "Shell",
+		Description: "A terminal running your shell, or the command you give.", OptionsSchema: optionsSchema()}},
+	methods: terminalMethods, events: terminalEvents,
+}
+
+// creatorOf returns the creator that provides a flavor.
+func creatorOf(name string) (*blockCreator, error) {
+	if name == "" {
+		return nil, apiErr(CodeBadRequest, "a block needs a flavor")
+	}
+	for _, c := range creators {
+		if slices.ContainsFunc(c.flavors, func(f flavor) bool { return f.Flavor == name }) {
+			return c, nil
+		}
+	}
+	return nil, apiErr(CodeNotFound, "no creator provides %q", name)
+}
+
+// creatorCalled returns the creator a block method's full name names,
+// and the method's short name; nil when the name is no creator's.
+func creatorCalled(name string) (*blockCreator, string) {
+	for _, c := range creators {
+		if short, ok := strings.CutPrefix(name, c.name+"."); ok {
+			return c, short
+		}
+	}
+	return nil, ""
+}
+
+// startBlock starts a block of a flavor its creator provides.
+func (s *Server) startBlock(id, flavor string, o BlockOptions) (*block, error) {
+	c, err := creatorOf(flavor)
+	if err != nil {
+		return nil, err
+	}
+	// The terminal is the one creator that makes blocks so far: a block is
+	// a terminal, and the server's streams, sizes and process watch are a
+	// terminal's. A second creator starts its blocks here.
+	if c != terminal {
+		panic("rex: GoRex cannot start a block of " + c.name)
+	}
+	b, err := newBlock(id, o, s.sock)
+	if err != nil {
+		return nil, err
+	}
+	b.creator, b.flavor = c, flavor
+	return b, nil
+}
+
+// api is the methods and events of the creator's blocks.
+func (c *blockCreator) api() blockAPI {
+	api := blockAPI{Methods: map[string]apiMethod{}, Events: c.events}
+	for _, m := range c.methods {
+		api.Methods[m.name] = apiMethod{Description: m.description, InputSchema: m.args, OutputSchema: m.output}
+	}
+	return api
+}
+
+// blockType is what help.all says of a creator.
+func (c *blockCreator) blockType() blockType {
+	t := blockType{Creator: c.name, Methods: []blockMethodHelp{}}
+	for _, f := range c.flavors {
+		t.Flavors = append(t.Flavors, f.Flavor)
+	}
+	for _, m := range c.methods {
+		full := c.name + "." + m.name
+		t.Methods = append(t.Methods, blockMethodHelp{
+			Name: m.name, Description: m.description, Invoke: Invoke{full}, ArgsSchema: m.args, OutputSchema: m.output,
+			ValidationNotes: []string{"Call it as " + full + " with session_id, block_id, and its own arguments under args."},
+		})
+	}
+	slices.SortFunc(t.Methods, func(a, b blockMethodHelp) int { return strings.Compare(a.Name, b.Name) })
+	return t
+}
+
+func blockTypes() []blockType {
+	out := []blockType{}
+	for _, c := range creators {
+		out = append(out, c.blockType())
+	}
+	return out
+}
+
+// kindOf returns the creator and flavor of a block of a session's model.
+func (s *Server) kindOf(id string) (creator, flavor string) {
+	b := s.blocks[id]
+	if b == nil {
+		panic("rex: block " + id + " is in a session but not the server's")
+	}
+	return b.creator.name, b.flavor
+}

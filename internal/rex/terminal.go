@@ -9,7 +9,6 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,8 +17,9 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-// blockMethod is a method a terminal block provides, called by its short
-// name through block.method, or by its full name.
+// blockMethod is a method a creator's blocks provide, called by its
+// short name through block.method, or by its full name. Every block is a
+// terminal so far, so it takes one.
 type blockMethod struct {
 	name, description string
 	args, output      *jsonschema.Schema
@@ -279,7 +279,7 @@ func blockMethods() []*method {
 }
 
 func (s *Server) blockMethod(c *ctrl, in blockMethodIn) (json.RawMessage, error) {
-	return s.callBlock(c, in.SessionID, in.BlockID, in.Method, in.Args)
+	return s.callBlock(c, in.SessionID, in.BlockID, nil, in.Method, in.Args)
 }
 
 // callBlockByName calls a block method by its full name.
@@ -288,10 +288,13 @@ func (s *Server) callBlockByName(c *ctrl, name string, params json.RawMessage) (
 	if err := decode(&jsonschema.Schema{Required: []string{"session_id", "block_id"}}, params, &in); err != nil {
 		return nil, err
 	}
-	return s.callBlock(c, in.SessionID, in.BlockID, strings.TrimPrefix(name, TerminalCreator+"."), in.Args)
+	cr, short := creatorCalled(name)
+	return s.callBlock(c, in.SessionID, in.BlockID, cr, short, in.Args)
 }
 
-func (s *Server) callBlock(c *ctrl, sessionID, blockID, name string, args json.RawMessage) (json.RawMessage, error) {
+// callBlock calls a block's method by its short name; a creator named
+// in the method's full name must be the block's.
+func (s *Server) callBlock(c *ctrl, sessionID, blockID string, cr *blockCreator, name string, args json.RawMessage) (json.RawMessage, error) {
 	s.mu.Lock()
 	rs, err := s.rsession(sessionID)
 	if err != nil {
@@ -304,9 +307,12 @@ func (s *Server) callBlock(c *ctrl, sessionID, blockID, name string, args json.R
 		return nil, apiErr(CodeNotFound, "no block %q in the session", blockID)
 	}
 	s.mu.Unlock()
-	m := terminalMethods[name]
+	if cr != nil && cr != b.creator {
+		return nil, apiErr(CodeConflict, "block %s is not a %s block", blockID, cr.name)
+	}
+	m := b.creator.methods[name]
 	if m == nil {
-		return nil, apiErr(CodeMethodNotFound, "%s blocks have no method %q", TerminalCreator, name)
+		return nil, apiErr(CodeMethodNotFound, "%s blocks have no method %q", b.creator.name, name)
 	}
 	out, err := m.run(s, c, b, args)
 	if err != nil {
@@ -329,17 +335,4 @@ type blockMethodHelp struct {
 	ArgsSchema      *jsonschema.Schema `json:"args_schema"`
 	OutputSchema    *jsonschema.Schema `json:"output_schema"`
 	ValidationNotes []string           `json:"validation_notes"`
-}
-
-func blockTypes() []blockType {
-	t := blockType{Creator: TerminalCreator, Flavors: []string{ShellFlavor}}
-	for _, m := range terminalMethods {
-		full := TerminalCreator + "." + m.name
-		t.Methods = append(t.Methods, blockMethodHelp{
-			Name: m.name, Description: m.description, Invoke: Invoke{full}, ArgsSchema: m.args, OutputSchema: m.output,
-			ValidationNotes: []string{"Call it as " + full + " with session_id, block_id, and its own arguments under args."},
-		})
-	}
-	slices.SortFunc(t.Methods, func(a, b blockMethodHelp) int { return strings.Compare(a.Name, b.Name) })
-	return []blockType{t}
 }

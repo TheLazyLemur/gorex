@@ -240,7 +240,8 @@ func (s *Server) listBlocks(rs *rsession) []listedBlock {
 		if label == "" {
 			label = DefaultBlockLabel(b.ID)
 		}
-		l := listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: TerminalCreator, Flavor: ShellFlavor, HostID: s.hostID, Placement: "detached", Owner: s.ownerOf(b.ID)}
+		creator, flavor := s.kindOf(b.ID)
+		l := listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Placement: "detached", Owner: s.ownerOf(b.ID)}
 		if w != nil {
 			l.Placement, l.WindowID = "placed", ID(w.ID)
 		}

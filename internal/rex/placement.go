@@ -187,15 +187,6 @@ func blockPlaceMethods() []*method {
 	}
 }
 
-// terminalAPI is the methods and events of a terminal block.
-func terminalAPI() blockAPI {
-	api := blockAPI{Methods: map[string]apiMethod{}, Events: terminalEvents}
-	for _, m := range terminalMethods {
-		api.Methods[m.name] = apiMethod{Description: m.description, InputSchema: m.args, OutputSchema: m.output}
-	}
-	return api
-}
-
 // optionsSchema is the shell flavor's options_schema, with the defaults
 // of exit, which struct tags cannot give.
 func optionsSchema() *jsonschema.Schema {
@@ -207,12 +198,11 @@ func optionsSchema() *jsonschema.Schema {
 }
 
 func (s *Server) blockCreatorList(*ctrl, struct{}) (creatorsOut, error) {
-	return creatorsOut{Creators: []creator{{
-		Name: TerminalCreator, Title: "Terminal", Description: "A terminal that runs a shell, or a program of your choosing.", HostID: s.hostID,
-		Flavors: []flavor{{Name: "shell", Flavor: ShellFlavor, Title: "Shell",
-			Description: "A terminal running your shell, or the command you give.", OptionsSchema: optionsSchema()}},
-		API: terminalAPI(),
-	}}}, nil
+	out := creatorsOut{Creators: []creator{}}
+	for _, c := range creators {
+		out.Creators = append(out.Creators, creator{Name: c.name, Title: c.title, Description: c.description, HostID: s.hostID, Flavors: c.flavors, API: c.api()})
+	}
+	return out, nil
 }
 
 func (s *Server) sessionHelp(*ctrl, inSession) (any, error) {
@@ -231,7 +221,7 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	if err := checkLabel(label); err != nil {
 		return newBlockOut{}, err
 	}
-	if err := checkFlavor(in.Flavor); err != nil {
+	if _, err := creatorOf(in.Flavor); err != nil {
 		return newBlockOut{}, err
 	}
 	var o BlockOptions
@@ -386,7 +376,7 @@ func (s *Server) sessionDescribeBlock(_ *ctrl, in blockIn) (describeOut, error) 
 	}
 	blocks := s.listBlocks(rs)
 	i := slices.IndexFunc(blocks, func(b listedBlock) bool { return b.BlockID == in.BlockID })
-	return describeOut{Block: blocks[i], API: terminalAPI()}, nil
+	return describeOut{Block: blocks[i], API: s.blocks[string(in.BlockID)].creator.api()}, nil
 }
 
 func (s *Server) sessionDestroy(_ *ctrl, in destroyIn) (struct{}, error) {
