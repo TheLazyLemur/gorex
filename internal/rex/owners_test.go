@@ -89,7 +89,7 @@ func TestOwnerSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	sized := func(cols, rows int, owner string) []byte {
-		return fmt.Appendf(nil, "\x1b_rex1;%d;{\"type\":\"resize\",\"cols\":%d,\"rows\":%d,\"cell_width_px\":0,\"cell_height_px\":0,\"owner\":%q}\x1b\\", nonce, cols, rows, owner)
+		return fmt.Appendf(nil, "\x1b_rex1;%d;{\"type\":\"resize\",\"cols\":%d,\"rows\":%d,\"cell_width_px\":8,\"cell_height_px\":16,\"owner\":%q}\x1b\\", nonce, cols, rows, owner)
 	}
 
 	// when

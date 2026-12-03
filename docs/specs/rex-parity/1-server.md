@@ -40,7 +40,7 @@ this phase. Story numbers run across all phases.
     - `GET /api/help` and `GET /llms.txt` serving the reference that `help.all` describes.
 
     Done so far: all of it; requests run one at a time per connection, an order Rex allows. A request that names a session the connection has not attached to fails with `conflict`, or `session_not_found` when the session does not exist, but in `session.attach`, `session.detach`, `client.list` and `client.perform`, as in Rex.
-19. As a client author, I want `data.connect` tickets and a data connection that streams a block's content as Rex's does: a WebSocket at `GET /api/data`, Rex's binary HELLO, RESUME, WELCOME and REJECT messages with its seven REJECT reasons, and a `rex.data.terminal.v1` stream that starts with libghostty's snapshot of the terminal and carries Rex's messages (resize, theme, child exited) as `ESC _ rex1;…` sequences, so that terminal output streams the way Rex's does. Done so far: all of it but two parts. The stream starts with MyGo's snapshot as escape sequences until terminals run on libghostty; no `theme` is sent, as no terminal has colours other than the built-in ones until `set_theme`.
+19. As a client author, I want `data.connect` tickets and a data connection that streams a block's content as Rex's does: a WebSocket at `GET /api/data`, Rex's binary HELLO, RESUME, WELCOME and REJECT messages with its seven REJECT reasons, and a `rex.data.terminal.v1` stream that starts with libghostty's snapshot of the terminal and carries Rex's messages (resize, theme, child exited) as `ESC _ rex1;…` sequences, so that terminal output streams the way Rex's does. Done so far: all of it but `theme`, never sent, as no terminal has colours other than the built-in ones until `set_theme`. Rex's messages go in between the program's reads, which may split one of its escape sequences.
 
 ### Events (phase 1)
 
@@ -64,8 +64,11 @@ this phase. Story numbers run across all phases.
   because the snapshot format is not promised to stay the same between
   versions. That gives byte-identical snapshots and Rex's own answers for
   `format`, `modes`, `title` and the other terminal methods. It brings cgo and
-  a built `libghostty-vt-static`: GoRex has no cgo today, so every build
-  needs Zig (0.17.1 for that Ghostty commit), used as the C compiler. A spike
+  a built `libghostty-vt-static`, which `tools/libghostty.sh` builds with
+  Zig (0.17.1 for that Ghostty commit); on Windows, and for another
+  platform, Zig is the C compiler too. A terminal has Rex's settings: cells
+  of 8 by 16 pixels until a client gives a size, 64 MiB of scrollback, and
+  grapheme clustering (mode 2027) on. A spike
   (December 2026) built it and passed a snapshot round trip on macOS, Linux
   and Windows x64, and decoded a snapshot taken from Rex's own server. On
   Windows it links statically against only system DLLs (the Universal C

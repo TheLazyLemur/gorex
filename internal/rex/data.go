@@ -328,10 +328,11 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, byte) {
 	nonce := binary.LittleEndian.Uint64(newToken()) | 1
 	st := &stream{b: b, client: t.client, who: who, ref: t.ref, sub: ws.Subprotocol(), nonce: nonce,
 		token: string(newToken()), conn: ws, wake: make(chan struct{}, 1)}
-	// shortcut: the stream starts with MyGo's escape-sequence snapshot, not libghostty's GHOSTSNP; unit 8 replaces it.
-	snap := b.vt.Snapshot()
-	if title := b.vt.Title(); title != "" {
-		snap = append([]byte("\x1b]2;"+title+"\x07"), snap...)
+	// The stream starts with libghostty's snapshot of the terminal, as
+	// Rex's does.
+	snap, err := b.vt.Snapshot()
+	if err != nil {
+		return nil, rejectFailed
 	}
 	st.push(snap)
 	st.message(b.resizeMsg())

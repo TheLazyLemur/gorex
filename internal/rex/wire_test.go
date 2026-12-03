@@ -174,7 +174,7 @@ func readUntil(t *testing.T, ws *websocket.Conn, got *[]byte, want []byte) {
 }
 
 // TestData streams a terminal: a ticket opens a data connection, which
-// starts with the screen and the size, carries what typing makes the
+// starts with libghostty's snapshot of the screen and the size, carries what typing makes the
 // shell print, and resumes from the exact byte counted after it drops.
 func TestData(t *testing.T) {
 	// given
@@ -217,7 +217,7 @@ func TestData(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []byte
-	readUntil(t, ws, &got, fmt.Appendf(nil, "\x1b_rex1;%d;{\"type\":\"resize\",\"cols\":100,\"rows\":30,\"cell_width_px\":0,\"cell_height_px\":0,\"owner\":null}\x1b\\", nonce))
+	readUntil(t, ws, &got, fmt.Appendf(nil, "\x1b_rex1;%d;{\"type\":\"resize\",\"cols\":100,\"rows\":30,\"cell_width_px\":8,\"cell_height_px\":16,\"owner\":null}\x1b\\", nonce))
 	var wrote struct {
 		BytesWritten int `json:"bytes_written"`
 	}
@@ -226,8 +226,11 @@ func TestData(t *testing.T) {
 	_, _, reused, reusedErr := dialData(hello)
 
 	// then
-	// ... the write queued every byte, the output came, and the used ticket is refused with reason 0x01
+	// ... the stream started with libghostty's snapshot, the write queued every byte, the output came, and the used ticket is refused with reason 0x01
 	var rej *rejectError
+	if !bytes.HasPrefix(got, []byte("GHOSTSNP\x01\x00")) {
+		t.Errorf("the stream starts %q, not with a GHOSTSNP snapshot", got[:min(len(got), 10)])
+	}
 	if err != nil || wrote.BytesWritten != len(echoHello) || reused != 0 || !errors.As(reusedErr, &rej) || rej.reason != rejectUnknown {
 		t.Errorf("write %+v %v; second HELLO %v", wrote, err, reusedErr)
 	}

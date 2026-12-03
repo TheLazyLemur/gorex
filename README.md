@@ -2,7 +2,8 @@
 
 A replica of [Superlogical's Rex](https://www.superlogical.com/updates/public-testing-beginning)
 terminal, written in Go with [MyGo](https://mygo.egoist.dev)'s native UI and its
-terminal plugin (Ghostty's libghostty-vt). No webview, no cgo: one ~15 MB app.
+terminal plugin (Ghostty's libghostty-vt). No webview: one app, whose session
+server keeps its terminals in libghostty-vt as Rex's does, linked in with cgo.
 
 ![GoRex](docs/screenshot.png)
 
@@ -15,9 +16,10 @@ terminal plugin (Ghostty's libghostty-vt). No webview, no cgo: one ~15 MB app.
 - **Persistent sessions.** Shells run in a session server, a background
   process of the same binary (`GoRex -server`). Quit GoRex and everything
   keeps running; open it again and every tab, split and pane comes back as
-  it was, programs still running. The server keeps each session's screen in
-  a headless libghostty-vt emulator and sends a snapshot on attach, so
-  full-screen programs (lazygit, vim, htop…) come back exactly.
+  it was, programs still running. The server keeps each terminal in
+  libghostty-vt and starts each stream of it with that library's snapshot,
+  as Rex does, so full-screen programs (lazygit, vim, htop…) come back
+  exactly.
 - **Program activity.** The server watches each terminal's foreground
   process (`tcgetpgrp`, `sysctl`, `proc_pidinfo`; on Windows, the shell's
   newest child, its command line and directory): headers and tabs name the
@@ -61,15 +63,37 @@ which type characters (AltGr) on many keyboards.
 
 ## Develop and build
 
-GoRex needs [Go](https://go.dev/dl/) 1.27+ and MyGo 0.3.0, whose CLI
-`go.mod` pins as a tool:
+GoRex needs [Go](https://go.dev/dl/) 1.27+, MyGo 0.3.0, whose CLI `go.mod`
+pins as a tool, and `git`, `curl` and `pkg-config`. Its server links in
+libghostty-vt with cgo, at the version `go.mitchellh.com/libghostty` is
+pinned to. `tools/libghostty.sh` builds that library once, with a Zig
+0.17.1 it downloads and checks, into a cache of your own
+(`~/Library/Caches/gorex`, `~/.cache/gorex` or `%LOCALAPPDATA%\gorex`;
+`GOREX_CACHE` names another), and prints what cgo needs. It leaves any
+other Zig alone. Run it in each new shell first:
 
 ```sh
+eval "$(tools/libghostty.sh)"  # the first time, a few minutes to build
 go tool mygo dev     # GoRex Dev, rebuilt and restarted as the code changes
 go test ./...        # the server, and the view without a window
+go vet ./...
 go tool mygo build   # build/darwin-arm64/GoRex.app and a .dmg
 go run ./tools/mkicon  # redraw resources/icon.png
 ```
+
+It sets `CGO_ENABLED=1`, without which MyGo builds with cgo off, and
+`PKG_CONFIG_PATH`. Given a Zig target, it builds the library for that
+platform instead and sets `CC` to Zig's C compiler for it, which checks
+or builds GoRex for another platform from this one; libghostty does not
+compile without cgo, so even `go vet` needs it:
+
+```sh
+eval "$(tools/libghostty.sh x86_64-linux-gnu)" && GOOS=linux GOARCH=amd64 go vet ./...
+eval "$(tools/libghostty.sh x86_64-windows-gnu)" && GOOS=windows GOARCH=amd64 go vet ./...
+```
+
+A macOS universal build (`--platform darwin/universal`) would need both
+architectures' libraries at once, which the script does not give.
 
 `go get -tool github.com/egoist/mygo/cmd/mygo@latest` updates MyGo and its
 CLI together.
@@ -84,6 +108,10 @@ started, ending its sessions, which then start again in the same
 directories.
 
 ### Windows
+
+Run `tools/libghostty.sh` from Git Bash, with `pkg-config` on the path (as
+MSYS2's `pkgconf`). On Windows it always uses Zig's C compiler, and sets
+`CGO_LDFLAGS_ALLOW`, without which cgo refuses the library's `.lib`.
 
 GoRex runs on Windows 10 1809 or later, whose ConPTY runs the shells; its
 data directory is `%AppData%\GoRex`. Panes run `$SHELL` when it names a

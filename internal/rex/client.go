@@ -366,8 +366,9 @@ func dialData(handshake []byte) (*websocket.Conn, []byte, uint64, error) {
 
 // Stream is a terminal block's output, for a terminal's Conn: it opens
 // its data connection once it knows the size of the screen, from the
-// first Resize, or after a moment at the size it had last. What is typed
-// goes as com.superlogical.terminal.write.
+// first Resize, or after a moment at the size it had last. Read returns
+// the screen the stream's snapshot holds, as escape sequences, then what
+// the block prints. What is typed goes as com.superlogical.terminal.write.
 type Stream struct {
 	c              *Client
 	session, block string
@@ -386,8 +387,10 @@ type Stream struct {
 	token []byte
 	nonce uint64
 	count uint64
-	// raw is what was received and not yet parsed, and out what Read is
-	// yet to return.
+	// restored is set once the snapshot the stream starts with is
+	// decoded. raw is what was received and not yet parsed, and out what
+	// Read is yet to return.
+	restored  bool
 	raw, out  []byte
 	lastInput atomic.Int64
 
@@ -479,7 +482,8 @@ func (s *Stream) wait() (*websocket.Conn, error) {
 	return s.ws, s.err
 }
 
-// Read returns what the block prints, without Rex's messages.
+// Read returns what the block prints, without Rex's messages, after the
+// screen of the stream's snapshot.
 func (s *Stream) Read(p []byte) (int, error) {
 	for {
 		s.mu.Lock()
@@ -493,16 +497,79 @@ func (s *Stream) Read(p []byte) (int, error) {
 			return n, nil
 		}
 		s.mu.Unlock()
-		ws, err := s.wait()
+		if !s.restored {
+			if err := s.restore(); err != nil {
+				return 0, err
+			}
+			continue
+		}
+		b, err := s.recv()
 		if err != nil {
 			return 0, err
+		}
+		s.mu.Lock()
+		s.parse(b)
+		s.mu.Unlock()
+	}
+}
+
+// restore decodes the snapshot the stream starts with into the escape
+// sequences Read returns first.
+func (s *Stream) restore() error {
+	r := &snapshotReader{s: s}
+	n, screen, err := restoreScreen(r)
+	if err != nil {
+		return err
+	}
+	if n != r.given {
+		// What follows the snapshot would be lost.
+		return fmt.Errorf("rex: the snapshot's decoder read %d bytes, past its end at %d", r.given, n)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.out = append(s.out, screen...)
+	s.parse(r.rest)
+	s.restored = true
+	return nil
+}
+
+// snapshotReader reads a stream's messages for its snapshot's decoder;
+// rest is what it has received but not yet given, given how many bytes
+// it gave.
+type snapshotReader struct {
+	s     *Stream
+	rest  []byte
+	given uint
+}
+
+func (r *snapshotReader) Read(p []byte) (int, error) {
+	for len(r.rest) == 0 {
+		b, err := r.s.recv()
+		if err != nil {
+			return 0, err
+		}
+		r.rest = b
+	}
+	n := copy(p, r.rest)
+	r.rest = r.rest[n:]
+	r.given += uint(n)
+	return n, nil
+}
+
+// recv returns the data connection's next message, resuming it when it
+// dropped.
+func (s *Stream) recv() ([]byte, error) {
+	for {
+		ws, err := s.wait()
+		if err != nil {
+			return nil, err
 		}
 		typ, b, err := ws.Read(context.Background())
 		if err != nil {
 			// A connection that dropped resumes; one the server closed
 			// ends the stream.
 			if websocket.CloseStatus(err) != -1 || s.resume(ws) != nil {
-				return 0, io.EOF
+				return nil, io.EOF
 			}
 			continue
 		}
@@ -511,8 +578,8 @@ func (s *Stream) Read(p []byte) (int, error) {
 		}
 		s.mu.Lock()
 		s.count += uint64(len(b))
-		s.parse(b)
 		s.mu.Unlock()
+		return b, nil
 	}
 }
 

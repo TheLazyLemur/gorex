@@ -3,19 +3,22 @@
 package rex
 
 import (
-	"bytes"
-	"io"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo/plugins/terminal"
+	"go.mitchellh.com/libghostty"
 )
 
-// scrollback is about how many bytes of output a block keeps above its
-// screen, for the windows that attach to it.
-const scrollback = 8 << 20
+// scrollback is how many bytes of output a terminal keeps above its
+// screen, as in Rex.
+const scrollback = 64 << 20
+
+// maxContinuation is the most of an unfinished escape sequence a
+// terminal keeps, so that a snapshot taken in the middle of one carries
+// it, and a client decoding the snapshot finishes it with what follows.
+const maxContinuation = 64 << 10
 
 // block is a terminal block: pseudo-terminal of the server and its shell.
 type block struct {
@@ -27,18 +30,18 @@ type block struct {
 	opts BlockOptions
 
 	mu sync.Mutex
-	// vt is the block's screen, kept by the terminal emulator of the
-	// app's terminals without a view: a window attaching gets a snapshot
-	// of it at its size, as the block shows it now.
-	vt         *terminal.Terminal
-	vtIn       *io.PipeWriter
+	// vt is the block's screen, kept by libghostty as Rex keeps it: a
+	// stream starts with a snapshot of it. It is closed once the program
+	// exits.
+	vt         *libghostty.Terminal
 	streams    map[*stream]struct{}
 	resync     *time.Timer
 	exited     bool
 	code       int
 	cols, rows int
-	// cellW and cellH are a cell's size in pixels, 0 when no client said;
-	// sizeOwner is the block's owner when its size was set.
+	// cellW and cellH are a cell's size in pixels, Rex's 8 by 16 until a
+	// client gives one; sizeOwner is the block's owner when its size was
+	// set.
 	cellW, cellH int
 	sizeOwner    string
 	done         chan struct{}
@@ -75,18 +78,22 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 	s := &block{
 		id: id, shell: name, created: time.Now(), p: p, opts: o,
 		streams: map[*stream]struct{}{},
-		cols:    cols, rows: rows, done: make(chan struct{}),
+		cols:    cols, rows: rows, cellW: 8, cellH: 16, done: make(chan struct{}),
 	}
-	// The emulator's Conn reads nothing, and what it would answer programs
-	// is dropped: the windows' terminals answer them.
-	pr, pw := io.Pipe()
-	vt, err := terminal.New(terminal.Options{Conn: discard{pr}, Scrollback: scrollback})
+	// What the terminal would answer programs is dropped: the clients'
+	// terminals answer them.
+	vt, err := libghostty.NewTerminal(libghostty.WithSize(uint16(cols), uint16(rows)),
+		libghostty.WithMaxScrollbackBytes(scrollback), libghostty.WithContinuationMaxBytes(maxContinuation),
+		// Rex's terminals cluster graphemes from the start.
+		libghostty.WithModeDefault(libghostty.NewMode(2027, false), true))
+	if err == nil {
+		err = vt.Resize(uint16(cols), uint16(rows), uint32(s.cellW), uint32(s.cellH))
+	}
 	if err != nil {
 		p.hangup()
 		return nil, err
 	}
-	vt.Resize(cols, rows)
-	s.vt, s.vtIn = vt, pw
+	s.vt = vt
 	read := make(chan struct{})
 	go func() {
 		s.read()
@@ -109,10 +116,9 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 			st.message(exitMsg{Type: "child_exited", ExitCode: code})
 			st.finish(4000, "block closed", true)
 		}
+		s.vt.Close()
 		s.mu.Unlock()
 		close(s.done)
-		s.vtIn.Close()
-		s.vt.Close()
 	}()
 	return s, nil
 }
@@ -157,7 +163,7 @@ func (s *block) read() {
 		if n > 0 {
 			data := append([]byte(nil), buf[:n]...)
 			s.mu.Lock()
-			s.vt.Feed(data)
+			s.vt.VTWrite(data)
 			// shortcut: Rex's messages go between reads, which may split a program's escape sequence; libghostty finds safe places in unit 8.
 			for st := range s.streams {
 				st.push(data)
@@ -185,8 +191,10 @@ func (s *block) resize(cols, rows int) bool {
 	changed := cols != s.cols || rows != s.rows
 	s.cols, s.rows = cols, rows
 	exited := s.exited
-	if changed {
-		s.vt.Resize(cols, rows)
+	if changed && !exited {
+		if err := s.vt.Resize(uint16(cols), uint16(rows), uint32(s.cellW), uint32(s.cellH)); err != nil {
+			panic(err) // the API checked the size
+		}
 		for st := range s.streams {
 			st.message(s.resizeMsg())
 		}
@@ -221,12 +229,11 @@ func (s *block) resyncScreen() {
 	if s.exited || len(s.streams) == 0 {
 		return
 	}
-	snap := s.vt.Snapshot()
-	if !bytes.Contains(snap, []byte("\x1b[?1049h")) {
+	if screen, _ := s.vt.ActiveScreen(); screen != libghostty.ScreenAlternate {
 		return
 	}
 	// Clear the alternate screen the window shows, then draw it anew.
-	msg := append([]byte("\x1b[?1049h\x1b[H\x1b[2J"), snap...)
+	msg := append([]byte("\x1b[?1049h\x1b[H\x1b[2J"), formatVT(s.vt)...)
 	for st := range s.streams {
 		st.push(msg)
 	}
@@ -287,11 +294,3 @@ func (s *block) dir() (dir string, cols, rows int) {
 	}
 	return dir, cols, rows
 }
-
-// discard is the Conn of a block's emulator: it reads from a pipe that
-// closes with the block, and drops what it writes.
-type discard struct{ r *io.PipeReader }
-
-func (d discard) Read(p []byte) (int, error)  { return d.r.Read(p) }
-func (d discard) Write(p []byte) (int, error) { return len(p), nil }
-func (d discard) Close() error                { return d.r.Close() }
