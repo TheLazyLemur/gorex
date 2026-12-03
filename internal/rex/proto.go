@@ -88,8 +88,7 @@ type BlockOptions struct {
 	Size         *TerminalSize `json:"size,omitempty" jsonschema:"The terminal's size to start with; 80 columns by 24 rows when left out."`
 	Theme        Theme         `json:"theme,omitzero" jsonschema:"The terminal's default colours, as set_theme takes them; the built-in ones when left out."`
 	InitialInput string        `json:"initial_input,omitempty" jsonschema:"Text typed into the terminal once its program starts, as it is: end it with a newline to run a command."`
-	// shortcut: exit is taken and not followed, a block closing as its program exits, quick failure or not; until a block outlives its program, with process's last_exit.
-	Exit *ExitOptions `json:"exit,omitempty" jsonschema:"When the terminal closes after its program exits; left out, after most exits, though not after a quick failure, whose error stays to be read."`
+	Exit         *ExitOptions  `json:"exit,omitempty" jsonschema:"When the terminal closes after its program exits; left out, after most exits, though not after a quick failure, whose error stays to be read."`
 }
 
 // TerminalSize is a terminal's size in cells, and of its cells in

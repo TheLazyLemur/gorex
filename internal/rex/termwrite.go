@@ -17,7 +17,7 @@ import (
 func (s *Server) terminalReset(_ *ctrl, b *block, _ struct{}) (struct{}, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.exited {
+	if b.closed {
 		return struct{}{}, nil
 	}
 	// CAN ends a sequence the program left unfinished, so the reset goes
@@ -35,7 +35,7 @@ func (s *Server) terminalReset(_ *ctrl, b *block, _ struct{}) (struct{}, error) 
 func (s *Server) terminalClear(_ *ctrl, b *block, _ struct{}) (struct{}, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.exited {
+	if b.closed {
 		return struct{}{}, nil
 	}
 	if screen, _ := b.vt.ActiveScreen(); screen == libghostty.ScreenAlternate {
@@ -109,7 +109,7 @@ type themeMsg struct {
 func (b *block) setTheme(t Theme) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.exited {
+	if b.closed {
 		return
 	}
 	b.theme = t

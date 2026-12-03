@@ -272,12 +272,15 @@ func TestSessions(t *testing.T) {
 	}
 
 	// A second window, labeled and moved first; a shell that exits closes
-	// its block, and the window with it.
+	// its block, and the window with it. It is no login program, whose
+	// quick exit would keep its block open, as in Rex.
 	var w2 struct {
 		WindowID string   `json:"window_id"`
 		BlockIDs []string `json:"block_ids"`
 	}
-	call("session.new_window", map[string]any{"layout": shellBlock()}, &w2)
+	quitter, notLogin := shellBlock(), false
+	quitter.Block.Options.Login = &notLogin
+	call("session.new_window", map[string]any{"layout": quitter}, &w2)
 	call("session.set_window_label", map[string]any{"window_id": w2.WindowID, "label": " logs "}, nil)
 	call("session.move_window", map[string]any{"window_id": w2.WindowID, "before_window_id": w1.WindowID}, nil)
 	v = view()

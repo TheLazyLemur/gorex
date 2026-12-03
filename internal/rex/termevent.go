@@ -155,7 +155,7 @@ func (b *block) encode(typ string, payload json.RawMessage) ([]byte, error) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.exited {
+	if b.closed {
 		return nil, nil
 	}
 	switch e := v.(type) {

@@ -334,7 +334,7 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, byte) {
 			o.finish(websocket.StatusGoingAway, "data provider canceled", false)
 		}
 	}
-	if b.exited {
+	if b.closed {
 		return nil, rejectUnavailable
 	}
 	if t.ref != terminalDataRef || ws.Subprotocol() != terminalProtocol {
@@ -353,6 +353,9 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, byte) {
 	st.message(b.resizeMsg())
 	if !b.theme.builtIn() {
 		st.message(themeMsg{Type: "theme", Theme: b.theme})
+	}
+	if b.exited {
+		st.message(exitMsg{Type: "child_exited", ExitCode: b.code})
 	}
 	b.streams[st] = struct{}{}
 	b.reprocess.Store(true)

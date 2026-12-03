@@ -24,10 +24,10 @@ describes.
 
 Left, and known differences from Rex:
 
-- A terminal's `exit` options are taken and not followed: a block closes as
-  its program exits, so `rex new --keep-open` and `rex run --keep-open` give
-  a block that closes, and a command that fails quickly takes its error away
-  with its block, where Rex keeps both open.
+- On macOS Rex runs a login program under `/usr/bin/login`, which hides its
+  exit status: Rex's `child_exited` and `process` give it exit code 0, where
+  GoRex, which starts it itself, gives its own. Both keep its block open
+  after any quick exit, as story 9 says.
 - Rex's other creators (`com.superlogical.fs`, `.tunnel`, `.onboarding`) and
   the terminal methods of later phases are absent, so `rex block types`,
   `rex actions` and `rex block inspect` list fewer; `server.status` has no
@@ -47,28 +47,23 @@ Left, and known differences from Rex:
 - Rex's Mac app against GoRex has not been tried: it shares its settings and
   saved hosts with the Rex the user runs (Testing Decisions has the manual
   steps).
-- Unexplained: in `TestAppOnRex`, a second shell that exited left its block
-  open on Rex (its `last_exit` given, still placed after 12 seconds), where
-  GoRex closes it. The same steps through GoRex's client alone, with a data
-  stream, a zoom, a declared keymap or another owner, close it on both, so
-  the test closes that block with `block.close` instead.
 
 Every `shortcut:` in the code, each a limit taken on purpose with when to
 lift it:
 
-- `internal/rex/proto.go:91`: `exit` is taken and not followed (above).
-- `internal/rex/block.go:256`: a login program is marked by its `argv[0]`
-  alone; on macOS Rex runs it under `/usr/bin/login`.
-- `internal/rex/block.go:274`: on Windows a command starts itself, not
+- `internal/rex/block.go:264`: a login program is marked by its `argv[0]`
+  alone; on macOS Rex runs it under `/usr/bin/login`, which hides its exit
+  status.
+- `internal/rex/block.go:282`: on Windows a command starts itself, not
   through the shell.
-- `internal/rex/block.go:421`: a stream opened while sequences are held
+- `internal/rex/block.go:429`: a stream opened while sequences are held
   starts from a snapshot without them and never gets them.
 - `internal/rex/termwrite.go:44`: `clear` at a shell prompt marked with
   OSC 133 clears as away from one, where Ghostty redraws the prompt.
 - `internal/rex/terminal.go:160`: on Windows a process has no ancestors.
 - `internal/rex/proc_windows.go:227`: a Windows peer is shown as
   `DOMAIN\account`, Rex's display being undocumented.
-- `internal/rex/proto.go:260`: the Windows pipe is named after GoRex's
+- `internal/rex/proto.go:259`: the Windows pipe is named after GoRex's
   directory, Rex's convention being undocumented.
 - `internal/rex/focus.go:212`: every focus change counts as the caller's
   until remote clients bring other principals (phase 6).
@@ -108,7 +103,7 @@ lift it:
 
 ### Server API (phase 1)
 
-9. As a script author, I want the server to implement Rex's `session.*` methods (`create`, `list`, `view`, `new_window`, `new_split`, `new_block`, `close_window`, `focus_block`, `focus_direction`, `focus_next_pane`, `focus_previous_pane`, `focus_window`, `focus_next_window`, `focus_previous_window`, `move_block`, `move_window`, `move`, `swap_blocks`, `zoom_block`, `resize_pane`, `set_label`, `set_window_label`, `set_block_label`, `destroy`, `attach`, `attach_all`, `bootstrap`, `detach`, `detach_block`, `list_blocks`, `list_clients`, `describe_block`, `help`, `own_block`, `disown_block`), plus `focus_history.reverse` and `block_creator.list`, so that calls written for Rex work against GoRex. `own_block` and `disown_block` decide which client's size and colours a terminal uses. Done so far: all of them, a terminal taking the size its owner asks for. `idempotency_key` and `undoable` are taken and ignored. `session.destroy` sends `session_destroyed` to the clients that were attached and those attached to every session, and `session.move` sends `session_moved` (story 22). `block_creator.list` and `session.describe_block` list the terminal's events (story 21). The shell flavor takes Rex's options, its `options_schema` checked against a throwaway Rex's: `shell` (`none` starts `command` itself), `command`, `args`, `login`, `interactive`, `cwd`, `path_prepend`, `env` as an object, `size`, `theme`, `initial_input` and `exit`, whose closing rules GoRex does not follow yet: a block closes as its program exits. The server keeps Rex's default limits: 64 sessions and 1024 blocks on the server, 64 windows in a session and 64 blocks in a window, a call past one failing with `conflict` in Rex's words. As in Rex, a call past the sessions or the server's blocks is refused before any block starts; a `new_window` or `new_split` past a session's windows or a window's blocks starts its blocks, then closes them, sending `block_created`, `block_owner_changed` and `block_closed`; a `move_block` into a full window is refused. The differential test checks each against a throwaway Rex with the limits lowered. Rex's `--max-*` flags have no GoRex equivalent.
+9. As a script author, I want the server to implement Rex's `session.*` methods (`create`, `list`, `view`, `new_window`, `new_split`, `new_block`, `close_window`, `focus_block`, `focus_direction`, `focus_next_pane`, `focus_previous_pane`, `focus_window`, `focus_next_window`, `focus_previous_window`, `move_block`, `move_window`, `move`, `swap_blocks`, `zoom_block`, `resize_pane`, `set_label`, `set_window_label`, `set_block_label`, `destroy`, `attach`, `attach_all`, `bootstrap`, `detach`, `detach_block`, `list_blocks`, `list_clients`, `describe_block`, `help`, `own_block`, `disown_block`), plus `focus_history.reverse` and `block_creator.list`, so that calls written for Rex work against GoRex. `own_block` and `disown_block` decide which client's size and colours a terminal uses. Done so far: all of them, a terminal taking the size its owner asks for. `idempotency_key` and `undoable` are taken and ignored. `session.destroy` sends `session_destroyed` to the clients that were attached and those attached to every session, and `session.move` sends `session_moved` (story 22). `block_creator.list` and `session.describe_block` list the terminal's events (story 21). The shell flavor takes Rex's options, its `options_schema` checked against a throwaway Rex's: `shell` (`none` starts `command` itself), `command`, `args`, `login`, `interactive`, `cwd`, `path_prepend`, `env` as an object, `size`, `theme`, `initial_input` and `exit`, with Rex's closing rules, which a throwaway Rex shows: a block closes as its program exits, unless `on_completion` is false, or the program failed (a code other than 0, or a signal) within `quick_exit_threshold_ms` of starting, 250 by default; on macOS, where Rex runs a login program under `/usr/bin/login`, any quick exit of a login program counts as failing. A block left open keeps its screen, size and settings until it closes: `process` gives its `last_exit` alone, `format`, `size`, `modes`, `input_mode`, `resize`, `reset` and the rest still answer, `write` takes and drops what it is given, its streams stay open after `child_exited`, a stream opened later gets it after the snapshot, and no `process_changed` tells of the exit. The differential test checks each rule, and what a block left open answers, against a throwaway Rex. The server keeps Rex's default limits: 64 sessions and 1024 blocks on the server, 64 windows in a session and 64 blocks in a window, a call past one failing with `conflict` in Rex's words. As in Rex, a call past the sessions or the server's blocks is refused before any block starts; a `new_window` or `new_split` past a session's windows or a window's blocks starts its blocks, then closes them, sending `block_created`, `block_owner_changed` and `block_closed`; a `move_block` into a full window is refused. The differential test checks each against a throwaway Rex with the limits lowered. Rex's `--max-*` flags have no GoRex equivalent.
 10. As a script author, I want `block.close`, `block.event` and `block.method` with Rex's rules (exactly one of `block_id` or `window_id`, `keep_last`, events limited to `key`, `paste`, `mouse`, `wheel`, `focus`), so that block control behaves the same. Done so far: all of them. `block.method` also takes a block method's full name, as `com.superlogical.terminal.write`. `block.event` encodes each event with libghostty's encoders as the terminal's modes ask, and the differential test checks what a program reads for each kind against a throwaway Rex, modes on and off, and the refusals. As in Rex, `block.close`, `block.event` and `data.connect` look for the session before they read the rest, so a request with no `session_id` fails with `session_not_found`, where the `session.*` methods fail with `bad_request`.
 11. As a script author, I want terminal blocks to offer Rex's block methods under `com.superlogical.terminal.` (`format`, `pwd`, `title`, `size`, `modes`, `process`, `input_mode`, `write`, `reset`, `clear`, `resize`, `set_theme`, `blob_read`, `clipboard_read`), so that I can read and drive a terminal. The terminal creator's other methods arrive with the features that need them: `list_dir`, `ports`, `download_begin` and `upload_begin` in phase 4, `program_status` and `program_resume_records` in phase 5. So do Rex's other creators: `com.superlogical.fs` in phase 4, `com.superlogical.tunnel` in phase 6, `com.superlogical.onboarding` in phase 7. Done so far: all of them, listed in `help.all`'s `block_types`; the differential test checks each result against a throwaway Rex's for the same program output in a block of the same size, and what `clear`, `reset`, `set_theme` and `resize` send a block's streams; a `resize` of the cells alone resizes the terminal too. On macOS Rex starts a login program under `/usr/bin/login`, which then names the process that set the title or the directory, and GoRex starts it itself.
 12. As a script author, I want `client.*` methods (`list`, `inspect`, `action`, `perform`, `key`, `keymap`, `reply`, `set_label`, `set_script`), so that I can drive a connected app. Done so far: `list`, with what each client's hello says of it and the principal its socket's or, on Windows, its named pipe's credentials give, and `set_label`; `inspect`; `perform` and `reply`, as Rex has them: a client answers one request at a time, the rest waiting in its line (16 at most, more refused with `client_unavailable`), `timeout_ms` (10 s by default, 30 s at most) counting from a request's turn; a client that leaves or drops fails its requests with `client_unavailable`, the one it was asked before the others, and one waiting to reconnect refuses new ones; the client's error code reaches the caller as it is, with status 500 when Rex has no such code; `client.reply` and `client.perform` never wait in their connection's line, so a client can answer its own request. `keymap` declares the actions a client performs, which `inspect` lists and `perform` checks, with Rex's wording of a refused request, and a change sends `client_changed`; it stacks the client's `defaults` and `overrides` as Rex does, with removals, sequences, modes and their blocked keys, warns of a removal that removes nothing and, once actions are declared, of an override bound to an unknown action, and lists the server's actions: the terminal's methods, and `clear` and `reset` as block actions. GoRex has no configuration file or Lua until phase 3, so the keymap has no layers of its own; until then a key is spelled in lowercase, its modifiers kept in the order written, and a binding's arguments are not checked. `action` performs a block's action (`clear`, `reset`) or method as Rex does, on `block_id` or the session's focused block, with Rex's refusals, and gives `ordered_after`; a name without a dot is a configuration file action, which GoRex has none of until phase 3, so it fails with `not_found`, and `client_actions` is empty. `key` reads a sequence's `prefix` and sends the key to `block_id` or the focused block; until phase 3 no Lua function is bound to a key, so `handled` is false. `set_script` and `undo_close` take Rex's arguments and refuse what Rex refuses; GoRex runs no Lua until phase 3, so `set_script` loads only an empty list or empty scripts and refuses others with `bad_request`, as Rex refuses a script that fails to load, and no close can be undone until phase 4 (story 57), so `undo_close` always fails with `not_found`. GoRex's app connects as Rex's Mac app does, a client of kind `app`, and declares with `client.keymap`, under Rex's names, titles and groups, the actions it has as one of its commands: `client.tab.new`, `.close`, `.rename`, `.next` and `.previous`, `pane.split.right` and `.down`, `pane.focus.left`, `.right`, `.up` and `.down`, `pane.zoom`, `pane.close`, `pane.balance`, and `client.font.increase`, `.decrease` and `.reset`. It performs those when asked; the server refuses any other with `not_supported` before the app is asked, and the app refuses one that reaches it anyway the same way. Phase 3 names the rest of its commands. Until phases 4, 6 and 7 bring Rex's other creators, `client.action` on one of their names fails with `not_found` where Rex fails with `conflict`. The differential test checks each against a throwaway Rex, a second connection playing the app; tests through the client check a timeout, a full line and a client leaving mid-request.
@@ -203,7 +198,8 @@ lift it:
   `new`, `session new`, `ls`, `session inspect`, `send`, `capture`, `send-key`,
   `block call`, `split`, `block ls`, `window new`, `window ls`, `window rename`,
   `block rename`, `zoom`, `focus`, `session rename`, `client ls`, `api call`,
-  `run --wait`, `kill` and `api call server.stop`, and checks that
+  `run --wait`, `run --keep-open`, a `split` whose command fails at once,
+  `kill` and `api call server.stop`, and checks that
   `server.stop` drops another client with no close frame. `rex server stop`
   is not among them: it finds only servers that write Rex's runtime files,
   which GoRex does not. `server status`, `whoami`, `block types`,
@@ -224,7 +220,7 @@ lift it:
   session's view, streams a terminal and types into it, follows the program
   in its foreground, declares its actions with `client.keymap` and performs
   one another client asks for, and follows the view as that client labels
-  the window, splits a pane and closes a block. Its blocks run `/bin/sh`
+  the window, splits a pane and its shell exits, closing its block. Its blocks run `/bin/sh`
   themselves: Rex starts the account's own shell, not `SHELL`'s, in a block
   that names none, and a test must not run the user's.
 - **Rex's Mac app against GoRex, by hand.** Not automated: Rex.app keeps one

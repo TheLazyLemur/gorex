@@ -39,15 +39,20 @@ type block struct {
 
 	mu sync.Mutex
 	// vt is the block's screen, kept by libghostty as Rex keeps it: a
-	// stream starts with a snapshot of it. It is closed once the program
-	// exits. holding is set while a stream holds messages for the next
-	// time vt is at ground.
-	vt         *libghostty.Terminal
-	holding    bool
-	heldVT     []byte
-	streams    map[*stream]struct{}
-	resync     *time.Timer
+	// stream starts with a snapshot of it. It outlives the program, and
+	// is closed, as closed then says, once the block closes. holding is
+	// set while a stream holds messages for the next time vt is at ground.
+	vt      *libghostty.Terminal
+	holding bool
+	heldVT  []byte
+	streams map[*stream]struct{}
+	resync  *time.Timer
+	closed  bool
+	// exited is set once the program exits, with its code and why; keep
+	// is then set when its exit leaves the block open, by its exit
+	// options.
 	exited     bool
+	keep       bool
 	code       int
 	why        string
 	cols, rows int
@@ -56,7 +61,9 @@ type block struct {
 	// set.
 	cellW, cellH int
 	sizeOwner    string
-	done         chan struct{}
+	// done is closed once the program exits, and ended once the block
+	// closes after it.
+	done, ended chan struct{}
 	// titleBy and pwdBy are the processes that set the title and
 	// reported the directory; results and copies keep format's results
 	// and what programs copied, to read in parts.
@@ -140,7 +147,7 @@ func newBlock(id string, o BlockOptions, sock string) (*block, error) {
 	s := &block{
 		id: id, shell: name, created: time.Now(), p: p, opts: o,
 		streams: map[*stream]struct{}{}, results: newBlobs(5 * time.Minute), copies: newBlobs(time.Minute),
-		cols: cols, rows: rows, cellW: cellW, cellH: cellH, done: make(chan struct{}), wake: make(chan struct{}, 1),
+		cols: cols, rows: rows, cellW: cellW, cellH: cellH, done: make(chan struct{}), ended: make(chan struct{}), wake: make(chan struct{}, 1),
 	}
 	vt, err := newVT(cols, rows)
 	if err == nil {
@@ -196,6 +203,10 @@ func newBlock(id string, o BlockOptions, sock string) (*block, error) {
 	}()
 	go func() {
 		code, why := p.wait()
+		// On macOS Rex runs a login program under /usr/bin/login, which
+		// hides its exit status, so any quick exit of one counts as failing.
+		failed := code != 0 || runtime.GOOS == "darwin" && strings.HasPrefix(argv[0], "-")
+		keep := o.Exit.keepsOpen(failed, time.Since(s.created))
 		// What it printed last is still to read; then hang up whatever
 		// else holds the terminal, as terminal apps do.
 		select {
@@ -205,18 +216,13 @@ func newBlock(id string, o BlockOptions, sock string) (*block, error) {
 			<-read
 		}
 		s.mu.Lock()
-		// The block closes as its program exits. Nothing more will reach
-		// ground, so held messages go now, before the last one.
-		s.exited, s.code, s.why = true, code, why
+		// Nothing more will reach ground, so held messages go now, before
+		// the last one. The streams stay open, as the block may.
+		s.exited, s.keep, s.code, s.why = true, keep, code, why
 		s.release()
 		for st := range s.streams {
 			st.message(exitMsg{Type: "child_exited", ExitCode: code})
-			st.finish(4000, "block closed", true)
 		}
-		if s.gesture != nil {
-			s.gesture.Close(s.vt)
-		}
-		s.vt.Close()
 		s.mu.Unlock()
 		s.sendLast("child_exited", childExited{ExitCode: code, Error: why})
 		close(s.done)
@@ -439,7 +445,7 @@ func (s *block) inject(p []byte) {
 // release gives the terminal what it holds and the streams the
 // messages they hold.
 func (s *block) release() {
-	if len(s.heldVT) > 0 && !s.exited {
+	if len(s.heldVT) > 0 && !s.closed {
 		s.vt.VTWrite(s.heldVT)
 	}
 	s.heldVT = nil
@@ -484,7 +490,7 @@ func (s *block) resize(cols, rows, cellW, cellH int) bool {
 	changed := cells || cellW != s.cellW || cellH != s.cellH
 	s.cols, s.rows, s.cellW, s.cellH = cols, rows, cellW, cellH
 	exited := s.exited
-	if changed && !exited {
+	if changed && !s.closed {
 		if err := s.vt.Resize(uint16(cols), uint16(rows), uint32(s.cellW), uint32(s.cellH)); err != nil {
 			panic(err) // the API checked the size
 		}
@@ -519,7 +525,7 @@ const resyncDelay = 150 * time.Millisecond
 func (s *block) resyncScreen() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.exited || len(s.streams) == 0 {
+	if s.closed || len(s.streams) == 0 {
 		return
 	}
 	if screen, _ := s.vt.ActiveScreen(); screen != libghostty.ScreenAlternate {
@@ -558,7 +564,8 @@ func (s *block) resizeMsg() resizeMsg {
 	return m
 }
 
-// kill hangs up the block and waits a little for it to end.
+// kill hangs up the block and waits a little for it to end, then frees
+// it; one that takes longer is freed by its watch.
 func (s *block) kill() {
 	s.mu.Lock()
 	exited := s.exited
@@ -568,9 +575,50 @@ func (s *block) kill() {
 	}
 	select {
 	case <-s.done:
+		s.end()
 	case <-time.After(time.Second):
 		s.p.kill()
 	}
+}
+
+// end frees a block whose program has exited, as the block closes: its
+// streams end and its terminal goes.
+func (s *block) end() {
+	select {
+	case <-s.done:
+	default:
+		panic("ending a block whose program runs")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.closed = true
+	close(s.ended)
+	for st := range s.streams {
+		st.finish(4000, "block closed", true)
+	}
+	if s.gesture != nil {
+		s.gesture.Close(s.vt)
+	}
+	s.vt.Close()
+	s.p.close()
+}
+
+// keepsOpen reports whether a terminal stays open once its program
+// exited, failing or not, after running for ran, as Rex decides: always
+// when on_completion is false, otherwise only after a failure no longer
+// than quick_exit_threshold_ms, so that its error stays to be read.
+func (o *ExitOptions) keepsOpen(failed bool, ran time.Duration) bool {
+	onCompletion, quick := true, uint32(250)
+	if o != nil && o.OnCompletion != nil {
+		onCompletion = *o.OnCompletion
+	}
+	if o != nil && o.QuickExitThreshold != nil {
+		quick = *o.QuickExitThreshold
+	}
+	return !onCompletion || failed && ran <= time.Duration(quick)*time.Millisecond
 }
 
 // dir returns the working directory of the program in the foreground,

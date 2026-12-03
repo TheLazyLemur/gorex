@@ -490,7 +490,8 @@ func TestPerform(t *testing.T) {
 // TestAppOnRex runs the app on a throwaway Rex: it attaches to the session
 // and draws its view, streams a terminal and types into it, follows the
 // program in its foreground, declares its actions and performs one another
-// client asks for, and follows the view as another client changes it.
+// client asks for, and follows the view as another client changes it and a
+// block closes as its shell exits.
 func TestAppOnRex(t *testing.T) {
 	// given
 	// ... the app on a throwaway Rex showing its shell, and another client attached to the session
@@ -505,7 +506,7 @@ func TestAppOnRex(t *testing.T) {
 
 	// when
 	// ... the app types a command; the other client labels the window, splits
-	// the pane with a second shell, asks the app to zoom, and closes the second block
+	// the pane with a second shell, asks the app to zoom, and has the second shell exit
 	tt.Type(testShell.run)
 	tt.Key(0, ui.KeyEnter)
 	waitFor(t, tt, testShell.program+" in the header", func() bool {
@@ -514,7 +515,9 @@ func TestAppOnRex(t *testing.T) {
 	})
 	labelErr := other.Call("session.set_window_label", map[string]any{"session_id": a.session, "window_id": a.tab().WID, "label": "rexed"}, nil)
 	waitFor(t, tt, "the tab's new name", func() bool { return a.tab().Name == "rexed" })
-	shell := map[string]any{"flavor": rex.ShellFlavor, "options": map[string]any{"shell": "none", "command": []string{testShell.path}}}
+	// Not a login program: Rex keeps a login program's block open after any
+	// exit within its first 250 ms, as it cannot see its exit status.
+	shell := map[string]any{"flavor": rex.ShellFlavor, "options": map[string]any{"shell": "none", "command": []string{testShell.path}, "login": false}}
 	splitErr := other.Call("session.new_split", map[string]any{"session_id": a.session, "anchor_id": p.Block, "direction": "horizontal", "side": "after", "layout": map[string]any{"block": shell}}, nil)
 	waitFor(t, tt, "the second pane's shell", func() bool {
 		ps := a.tab().panes()
@@ -541,13 +544,13 @@ func TestAppOnRex(t *testing.T) {
 		}
 	})
 	zoomed := a.tab().Zoom != nil
-	closeErr := other.Call("block.close", map[string]any{"session_id": a.session, "block_id": second.Block}, nil)
+	exitErr := other.Call(rex.TerminalCreator+".write", map[string]any{"session_id": a.session, "block_id": second.Block, "args": map[string]any{"data": "exit\r"}}, nil)
 	waitFor(t, tt, "the second pane to close", func() bool { return len(a.tab().panes()) == 1 })
 
 	// then
 	// ... every call succeeded, the app listed its actions and zoomed, and the first pane is left
-	if labelErr != nil || splitErr != nil || inspectErr != nil || zoomErr != nil || closeErr != nil {
-		t.Errorf("label %v, split %v, inspect %v, zoom %v, close %v", labelErr, splitErr, inspectErr, zoomErr, closeErr)
+	if labelErr != nil || splitErr != nil || inspectErr != nil || zoomErr != nil || exitErr != nil {
+		t.Errorf("label %v, split %v, inspect %v, zoom %v, exit %v", labelErr, splitErr, inspectErr, zoomErr, exitErr)
 	}
 	if len(inspected.Actions) != len(rexActions) || !zoomed || a.tab().panes()[0] != p {
 		t.Errorf("actions %+v, zoomed %v, panes left %v", inspected.Actions, zoomed, a.tab().panes())

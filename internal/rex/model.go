@@ -175,8 +175,8 @@ func (s *Server) adopt(rs *rsession, started []*block, c *ctrl) {
 
 // watch sends a block's events as it queues them, tells when its
 // foreground process changes, and closes the block once its program
-// exits, after its last events, unless the server is quitting, which
-// keeps the blocks to start again.
+// exits, after its last events, unless its exit options keep it open or
+// the server is quitting, which keeps the blocks to start again.
 func (s *Server) watch(b *block) {
 	tick := time.NewTicker(processPoll)
 	defer tick.Stop()
@@ -194,9 +194,22 @@ func (s *Server) watch(b *block) {
 	}
 	s.sendEvents(b)
 	s.mu.Lock()
-	if s.quitting || s.blocks[b.id] != b {
+	switch {
+	case s.quitting || s.blocks[b.id] != b:
 		s.mu.Unlock()
+		b.end()
 		return
+	case b.keep:
+		s.mu.Unlock()
+		// It still has events to tell, as of its size, until it closes.
+		for {
+			select {
+			case <-b.wake:
+				s.sendEvents(b)
+			case <-b.ended:
+				return
+			}
+		}
 	}
 	for _, rs := range s.rsessions {
 		if w := rs.placedIn(b.id); w != nil {
@@ -211,6 +224,7 @@ func (s *Server) watch(b *block) {
 	}
 	s.dropBlock(b.id)
 	s.mu.Unlock()
+	b.end()
 	s.save()
 }
 

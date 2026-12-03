@@ -178,8 +178,8 @@ func (s *Server) terminalFormat(_ *ctrl, b *block, in formatIn) (formatOut, erro
 	}
 	b.mu.Lock()
 	var out []byte
-	err := errors.New("the terminal's program has exited")
-	if !b.exited {
+	err := errors.New("the terminal has closed")
+	if !b.closed {
 		out, err = format(b.vt, libghostty.WithFormatterFormat(f), libghostty.WithFormatterTrim(in.Trim),
 			libghostty.WithFormatterUnwrap(in.Unwrap), libghostty.WithFormatterExtras(extras))
 	}
@@ -213,7 +213,7 @@ func (s *Server) terminalTitle(_ *ctrl, b *block, _ struct{}) (titleOut, error) 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	out := titleOut{Owner: b.titleBy}
-	if !b.exited {
+	if !b.closed {
 		out.Title, _ = b.vt.Title()
 	}
 	if out.Title == "" {
@@ -226,7 +226,7 @@ func (s *Server) terminalPwd(_ *ctrl, b *block, _ struct{}) (pwdOut, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	out := pwdOut{Owner: b.pwdBy}
-	if !b.exited {
+	if !b.closed {
 		out.Pwd, _ = b.vt.Pwd()
 	}
 	if out.Pwd == "" {
@@ -249,7 +249,7 @@ func (s *Server) terminalSize(_ *ctrl, b *block, _ struct{}) (sizeOut, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	out.Columns, out.Rows, out.CellWidth, out.CellHeight = uint32(b.cols), uint32(b.rows), uint32(b.cellW), uint32(b.cellH)
-	if !b.exited {
+	if !b.closed {
 		cols, _ := b.vt.Cols()
 		rows, _ := b.vt.Rows()
 		w, _ := b.vt.WidthPx()
@@ -265,7 +265,7 @@ func (s *Server) terminalModes(_ *ctrl, b *block, _ struct{}) (modesOut, error) 
 	defaults := modeDefaults()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.exited {
+	if b.closed {
 		return out, nil
 	}
 	if screen, _ := b.vt.ActiveScreen(); screen == libghostty.ScreenAlternate {

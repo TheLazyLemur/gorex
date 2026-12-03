@@ -38,6 +38,41 @@ var eventScenarios = []scenario{
 		{actor, "session.view until revision:4", `{"session_id":"session#1"}`},
 		{observer, "events.block until signal", `{}`},
 	}},
+	// Each block that stays open is waited for by its child_exited, each
+	// that closes by the view's revision; the closing ones sleep, so that
+	// they close during the step that waits for them.
+	{"a program's exit keeps its block", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`exit 0`, `,"exit":{"on_completion":false}`) + `}`},
+		{observer, "events.block until exit_code:0", `{"names":["child_exited"]}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`printf failed; exit 3`, "") + `}`},
+		{observer, "events.block until exit_code:3", `{"names":["child_exited"]}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`sleep 0.5; exit 4`, `,"exit":{"quick_exit_threshold_ms":2000}`) + `}`},
+		{observer, "events.block until exit_code:4", `{"names":["child_exited"]}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`kill -TERM $$`, "") + `}`},
+		{observer, "events.block until signal", `{"names":["child_exited"]}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`sleep 0.2; exit 5`, `,"exit":{"quick_exit_threshold_ms":0}`) + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`sleep 0.35; exit 0`, "") + `}`},
+		{actor, "session.view until revision:8", `{"session_id":"session#1"}`},
+		// A login program, which Rex runs under login on macOS, stays
+		// open after any quick exit.
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c","exit 0"],"cwd":"/tmp"}}}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`sleep 0.5; exit 9`, "") + `}`},
+		{actor, "session.view until revision:11", `{"session_id":"session#1"}`},
+		{observer, "events.block", `{"names":["child_exited"]}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+		{actor, tm("process"), `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, tm("process"), `{"session_id":"session#1","block_id":"block#4"}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#2","until":"child_exited"}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#2","args":{"data":"x"}}`},
+		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#2","args":{"columns":50,"rows":12}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#2","until":"resize"}`},
+		{observer, "events.block until columns:50", `{"names":["size_changed"]}`},
+		{actor, tm("size"), `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, tm("input_mode"), `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "block.close", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+	}},
 	{"a process starts", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh"],"cwd":"/tmp","size":{"columns":40,"rows":10}}}}}`},
 		{observer, "events.block until generation:2", `{"names":["process_changed"]}`},
