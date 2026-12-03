@@ -7,7 +7,7 @@ import (
 	"net"
 )
 
-// dialServer connects to the server's Unix socket.
-func dialServer(ctx context.Context) (net.Conn, error) {
-	return (&net.Dialer{}).DialContext(ctx, "unix", SocketPath())
+// dialPath connects to the server's Unix socket at path.
+func dialPath(ctx context.Context, path string) (net.Conn, error) {
+	return (&net.Dialer{}).DialContext(ctx, "unix", path)
 }

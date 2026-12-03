@@ -37,11 +37,20 @@ type Client struct {
 }
 
 // httpClient reaches the server on its socket; a URL's host is ignored.
-var httpClient = &http.Client{Transport: &http.Transport{
-	DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return dialServer(ctx)
-	},
-}}
+var httpClient = socketClient("")
+
+// socketClient reaches the server listening on sock, or on SocketPath
+// when sock is empty.
+func socketClient(sock string) *http.Client {
+	return &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			if sock == "" {
+				return dialPath(ctx, SocketPath())
+			}
+			return dialPath(ctx, sock)
+		},
+	}}
+}
 
 // Connect connects to the server, starting one in the background when
 // none runs.
@@ -49,7 +58,7 @@ func Connect() (*Client, error) {
 	if c, err := Dial(); err == nil {
 		return c, nil
 	}
-	if err := Spawn(); err != nil {
+	if err := Spawn("-server"); err != nil {
 		return nil, fmt.Errorf("rex: starting the server: %w", err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -70,15 +79,26 @@ func Connect() (*Client, error) {
 func Dial() (*Client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
 	defer cancel()
+	return sayHello(ctx, httpClient, clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version})
+}
+
+// DialCLI connects to the server listening on the socket or pipe sock,
+// without starting one, as the rex command line: a client of kind cli,
+// which Rex's client lists leave out unless asked.
+func DialCLI(ctx context.Context, sock string) (*Client, error) {
+	return sayHello(ctx, socketClient(sock), clientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: Version})
+}
+
+// sayHello connects through hc, says hello as info and reads the welcome.
+func sayHello(ctx context.Context, hc *http.Client, info clientInfo) (*Client, error) {
 	ws, _, err := websocket.Dial(ctx, "ws://gorex/api/control", &websocket.DialOptions{
-		HTTPClient: httpClient, Subprotocols: []string{controlProtocol}, CompressionMode: websocket.CompressionDisabled,
+		HTTPClient: hc, Subprotocols: []string{controlProtocol}, CompressionMode: websocket.CompressionDisabled,
 	})
 	if err != nil {
 		return nil, err
 	}
 	ws.SetReadLimit(maxMessageBytes)
-	h, _ := json.Marshal(hello{Type: "hello", APIRevision: apiRevision, APIMinRevision: apiRevision,
-		Client: &clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version}})
+	h, _ := json.Marshal(hello{Type: "hello", APIRevision: apiRevision, APIMinRevision: apiRevision, Client: &info})
 	if err := ws.Write(ctx, websocket.MessageText, h); err != nil {
 		ws.CloseNow()
 		return nil, err
@@ -184,6 +204,13 @@ func (c *Client) read() {
 // Call calls one of Rex's methods with its arguments, decoding its result
 // into out. A failure with Rex's code for it is an *APIError.
 func (c *Client) Call(method string, params any, out any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return c.CallContext(ctx, method, params, out)
+}
+
+// CallContext is Call, giving up when ctx ends.
+func (c *Client) CallContext(ctx context.Context, method string, params any, out any) error {
 	p, err := json.Marshal(params)
 	if err != nil {
 		return err
@@ -199,17 +226,17 @@ func (c *Client) Call(method string, params any, out any) error {
 	c.pending[id] = ch
 	c.mu.Unlock()
 	b, _ := json.Marshal(request{Type: "request", ID: id, Method: method, Payload: p})
-	if err := c.ws.Write(context.Background(), websocket.MessageText, b); err != nil {
+	if err := c.ws.Write(ctx, websocket.MessageText, b); err != nil {
 		return err
 	}
 	var res response
 	select {
 	case res = <-ch:
-	case <-time.After(15 * time.Second):
+	case <-ctx.Done():
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
-		return fmt.Errorf("rex: %s timed out", method)
+		return fmt.Errorf("rex: %s timed out: %w", method, ctx.Err())
 	}
 	if e := res.Error; e != nil {
 		if e.Code == "" {

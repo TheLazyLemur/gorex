@@ -139,8 +139,9 @@ func (s *Server) watchIdle() {
 func (s *Server) shutdown() { s.quitOnce.Do(func() { close(s.quit) }) }
 
 // Spawn starts a server in the background, as a process of its own that
-// outlives the app: the executable run with -server.
-func Spawn() error {
+// outlives its caller: this executable run with args, -server for the
+// app's, server run for the rex command line's.
+func Spawn(args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -158,7 +159,7 @@ func Spawn() error {
 		return err
 	}
 	defer devnull.Close()
-	cmd := exec.Command(exe, "-server")
+	cmd := exec.Command(exe, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = devnull, logf, logf
 	cmd.SysProcAttr = detached()
 	if err := cmd.Start(); err != nil {

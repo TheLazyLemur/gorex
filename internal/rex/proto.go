@@ -73,6 +73,10 @@ const (
 // Version is GoRex's version.
 const Version = "0.1.0"
 
+// APIRevision is the one API revision GoRex speaks, the oldest it accepts
+// and the newest.
+const APIRevision = apiRevision
+
 // BlockOptions are the options of a terminal block, in Rex's shape: the
 // shell flavor's options_schema.
 type BlockOptions struct {
