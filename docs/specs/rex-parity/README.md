@@ -89,10 +89,13 @@ phase's spec.
   revision is common.
 - **Names and locations.** GoRex keeps its own state directory and socket
   (`GOREX_DIR`, by default `GoRex` in the user config directory), so GoRex and
-  Rex can be installed side by side. Its terminals get Rex's variables
-  (`REX_SERVER`, `REX_SESSION`, `REX_BLOCK`, `REX_CLIENT`), with `REX_SERVER`
-  naming GoRex's socket as a `unix://` URL, so Rex's own `rex` talks to GoRex
-  inside GoRex and to Rex elsewhere. The configuration file is Rex's:
+  Rex can be installed side by side. Its terminals get the variables a Rex
+  terminal gets (`REX_SERVER` and `REX_BLOCK`; `REX_BIN_DIR` once GoRex has
+  its own CLI), with `REX_SERVER` naming GoRex's socket as a `unix://` URL,
+  and drop any `REX_*` they would inherit, so Rex's own `rex` talks to GoRex
+  inside GoRex and to Rex elsewhere, even when GoRex's server was started
+  from a Rex terminal. `REX_SESSION` and `REX_CLIENT` are the user's to set,
+  as in Rex. The configuration file is Rex's:
   `$XDG_CONFIG_HOME/rex/init.lua`, else `~/.config/rex/init.lua`, so one file
   configures both.
 - **No actions of GoRex's own.** Rex has no Clear Screen and Scrollback action

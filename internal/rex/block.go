@@ -76,7 +76,7 @@ type block struct {
 	lostBy, lostTo *ctrl
 }
 
-func newBlock(id string, o BlockOptions) (*block, error) {
+func newBlock(id string, o BlockOptions, sock string) (*block, error) {
 	path, argv, name, err := o.program()
 	if err != nil {
 		return nil, err
@@ -100,7 +100,7 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 	if o.Shell == "none" || len(o.Args) > 0 || len(o.Command) > 0 {
 		shell = userShell(o.Shell)
 	}
-	env := blockEnv(id, o, shell, dir)
+	env := blockEnv(id, o, shell, dir, sock)
 	p, err := startPTY(path, argv, dir, env, cols, rows)
 	if err != nil {
 		return nil, err
@@ -254,7 +254,7 @@ func userShell(shell string) string {
 // blockEnv returns the environment of a block's program: the server's
 // with the options' changes, without what other terminals set, and what
 // terminal apps set, as Rex sets them.
-func blockEnv(id string, o BlockOptions, shell, dir string) []string {
+func blockEnv(id string, o BlockOptions, shell, dir, sock string) []string {
 	vars := map[string]string{}
 	var order []string
 	set := func(k, v string) {
@@ -296,6 +296,7 @@ func blockEnv(id string, o BlockOptions, shell, dir string) []string {
 	set("TERM_PROGRAM", "GoRex")
 	set("TERM_PROGRAM_VERSION", Version)
 	set("REX_BLOCK", id)
+	set("REX_SERVER", endpoint(sock))
 	set("PWD", dir)
 	if runtime.GOOS != "windows" {
 		set("SHELL", shell)

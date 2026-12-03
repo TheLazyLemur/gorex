@@ -149,7 +149,7 @@ func (s *Server) serverStatus(*ctrl, struct{}) (statusOut, error) {
 	return statusOut{
 		PID: os.Getpid(), InstanceID: s.instance, HostID: s.hostID, StartedAt: s.started, ExitEmpty: true, SessionCount: len(s.rsessions),
 		APIRevision: apiRevision, APIMinRevision: apiRevision, Config: configStatus{Generation: 1},
-		Listeners: []listener{{Endpoint: "unix://" + (&url.URL{Path: filepath.ToSlash(sock)}).EscapedPath(), Addresses: []string{sock},
+		Listeners: []listener{{Endpoint: endpoint(sock), Addresses: []string{sock},
 			Transport: "unix", Admission: "peer_credentials", Primary: true}},
 	}, nil
 }
@@ -254,4 +254,9 @@ func (s *Server) listBlocks(rs *rsession) []listedBlock {
 	}
 	slices.SortFunc(out, func(a, b listedBlock) int { return strings.Compare(string(a.BlockID), string(b.BlockID)) })
 	return out
+}
+
+// endpoint is the server's socket as Rex writes an endpoint: unix:///path.
+func endpoint(sock string) string {
+	return "unix://" + (&url.URL{Path: filepath.ToSlash(sock)}).EscapedPath()
 }

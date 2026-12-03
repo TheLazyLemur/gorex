@@ -119,7 +119,7 @@ func (s *Server) start(req *LayoutNode) (*LayoutNode, []*block, error) {
 		if n.Block.Options != nil {
 			o = *n.Block.Options
 		}
-		b, err := newBlock(newID("block"), o)
+		b, err := newBlock(newID("block"), o, s.sock)
 		if err != nil {
 			return nil, err
 		}
@@ -685,7 +685,7 @@ func (s *Server) load() {
 			if st, err := os.Stat(o.Dir); err != nil || !st.IsDir() {
 				o.Dir = ""
 			}
-			blk, err := newBlock(id, o)
+			blk, err := newBlock(id, o, s.sock)
 			if err != nil {
 				log.Printf("rex: starting block %s again: %v", id, err)
 				return false
