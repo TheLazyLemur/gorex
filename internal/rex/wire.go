@@ -440,6 +440,7 @@ func (s *Server) endClient(c *ctrl) {
 	delete(s.ctrls, c)
 	for _, b := range s.blocks {
 		delete(b.desired, c)
+		delete(b.themes, c)
 		b.endStreams(func(st *stream) bool { return st.client == c }, websocket.StatusGoingAway, "data provider canceled")
 	}
 }

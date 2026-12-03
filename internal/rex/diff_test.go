@@ -26,7 +26,8 @@ import (
 // stranger), with arguments as JSON in which a placeholder, such as
 // "block#2", stands for the ID it was given on that server. A method
 // written "m until text" calls m again until its result holds text, for
-// a program's output to arrive.
+// a program's output to arrive; the stream steps of diff_stream_test.go
+// read a block's stream.
 type call struct {
 	conn   int
 	method string
@@ -223,6 +224,8 @@ func run(t *testing.T, conns [3]*Client, steps []call, want []int) []outcome {
 	m.name(conns[observer].ID, "client#observer")
 	m.name(conns[stranger].ID, "client#stranger")
 	rec := &recorder{}
+	ss := streams{}
+	defer ss.close()
 	conns[observer].OnEvent(func(e Event) {
 		var v map[string]any
 		if json.Unmarshal(e.Payload, &v) != nil {
@@ -244,11 +247,18 @@ func run(t *testing.T, conns [3]*Client, steps []call, want []int) []outcome {
 		var res any
 		var o outcome
 		method, until, _ := strings.Cut(s.method, " until ")
-		err := conns[s.conn].Call(method, m.resolve(args), &res)
+		call := func() error { return conns[s.conn].Call(method, m.resolve(args), &res) }
+		if strings.HasPrefix(method, "stream.") {
+			call = func() (err error) {
+				res, err = ss.call(conns[s.conn], method, m.resolve(args).(map[string]any))
+				return err
+			}
+		}
+		err := call()
 		for deadline := time.Now().Add(10 * time.Second); err == nil && until != "" && !strings.Contains(fmt.Sprint(res), until) && time.Now().Before(deadline); {
 			time.Sleep(20 * time.Millisecond)
 			res = nil
-			err = conns[s.conn].Call(method, m.resolve(args), &res)
+			err = call()
 		}
 		var ae *APIError
 		switch {
@@ -404,19 +414,22 @@ func TestDifferential(t *testing.T) {
 			// given
 			// ... a throwaway Rex and a GoRex server, each with three connections
 			steps := append(slices.Clone(prologue), sc.steps...)
-			t.Setenv("GOREX_DIR", startRex(t))
+			rexDir, ourDir := startRex(t), testDir(t)
+			t.Setenv("GOREX_DIR", rexDir)
 			rexConns := dialThree(t)
-			c, _ := serve(t, testDir(t))
+			c, _ := serve(t, ourDir)
 			defer c.Shutdown()
 			ourConns := dialThree(t)
 
 			// when
-			// ... the scenario runs against GoRex, then against Rex
+			// ... the scenario runs against GoRex, then against Rex, whose
+			// data connections GOREX_DIR leads to
 			ours := run(t, ourConns, steps, nil)
 			want := make([]int, len(ours))
 			for i, o := range ours {
 				want[i] = len(o.Events)
 			}
+			t.Setenv("GOREX_DIR", rexDir)
 			theirs := run(t, rexConns, steps, want)
 
 			// then

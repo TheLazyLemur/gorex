@@ -16,6 +16,21 @@ printf 'a long line that wraps around the forty column edge of this block\n\033[
 var stateBlock = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c",` + jsonString(stateScript) +
 	`],"login":false,"cwd":"/tmp","size":{"columns":40,"rows":10},"env":{"A":"x","B":3,"TMPDIR":null,"HOME":null}}}}`
 
+// catScript prints coloured lines, more than a 40×10 block shows, and a
+// title, then echoes what is typed, unseen, a line at a time.
+const catScript = `stty -echo; printf '\033]2;cat\007\033[?2004h'; i=0
+while [ $i -lt 14 ]; do printf 'line %d \033[1;3%dmcolour\033[0m\n' $i $((i % 8)); i=$((i + 1)); done
+printf 'END'; exec cat`
+
+// altScript draws on the alternate screen, then waits.
+const altScript = `stty -echo; printf '\033[?1049h\033[Hfull screen\033[5;3Hdrawn END'; sleep 600`
+
+// program is a 40×10 block running a script, as no login program.
+func program(script string, more string) string {
+	return `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c",` + jsonString(script) +
+		`],"cwd":"/tmp","size":{"columns":40,"rows":10}` + more + `}}}`
+}
+
 // tm is a terminal method's full name.
 func tm(name string) string { return TerminalCreator + "." + name }
 
@@ -216,5 +231,46 @@ var scenarios = []scenario{
 		{actor, tm("input_mode"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":50,"rows":12}}`},
 		{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+	}},
+	{"clear and reset", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, "") + `}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
+		{actor, tm("clear"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"MARK1\n"}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"MARK1"}`},
+		{actor, tm("format") + " until MARK1", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("reset"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("title"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("modes"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"MARK2\n"}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"MARK2"}`},
+		{actor, tm("format") + " until MARK2", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(altScript, "") + `}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#2","args":{}}`},
+		{actor, tm("clear"), `{"session_id":"session#1","block_id":"block#2","args":{}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#2","args":{}}`},
+	}},
+	{"themes", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, "") + `}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"foreground":"#d6deeb","background":"011627","cursor":"#80a4c2","palette":["1=#ef5350","255=ffffff"],"scheme":"dark"}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"theme"}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"html"}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"vt","extra_palette":true}}`},
+		{observer, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"theme"}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"background":"#ffffff"}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"theme"}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"theme"}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"foreground":"red"}}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"palette":["256=#000000"]}}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"scheme":"blue"}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, `,"theme":{"background":"#102030"}`) + `}`},
+		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#2","until":"theme"}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#2","args":{"format":"html"}}`},
 	}},
 }

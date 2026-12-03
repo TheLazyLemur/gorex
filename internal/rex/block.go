@@ -40,6 +40,7 @@ type block struct {
 	// time vt is at ground.
 	vt         *libghostty.Terminal
 	holding    bool
+	heldVT     []byte
 	streams    map[*stream]struct{}
 	resync     *time.Timer
 	exited     bool
@@ -56,6 +57,10 @@ type block struct {
 	// and what programs copied, to read in parts.
 	titleBy, pwdBy  *processRef
 	results, copies *blobs
+	// theme is the terminal's colours; themes, the server's, under its
+	// lock, the colours each client asked for.
+	theme  Theme
+	themes map[*ctrl]Theme
 
 	// owner is the client whose size the terminal takes, line the
 	// clients that claimed it, the latest last, and desired the size each
@@ -109,10 +114,17 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 	if err == nil {
 		err = vt.Resize(uint16(cols), uint16(rows), uint32(s.cellW), uint32(s.cellH))
 	}
+	if err == nil {
+		if err = o.Theme.check(); err != nil {
+			err = apiErr(CodeInternal, "creating terminal: setting terminal default colors: %v", err)
+		}
+	}
 	if err != nil {
 		p.hangup()
 		return nil, err
 	}
+	s.vt, s.theme = vt, o.Theme
+	s.applyTheme()
 	// The callbacks run as the terminal reads output, under s.mu.
 	vt.SetEffectTitleChanged(func(*libghostty.Terminal) { s.titleBy = s.foregroundRef() })
 	vt.SetEffectPwdChanged(func(*libghostty.Terminal) { s.pwdBy = s.foregroundRef() })
@@ -126,7 +138,6 @@ func newBlock(id string, o BlockOptions) (*block, error) {
 		return libghostty.ClipboardWriteReply{Result: libghostty.ClipboardWriteSuccess}
 	})
 	vt.SetEffectReset(func(*libghostty.Terminal) { s.titleBy, s.pwdBy = nil, nil })
-	s.vt = vt
 	read := make(chan struct{})
 	go func() {
 		s.read()
@@ -337,8 +348,31 @@ func (s *block) feed(p []byte) {
 	}
 }
 
-// release sends the streams the messages they hold.
+// inject gives the terminal and its streams sequences of the server's
+// own where the terminal is at ground, now or once the program's output
+// reaches it.
+func (s *block) inject(p []byte) {
+	if s.atGround() {
+		s.vt.VTWrite(p)
+		for st := range s.streams {
+			st.push(p)
+		}
+		return
+	}
+	s.heldVT = append(s.heldVT, p...)
+	for st := range s.streams {
+		st.held = append(st.held, p...)
+	}
+	s.holding = true
+}
+
+// release gives the terminal what it holds and the streams the
+// messages they hold.
 func (s *block) release() {
+	if len(s.heldVT) > 0 && !s.exited {
+		s.vt.VTWrite(s.heldVT)
+	}
+	s.heldVT = nil
 	for st := range s.streams {
 		st.push(st.held)
 		st.held = nil

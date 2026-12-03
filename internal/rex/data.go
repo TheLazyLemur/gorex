@@ -350,6 +350,9 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, byte) {
 	}
 	st.push(snap)
 	st.message(b.resizeMsg())
+	if !b.theme.builtIn() {
+		st.message(themeMsg{Type: "theme", Theme: b.theme})
+	}
 	b.streams[st] = struct{}{}
 	return st, 0
 }

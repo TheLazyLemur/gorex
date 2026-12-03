@@ -1,0 +1,145 @@
+//go:build darwin || linux || windows
+
+package rex
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"go.mitchellh.com/libghostty"
+)
+
+// The terminal's methods that change its state: reset, clear and
+// set_theme.
+
+func (s *Server) terminalReset(_ *ctrl, b *block, _ struct{}) (struct{}, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.exited {
+		return struct{}{}, nil
+	}
+	// CAN ends a sequence the program left unfinished, so the reset goes
+	// in at once, as Rex sends it; the theme's colours stay.
+	seq := []byte("\x18\x1bc")
+	b.vt.VTWrite(seq)
+	for st := range b.streams {
+		st.push(seq)
+	}
+	b.release()
+	b.applyTheme()
+	return struct{}{}, nil
+}
+
+func (s *Server) terminalClear(_ *ctrl, b *block, _ struct{}) (struct{}, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.exited {
+		return struct{}{}, nil
+	}
+	if screen, _ := b.vt.ActiveScreen(); screen == libghostty.ScreenAlternate {
+		return struct{}{}, nil
+	}
+	// The rows above the cursor's go, which brings its row to the top,
+	// then the scrollback, by the sequences Rex sends.
+	var seq []byte
+	if y, _ := b.vt.CursorY(); y > 0 {
+		seq = fmt.Appendf(seq, "\x1b7\x1b[H\x1b[%dM\x1b8\x1b[%dA", y, y)
+	}
+	b.inject(append(seq, "\x1b[3J"...))
+	return struct{}{}, nil
+}
+
+// setThemeIn is set_theme's arguments, a Theme.
+type setThemeIn = Theme
+
+func (s *Server) terminalSetTheme(c *ctrl, b *block, in setThemeIn) (struct{}, error) {
+	if err := in.check(); err != nil {
+		return struct{}{}, apiErr(CodeBadRequest, "%v", err)
+	}
+	s.mu.Lock()
+	if b.themes == nil {
+		b.themes = map[*ctrl]Theme{}
+	}
+	b.themes[c] = in
+	apply := b.owner == nil || b.owner == c
+	s.mu.Unlock()
+	if apply {
+		b.setTheme(in)
+	}
+	return struct{}{}, nil
+}
+
+var hexColour = regexp.MustCompile(`^#?[0-9A-Fa-f]{6}$`)
+
+// check checks a theme's colours.
+func (t Theme) check() error {
+	for _, c := range []struct{ name, v string }{{"foreground", t.Foreground}, {"background", t.Background}, {"cursor", t.Cursor}} {
+		if c.v != "" && !hexColour.MatchString(c.v) {
+			return fmt.Errorf("%s color %q must be #RRGGBB or RRGGBB", c.name, c.v)
+		}
+	}
+	for _, p := range t.Palette {
+		i, c, ok := strings.Cut(p, "=")
+		n, err := strconv.Atoi(i)
+		if !ok || err != nil || n < 0 || n > 255 || !hexColour.MatchString(c) {
+			return fmt.Errorf("palette entry %q must be index=#RRGGBB with an index from 0 to 255", p)
+		}
+	}
+	if t.Scheme != "" && t.Scheme != "light" && t.Scheme != "dark" {
+		return fmt.Errorf("scheme %q must be light or dark", t.Scheme)
+	}
+	return nil
+}
+
+func (t Theme) builtIn() bool {
+	return t.Foreground == "" && t.Background == "" && t.Cursor == "" && len(t.Palette) == 0 && t.Scheme == ""
+}
+
+// themeMsg is the stream's message of a terminal's colours.
+type themeMsg struct {
+	Type string `json:"type"`
+	Theme
+}
+
+// setTheme gives the terminal new default colours, and tells the
+// streams when they change.
+func (b *block) setTheme(t Theme) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.exited {
+		return
+	}
+	b.theme = t
+	b.applyTheme()
+	for st := range b.streams {
+		st.message(themeMsg{Type: "theme", Theme: t})
+	}
+}
+
+// applyTheme sets the terminal's default colours to its theme's.
+func (b *block) applyTheme() {
+	rgb := func(v string) *libghostty.ColorRGB {
+		if v == "" {
+			return nil
+		}
+		n, _ := strconv.ParseUint(strings.TrimPrefix(v, "#"), 16, 32)
+		return &libghostty.ColorRGB{R: uint8(n >> 16), G: uint8(n >> 8), B: uint8(n)}
+	}
+	t := b.theme
+	b.vt.SetColorForeground(rgb(t.Foreground))
+	b.vt.SetColorBackground(rgb(t.Background))
+	b.vt.SetColorCursor(rgb(t.Cursor))
+	b.vt.SetColorPalette(nil)
+	var palette *libghostty.Palette
+	if len(t.Palette) > 0 {
+		palette, _ = b.vt.ColorPaletteDefault()
+		for _, e := range t.Palette {
+			i, c, _ := strings.Cut(e, "=")
+			n, _ := strconv.Atoi(i)
+			palette[n] = *rgb(c)
+		}
+	}
+	b.vt.SetColorPalette(palette)
+}

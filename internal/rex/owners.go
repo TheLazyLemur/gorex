@@ -93,6 +93,9 @@ func (s *Server) setOwner(rs *rsession, b *block, c *ctrl, reason string) bool {
 		if sz, ok := b.desired[c]; ok {
 			b.applySize(sz, c.id)
 		}
+		if t, ok := b.themes[c]; ok {
+			b.setTheme(t)
+		}
 	}
 	s.emit(rs, "block_owner_changed", ev)
 	return true
