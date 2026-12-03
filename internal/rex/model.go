@@ -258,6 +258,8 @@ func (s *Server) dropWindow(rs *rsession, w *windowModel) {
 		rs.model.Active = ""
 		if len(rs.model.Windows) > 0 {
 			s.activate(rs, rs.model.Windows[min(i, len(rs.model.Windows)-1)])
+		} else {
+			s.emit(rs, "active_window_changed", struct{}{})
 		}
 	}
 }
