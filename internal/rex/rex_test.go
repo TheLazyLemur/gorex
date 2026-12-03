@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -52,9 +54,15 @@ func testDir(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		testDirs.Store(resolved, true)
+	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	return dir
 }
+
+// testDirs holds the directories testDir made, with symlinks resolved.
+var testDirs sync.Map
 
 // blocksOf returns the blocks of a window of a view, in layout order.
 func blocksOf(w WindowView) []string {
