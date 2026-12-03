@@ -630,7 +630,10 @@ func TestRelabel(t *testing.T) {
 		return v
 	}
 	// sent drains the events heard so far, by type. A call's events are
-	// queued before its answer, which the client reads after them.
+	// queued before its answer, which the client reads after them; a
+	// block's own events come when it sends them, a new shell's first
+	// process_changed maybe after the call that made it, so they are left
+	// out.
 	sent := func() (types []string) {
 		t.Helper()
 		for len(events) > 0 {
@@ -638,7 +641,7 @@ func TestRelabel(t *testing.T) {
 			json.Unmarshal((<-events).Payload, &se)
 			types = append(types, se.Event.Type)
 		}
-		return types
+		return slices.DeleteFunc(types, func(typ string) bool { return typ == "block_event" })
 	}
 	call("session.attach", map[string]any{})
 	sent()
