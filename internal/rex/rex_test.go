@@ -379,6 +379,31 @@ func TestCreateWithWindows(t *testing.T) {
 	}
 }
 
+// TestHelp checks help.all: it describes every method the server has,
+// sorted by name, with how to call it, its schemas and examples.
+func TestHelp(t *testing.T) {
+	// given
+	// ... a server
+	c, _ := serve(t, testDir(t))
+	defer c.Shutdown()
+
+	// when
+	// ... help.all is asked for
+	var help HelpAll
+	err := c.Call("help.all", map[string]any{}, &help)
+
+	// then
+	// ... the methods are sorted and documented, help.all without schemas, and no block type has methods yet
+	undocumented := slices.ContainsFunc(help.Methods, func(m MethodHelp) bool {
+		schemas := m.InputSchema != nil && m.OutputSchema != nil && m.RequestExample != "" && m.ResponseExample != ""
+		return m.Description == "" || m.Invoke.Method != m.Name || len(m.ValidationNotes) == 0 || schemas == (m.Name == "help.all")
+	})
+	sorted := slices.IsSortedFunc(help.Methods, func(a, b MethodHelp) int { return strings.Compare(a.Name, b.Name) })
+	if err != nil || len(help.Methods) != len(methods) || undocumented || !sorted || help.BlockTypes == nil || len(help.BlockTypes) != 0 {
+		t.Errorf("help %+v: %v", help, err)
+	}
+}
+
 // TestClients checks clients' IDs and labels: attaching names the client,
 // labels follow the rules, and the list shows the connected clients in
 // the order they connected, by session when asked.

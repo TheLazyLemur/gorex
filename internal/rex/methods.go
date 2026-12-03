@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -169,12 +171,62 @@ func schemaType(s *jsonschema.Schema, field string) string {
 var methods = map[string]*method{}
 
 func init() {
-	for _, m := range append(sessionMethods(), clientMethods()...) {
+	// help.all's result holds schemas, whose type nests itself, so it has
+	// none of its own, as in Rex.
+	help := &method{
+		name:        "help.all",
+		description: "Describe every method of the server, with its arguments, result, examples and notes.",
+		readOnly:    true,
+		notes: []string{
+			"The result lists the methods in methods, and in block_types each creator whose blocks have methods of their own, with its flavors and those methods.",
+			"It describes the server that answers, so it always fits that server's version.",
+		},
+		run: func(*Server, *ctrl, json.RawMessage) (any, error) { return helpAll(), nil },
+	}
+	for _, m := range append(append(sessionMethods(), clientMethods()...), help) {
 		if methods[m.name] != nil {
 			panic("rex: method " + m.name + " is defined twice")
 		}
 		methods[m.name] = m
 	}
+}
+
+// HelpAll is help.all's answer.
+type HelpAll struct {
+	Methods []MethodHelp `json:"methods"`
+	// BlockTypes stays empty until GoRex's terminals have methods of
+	// their own.
+	BlockTypes []json.RawMessage `json:"block_types"`
+}
+
+// MethodHelp is what help.all says of a method.
+type MethodHelp struct {
+	Name            string             `json:"name"`
+	Description     string             `json:"description"`
+	Invoke          Invoke             `json:"invoke"`
+	InputSchema     *jsonschema.Schema `json:"input_schema,omitempty"`
+	OutputSchema    *jsonschema.Schema `json:"output_schema,omitempty"`
+	RequestExample  string             `json:"request_example,omitempty"`
+	ResponseExample string             `json:"response_example,omitempty"`
+	ValidationNotes []string           `json:"validation_notes,omitempty"`
+}
+
+// Invoke is how to call a method.
+type Invoke struct {
+	Method string `json:"method"`
+}
+
+func helpAll() HelpAll {
+	out := HelpAll{Methods: []MethodHelp{}, BlockTypes: []json.RawMessage{}}
+	for _, m := range methods {
+		out.Methods = append(out.Methods, MethodHelp{
+			Name: m.name, Description: m.description, Invoke: Invoke{m.name},
+			InputSchema: m.input, OutputSchema: m.output,
+			RequestExample: m.request, ResponseExample: m.respond, ValidationNotes: m.notes,
+		})
+	}
+	slices.SortFunc(out.Methods, func(a, b MethodHelp) int { return strings.Compare(a.Name, b.Name) })
+	return out
 }
 
 // call runs one of Rex's methods.
