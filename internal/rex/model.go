@@ -713,6 +713,10 @@ func (s *Server) load() {
 		log.Printf("rex: the saved sessions: %v", err)
 		return
 	}
+	// Held as adopt needs it: the watches of blocks started for earlier
+	// sessions read the sessions while later ones load.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for _, ss := range st.Sessions {
 		rs := &rsession{model: ss.View, chosen: ss.Chosen, history: ss.History}
 		if rs.chosen == "" { // saved before the server kept it
