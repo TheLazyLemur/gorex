@@ -154,7 +154,7 @@ func blockPlaceMethods() []*method {
 			note("The block runs on: session.list_blocks lists it as detached, and session.move_block places it again.",
 				"The window it was alone in closes; a focused block's window gives the focus to another of its blocks.",
 				"Detaching a detached block changes nothing. A block not in the session fails with not_found."),
-		def("session.move_block", "Move a block, or place a detached one, in a new split beside another block.", (*Server).sessionMoveBlock).
+		def("session.move_block", "Split another block and put this block, placed or detached, in the new half.", (*Server).sessionMoveBlock).
 			example(moveBlockIn{inSession: ex, BlockID: exBlock, AnchorBlockID: "block:<other-uuid>"}, moveBlockOut{CreatedSplitID: "split:<uuid>", RemovedSplitID: "split:<other-uuid>", Revision: 22}).
 			note("The block and the anchor may be in different windows. A focused block takes the focus with it, its new window becoming the active one; a detached block takes no focus.",
 				"A zoom follows its block within its window, and ends when the block moves to another window. Moving another block leaves it.",

@@ -90,7 +90,7 @@ type issuedTicket struct {
 }
 
 type listClientsOut struct {
-	Clients []sessionClient `json:"clients" jsonschema:"The clients attached to the session, in the order they attached."`
+	Clients []sessionClient `json:"clients" jsonschema:"Every client attached to the session, earliest attachment first."`
 }
 
 type sessionClient struct {
