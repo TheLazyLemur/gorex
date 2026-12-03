@@ -7,6 +7,62 @@ package rex
 var clientScenarios = []scenario{
 	{"client.perform", performSteps},
 	{"client.perform refusals", performRefusals},
+	{"client.keymap", keymapSteps},
+	{"client.keymap declared actions", declaredSteps},
+}
+
+// layers is a keymap's defaults and overrides: a removal of one binding
+// of two on a key, a binding over one beneath, a sequence, spellings the
+// server reads and one it cannot, and a mode with a blocked key.
+const layers = `"defaults":[` +
+	`{"name":"default","bindings":[{"keys":["cmd+d"],"action":"pane.split","args":{"direction":"right","b":1}},{"keys":["cmd+e"],"action":"a1"},{"keys":["cmd+d"],"action":"pane.zoom"},{"keys":["ctrl+b","c"],"action":"y"}],"removals":[{"keys":["cmd+z"]}]},` +
+	`{"name":"more","bindings":[{"keys":["CMD+D"],"action":"z"},{"keys":["shift+cmd+k"],"action":"w"},{"keys":["cmd+[KeyK]"],"action":"v"},{"keys":["ctrl+hoem"],"action":"u"},{"keys":["ctrl+b"],"action":"t"},{"keys":["left"],"action":"x","mode":"resize"},{"keys":["f5"],"action":"x","mode":"resize"}],` +
+	`"removals":[{"keys":["q"],"mode":"resize"}]}],` +
+	`"overrides":[{"name":"settings","bindings":[{"keys":["cmd+e"],"action":"pane.split"},{"keys":["cmd+f"],"action":"nope"},{"keys":["ctrl+a"],"action":"com.superlogical.terminal.reset"}],` +
+	`"removals":[{"keys":["cmd+d"],"action":"pane.split"},{"keys":["cmd+q"]},{"keys":["cmd+q"],"action":"a1"},{"keys":["ctrl+hoem"],"action":"zz"},{"keys":["f5"],"mode":"resize"},{"keys":["space"],"mode":"other","action":"q"}]}]`
+
+// keymapSteps resolve layers without declared actions, list the server's
+// actions or not, and refuse what client.keymap refuses.
+var keymapSteps = []call{
+	{actor, "client.keymap", `{}`},
+	{actor, "client.keymap", `{` + layers + `}`},
+	{actor, "client.keymap", `{"defaults":[{"name":"a","bindings":[{"keys":["x"],"action":"y","mode":"gone"}]}],"overrides":[{"name":"b","removals":[{"keys":[],"mode":"gone"}]},{"name":"c","bindings":[{"keys":["z"],"action":"y","mode":"back"}],"removals":[{"keys":["w"],"mode":"back"}]}]}`},
+	{actor, "client.keymap", `{"server_actions":"none"}`},
+	{actor, "client.keymap", `{"server_actions":"configured"}`},
+	{actor, "client.keymap", `{"server_actions":"bogus"}`},
+	{actor, "client.keymap", `{"defaults":[{"name":"a","bindings":[{"keys":["left"],"action":"x","mode":"Bad"}]}]}`},
+	{actor, "client.keymap", `{"overrides":[{"name":"a","removals":[{"keys":["left"],"mode":"root"}]}]}`},
+	{actor, "client.keymap", `{"defaults":[{"name":"a:b"}]}`},
+	{actor, "client.keymap", `{"defaults":[{"name":""}]}`},
+	{actor, "client.keymap", `{"defaults":[{"name":"a"}],"overrides":[{"name":"a"}]}`},
+	{actor, "client.keymap", `{"client_id":"client#actor"}`},
+	{actor, "client.keymap", `{"bindings":[]}`},
+	{actor, "client.keymap", `{"defaults":[{"name":"a","removals":[{"keys":[],"mode":"m","action":"x"}]}]}`},
+}
+
+// declaredSteps declare the stranger's actions, which client.inspect
+// lists, client.keymap checks bindings against, and client.perform
+// checks requests against.
+var declaredSteps = []call{
+	{observer, "session.attach_all", `{"event_scope":"all"}`},
+	{stranger, "app.answer", `{"result":null}`},
+	{stranger, "client.keymap", `{"actions":[{"name":"pane.split","kind":"client","title":"Split Pane","category":"Pane","args":{"type":"object","properties":{"direction":{"type":"string","enum":["left","right"]}},"required":["direction"]}},{"name":"pane.zoom","repeats":true},{"name":"x"}],` + layers + `}`},
+	{stranger, "client.keymap", `{"actions":[{"name":"pane.split","kind":"client","title":"Split Pane","category":"Pane","args":{"required":["direction"],"type":"object","properties":{"direction":{"enum":["left","right"],"type":"string"}}}},{"name":"pane.zoom","repeats":true},{"name":"x"}]}`},
+	{stranger, "client.keymap", `{}`},
+	{stranger, "client.keymap", `{"actions":[]}`},
+	{actor, "client.inspect", `{"client_id":"client#stranger"}`},
+	{actor, "client.perform", `{"client_id":"client#stranger","action":"nope"}`},
+	{actor, "client.perform", `{"client_id":"client#stranger","action":"nope","args":[1]}`},
+	{actor, "client.perform", `{"client_id":"client#stranger","action":"pane.split"}`},
+	{actor, "client.perform", `{"client_id":"client#stranger","action":"pane.split","args":{"direction":"up"}}`},
+	{actor, "client.perform", `{"client_id":"client#stranger","action":"pane.split","args":{"direction":"left"}}`},
+	{actor, "client.perform", `{"client_id":"client#stranger","action":"pane.zoom","args":{"any":1}}`},
+	{stranger, "app.heard", `{}`},
+	{stranger, "client.keymap", `{"actions":[{"name":"only","title":"Only","args":5},{"name":""}]}`},
+	{actor, "client.inspect", `{"client_id":"client#stranger"}`},
+	{actor, "client.perform", `{"client_id":"client#stranger","action":"pane.zoom"}`},
+	{actor, "client.perform", `{"client_id":"client#stranger","action":"only","args":{"a":1}}`},
+	{stranger, "app.heard", `{}`},
 }
 
 // performSteps ask the stranger to perform, as an app would, and answer

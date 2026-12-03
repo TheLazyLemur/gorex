@@ -15,6 +15,9 @@ type blockCreator struct {
 	flavors                  []flavor
 	methods                  map[string]*blockMethod
 	events                   map[string]any
+	// actions are the methods a key may run as they are, with no
+	// arguments, which client.keymap lists by their titles.
+	actions []clientAction
 }
 
 // creators are the creators GoRex has, sorted by name. The terminal is
@@ -26,6 +29,12 @@ var terminal = &blockCreator{
 	flavors: []flavor{{Name: "shell", Flavor: ShellFlavor, Title: "Shell",
 		Description: "A terminal running your shell, or the command you give.", OptionsSchema: optionsSchema()}},
 	methods: terminalMethods, events: terminalEvents,
+	actions: []clientAction{
+		{Name: "clear", Title: "Clear Terminal", Description: "Clear the screen and the scrollback, but for the line the cursor is on.",
+			Category: "Pane", Keywords: "terminal clear screen scrollback erase cmd+k ctrl+l"},
+		{Name: "reset", Title: "Reset Terminal", Description: "Put the terminal back as it started, clearing the screen and the scrollback.",
+			Category: "Pane", Keywords: "terminal reset clear scrollback emulator can ris"},
+	},
 }
 
 // creatorOf returns the creator that provides a flavor.

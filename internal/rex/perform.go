@@ -5,10 +5,13 @@ package rex
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/google/jsonschema-go/jsonschema"
 )
 
 // client.perform asks one client to perform one of its actions for
@@ -145,7 +148,7 @@ func performMethods() []*method {
 				"session_id and block_id go to the client unchecked, so the caller need not be attached to the session.",
 				"A client answers one request at a time, in the order they came; timeout_ms counts from when a request's turn comes. A client with 16 requests already waiting, one waiting to reconnect, or one that leaves before it answers fails the call with client_unavailable.",
 				"A missing client_id or action, an action of more than 256 bytes, a negative timeout_ms, or a client_id that is not a client's ID fails with bad_request; a client that is not connected with not_found.",
-				"args that are not an object fail with bad_request.",
+				"args that are not an object, or that the action's declared schema refuses, fail with bad_request. A client that declared its actions with client.keymap, but not this one, fails the call with not_supported; one that declared none is asked anyway.",
 				"A client that does not answer in time fails the call with timeout; it is not told, and may still perform the action. One that answers with an error fails the call with its code and message.",
 				"As the request ends, client_performed tells the connections whose event_scope is all how; a request to no connected client sends none."),
 		def("client.reply", "Answer a client_perform_requested, client_call_requested or client_prompt_requested event.", (*Server).clientReply).readsOnly().
@@ -350,12 +353,53 @@ func (s *Server) dropRequests(c *ctrl, conn *wsConn) {
 	}
 }
 
-// checkPerformArgs checks a request's arguments.
-func checkPerformArgs(_ *ctrl, _ string, args json.RawMessage) error {
+// checkPerformArgs checks a request's action and arguments against what
+// the client declared, when it declared any.
+func checkPerformArgs(target *ctrl, action string, args json.RawMessage) error {
+	i := slices.IndexFunc(target.actions, func(a clientAction) bool { return a.Name == action })
+	if target.actions != nil && i < 0 {
+		return apiErr(CodeNotSupported, "%s does not offer %q", target.display(), action)
+	}
 	if args != nil && args[0] != '{' {
 		return apiErr(CodeBadRequest, "args must be a JSON object")
 	}
+	if i < 0 {
+		return nil
+	}
+	var schema jsonschema.Schema
+	if target.actions[i].Args == nil || json.Unmarshal(target.actions[i].Args, &schema) != nil {
+		return nil // a schema the server cannot read checks nothing
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		return nil
+	}
+	var v any = map[string]any{}
+	if args != nil {
+		json.Unmarshal(args, &v)
+	}
+	if err := resolved.Validate(v); err != nil {
+		return apiErr(CodeBadRequest, "arguments for %q: %s", action, validationMessage(err))
+	}
 	return nil
+}
+
+var (
+	missingProperty = regexp.MustCompile(`^validating root: required: missing properties: \["([^"]*)"`)
+	badProperty     = regexp.MustCompile(`^validating root: validating /properties/([^/:]*): `)
+)
+
+// validationMessage words a failed check of arguments as Rex does: the
+// first property missing, or the property at fault and why.
+func validationMessage(err error) string {
+	m := err.Error()
+	if sm := missingProperty.FindStringSubmatch(m); sm != nil {
+		return fmt.Sprintf("missing required property %q", sm[1])
+	}
+	if sm := badProperty.FindStringSubmatch(m); sm != nil {
+		return fmt.Sprintf("property %q: %s", sm[1], m[len(sm[0]):])
+	}
+	return m
 }
 
 // performed tells the watchers how a client.perform ended, under the

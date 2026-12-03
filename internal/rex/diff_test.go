@@ -370,6 +370,9 @@ func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
 			}
 		}
 		err := call()
+		if method == "client.keymap" && err == nil {
+			res = normaliseKeymap(res)
+		}
 		for deadline := time.Now().Add(10 * time.Second); err == nil && until != "" && !strings.Contains(fmt.Sprint(res), until) && time.Now().Before(deadline); {
 			time.Sleep(20 * time.Millisecond)
 			res = nil
@@ -413,6 +416,51 @@ func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
 		out = append(out, o)
 	}
 	return out
+}
+
+// laterActions are the server actions of Rex's that GoRex's keymap
+// lists only once later phases bring their creators and methods.
+var laterActions = regexp.MustCompile(`^com\.superlogical\.(onboarding|tunnel|fs)\.|^com\.superlogical\.terminal\.(download_begin|upload_begin|list_dir|ports|program_status|program_resume_records)$`)
+
+// normaliseKeymap leaves out of a client.keymap result what differs by
+// design: the configuration file's path and the server's instance, each
+// server's own; the actions of later phases; and the descriptions of
+// actions and their arguments, which GoRex writes in its own words.
+func normaliseKeymap(res any) any {
+	r := res.(map[string]any)
+	cfg := r["config"].(map[string]any)
+	cfg["path"], cfg["instance_id"] = "<path>", "<instance>"
+	if actions, ok := r["actions"].([]any); ok {
+		var kept []any
+		for _, a := range actions {
+			if !laterActions.MatchString(a.(map[string]any)["name"].(string)) {
+				kept = append(kept, withoutDescriptions(a))
+			}
+		}
+		r["actions"] = kept
+	}
+	return r
+}
+
+// withoutDescriptions returns v without its objects' description strings.
+func withoutDescriptions(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for k, e := range v {
+			if _, isText := e.(string); k != "description" || !isText {
+				out[k] = withoutDescriptions(e)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = withoutDescriptions(e)
+		}
+		return out
+	}
+	return v
 }
 
 // answer makes a connection answer the client_perform_requested events
