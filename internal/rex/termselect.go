@@ -17,8 +17,8 @@ import (
 // same place to count with it, as a double or triple click.
 const repeatClick = 500 * time.Millisecond
 
-// started is when the server started, which gestures' times count from.
-var started = time.Now()
+// serverStart is when the server started, which gestures' times count from.
+var serverStart = time.Now()
 
 // selects reports whether a press of the left button at a cell selects,
 // or clicks a link, rather than going to the program.
@@ -83,7 +83,7 @@ func (b *block) selectPress(x, y int) error {
 		return err
 	}
 	defer ev.Close()
-	for _, set := range []error{ev.SetTimeNS(uint64(time.Since(started))), ev.SetRepeatIntervalNS(uint64(repeatClick)), ev.SetRepeatDistance(1)} {
+	for _, set := range []error{ev.SetTimeNS(uint64(time.Since(serverStart))), ev.SetRepeatIntervalNS(uint64(repeatClick)), ev.SetRepeatDistance(1)} {
 		if set != nil {
 			return set
 		}
