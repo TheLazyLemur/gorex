@@ -58,6 +58,15 @@ func testDir(t *testing.T) string {
 	return dir
 }
 
+// blocksOf returns the blocks of a window of a view, in layout order.
+func blocksOf(w WindowView) []string {
+	var out []string
+	for _, b := range w.Layers[0].Blocks {
+		out = append(out, string(b.BlockID))
+	}
+	return out
+}
+
 func shellBlock() *LayoutNode {
 	return &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Command: []string{testShell}, Dir: testWork}}}
 }
@@ -143,10 +152,9 @@ func TestSessions(t *testing.T) {
 	events := make(chan Event, 256)
 	c.OnEvent(func(e Event) { events <- e })
 	var sess struct {
-		ID    string `json:"session_id"`
-		Label string `json:"label"`
+		ID string `json:"session_id"`
 	}
-	if err := c.Call("session.create", map[string]any{}, &sess); err != nil || sess.Label == "" {
+	if err := c.Call("session.create", map[string]any{}, &sess); err != nil || sess.ID == "" {
 		t.Fatalf("create %+v %v", sess, err)
 	}
 	sid := sess.ID
@@ -173,40 +181,56 @@ func TestSessions(t *testing.T) {
 	call("session.new_window", map[string]any{"layout": &LayoutNode{Split: &LayoutSplit{Direction: "horizontal", Ratio: 0.3, Before: shellBlock(), After: shellBlock()}}}, &w1)
 	left, right := w1.BlockIDs[0], w1.BlockIDs[1]
 	var sp struct {
+		AnchorID string   `json:"anchor_id"`
 		BlockIDs []string `json:"block_ids"`
+		SplitIDs []string `json:"split_ids"`
 	}
 	call("session.new_split", map[string]any{"anchor_id": right, "direction": "vertical", "side": "after", "layout": shellBlock(), "focus": true}, &sp)
 	below := sp.BlockIDs[0]
 	v := view()
 	w := v.Windows[0]
-	if v.Active != w1.WindowID || w.Focus != below || w.Label != DefaultWindowLabel(w1.WindowID) {
+	if v.ActiveWindowID != ID(w1.WindowID) || w.FocusedBlockID != ID(below) || w.Label != DefaultWindowLabel(w1.WindowID) {
 		t.Fatalf("view %+v window %+v", v, w)
 	}
-	if got := w.Layout.Blocks(); !slices.Equal(got, []string{left, right, below}) {
+	if got := blocksOf(w); !slices.Equal(got, []string{left, right, below}) {
 		t.Fatalf("blocks %v", got)
 	}
-	if after := w.Layout.Split.After.Split; after == nil || after.Direction != "vertical" || w.Layout.Split.Ratio != 0.3 {
-		t.Fatalf("layout %+v", w.Layout.Split)
+	layout := w.Layers[0].Layout
+	if after := layout.Split.After.Split; after == nil || after.Direction != "vertical" || layout.Split.Ratio != 0.3 {
+		t.Fatalf("layout %+v", layout.Split)
+	}
+	if sp.AnchorID != right || !slices.Equal(sp.SplitIDs, []string{string(layout.Split.After.Split.SplitID)}) {
+		t.Fatalf("split %+v", sp)
+	}
+	if layout.Rect != [4]float64{0, 0, 1, 1} || layout.Split.After.Split.After.Rect != [4]float64{0.3, 0.5, 0.7, 0.5} {
+		t.Fatalf("rects %v %v", layout.Rect, layout.Split.After.Split.After.Rect)
 	}
 
 	// Focus, zoom and a border's move.
 	call("session.focus_block", map[string]any{"block_id": left}, nil)
-	call("session.zoom_block", map[string]any{}, nil)
-	if w := view().Windows[0]; w.Focus != left || w.Zoom != left {
-		t.Fatalf("focus %s zoom %s", w.Focus, w.Zoom)
+	var zoomed struct {
+		BlockID string `json:"block_id"`
+		Zoomed  bool   `json:"zoomed"`
+	}
+	call("session.zoom_block", map[string]any{}, &zoomed)
+	if w := view().Windows[0]; w.FocusedBlockID != ID(left) || w.TiledZoomedBlockID != ID(left) || zoomed.BlockID != left || !zoomed.Zoomed {
+		t.Fatalf("focus %s zoom %s, answered %+v", w.FocusedBlockID, w.TiledZoomedBlockID, zoomed)
 	}
 	call("session.focus_block", map[string]any{"block_id": below}, nil)
 	call("session.resize_pane", map[string]any{"direction": "horizontal", "before_block_id": left, "after_block_id": below, "ratio": 0.6}, nil)
-	if w := view().Windows[0]; w.Zoom != "" || w.Layout.Split.Ratio != 0.6 {
-		t.Fatalf("zoom %s ratio %v after focusing another block and moving the border", w.Zoom, w.Layout.Split.Ratio)
+	if w := view().Windows[0]; w.TiledZoomedBlockID != "" || w.Layers[0].Layout.Split.Ratio != 0.6 {
+		t.Fatalf("zoom %s ratio %v after focusing another block and moving the border", w.TiledZoomedBlockID, w.Layers[0].Layout.Split.Ratio)
 	}
 
 	// Closing the focused block gives the focus back to the one before,
 	// and its neighbor takes its split's place.
-	call("block.close", map[string]any{"block_id": below}, nil)
+	var closed struct {
+		BlockID string `json:"block_id"`
+	}
+	call("block.close", map[string]any{"block_id": below}, &closed)
 	w = view().Windows[0]
-	if w.Focus != left || w.Layout.Split.After.Block == nil || w.Layout.Split.After.Block.ID != right {
-		t.Fatalf("after close: focus %s layout %+v", w.Focus, w.Layout.Split)
+	if closed.BlockID != below || w.FocusedBlockID != ID(left) || w.Layers[0].Layout.Split.After.BlockID != ID(right) {
+		t.Fatalf("after closing %s: focus %s layout %+v", closed.BlockID, w.FocusedBlockID, w.Layers[0].Layout.Split)
 	}
 
 	// A second window, labeled and moved first; a shell that exits closes
@@ -219,7 +243,7 @@ func TestSessions(t *testing.T) {
 	call("session.set_window_label", map[string]any{"window_id": w2.WindowID, "label": " logs "}, nil)
 	call("session.move_window", map[string]any{"window_id": w2.WindowID, "before_window_id": w1.WindowID}, nil)
 	v = view()
-	if v.Active != w2.WindowID || v.Windows[0].ID != w2.WindowID || v.Windows[0].Label != "logs" {
+	if v.ActiveWindowID != ID(w2.WindowID) || v.Windows[0].WindowID != ID(w2.WindowID) || v.Windows[0].Label != "logs" {
 		t.Fatalf("second window %+v", v)
 	}
 	s := c.Stream(w2.BlockIDs[0], 80, 24)
@@ -231,8 +255,8 @@ func TestSessions(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if v := view(); v.Active != w1.WindowID {
-		t.Errorf("active %s, not the window left", v.Active)
+	if v := view(); v.ActiveWindowID != ID(w1.WindowID) {
+		t.Errorf("active %s, not the window left", v.ActiveWindowID)
 	}
 
 	// The events came wrapped as Rex's, each change's before its view's.
@@ -254,7 +278,8 @@ func TestSessions(t *testing.T) {
 		t.Errorf("last event %s", seen[len(seen)-1])
 	}
 
-	// Errors carry Rex's codes and statuses.
+	// Errors carry Rex's codes and statuses; a field the server does not
+	// know is ignored.
 	for _, tc := range []struct {
 		method string
 		params map[string]any
@@ -262,7 +287,8 @@ func TestSessions(t *testing.T) {
 		status int
 	}{
 		{"session.view", map[string]any{"session_id": "session:nope"}, CodeSessionNotFound, 404},
-		{"session.view", map[string]any{"session_id": sid, "lable": "x"}, CodeBadRequest, 400},
+		{"session.view", map[string]any{"lable": "x"}, CodeBadRequest, 400},
+		{"session.view", map[string]any{"session_id": 7}, CodeBadRequest, 400},
 		{"block.close", map[string]any{"session_id": sid}, CodeBadRequest, 400},
 		{"session.focus_block", map[string]any{"session_id": sid, "block_id": "block:nope"}, CodeNotFound, 404},
 		{"session.new_window", map[string]any{"session_id": sid, "layout": &LayoutNode{Block: &LayoutBlock{Flavor: "com.example.nope"}}}, CodeNotFound, 404},
@@ -273,6 +299,7 @@ func TestSessions(t *testing.T) {
 			t.Errorf("%s %v: %v, not %s %d", tc.method, tc.params, err, tc.code, tc.status)
 		}
 	}
+	call("session.view", map[string]any{"lable": "x"}, nil)
 
 	// A new server starts the session again, as it was, with new shells.
 	before := view()
@@ -283,12 +310,72 @@ func TestSessions(t *testing.T) {
 	c, _ = serve(t, dir)
 	defer c.Shutdown()
 	after := view()
-	if len(after.Windows) != 1 || !slices.Equal(after.Windows[0].Layout.Blocks(), before.Windows[0].Layout.Blocks()) ||
-		after.Windows[0].Layout.Split.Ratio != 0.6 || after.Active != before.Active {
+	if len(after.Windows) != 1 || !slices.Equal(blocksOf(after.Windows[0]), blocksOf(before.Windows[0])) ||
+		after.Windows[0].Layers[0].Layout.Split.Ratio != 0.6 || after.ActiveWindowID != before.ActiveWindowID ||
+		after.Windows[0].Layers[0].LayerID != before.Windows[0].Layers[0].LayerID {
 		t.Fatalf("after a restart %+v, before %+v", after, before)
 	}
 	if list, _ := c.List(); len(list) != 2 || list[0].Exited {
 		t.Errorf("blocks after a restart %+v", list)
+	}
+}
+
+// TestCreateWithWindows creates sessions with windows to start with: a
+// session gets them in order, and a malformed one makes no session.
+func TestCreateWithWindows(t *testing.T) {
+	// given
+	// ... a server
+	c, _ := serve(t, testDir(t))
+	defer c.Shutdown()
+	var created struct {
+		SessionID      string `json:"session_id"`
+		InitialWindows []struct {
+			WindowID string   `json:"window_id"`
+			BlockIDs []string `json:"block_ids"`
+			Revision uint64   `json:"revision"`
+		} `json:"initial_windows"`
+	}
+	split := &LayoutNode{Split: &LayoutSplit{Direction: "vertical", Before: shellBlock(), After: shellBlock()}}
+
+	// when
+	// ... a session is created with a labelled window of a split, and a window of one block
+	err := c.Call("session.create", map[string]any{"initial_windows": []map[string]any{
+		{"window_label": "build", "layout": split},
+		{"layout": shellBlock()},
+	}}, &created)
+	var v SessionView
+	viewErr := c.Call("session.view", map[string]any{"session_id": created.SessionID}, &v)
+
+	// then
+	// ... the view has both windows in order, the first active and labelled, with the blocks the answer named
+	if err != nil || viewErr != nil || len(created.InitialWindows) != 2 || len(v.Windows) != 2 {
+		t.Fatalf("created %+v view %+v: %v, %v", created, v, err, viewErr)
+	}
+	first, second := created.InitialWindows[0], created.InitialWindows[1]
+	if v.ActiveWindowID != ID(first.WindowID) || v.Windows[0].Label != "build" || v.Windows[1].WindowID != ID(second.WindowID) {
+		t.Errorf("view %+v", v)
+	}
+	if !slices.Equal(blocksOf(v.Windows[0]), first.BlockIDs) || len(first.BlockIDs) != 2 || !slices.Equal(blocksOf(v.Windows[1]), second.BlockIDs) {
+		t.Errorf("blocks %v %v, view %v %v", first.BlockIDs, second.BlockIDs, blocksOf(v.Windows[0]), blocksOf(v.Windows[1]))
+	}
+	if first.Revision >= second.Revision || second.Revision != v.Revision {
+		t.Errorf("revisions %d %d, view %d", first.Revision, second.Revision, v.Revision)
+	}
+
+	// when
+	// ... a session is asked for with a good window and a malformed one
+	err = c.Call("session.create", map[string]any{"initial_windows": []map[string]any{{"layout": shellBlock()}, {"layout": map[string]any{}}}}, nil)
+
+	// then
+	// ... it fails with bad_request, and no session or block is added
+	var ae *APIError
+	var list struct {
+		Sessions []json.RawMessage `json:"sessions"`
+	}
+	c.Call("session.list", map[string]any{}, &list)
+	blocks, _ := c.List()
+	if !errors.As(err, &ae) || ae.Code != CodeBadRequest || len(list.Sessions) != 1 || len(blocks) != 3 {
+		t.Errorf("%v: %d sessions, %d blocks", err, len(list.Sessions), len(blocks))
 	}
 }
 
@@ -324,8 +411,15 @@ func TestClients(t *testing.T) {
 	}
 	type listed struct {
 		Clients []struct {
-			ID    string `json:"client_id"`
-			Label string `json:"label"`
+			ID   string `json:"client_id"`
+			Info struct {
+				Label string `json:"label"`
+			} `json:"info"`
+			Principal struct {
+				Kind string `json:"kind"`
+			} `json:"principal"`
+			ConnectedAt time.Time `json:"connected_at"`
+			SessionIDs  []string  `json:"session_ids"`
 		} `json:"clients"`
 	}
 	list := func(params map[string]any) listed {
@@ -351,11 +445,14 @@ func TestClients(t *testing.T) {
 	if !strings.HasPrefix(first.ClientID, "client:") || again.ClientID != first.ClientID {
 		t.Errorf("client IDs %q, %q", first.ClientID, again.ClientID)
 	}
-	if first.View.ID != sess.ID || again.View.Revision <= first.View.Revision || len(again.View.Windows) != 1 {
+	if first.View.SessionID != ID(sess.ID) || again.View.Revision <= first.View.Revision || len(again.View.Windows) != 1 {
 		t.Errorf("views %+v, %+v", first.View, again.View)
 	}
 	if len(all.Clients) != 2 || all.Clients[0].ID != first.ClientID || all.Clients[1].ID == first.ClientID {
 		t.Fatalf("list %+v", all)
+	}
+	if all.Clients[0].Principal.Kind == "" || all.Clients[0].ConnectedAt.IsZero() || !slices.Equal(all.Clients[0].SessionIDs, []string{sess.ID}) || all.Clients[1].SessionIDs != nil {
+		t.Errorf("list %+v", all)
 	}
 
 	// when
@@ -371,7 +468,7 @@ func TestClients(t *testing.T) {
 
 	// then
 	// ... the labels are trimmed and shared, the IDs tell the clients apart, and the session's list has the attached one
-	if all.Clients[0].Label != "studio" || all.Clients[1].Label != "studio" || all.Clients[0].ID == all.Clients[1].ID {
+	if all.Clients[0].Info.Label != "studio" || all.Clients[1].Info.Label != "studio" || all.Clients[0].ID == all.Clients[1].ID {
 		t.Errorf("list %+v", all)
 	}
 	if len(only.Clients) != 1 || only.Clients[0].ID != first.ClientID {
@@ -386,7 +483,7 @@ func TestClients(t *testing.T) {
 
 	// then
 	// ... the label is gone
-	if got := list(map[string]any{}).Clients[0].Label; got != "" {
+	if got := list(map[string]any{}).Clients[0].Info.Label; got != "" {
 		t.Errorf("label %q", got)
 	}
 
@@ -416,7 +513,7 @@ func TestClients(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, tc.err)
 		}
 	}
-	if got := list(map[string]any{}).Clients[0].Label; got != "" {
+	if got := list(map[string]any{}).Clients[0].Info.Label; got != "" {
 		t.Errorf("label %q after bad ones", got)
 	}
 
@@ -530,8 +627,8 @@ func TestRelabel(t *testing.T) {
 	first, second := w.BlockIDs[0], w.BlockIDs[1]
 	labels := func() (string, string) {
 		t.Helper()
-		l := view().Windows[0].Layout.Split
-		return l.Before.Block.Label, l.After.Block.Label
+		bs := view().Windows[0].Layers[0].Blocks
+		return bs[0].Label, bs[1].Label
 	}
 	if a, b := labels(); a != "" || b != "" {
 		t.Fatalf("new blocks' labels %q %q", a, b)
@@ -551,7 +648,7 @@ func TestRelabel(t *testing.T) {
 	}
 
 	// Errors carry Rex's codes.
-	split := view().Windows[0].Layout.Split.ID
+	split := string(view().Windows[0].Layers[0].Layout.Split.SplitID)
 	for _, tc := range []struct {
 		method string
 		params map[string]any
@@ -560,12 +657,10 @@ func TestRelabel(t *testing.T) {
 		{"session.set_label", map[string]any{"session_id": "session:nope", "label": "x"}, CodeSessionNotFound},
 		{"session.set_label", map[string]any{"session_id": sid, "label": strings.Repeat("x", 129)}, CodeBadRequest},
 		{"session.set_label", map[string]any{"session_id": sid, "label": "a\tb"}, CodeBadRequest},
-		{"session.set_label", map[string]any{"session_id": sid, "lable": "x"}, CodeBadRequest},
 		{"session.set_block_label", map[string]any{"session_id": "session:nope", "block_id": first}, CodeSessionNotFound},
 		{"session.set_block_label", map[string]any{"session_id": sid, "label": "x"}, CodeBadRequest},
 		{"session.set_block_label", map[string]any{"session_id": sid, "block_id": first, "label": strings.Repeat("x", 129)}, CodeBadRequest},
 		{"session.set_block_label", map[string]any{"session_id": sid, "block_id": first, "label": "a\nb"}, CodeBadRequest},
-		{"session.set_block_label", map[string]any{"session_id": sid, "block_id": first, "lable": "x"}, CodeBadRequest},
 		{"session.set_block_label", map[string]any{"session_id": sid, "block_id": "block:nope", "label": "x"}, CodeNotFound},
 		{"session.set_block_label", map[string]any{"session_id": sid, "block_id": split, "label": "x"}, CodeNotFound},
 	} {
@@ -598,7 +693,7 @@ func TestRelabel(t *testing.T) {
 func TestNewSessionLabel(t *testing.T) {
 	// given
 	// ... a session called "mine" that holds a chosen label
-	s := &Server{rsessions: []*rsession{{view: SessionView{Label: "mine"}, chosen: "quiet-meadow"}}}
+	s := &Server{rsessions: []*rsession{{model: sessionModel{Label: "mine"}, chosen: "quiet-meadow"}}}
 
 	// when
 	// ... more labels are picked than there are adjective-noun pairs
@@ -609,7 +704,7 @@ func TestNewSessionLabel(t *testing.T) {
 			t.Fatalf("%q was picked twice", l)
 		}
 		seen[l] = true
-		s.rsessions = append(s.rsessions, &rsession{view: SessionView{Label: l}, chosen: l})
+		s.rsessions = append(s.rsessions, &rsession{model: sessionModel{Label: l}, chosen: l})
 	}
 
 	// then

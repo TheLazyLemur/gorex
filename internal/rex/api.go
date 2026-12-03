@@ -42,23 +42,68 @@ type LayoutSplit struct {
 	After     *LayoutNode `json:"after"`
 }
 
-// SessionView is a session's windows and their layouts: session.view's
-// answer. Rex does not document the shape of its answer; this one has the
-// names its arguments and events use.
+// ID is the ID of a session, window, layer, split, block or client where
+// Rex's schemas allow it to be null, as in a view.
+type ID string
+
+// SessionView is a session's windows and their layouts, as Rex's
+// session.view answers.
 type SessionView struct {
-	ID       string        `json:"session_id"`
-	Label    string        `json:"label"`
-	Revision int           `json:"revision"`
-	Active   string        `json:"active_window_id,omitempty"`
-	Windows  []*WindowView `json:"windows"`
+	Revision       uint64       `json:"revision" jsonschema:"How many times the view has changed: it goes up by one with each change."`
+	SessionID      ID           `json:"session_id" jsonschema:"The session."`
+	Label          string       `json:"label,omitempty" jsonschema:"The session's label."`
+	ActiveWindowID ID           `json:"active_window_id,omitempty" jsonschema:"The window shown, left out when the session has none."`
+	Windows        []WindowView `json:"windows,omitempty" jsonschema:"The session's windows, in the order their tabs show."`
 }
 
+// WindowView is a window of a view. GoRex's windows have one layer, the
+// tiled one; floating layers are Rex's alone so far.
 type WindowView struct {
-	ID     string      `json:"window_id"`
-	Label  string      `json:"label"`
-	Layout *LayoutNode `json:"layout"`
-	Focus  string      `json:"focused_block_id,omitempty"`
-	Zoom   string      `json:"zoomed_block_id,omitempty"`
+	WindowID       ID     `json:"window_id" jsonschema:"The window."`
+	Label          string `json:"label,omitempty" jsonschema:"The window's label, or one made from its ID when it has none."`
+	FocusedBlockID ID     `json:"focused_block_id,omitempty" jsonschema:"The block that has the window's focus."`
+	ZoomedBlockID  ID     `json:"zoomed_block_id,omitempty" jsonschema:"The block of a floating layer zoomed to fill the window."`
+	// TiledZoomedBlockID is the zoomed block of the tiled layer.
+	TiledZoomedBlockID ID          `json:"tiled_zoomed_block_id,omitempty" jsonschema:"The block of the tiled layer zoomed to fill the window, shown behind any floating layer."`
+	Layers             []LayerView `json:"layers" jsonschema:"The window's layers, the tiled one first."`
+}
+
+// LayerView is a layer of a window: its layout, and the blocks in it.
+type LayerView struct {
+	LayerID ID     `json:"layer_id" jsonschema:"The layer."`
+	Kind    string `json:"kind" jsonschema:"tiled for the layer that fills the window, floating for one above it."`
+	// Bounds and the layout's rects are x, y, width and height, as
+	// fractions of the window.
+	Bounds [4]float64  `json:"bounds" jsonschema:"Where the layer is: x, y, width and height, as fractions of the window."`
+	State  string      `json:"state,omitempty" jsonschema:"How a floating layer shows."`
+	Layout *ViewNode   `json:"layout" jsonschema:"The layer's layout of blocks."`
+	Blocks []ViewBlock `json:"blocks" jsonschema:"The layer's blocks, in layout order."`
+}
+
+// ViewNode is a node of a view's layout: a block or a split, and where
+// it is.
+type ViewNode struct {
+	Rect    [4]float64 `json:"rect"`
+	BlockID ID         `json:"block_id,omitempty"`
+	Split   *ViewSplit `json:"split,omitempty"`
+}
+
+type ViewSplit struct {
+	SplitID   ID        `json:"split_id"`
+	Direction string    `json:"direction"`
+	Ratio     float64   `json:"ratio"`
+	Before    *ViewNode `json:"before"`
+	After     *ViewNode `json:"after"`
+}
+
+// ViewBlock is a block of a layer.
+type ViewBlock struct {
+	BlockID     ID     `json:"block_id" jsonschema:"The block."`
+	Label       string `json:"label,omitempty" jsonschema:"The block's label, left out when it has none."`
+	CreatorName string `json:"creator_name,omitempty" jsonschema:"The creator that made the block."`
+	Flavor      string `json:"flavor,omitempty" jsonschema:"The flavor the block was made from."`
+	HostID      string `json:"host_id,omitempty" jsonschema:"The host the block runs on."`
+	Owner       ID     `json:"owner,omitempty" jsonschema:"The client whose size and colours the block uses."`
 }
 
 // Event is one of Rex's events, as "rex events --json" prints it: a
@@ -157,11 +202,28 @@ func defaultLabel(kind, id string) string {
 // Blocks returns the IDs of a layout's blocks in order, left to right and
 // top to bottom.
 func (n *LayoutNode) Blocks() []string {
+	var out []string
+	n.walk(func(b *LayoutBlock) { out = append(out, b.ID) })
+	return out
+}
+
+// walk calls fn with each block of a layout, in order.
+func (n *LayoutNode) walk(fn func(*LayoutBlock)) {
 	switch {
 	case n == nil:
-		return nil
 	case n.Block != nil:
-		return []string{n.Block.ID}
+		fn(n.Block)
+	default:
+		n.Split.Before.walk(fn)
+		n.Split.After.walk(fn)
 	}
-	return append(n.Split.Before.Blocks(), n.Split.After.Blocks()...)
+}
+
+// splits returns the IDs of a layout's splits in order, each before the
+// splits under it.
+func (n *LayoutNode) splits() []string {
+	if n == nil || n.Split == nil {
+		return nil
+	}
+	return append(append([]string{n.Split.ID}, n.Split.Before.splits()...), n.Split.After.splits()...)
 }

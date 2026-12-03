@@ -3,7 +3,6 @@
 package rex
 
 import (
-	"bytes"
 	"encoding/json"
 	"log"
 	mrand "math/rand/v2"
@@ -15,18 +14,38 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 )
 
 // rsession is a session of the server: its view, and per window the
 // blocks by when they had the focus last, the latest last, so that
 // closing a block gives the focus back to the one before.
 type rsession struct {
-	view SessionView
+	model sessionModel
 	// chosen is the label the server picked for the session, which an
 	// empty session.set_label restores.
 	chosen string
 	recent map[string][]string
+}
+
+// sessionModel is the server's record of a session, saved as it is;
+// session.view shows it as Rex's view.
+type sessionModel struct {
+	ID       string         `json:"session_id"`
+	Label    string         `json:"label"`
+	Revision uint64         `json:"revision"`
+	Active   string         `json:"active_window_id,omitempty"`
+	Windows  []*windowModel `json:"windows"`
+}
+
+// windowModel is a window of a session: its one layer, the tiled one,
+// and its layout.
+type windowModel struct {
+	ID      string      `json:"window_id"`
+	LayerID string      `json:"layer_id,omitempty"`
+	Label   string      `json:"label"`
+	Layout  *LayoutNode `json:"layout"`
+	Focus   string      `json:"focused_block_id,omitempty"`
+	Zoom    string      `json:"zoomed_block_id,omitempty"`
 }
 
 // ctrl is a control connection: its lines go out in order through out,
@@ -36,598 +55,13 @@ type ctrl struct {
 	out  chan []byte
 	// id never changes, and seq is the order the connections opened in.
 	// label and sessions are the server's to change, under its lock.
-	id       string
-	seq      int
+	id        string
+	seq       int
+	connected time.Time
+	// kind is the kind of client the connection said it is; none yet.
+	kind     string
 	label    string
 	sessions map[string]bool
-}
-
-// call runs one of Rex's methods.
-func (s *Server) call(c *ctrl, method string, params json.RawMessage) (any, error) {
-	switch method {
-	case "session.create":
-		var p struct {
-			Label string `json:"label"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		chosen := s.newSessionLabel()
-		label := strings.TrimSpace(p.Label)
-		if label == "" {
-			label = chosen
-		}
-		rs := &rsession{view: SessionView{ID: newID("session"), Label: label, Windows: []*WindowView{}}, chosen: chosen, recent: map[string][]string{}}
-		s.rsessions = append(s.rsessions, rs)
-		return map[string]string{"session_id": rs.view.ID, "label": label}, nil
-
-	case "session.list":
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		type item struct {
-			ID    string `json:"session_id"`
-			Label string `json:"label"`
-		}
-		out := []item{}
-		for _, rs := range s.rsessions {
-			out = append(out, item{rs.view.ID, rs.view.Label})
-		}
-		return map[string]any{"sessions": out}, nil
-
-	case "session.attach":
-		var p struct {
-			SessionID string `json:"session_id"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		c.sessions[p.SessionID] = true
-		return map[string]any{"client_id": c.id, "view": viewOf(rs)}, nil
-
-	case "client.set_label":
-		var p struct {
-			Label *string `json:"label"`
-		}
-		// The JSON decoder swaps bytes that are not UTF-8, and a lone
-		// surrogate escape, for U+FFFD, so the check is of the request itself.
-		if !utf8.Valid(params) {
-			return nil, apiErr(CodeBadRequest, "a label must be valid UTF-8")
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		if p.Label == nil {
-			return nil, apiErr(CodeBadRequest, "label is required")
-		}
-		// A U+FFFD the request did not spell, as bytes or as \ufffd, is the
-		// decoder's swap for a lone surrogate escape.
-		spelled := bytes.Count(params, []byte("\uFFFD")) + bytes.Count(bytes.ToLower(params), []byte(`\ufffd`))
-		if strings.Count(*p.Label, "\uFFFD") > spelled {
-			return nil, apiErr(CodeBadRequest, "a label must be valid UTF-8")
-		}
-		label := strings.TrimSpace(*p.Label)
-		switch {
-		case len(label) > 64:
-			return nil, apiErr(CodeBadRequest, "a client's label has at most 64 bytes")
-		case strings.IndexFunc(label, unicode.IsControl) >= 0:
-			return nil, apiErr(CodeBadRequest, "a client's label has no control characters")
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		c.label = label
-		return nil, nil
-
-	case "client.list":
-		var p struct {
-			SessionID string `json:"session_id"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if p.SessionID != "" {
-			if _, err := s.rsession(p.SessionID); err != nil {
-				return nil, err
-			}
-		}
-		all := make([]*ctrl, 0, len(s.ctrls))
-		for c := range s.ctrls {
-			if p.SessionID == "" || c.sessions[p.SessionID] {
-				all = append(all, c)
-			}
-		}
-		slices.SortFunc(all, func(a, b *ctrl) int { return a.seq - b.seq })
-		type item struct {
-			ID    string `json:"client_id"`
-			Label string `json:"label"`
-		}
-		out := make([]item, len(all))
-		for i, c := range all {
-			out[i] = item{c.id, c.label}
-		}
-		return map[string]any{"clients": out}, nil
-
-	case "session.view":
-		var p struct {
-			SessionID string `json:"session_id"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		return viewOf(rs), nil
-
-	case "session.new_window":
-		return s.newWindow(params)
-	case "session.new_split":
-		return s.newSplit(params)
-
-	case "session.close_window":
-		var p struct {
-			SessionID string `json:"session_id"`
-			WindowID  string `json:"window_id"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			s.mu.Unlock()
-			return nil, err
-		}
-		w, err := rs.windowOrActive(p.WindowID)
-		if err != nil {
-			s.mu.Unlock()
-			return nil, err
-		}
-		closed := s.removeWindow(rs, w)
-		s.bump(rs)
-		s.mu.Unlock()
-		kill(closed)
-		return nil, nil
-
-	case "block.close":
-		var p struct {
-			SessionID string `json:"session_id"`
-			BlockID   string `json:"block_id"`
-			WindowID  string `json:"window_id"`
-			KeepLast  bool   `json:"keep_last"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		if (p.BlockID == "") == (p.WindowID == "") {
-			return nil, apiErr(CodeBadRequest, "send exactly one of block_id and window_id")
-		}
-		s.mu.Lock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			s.mu.Unlock()
-			return nil, err
-		}
-		id := p.BlockID
-		var w *WindowView
-		if id != "" {
-			if w = rs.windowOf(id); w == nil {
-				s.mu.Unlock()
-				return nil, apiErr(CodeNotFound, "block %s is not in the session", id)
-			}
-		} else {
-			if w = rs.window(p.WindowID); w == nil || w.Focus == "" {
-				s.mu.Unlock()
-				return nil, apiErr(CodeNotFound, "window %s is not in the session, or has no focused block", p.WindowID)
-			}
-			id = w.Focus
-		}
-		if p.KeepLast && w.Layout.Block != nil {
-			s.mu.Unlock()
-			return nil, apiErr(CodeBadRequest, "block %s is the only one left in its window", id)
-		}
-		b := s.removeBlock(rs, w, id)
-		s.bump(rs)
-		s.mu.Unlock()
-		kill([]*block{b})
-		return nil, nil
-
-	case "session.focus_block":
-		var p struct {
-			SessionID string `json:"session_id"`
-			BlockID   string `json:"block_id"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		w := rs.windowOf(p.BlockID)
-		if w == nil {
-			return nil, apiErr(CodeNotFound, "block %s is not in a window", p.BlockID)
-		}
-		activated := s.activate(rs, w)
-		if rs.focus(w, p.BlockID) || activated {
-			s.bump(rs)
-		}
-		return nil, nil
-
-	case "session.focus_window":
-		var p struct {
-			SessionID string `json:"session_id"`
-			WindowID  string `json:"window_id"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		w := rs.window(p.WindowID)
-		if w == nil {
-			return nil, apiErr(CodeNotFound, "window %s is not in the session", p.WindowID)
-		}
-		if s.activate(rs, w) {
-			s.bump(rs)
-		}
-		return nil, nil
-
-	case "session.zoom_block":
-		var p struct {
-			SessionID string `json:"session_id"`
-			BlockID   string `json:"block_id"`
-			WindowID  string `json:"window_id"`
-			Zoom      *bool  `json:"zoom"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		if p.BlockID != "" && p.WindowID != "" {
-			return nil, apiErr(CodeBadRequest, "send block_id or window_id, not both")
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		var w *WindowView
-		id := p.BlockID
-		if id != "" {
-			if w = rs.windowOf(id); w == nil {
-				return nil, apiErr(CodeNotFound, "block %s is not in a window", id)
-			}
-			s.activate(rs, w)
-			rs.focus(w, id)
-		} else {
-			if w, err = rs.windowOrActive(p.WindowID); err != nil {
-				return nil, err
-			}
-			id = w.Focus
-		}
-		zoom := w.Zoom != id
-		if p.Zoom != nil {
-			zoom = *p.Zoom
-		}
-		if zoom {
-			w.Zoom = id
-		} else {
-			w.Zoom = ""
-		}
-		s.bump(rs)
-		return nil, nil
-
-	case "session.resize_pane":
-		var p struct {
-			SessionID string  `json:"session_id"`
-			Direction string  `json:"direction"`
-			Before    string  `json:"before_block_id"`
-			After     string  `json:"after_block_id"`
-			Ratio     float64 `json:"ratio"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		if p.Before == p.After || p.Ratio <= 0 || p.Ratio >= 1 || !validDirection(p.Direction) {
-			return nil, apiErr(CodeBadRequest, "resize_pane needs two blocks, a direction, and a ratio between 0 and 1")
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		wb, wa := rs.windowOf(p.Before), rs.windowOf(p.After)
-		if wb == nil || wa == nil {
-			return nil, apiErr(CodeNotFound, "both blocks must be in a window")
-		}
-		sp := border(wb.Layout, p.Direction, p.Before, p.After)
-		if wb != wa || sp == nil {
-			return nil, apiErr(CodeBadRequest, "no %s split has %s before it and %s after it", p.Direction, p.Before, p.After)
-		}
-		sp.Ratio = p.Ratio
-		s.bump(rs)
-		return nil, nil
-
-	case "session.set_label":
-		var p struct {
-			SessionID string `json:"session_id"`
-			Label     string `json:"label"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		label := strings.TrimSpace(p.Label)
-		if err := checkLabel(label); err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		if label == "" {
-			label = rs.chosen
-		}
-		if rs.view.Label != label {
-			rs.view.Label = label
-			s.emit(rs, "session_label_changed", map[string]string{"label": label})
-			s.bump(rs)
-		}
-		return nil, nil
-
-	case "session.set_block_label":
-		var p struct {
-			SessionID string `json:"session_id"`
-			BlockID   string `json:"block_id"`
-			Label     string `json:"label"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		label := strings.TrimSpace(p.Label)
-		if err := checkLabel(label); err != nil {
-			return nil, err
-		}
-		if p.BlockID == "" {
-			return nil, apiErr(CodeBadRequest, "set_block_label needs a block_id")
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		var b *LayoutBlock
-		if w := rs.windowOf(p.BlockID); w != nil {
-			// windowOf also finds splits, which have no label.
-			if n, _ := find(w.Layout, p.BlockID); n.Block != nil {
-				b = n.Block
-			}
-		}
-		if b == nil {
-			return nil, apiErr(CodeNotFound, "block %s is not in the session", p.BlockID)
-		}
-		if label == "" {
-			label = DefaultBlockLabel(b.ID)
-		}
-		if b.Label != label {
-			b.Label = label
-			s.bump(rs)
-		}
-		return nil, nil
-
-	case "session.set_window_label":
-		var p struct {
-			SessionID string `json:"session_id"`
-			WindowID  string `json:"window_id"`
-			Label     string `json:"label"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		label := strings.TrimSpace(p.Label)
-		if err := checkLabel(label); err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		w := rs.window(p.WindowID)
-		if w == nil {
-			return nil, apiErr(CodeNotFound, "window %s is not in the session", p.WindowID)
-		}
-		if label == DefaultWindowLabel(w.ID) {
-			label = ""
-		}
-		if w.Label != label {
-			w.Label = label
-			s.emit(rs, "window_label_changed", map[string]string{"window_id": w.ID, "label": labelOf(w)})
-			s.bump(rs)
-		}
-		return nil, nil
-
-	case "session.move_window":
-		var p struct {
-			SessionID string `json:"session_id"`
-			WindowID  string `json:"window_id"`
-			BeforeID  string `json:"before_window_id"`
-		}
-		if err := decode(params, &p); err != nil {
-			return nil, err
-		}
-		if p.WindowID == p.BeforeID {
-			return nil, apiErr(CodeBadRequest, "a window cannot move before itself")
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		rs, err := s.rsession(p.SessionID)
-		if err != nil {
-			return nil, err
-		}
-		w := rs.window(p.WindowID)
-		if w == nil || p.BeforeID != "" && rs.window(p.BeforeID) == nil {
-			return nil, apiErr(CodeNotFound, "the windows must be in the session")
-		}
-		ws := slices.DeleteFunc(slices.Clone(rs.view.Windows), func(o *WindowView) bool { return o == w })
-		at := len(ws)
-		if p.BeforeID != "" {
-			at = slices.IndexFunc(ws, func(o *WindowView) bool { return o.ID == p.BeforeID })
-		}
-		ws = slices.Insert(ws, at, w)
-		if !slices.Equal(ws, rs.view.Windows) {
-			rs.view.Windows = ws
-			s.bump(rs)
-		}
-		return nil, nil
-	}
-	return nil, apiErr(CodeMethodNotFound, "no method %q", method)
-}
-
-func (s *Server) newWindow(params json.RawMessage) (any, error) {
-	var p struct {
-		SessionID string      `json:"session_id"`
-		Label     string      `json:"window_label"`
-		Layout    *LayoutNode `json:"layout"`
-		Focus     *bool       `json:"focus"`
-	}
-	if err := decode(params, &p); err != nil {
-		return nil, err
-	}
-	label := strings.TrimSpace(p.Label)
-	if err := checkLabel(label); err != nil {
-		return nil, err
-	}
-	if err := checkLayout(p.Layout); err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	_, err := s.rsession(p.SessionID)
-	s.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	layout, started, err := s.start(p.Layout)
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rs, err := s.rsession(p.SessionID)
-	if err != nil {
-		kill(started)
-		return nil, err
-	}
-	ids := layout.Blocks()
-	w := &WindowView{ID: newID("window"), Label: label, Layout: layout}
-	rs.view.Windows = append(rs.view.Windows, w)
-	rs.focus(w, ids[0])
-	s.adopt(rs, started)
-	s.emit(rs, "window_created", map[string]string{"window_id": w.ID, "label": labelOf(w)})
-	if p.Focus == nil || *p.Focus || rs.view.Active == "" {
-		s.activate(rs, w)
-	}
-	s.bump(rs)
-	return map[string]any{"window_id": w.ID, "block_ids": ids}, nil
-}
-
-func (s *Server) newSplit(params json.RawMessage) (any, error) {
-	var p struct {
-		SessionID string      `json:"session_id"`
-		AnchorID  string      `json:"anchor_id"`
-		WindowID  string      `json:"window_id"`
-		Direction string      `json:"direction"`
-		Side      string      `json:"side"`
-		Ratio     float64     `json:"ratio"`
-		Layout    *LayoutNode `json:"layout"`
-		Focus     bool        `json:"focus"`
-	}
-	if err := decode(params, &p); err != nil {
-		return nil, err
-	}
-	if p.AnchorID != "" && p.WindowID != "" {
-		return nil, apiErr(CodeBadRequest, "send anchor_id or window_id, not both")
-	}
-	if !validDirection(p.Direction) || p.Side != "before" && p.Side != "after" || p.Ratio < 0 || p.Ratio >= 1 {
-		return nil, apiErr(CodeBadRequest, "new_split needs a direction, a side, and a ratio between 0 and 1")
-	}
-	if err := checkLayout(p.Layout); err != nil {
-		return nil, err
-	}
-	// The anchor is chosen before the blocks start, so that a change of
-	// focus meanwhile does not move the split.
-	s.mu.Lock()
-	rs, err := s.rsession(p.SessionID)
-	anchor := p.AnchorID
-	if err == nil && anchor == "" {
-		var w *WindowView
-		if w, err = rs.windowOrActive(p.WindowID); err == nil {
-			anchor = w.Focus
-		}
-	}
-	if err == nil && rs.windowOf(anchor) == nil {
-		err = apiErr(CodeNotFound, "%s is not in a window", anchor)
-	}
-	s.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	layout, started, err := s.start(p.Layout)
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rs, err = s.rsession(p.SessionID)
-	var w *WindowView
-	if err == nil {
-		if w = rs.windowOf(anchor); w == nil {
-			err = apiErr(CodeNotFound, "%s is not in a window", anchor)
-		}
-	}
-	if err != nil {
-		kill(started)
-		return nil, err
-	}
-	n, _ := find(w.Layout, anchor)
-	old := *n
-	sp := &LayoutSplit{ID: newID("split"), Direction: p.Direction, Ratio: cmp(p.Ratio, 0.5), Before: &old, After: layout}
-	if p.Side == "before" {
-		sp.Before, sp.After = layout, &old
-	}
-	*n = LayoutNode{Split: sp}
-	w.Zoom = ""
-	s.adopt(rs, started)
-	ids := layout.Blocks()
-	if p.Focus {
-		s.activate(rs, w)
-		rs.focus(w, ids[0])
-	}
-	s.bump(rs)
-	return map[string]any{"block_ids": ids}, nil
 }
 
 // start starts the blocks of a layout a request gives, returning the
@@ -699,7 +133,7 @@ func (s *Server) watch(b *block) {
 
 // removeBlock takes a block out of its window, the other side of its
 // split taking the split's place, or closes the window it was alone in.
-func (s *Server) removeBlock(rs *rsession, w *WindowView, id string) *block {
+func (s *Server) removeBlock(rs *rsession, w *windowModel, id string) *block {
 	n, parent := find(w.Layout, id)
 	if parent == nil {
 		if bs := s.removeWindow(rs, w); len(bs) > 0 {
@@ -730,7 +164,7 @@ func (s *Server) removeBlock(rs *rsession, w *WindowView, id string) *block {
 
 // removeWindow closes a window, returning its blocks; the window after
 // it becomes the active one, or the one before when it was last.
-func (s *Server) removeWindow(rs *rsession, w *WindowView) []*block {
+func (s *Server) removeWindow(rs *rsession, w *windowModel) []*block {
 	var out []*block
 	for _, id := range w.Layout.Blocks() {
 		s.emit(rs, "block_closed", map[string]string{"block_id": id})
@@ -738,14 +172,14 @@ func (s *Server) removeWindow(rs *rsession, w *WindowView) []*block {
 			out = append(out, b)
 		}
 	}
-	i := slices.Index(rs.view.Windows, w)
-	rs.view.Windows = slices.Delete(rs.view.Windows, i, i+1)
+	i := slices.Index(rs.model.Windows, w)
+	rs.model.Windows = slices.Delete(rs.model.Windows, i, i+1)
 	delete(rs.recent, w.ID)
 	s.emit(rs, "window_closed", map[string]string{"window_id": w.ID})
-	if rs.view.Active == w.ID {
-		rs.view.Active = ""
-		if len(rs.view.Windows) > 0 {
-			s.activate(rs, rs.view.Windows[min(i, len(rs.view.Windows)-1)])
+	if rs.model.Active == w.ID {
+		rs.model.Active = ""
+		if len(rs.model.Windows) > 0 {
+			s.activate(rs, rs.model.Windows[min(i, len(rs.model.Windows)-1)])
 		}
 	}
 	return out
@@ -773,18 +207,18 @@ func kill(bs []*block) {
 }
 
 // activate makes a window the active one, reporting whether it was not.
-func (s *Server) activate(rs *rsession, w *WindowView) bool {
-	if rs.view.Active == w.ID {
+func (s *Server) activate(rs *rsession, w *windowModel) bool {
+	if rs.model.Active == w.ID {
 		return false
 	}
-	rs.view.Active = w.ID
+	rs.model.Active = w.ID
 	s.emit(rs, "active_window_changed", map[string]string{"window_id": w.ID})
 	return true
 }
 
 // focus focuses a block of a window, ending a zoom of another, and
 // reports whether the focus moved.
-func (rs *rsession) focus(w *WindowView, id string) bool {
+func (rs *rsession) focus(w *windowModel, id string) bool {
 	if w.Focus == id {
 		return false
 	}
@@ -800,19 +234,19 @@ func (rs *rsession) focus(w *WindowView, id string) bool {
 // bump raises the session's revision and tells the clients the view
 // changed.
 func (s *Server) bump(rs *rsession) {
-	rs.view.Revision++
-	s.emit(rs, "session_view_changed", map[string]int{"revision": rs.view.Revision})
+	rs.model.Revision++
+	s.emit(rs, "session_view_changed", map[string]uint64{"revision": rs.model.Revision})
 }
 
 // emit sends a session's event to the connections attached to it. A
 // connection too far behind to take it is dropped.
 func (s *Server) emit(rs *rsession, typ string, payload any) {
 	p, _ := json.Marshal(payload)
-	se, _ := json.Marshal(SessionEvent{SessionID: rs.view.ID, Event: Event{Type: typ, Payload: p}})
+	se, _ := json.Marshal(SessionEvent{SessionID: rs.model.ID, Event: Event{Type: typ, Payload: p}})
 	line, _ := json.Marshal(Response{Event: &Event{Type: "session_event", Payload: se}})
 	line = append(line, '\n')
 	for c := range s.ctrls {
-		if !c.sessions[rs.view.ID] {
+		if !c.sessions[rs.model.ID] {
 			continue
 		}
 		select {
@@ -827,15 +261,15 @@ func (s *Server) emit(rs *rsession, typ string, payload any) {
 
 func (s *Server) rsession(id string) (*rsession, error) {
 	for _, rs := range s.rsessions {
-		if rs.view.ID == id {
+		if rs.model.ID == id {
 			return rs, nil
 		}
 	}
 	return nil, apiErr(CodeSessionNotFound, "no session %q", id)
 }
 
-func (rs *rsession) window(id string) *WindowView {
-	for _, w := range rs.view.Windows {
+func (rs *rsession) window(id string) *windowModel {
+	for _, w := range rs.model.Windows {
 		if w.ID == id {
 			return w
 		}
@@ -845,9 +279,9 @@ func (rs *rsession) window(id string) *WindowView {
 
 // windowOrActive returns the window of an ID, or the active one when the
 // ID is empty.
-func (rs *rsession) windowOrActive(id string) (*WindowView, error) {
+func (rs *rsession) windowOrActive(id string) (*windowModel, error) {
 	if id == "" {
-		if w := rs.window(rs.view.Active); w != nil {
+		if w := rs.window(rs.model.Active); w != nil {
 			return w, nil
 		}
 		return nil, apiErr(CodeConflict, "the session has no windows")
@@ -859,11 +293,11 @@ func (rs *rsession) windowOrActive(id string) (*WindowView, error) {
 }
 
 // windowOf returns the window whose layout holds a block or a split.
-func (rs *rsession) windowOf(id string) *WindowView {
+func (rs *rsession) windowOf(id string) *windowModel {
 	if id == "" {
 		return nil
 	}
-	for _, w := range rs.view.Windows {
+	for _, w := range rs.model.Windows {
 		if n, _ := find(w.Layout, id); n != nil {
 			return w
 		}
@@ -911,37 +345,48 @@ func border(n *LayoutNode, direction, before, after string) *LayoutSplit {
 	return nil
 }
 
-// viewOf returns a copy of a session's view, its windows' labels filled
-// in.
+// viewOf returns a session's view as Rex's session.view shows it.
 func viewOf(rs *rsession) SessionView {
-	b, _ := json.Marshal(rs.view)
-	var v SessionView
-	json.Unmarshal(b, &v)
-	for _, w := range v.Windows {
-		w.Label = labelOf(w)
+	v := SessionView{Revision: rs.model.Revision, SessionID: ID(rs.model.ID), Label: rs.model.Label, ActiveWindowID: ID(rs.model.Active)}
+	for _, w := range rs.model.Windows {
+		l := LayerView{LayerID: ID(w.LayerID), Kind: "tiled", Bounds: [4]float64{0, 0, 1, 1}, Layout: viewNode(w.Layout, [4]float64{0, 0, 1, 1}), Blocks: []ViewBlock{}}
+		w.Layout.walk(func(b *LayoutBlock) {
+			// The shell is the one flavor GoRex's terminal creator has.
+			l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: TerminalCreator, Flavor: ShellFlavor})
+		})
+		v.Windows = append(v.Windows, WindowView{
+			WindowID: ID(w.ID), Label: labelOf(w), FocusedBlockID: ID(w.Focus), TiledZoomedBlockID: ID(w.Zoom), Layers: []LayerView{l},
+		})
 	}
 	return v
 }
 
-func labelOf(w *WindowView) string {
+// viewNode returns a layout's node in a view, the node in rect, which is
+// x, y, width and height.
+func viewNode(n *LayoutNode, rect [4]float64) *ViewNode {
+	if n.Block != nil {
+		return &ViewNode{Rect: rect, BlockID: ID(n.Block.ID)}
+	}
+	sp := n.Split
+	before, after := rect, rect
+	if sp.Direction == "horizontal" {
+		before[2] = rect[2] * sp.Ratio
+		after[0], after[2] = rect[0]+before[2], rect[2]*(1-sp.Ratio)
+	} else {
+		before[3] = rect[3] * sp.Ratio
+		after[1], after[3] = rect[1]+before[3], rect[3]*(1-sp.Ratio)
+	}
+	return &ViewNode{Rect: rect, Split: &ViewSplit{
+		SplitID: ID(sp.ID), Direction: sp.Direction, Ratio: sp.Ratio,
+		Before: viewNode(sp.Before, before), After: viewNode(sp.After, after),
+	}}
+}
+
+func labelOf(w *windowModel) string {
 	if w.Label == "" {
 		return DefaultWindowLabel(w.ID)
 	}
 	return w.Label
-}
-
-// decode decodes a method's arguments, refusing those it does not know,
-// as Rex does.
-func decode(params json.RawMessage, v any) error {
-	if len(params) == 0 {
-		params = []byte("{}")
-	}
-	d := json.NewDecoder(bytes.NewReader(params))
-	d.DisallowUnknownFields()
-	if err := d.Decode(v); err != nil {
-		return apiErr(CodeBadRequest, "input: %v", err)
-	}
-	return nil
 }
 
 func checkLabel(label string) error {
@@ -992,7 +437,7 @@ func (s *Server) newSessionLabel() string {
 	noun := []string{"meadow", "river", "harbor", "forest", "canyon", "summit", "valley", "island", "garden", "comet"}
 	base := adj[mrand.IntN(len(adj))] + "-" + noun[mrand.IntN(len(noun))]
 	l := base
-	for n := 2; slices.ContainsFunc(s.rsessions, func(rs *rsession) bool { return rs.view.Label == l || rs.chosen == l }); n++ {
+	for n := 2; slices.ContainsFunc(s.rsessions, func(rs *rsession) bool { return rs.model.Label == l || rs.chosen == l }); n++ {
 		l = base + "-" + strconv.Itoa(n)
 	}
 	return l
@@ -1005,7 +450,7 @@ type savedState struct {
 }
 
 type savedSession struct {
-	View   SessionView             `json:"view"`
+	View   sessionModel            `json:"view"`
 	Chosen string                  `json:"chosen,omitempty"`
 	Recent map[string][]string     `json:"recent,omitempty"`
 	Blocks map[string]BlockOptions `json:"blocks"`
@@ -1022,8 +467,8 @@ func (s *Server) save() {
 	st := savedState{Sessions: []savedSession{}}
 	blocks := map[string]*block{}
 	for _, rs := range s.rsessions {
-		ss := savedSession{View: rs.view, Chosen: rs.chosen, Recent: rs.recent, Blocks: map[string]BlockOptions{}}
-		for _, w := range rs.view.Windows {
+		ss := savedSession{View: rs.model, Chosen: rs.chosen, Recent: rs.recent, Blocks: map[string]BlockOptions{}}
+		for _, w := range rs.model.Windows {
 			for _, id := range w.Layout.Blocks() {
 				blocks[id] = s.blocks[id]
 			}
@@ -1077,15 +522,18 @@ func (s *Server) load() {
 		return
 	}
 	for _, ss := range st.Sessions {
-		rs := &rsession{view: ss.View, chosen: ss.Chosen, recent: ss.Recent}
+		rs := &rsession{model: ss.View, chosen: ss.Chosen, recent: ss.Recent}
 		if rs.chosen == "" { // saved before the server kept it
-			rs.chosen = rs.view.Label
+			rs.chosen = rs.model.Label
 		}
 		if rs.recent == nil {
 			rs.recent = map[string][]string{}
 		}
 		var started []*block
-		for _, w := range slices.Clone(rs.view.Windows) {
+		for _, w := range slices.Clone(rs.model.Windows) {
+			if w.LayerID == "" { // saved before windows had layers
+				w.LayerID = newID("layer")
+			}
 			for _, id := range w.Layout.Blocks() {
 				o := ss.Blocks[id]
 				if st, err := os.Stat(o.Dir); err != nil || !st.IsDir() {
@@ -1100,8 +548,8 @@ func (s *Server) load() {
 				s.removeBlock(rs, w, id)
 			}
 		}
-		if rs.view.Windows == nil {
-			rs.view.Windows = []*WindowView{}
+		if rs.model.Windows == nil {
+			rs.model.Windows = []*windowModel{}
 		}
 		s.rsessions = append(s.rsessions, rs)
 		s.adopt(rs, started)

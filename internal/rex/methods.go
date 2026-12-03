@@ -1,0 +1,188 @@
+//go:build darwin || linux || windows
+
+package rex
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+
+	"github.com/google/jsonschema-go/jsonschema"
+)
+
+// method is one of Rex's methods as the server has it: what help.all says
+// of it, and how it runs.
+type method struct {
+	name, description string
+	// input and output are the schemas of the arguments and the result,
+	// made from their types.
+	input, output    *jsonschema.Schema
+	request, respond string
+	notes            []string
+	// readOnly tells a method that changes nothing to save.
+	readOnly bool
+	inType   reflect.Type
+	outType  reflect.Type
+	run      func(s *Server, c *ctrl, params json.RawMessage) (any, error)
+}
+
+// def makes a method whose arguments decode into In and whose result is
+// an Out, their schemas made from the types.
+func def[In, Out any](name, description string, fn func(*Server, *ctrl, In) (Out, error)) *method {
+	m := &method{name: name, description: description, inType: reflect.TypeFor[In](), outType: reflect.TypeFor[Out]()}
+	m.input = schemaOf[In]()
+	m.output = schemaOf[Out]()
+	m.run = func(s *Server, c *ctrl, params json.RawMessage) (any, error) {
+		var in In
+		if err := decode(m.input, params, &in); err != nil {
+			return nil, err
+		}
+		return fn(s, c, in)
+	}
+	return m
+}
+
+// readsOnly marks a method that changes nothing to save.
+func (m *method) readsOnly() *method {
+	m.readOnly = true
+	return m
+}
+
+// example gives a request and its response, of the method's own types.
+func (m *method) example(in, out any) *method {
+	if reflect.TypeOf(in) != m.inType || reflect.TypeOf(out) != m.outType {
+		panic("rex: the example of " + m.name + " is not of its types")
+	}
+	m.request, m.respond = indent(in), indent(out)
+	return m
+}
+
+func (m *method) note(notes ...string) *method {
+	m.notes = append(m.notes, notes...)
+	return m
+}
+
+func indent(v any) string {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+// The schemas of types that are not made from their Go types: an ID that
+// may be null, the enums, a layout a request gives, which Rex leaves
+// open, and a view's layout, which nests itself.
+var typeSchemas = map[reflect.Type]*jsonschema.Schema{
+	reflect.TypeFor[ID]():         {Types: []string{"string", "null"}},
+	reflect.TypeFor[direction]():  {Type: "string", Enum: []any{"horizontal", "vertical"}},
+	reflect.TypeFor[side]():       {Type: "string", Enum: []any{"before", "after"}},
+	reflect.TypeFor[LayoutNode](): {Type: "object"},
+	reflect.TypeFor[ViewNode]():   viewNodeSchema(),
+}
+
+// direction is a split's direction, and side the side of a split a new
+// layout goes on.
+type (
+	direction string
+	side      string
+)
+
+func viewNodeSchema() *jsonschema.Schema {
+	rect := &jsonschema.Schema{Type: "array", Items: &jsonschema.Schema{Type: "number"}, MinItems: jsonschema.Ptr(4), MaxItems: jsonschema.Ptr(4),
+		Description: "Where the node is: x, y, width and height, as fractions of the window."}
+	node := func(d string) *jsonschema.Schema { return &jsonschema.Schema{Ref: "#view-layout-node", Description: d} }
+	return &jsonschema.Schema{
+		Types:  []string{"object", "null"},
+		Anchor: "view-layout-node",
+		Properties: map[string]*jsonschema.Schema{
+			"rect":     rect,
+			"block_id": {Types: []string{"string", "null"}, Description: "The block, when the node is one."},
+			"split": {
+				Types:       []string{"object", "null"},
+				Description: "The split, when the node is one.",
+				Properties: map[string]*jsonschema.Schema{
+					"split_id":  {Types: []string{"string", "null"}, Description: "The split."},
+					"direction": {Type: "string", Enum: []any{"horizontal", "vertical"}, Description: "horizontal puts before left of after, vertical puts it above."},
+					"ratio":     {Type: "number", Description: "The share of the space before has."},
+					"before":    node("The node left of or above the split."),
+					"after":     node("The node right of or below the split."),
+				},
+				PropertyOrder: []string{"split_id", "direction", "ratio", "before", "after"},
+				Required:      []string{"split_id", "direction", "ratio", "before", "after"},
+			},
+		},
+		PropertyOrder: []string{"rect", "block_id", "split"},
+		Required:      []string{"rect"},
+	}
+}
+
+func schemaOf[T any]() *jsonschema.Schema {
+	s, err := jsonschema.For[T](&jsonschema.ForOptions{TypeSchemas: typeSchemas})
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+// decode decodes a method's arguments. As Rex, it ignores the fields it
+// does not know, so that a newer client can call an older server, but
+// refuses a required field missing or a field of the wrong type.
+func decode(schema *jsonschema.Schema, params json.RawMessage, v any) error {
+	if len(bytes.TrimSpace(params)) == 0 || bytes.Equal(bytes.TrimSpace(params), []byte("null")) {
+		params = []byte("{}")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(params, &fields); err != nil {
+		return apiErr(CodeBadRequest, "the arguments must be a JSON object")
+	}
+	for _, name := range schema.Required {
+		if _, ok := fields[name]; !ok {
+			return apiErr(CodeBadRequest, "%s is required", name)
+		}
+	}
+	if err := json.Unmarshal(params, v); err != nil {
+		var te *json.UnmarshalTypeError
+		if errors.As(err, &te) && te.Field != "" {
+			return apiErr(CodeBadRequest, "%s must be of type %s", te.Field, schemaType(schema, te.Field))
+		}
+		return apiErr(CodeBadRequest, "input: %v", err)
+	}
+	return nil
+}
+
+// schemaType names the type a top-level field's schema wants.
+func schemaType(s *jsonschema.Schema, field string) string {
+	p := s.Properties[field]
+	switch {
+	case p == nil:
+		return "another"
+	case p.Type != "":
+		return p.Type
+	}
+	return fmt.Sprint(p.Types)
+}
+
+// methods are the server's methods by name.
+var methods = map[string]*method{}
+
+func init() {
+	for _, m := range append(sessionMethods(), clientMethods()...) {
+		if methods[m.name] != nil {
+			panic("rex: method " + m.name + " is defined twice")
+		}
+		methods[m.name] = m
+	}
+}
+
+// call runs one of Rex's methods.
+func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *method, error) {
+	m := methods[name]
+	if m == nil {
+		return nil, nil, apiErr(CodeMethodNotFound, "no method %q", name)
+	}
+	out, err := m.run(s, c, params)
+	return out, m, err
+}

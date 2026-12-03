@@ -79,7 +79,7 @@ type App struct {
 	// session is the server's session the window shows, and revision the
 	// revision of its view the tabs show.
 	session  string
-	revision int
+	revision uint64
 	tabs     []*Tab
 	active   int
 	// panes are the panes by their blocks, and keys the keys of the
@@ -251,7 +251,7 @@ func (a *App) onEvent(e rex.Event) {
 		return
 	}
 	var p struct {
-		Revision int `json:"revision"`
+		Revision uint64 `json:"revision"`
 	}
 	if json.Unmarshal(se.Event.Payload, &p) != nil {
 		return
@@ -289,22 +289,24 @@ func (a *App) show(v rex.SessionView) {
 	var tabs []*Tab
 	active := 0
 	for i, w := range v.Windows {
-		t := byWID[w.ID]
+		wid := string(w.WindowID)
+		t := byWID[wid]
 		if t == nil {
-			t = &Tab{ID: a.key(w.ID), WID: w.ID}
+			t = &Tab{ID: a.key(wid), WID: wid}
 		}
 		t.Name = w.Label
-		if t.Name == rex.DefaultWindowLabel(w.ID) {
+		if t.Name == rex.DefaultWindowLabel(wid) {
 			t.Name = ""
 		}
-		t.Root = a.layoutNode(w.Layout, t, nil, live)
-		focus := a.panes[w.Focus]
+		// A window of GoRex's server has one layer, the tiled one.
+		t.Root = a.layoutNode(w.Layers[0].Layout, t, nil, live)
+		focus := a.panes[string(w.FocusedBlockID)]
 		if focus != t.Focus {
 			t.setFocus(focus)
 		}
-		t.Zoom = a.panes[w.Zoom]
+		t.Zoom = a.panes[string(w.TiledZoomedBlockID)]
 		tabs = append(tabs, t)
-		if w.ID == v.Active {
+		if w.WindowID == v.ActiveWindowID {
 			active = i
 		}
 	}
@@ -331,9 +333,9 @@ func (a *App) show(v rex.SessionView) {
 
 // layoutNode makes the node of a layout, its panes those of the blocks the app
 // has, or new ones attached to theirs.
-func (a *App) layoutNode(l *rex.LayoutNode, t *Tab, parent *Node, live map[string]bool) *Node {
-	if l.Block != nil {
-		id := l.Block.ID
+func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]bool) *Node {
+	if l.Split == nil {
+		id := string(l.BlockID)
 		p := a.panes[id]
 		if p == nil {
 			in := a.infos[id]
@@ -350,7 +352,7 @@ func (a *App) layoutNode(l *rex.LayoutNode, t *Tab, parent *Node, live map[strin
 		return n
 	}
 	sp := l.Split
-	n := &Node{ID: a.key(sp.ID), Parent: parent, Vertical: sp.Direction == "vertical", Ratio: float32(sp.Ratio)}
+	n := &Node{ID: a.key(string(sp.SplitID)), Parent: parent, Vertical: sp.Direction == "vertical", Ratio: float32(sp.Ratio)}
 	n.A, n.B = a.layoutNode(sp.Before, t, n, live), a.layoutNode(sp.After, t, n, live)
 	return n
 }
