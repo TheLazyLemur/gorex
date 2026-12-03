@@ -75,8 +75,9 @@ type outcome struct {
 //   - server_status, in session.bootstrap, is left out: it describes the
 //     server process (its pid, socket, instance and config), and server.*
 //     is unit 6's.
-//   - A run of client_disconnected events is sorted by client: Rex sends
-//     those of a destroyed session in no fixed order.
+//   - A run of client_disconnected events is sorted by client, and of
+//     block_closed events by block: Rex sends those of a destroyed session
+//     in no fixed order.
 //   - A block's api, in session.describe_block, is left out: the parity
 //     test checks its schemas, and units 4 and 5 bring its methods and
 //     events.
@@ -252,7 +253,7 @@ func run(t *testing.T, conns [3]*Client, steps []call) []outcome {
 		if o.Events == nil {
 			o.Events = []any{}
 		}
-		sortDisconnects(o.Events)
+		sortUnordered(o.Events)
 		out = append(out, o)
 	}
 	return out
@@ -406,21 +407,38 @@ func TestDifferential(t *testing.T) {
 	}
 }
 
-// sortDisconnects sorts each run of client_disconnected events by client.
-func sortDisconnects(events []any) {
-	disconnect := func(e any) string {
+// sortUnordered sorts each run of client_disconnected events by client,
+// and of block_closed events by block: Rex sends those of a destroyed
+// session in no fixed order.
+func sortUnordered(events []any) {
+	key := func(e any) (kind, id string) {
 		inner, _ := e.(map[string]any)["payload"].(map[string]any)["event"].(map[string]any)
-		if inner == nil || inner["type"] != "client_disconnected" {
-			return ""
+		if inner == nil {
+			return "", ""
 		}
-		return inner["payload"].(map[string]any)["client_id"].(string)
+		payload, _ := inner["payload"].(map[string]any)
+		switch inner["type"] {
+		case "client_disconnected":
+			return "client", payload["client_id"].(string)
+		case "block_closed":
+			return "block", payload["block_id"].(string)
+		}
+		return "", ""
 	}
 	for i := 0; i < len(events); {
+		kind, _ := key(events[i])
 		j := i
-		for j < len(events) && disconnect(events[j]) != "" {
+		for j < len(events) {
+			if k, _ := key(events[j]); k == "" || k != kind {
+				break
+			}
 			j++
 		}
-		slices.SortStableFunc(events[i:j], func(a, b any) int { return strings.Compare(disconnect(a), disconnect(b)) })
+		slices.SortStableFunc(events[i:j], func(a, b any) int {
+			_, x := key(a)
+			_, y := key(b)
+			return strings.Compare(x, y)
+		})
 		i = max(j, i+1)
 	}
 }
