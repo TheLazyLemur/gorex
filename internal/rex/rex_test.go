@@ -132,12 +132,21 @@ func TestServer(t *testing.T) {
 		t.Errorf("dir %q", in.Dir)
 	}
 	s.Close()
-	// Attaching again replays what it printed.
-	s2 := c.Stream(sess.SessionID, id, 100, 30)
+	// Another client attaching replays what it printed. The same client
+	// could be refused while the server still holds its closed stream.
+	c2, err := Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c2.Close()
+	if err := c2.Call("session.attach", map[string]any{"session_id": sess.SessionID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	s2 := c2.Stream(sess.SessionID, id, 100, 30)
 	s2.Resize(100, 30)
-	n, _ := s2.Read(buf)
-	if !strings.Contains(string(buf[:n]), "hello") {
-		t.Errorf("replay %q", buf[:n])
+	n, err := s2.Read(buf)
+	if err != nil || !strings.Contains(string(buf[:n]), "hello") {
+		t.Errorf("replay %q %v", buf[:n], err)
 	}
 	if err := c.Call("block.close", map[string]any{"session_id": sess.SessionID, "block_id": id}, nil); err != nil {
 		t.Fatal(err)
