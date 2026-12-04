@@ -109,7 +109,7 @@ func TestRestartStartsShells(t *testing.T) {
 	work, _ = filepath.EvalSymlinks(work)
 	c, done := serveAt(t, dir)
 	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor,
-		Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c", "cd " + work + " && exec sleep 600"}}}})
+		Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", "cd " + work + " && exec sleep 600"}}}})
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 	waitForeground(t, c, sid, blocks[0], "sleep")
 

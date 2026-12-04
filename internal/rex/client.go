@@ -244,8 +244,8 @@ func (c *Client) CallContext(ctx context.Context, method string, params any, out
 			return err
 		}
 	}
-	if checkCall != nil {
-		if err := checkCall(c, method, p); err != nil {
+	if CheckCall != nil {
+		if err := CheckCall(c, method, p); err != nil {
 			return err
 		}
 	}
@@ -284,10 +284,11 @@ func (c *Client) CallContext(ctx context.Context, method string, params any, out
 	return nil
 }
 
-// checkCall, when set, is given each request before it is sent, and a
+// CheckCall, when set, is given each request before it is sent, and a
 // request it fails is not sent. Tests set it, so that nothing they run
-// types into a terminal running the account's own login shell.
-var checkCall func(c *Client, method string, params json.RawMessage) error
+// starts a login program reading the account's own startup files, or
+// types into one.
+var CheckCall func(c *Client, method string, params json.RawMessage) error
 
 // OnEvent sets the function that gets the connection's events, on its
 // reading goroutine.

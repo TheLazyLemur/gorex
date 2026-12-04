@@ -212,13 +212,13 @@ func commandCases() []cliCase {
 	}
 	cases := []cliCase{
 		// Bad command lines, which end before anything connects.
-		{args: []string{"new", "x", "y"}},
+		{args: []string{"new", "x", "y", "--shell=none"}},
 		{args: with("new", "--env", "=x")},
 		{args: with("new", "--env", "")},
 		{args: with("new", "--interactive")},
-		{args: []string{"new", "--interactive"}},
-		{args: []string{"run", "-s", "w"}},
-		{args: []string{"run", "-s", "w", "--"}},
+		{args: []string{"new", "--interactive", "--shell=none"}},
+		{args: []string{"run", "-s", "w", "--shell=none"}},
+		{args: []string{"run", "-s", "w", "--shell=none", "--"}},
 		{args: with("run", "x")},
 		{args: with("run", "--split", "diag")},
 		{args: with("run", "--split", "RIGHT")},
@@ -227,7 +227,9 @@ func commandCases() []cliCase {
 		{args: with("run", "--ratio", "30")},
 		{args: with("run", "-w", "1")},
 		{args: with("run", "-b", "one")},
-		{args: []string{"split", "x"}},
+		{args: []string{"split", "x", "--shell=none"}},
+		{args: []string{"new", "--shell=none"}},
+		{args: []string{"split", "--shell=none"}},
 		{args: with("split", "--ratio", "30.5")},
 		{args: with("split", "--split", "")},
 		{args: []string{"send", "a", "b"}},
@@ -287,8 +289,8 @@ func commandCases() []cliCase {
 		{args: []string{"new", "n3", "-c", "/tmp", "--env", "FOO=bar", "--env", "HOME", "--env", "NOPE_UNSET", "--env", "A=1", "--env", "A=2,B=3",
 			"--shell=none", "--", "/bin/sh", "-c", `printf '[%s|%s|%s|%s|%s]' "$FOO" "$PWD" "${HOME:+home}" "${NOPE_UNSET-unset}" "$A"; exec cat`}, before: fresh, check: printed},
 		{args: sh("exit 0", "new", "n4", "--keep-open"), before: fresh, check: sessions},
-		{args: []string{"new", "n5", "--shell=/bin/sh", "--", "/bin/sh", "-c", "printf '[ran]'; exec cat"}, before: fresh, check: printed},
-		{args: []string{"new", "n6", "--shell=/bin/sh", "--interactive", "--", "/bin/sh", "-c", "printf '[ran]'; exec cat"}, before: fresh, check: printed},
+		// A --shell other than none starts a login program, which in Rex
+		// reads the account's own startup files: the tests run none.
 		{args: with("new", "n7", "--shell", ""), before: fresh, check: sessions},
 		{args: []string{"new", "--shell=none", "--", "/nonexistent/program"}, before: fresh, check: sessions},
 
@@ -415,9 +417,9 @@ func commandCases() []cliCase {
 
 // noServerCommandCases are unit 2.2's commands where no server listens.
 var noServerCommandCases = []cliCase{
-	{args: []string{"new"}},
-	{args: []string{"run", "--", "x"}},
-	{args: []string{"split"}},
+	{args: []string{"new", "--shell=none", "--", "x"}},
+	{args: []string{"run", "--shell=none", "--", "x"}},
+	{args: []string{"split", "--shell=none", "--", "x"}},
 	{args: []string{"send", "x"}},
 	{args: []string{"send-key", "a"}},
 	{args: []string{"send-key", "bogus"}},

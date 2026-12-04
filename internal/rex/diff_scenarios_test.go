@@ -15,8 +15,8 @@ printf 'a long line that wraps around the forty column edge of this block\n\033[
 // stateBlock is a 40×10 block running stateScript. It starts the
 // script as no login program: on macOS Rex starts a login program under
 // login, which then owns the terminal's foreground, and GoRex does not.
-var stateBlock = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c",` + jsonString(stateScript) +
-	`],"login":false,"cwd":"/tmp","size":{"columns":40,"rows":10},"env":{"A":"x","B":3,"TMPDIR":null,"HOME":null}}}}`
+var stateBlock = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c",` + jsonString(stateScript) +
+	`],"cwd":"/tmp","size":{"columns":40,"rows":10},"env":{"A":"x","B":3,"TMPDIR":null,"HOME":null}}}}`
 
 // catScript prints coloured lines, more than a 40×10 block shows, and a
 // title, then echoes what is typed, unseen, a line at a time.
@@ -183,7 +183,7 @@ var scenarios = []scenario{
 		{actor, "session.describe_block", `{"session_id":"session#1","block_id":"block#2"}`},
 		{actor, "session.move_block", `{"session_id":"session#1","block_id":"block#2","anchor_block_id":"block#1","direction":"vertical","side":"before","ratio":0.25}`},
 		{actor, "session.swap_blocks", `{"session_id":"session#1","block_id":"block#1","other_block_id":"block#2"}`},
-		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","label":"loose","options":{"shell":"none","command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","label":"loose","options":{"shell":"none","login":false,"command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}`},
 		{actor, "session.swap_blocks", `{"session_id":"session#1","block_id":"block#3","other_block_id":"block#2"}`},
 		{actor, "session.move_block", `{"session_id":"session#1","block_id":"block#1","anchor_block_id":"block#1"}`},
 		{actor, "session.move_block", `{"session_id":"session#1","block_id":"block#3","anchor_block_id":"block#2"}`},
@@ -267,10 +267,10 @@ var scenarios = []scenario{
 		{actor, "session.list", `{}`},
 	}},
 	{"shell options refused", []call{
-		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"command":["true"],"args":["x"]}}`},
-		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["true"],"env":{"A":true}}}`},
-		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["true"],"size":{"columns":0,"rows":5}}}`},
-		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["true"],"size":{"columns":5}}}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"login":false,"command":["true"],"args":["x"]}}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["true"],"env":{"A":true}}}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["true"],"size":{"columns":0,"rows":5}}}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["true"],"size":{"columns":5}}}`},
 		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
 	}},
 	{"creators", []call{

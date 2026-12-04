@@ -25,13 +25,24 @@ import (
 // reaches only terminals the test started with a command of its own,
 // outside a login, with a home of the test's.
 
-// guardWrite is checkCall in the tests: a request that carries input to a
-// terminal is sent only when refuseLogins passes every terminal it may
-// reach: the block it names, or each of the session's, or of every
-// session's when it names none. It looks through a connection of its
-// own, so that c's request ids, which client.action's ordered_after
-// gives, are the test's alone.
-func guardWrite(c *Client, method string, params json.RawMessage) error {
+// The tests never start a login program either: on a throwaway Rex it
+// runs under /usr/bin/login, which reads the account's own startup files
+// as above. A terminal a test makes says "login": false, but on a GoRex
+// server of the test's own process, which starts a login program with
+// the environment the test gives, when that reaches only the test's own
+// startup files.
+
+// guardCall is CheckCall in the tests: a request that makes a terminal
+// is sent only when refuseLoginBlocks passes it, and a request that
+// carries input to a terminal only when refuseLogins passes every
+// terminal it may reach: the block it names, or each of the session's,
+// or of every session's when it names none. It looks through a
+// connection of its own, so that c's request ids, which client.action's
+// ordered_after gives, are the test's alone.
+func guardCall(c *Client, method string, params json.RawMessage) error {
+	if err := refuseLoginBlocks(c, params); err != nil {
+		return err
+	}
 	var p struct {
 		SessionID string `json:"session_id"`
 		BlockID   string `json:"block_id"`
@@ -166,6 +177,134 @@ func (p loginCheck) refuse() error {
 	return nil
 }
 
+// refuseLoginBlocks fails when params make a terminal that starts a
+// login program, but on a GoRex server of this process with ownStartup
+// passing the terminal's environment.
+func refuseLoginBlocks(c *Client, params json.RawMessage) error {
+	var v any
+	json.Unmarshal(params, &v)
+	for _, o := range terminalOptions(v) {
+		if login, ok := o["login"].(bool); ok && !login {
+			continue
+		}
+		g, err := guardClient(c.hc)
+		if err != nil {
+			return err
+		}
+		var status struct {
+			PID int `json:"pid"`
+		}
+		err = g.Call("server.status", map[string]any{}, &status)
+		leave(g)
+		if err != nil {
+			return err
+		}
+		env, _ := o["env"].(map[string]any)
+		if status.PID != os.Getpid() {
+			err = errors.New(`it says no "login": false`)
+		} else {
+			err = ownStartup(env)
+		}
+		if err != nil {
+			return fmt.Errorf("refusing to start a login program, %v: %w", o["command"], err)
+		}
+	}
+	return nil
+}
+
+// terminalOptions are the options of each terminal v makes, as a
+// layout's block or session.new_block's arguments name one: an object
+// with the shell flavor.
+func terminalOptions(v any) []map[string]any {
+	var out []map[string]any
+	switch v := v.(type) {
+	case map[string]any:
+		if v["flavor"] == ShellFlavor {
+			o, _ := v["options"].(map[string]any)
+			out = append(out, o)
+		}
+		for _, e := range v {
+			out = append(out, terminalOptions(e)...)
+		}
+	case []any:
+		for _, e := range v {
+			out = append(out, terminalOptions(e)...)
+		}
+	}
+	return out
+}
+
+// startupVariables name where shells find their startup files.
+var startupVariables = []string{"HOME", "ZDOTDIR", "ENV", "BASH_ENV", "XDG_CONFIG_HOME"}
+
+// ownStartup fails unless a program started with this process's
+// environment, env's variables over it (a null removing one), finds only
+// startup files of the test's: HOME is a directory the test made, and
+// startupVariables' others are unset or one too.
+func ownStartup(env map[string]any) error {
+	for _, name := range startupVariables {
+		value := os.Getenv(name)
+		if v, ok := env[name]; ok {
+			value, _ = v.(string)
+		}
+		if (name == "HOME" || value != "") && !inTestDir(value) {
+			return fmt.Errorf("%s is %q, not a directory the test made", name, value)
+		}
+	}
+	return nil
+}
+
+// terminalMakers are the commands that make a terminal: new, run, split
+// and window new.
+var terminalMakers = []string{"new", "run", "split", "window new"}
+
+// refuseLoginArgs fails when a command line would make a terminal that
+// starts a login program: one of terminalMakers not given --shell=none, or
+// api call with arguments refuseLoginBlocks refuses on any server.
+func refuseLoginArgs(args []string) error {
+	before := args
+	if i := slices.Index(args, "--"); i >= 0 {
+		before = args[:i]
+	}
+	if slices.Contains(before, "--help") || slices.Contains(before, "-h") {
+		return nil
+	}
+	shell := ""
+	for i, a := range before {
+		if v, ok := strings.CutPrefix(a, "--shell="); ok {
+			shell = v
+		} else if a == "--shell" && i+1 < len(before) {
+			shell = before[i+1]
+		}
+	}
+	// The command is the first words that are no flags: a test gives no
+	// global flag before it.
+	var words []string
+	for _, a := range before {
+		if !strings.HasPrefix(a, "-") {
+			words = append(words, a)
+		}
+	}
+	command := strings.Join(words[:min(len(words), 2)], " ")
+	if (slices.Contains(terminalMakers, command) || len(words) > 0 && slices.Contains(terminalMakers, words[0])) && shell != "none" {
+		return errors.New("a terminal it makes would start a login program: give --shell=none")
+	}
+	if slices.Contains(before, "api") && slices.Contains(before, "call") {
+		for _, a := range before {
+			var v any
+			if json.Unmarshal([]byte(a), &v) != nil {
+				continue
+			}
+			for _, o := range terminalOptions(v) {
+				if login, ok := o["login"].(bool); !ok || login {
+					return errors.New(`a terminal it makes says no "login": false`)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // writers are the words of a command line that can type into a terminal:
 // send, send-key, block send, block send-key, block call, api call and do.
 // Any argument that is one counts, so that a writer is never missed, but
@@ -192,11 +331,19 @@ func refuseLoginsAt(sock string, args []string) error {
 // TestWriteGuard checks that the tests' guard keeps input, from a client
 // and from a command line, out of a terminal that runs a login program or
 // has a home not the test's, in a throwaway Rex and in a GoRex server,
-// and lets it reach one running a program of the test's.
+// and lets it reach one running a program of the test's. A login program
+// runs in GoRex alone: the guard starts none in Rex.
 func TestWriteGuard(t *testing.T) {
 	testHome(t)
-	servers := map[string]func(t *testing.T) (string, *Client){
-		"rex": func(t *testing.T) (string, *Client) {
+	no, root := false, "/"
+	own := &BlockOptions{Shell: "none", Login: &no, Command: []string{"/bin/cat"}}
+	home := &BlockOptions{Shell: "none", Command: []string{"/bin/cat"}, Login: &no, Env: EnvVars{"HOME": &root}}
+	login := &BlockOptions{Shell: "none", Command: []string{"/bin/cat"}}
+	servers := map[string]struct {
+		start func(t *testing.T) (string, *Client)
+		kinds map[string]*BlockOptions
+	}{
+		"rex": {func(t *testing.T) (string, *Client) {
 			sock := filepath.Join(startRex(t), "server.sock")
 			c, err := dialSocket(sock)
 			if err != nil {
@@ -204,27 +351,22 @@ func TestWriteGuard(t *testing.T) {
 			}
 			t.Cleanup(func() { c.Close() })
 			return sock, c
-		},
-		"gorex": func(t *testing.T) (string, *Client) {
+		}, map[string]*BlockOptions{"own": own, "home": home}},
+		"gorex": {func(t *testing.T) (string, *Client) {
 			dir := testDir(t)
 			c, _ := serveAt(t, dir)
 			t.Cleanup(func() { c.Shutdown() })
 			return socketIn(dir), c
-		},
+		}, map[string]*BlockOptions{"own": own, "home": home, "login": login}},
 	}
 	for name, server := range servers {
 		t.Run(name, func(t *testing.T) {
 			// given
-			// ... terminals running cat: as the test's own program, as a
-			// login program, and with a home not the test's
-			sock, c := server(t)
-			no, root := false, "/"
+			// ... terminals running cat: as the test's own program, with a
+			// home not the test's, and in GoRex as a login program
+			sock, c := server.start(t)
 			typed := map[string]error{}
-			for kind, o := range map[string]*BlockOptions{
-				"own":   {Shell: "none", Login: &no, Command: []string{"/bin/cat"}},
-				"login": {Shell: "none", Command: []string{"/bin/cat"}},
-				"home":  {Shell: "none", Command: []string{"/bin/cat"}, Login: &no, Env: EnvVars{"HOME": &root}},
-			} {
+			for kind, o := range server.kinds {
 				session, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: o}})
 				must(t, c, "session.attach", map[string]any{"session_id": session}, nil)
 
@@ -239,9 +381,89 @@ func TestWriteGuard(t *testing.T) {
 			// ... only the test's own program is typed into, and the
 			// guard, not the server, refuses the others and the command
 			var ae *APIError
-			if typed["own"] != nil || typed["login"] == nil || errors.As(typed["login"], &ae) || typed["home"] == nil || errors.As(typed["home"], &ae) || sent == nil {
-				t.Errorf("typed into the own, login and home terminals: %v, %v, %v; sending: %v", typed["own"], typed["login"], typed["home"], sent)
+			for kind, err := range typed {
+				if refused := err != nil && !errors.As(err, &ae); refused == (kind == "own") {
+					t.Errorf("typing into the %s terminal: %v", kind, err)
+				}
+			}
+			if sent == nil {
+				t.Error("the command line was let send")
 			}
 		})
+	}
+}
+
+// TestLoginGuard checks that the tests' guard refuses a request or a
+// command line that would make a terminal starting a login program,
+// unless the terminal says "login": false or, in a GoRex server of the
+// test's process, its startup files are the test's. Each request names a
+// session that is not there, so that what the guard lets through the
+// server refuses, and nothing starts.
+func TestLoginGuard(t *testing.T) {
+	// given
+	// ... a throwaway Rex, a GoRex server of the test's, and terminals
+	// whose login is false, left out or true, some with a home or a
+	// startup directory not the test's
+	testHome(t)
+	rex, err := dialSocket(filepath.Join(startRex(t), "server.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rex.Close()
+	gorex, _ := serveAt(t, testDir(t))
+	defer gorex.Shutdown()
+	no, yes, root := false, true, "/"
+	cat := func(login *bool, env EnvVars) map[string]any {
+		return map[string]any{"session_id": "session:00000000-0000-0000-0000-000000000000", "layout": &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor,
+			Options: &BlockOptions{Shell: "none", Login: login, Command: []string{"/bin/cat"}, Env: env}}}}
+	}
+	requests := []struct {
+		name    string
+		c       *Client
+		params  map[string]any
+		refused bool
+	}{
+		{"rex, login false", rex, cat(&no, nil), false},
+		{"rex, login left out", rex, cat(nil, nil), true},
+		{"rex, login true", rex, cat(&yes, nil), true},
+		{"gorex, login left out", gorex, cat(nil, nil), false},
+		{"gorex, no home", gorex, cat(nil, EnvVars{"HOME": nil}), true},
+		{"gorex, ZDOTDIR elsewhere", gorex, cat(nil, EnvVars{"ZDOTDIR": &root}), true},
+	}
+	lines := []struct {
+		args    []string
+		refused bool
+	}{
+		{[]string{"new", "--shell=none", "--", "/bin/cat"}, false},
+		{[]string{"new", "--", "/bin/cat"}, true},
+		{[]string{"run", "--shell", "/bin/sh", "--", "/bin/cat"}, true},
+		{[]string{"window", "new", "--shell=none", "--shell=/bin/sh"}, true},
+		{[]string{"split", "--help"}, false},
+		{[]string{"api", "call", "session.new_block", `{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/cat"]}}`}, true},
+		{[]string{"api", "call", "session.new_block", `{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/cat"]}}`}, false},
+	}
+
+	// when
+	// ... each makes its terminal, and each command line is checked
+	var ae *APIError
+	var got, want []string
+	for _, r := range requests {
+		err := r.c.Call("session.new_window", r.params, nil)
+		got = append(got, fmt.Sprintf("%s: refused %v (%v)", r.name, err != nil && !errors.As(err, &ae), err))
+		want = append(want, fmt.Sprintf("%s: refused %v", r.name, r.refused))
+	}
+	for _, l := range lines {
+		err := refuseLoginArgs(l.args)
+		got = append(got, fmt.Sprintf("%q: refused %v (%v)", l.args, err != nil, err))
+		want = append(want, fmt.Sprintf("%q: refused %v", l.args, l.refused))
+	}
+
+	// then
+	// ... the guard refuses exactly those that would start a login
+	// program reading startup files not the test's
+	for i := range got {
+		if !strings.HasPrefix(got[i], want[i]+" ") {
+			t.Errorf("%s, want %s", got[i], want[i])
+		}
 	}
 }

@@ -21,7 +21,7 @@ func TestCloseEndsHangupIgnorers(t *testing.T) {
 	c, _ := serve(t, testDir(t))
 	defer c.Shutdown()
 	script := `trap "" HUP; sleep 300 & echo "PIDS $$ $!"; while :; do sleep 1; done`
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c", script}, Dir: testWork}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}, Dir: testWork}}}
 	sid, blocks := newSession(t, c, layout)
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 	printed := regexp.MustCompile(`PIDS (\d+) (\d+)`)

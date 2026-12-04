@@ -26,7 +26,7 @@ func attachedTo(t *testing.T, c *Client, script string) string {
 	if err := c.Call("session.attach", map[string]any{"session_id": s.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c", script}}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}}}}
 	if err := c.Call("session.new_window", map[string]any{"session_id": s.ID, "layout": layout}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestEventBacklog(t *testing.T) {
 	// ... a program in the session asks for 10,000 notifications of 1,000
 	// bytes, and once the other client has heard 9,000, over 9 MiB, the
 	// slow one reads again
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c",
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c",
 		`b=$(printf '%01000d' 0); i=0; while [ $i -lt 10000 ]; do printf '\033]9;%s\007' "$b"; i=$((i+1)); done; sleep 600`}}}}
 	if err := c.Call("session.new_window", map[string]any{"session_id": session, "layout": layout}, nil); err != nil {
 		t.Fatal(err)

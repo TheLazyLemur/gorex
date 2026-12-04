@@ -179,7 +179,7 @@ var configSteps = []call{
 var three = `{"split":{"direction":"horizontal","before":` + sh + `,"after":{"split":{"direction":"vertical","before":` + sh + `,"after":` + sh + `}}}}`
 
 // shellBlockArgs are session.new_block's arguments for a block like sh's.
-const shellBlockArgs = `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}`
+const shellBlockArgs = `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}`
 
 // limitsScenario runs into each of Rex's limits, lowered to 2 sessions,
 // 4 blocks, 2 windows a session and 2 blocks a window.
@@ -213,10 +213,10 @@ var limitsScenario = scenario{"limits", []call{
 // block#6; and labels the actor cli and the observer watcher.
 var targetSetup = []call{
 	{actor, "session.new_window", `{"session_id":"session#1","window_label":"editor","layout":` + sh + `}`},
-	{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"block#1","direction":"horizontal","side":"after","layout":{"block":{"flavor":"com.superlogical.terminal.shell","label":"logs","options":{"shell":"none","command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}}}`},
+	{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"block#1","direction":"horizontal","side":"after","layout":{"block":{"flavor":"com.superlogical.terminal.shell","label":"logs","options":{"shell":"none","login":false,"command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}}}`},
 	{actor, "session.new_window", `{"session_id":"session#1","window_label":"2","layout":` + sh + `}`},
 	{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
-	{actor, "session.new_block", `{"session_id":"session#1","label":"bg","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}`},
+	{actor, "session.new_block", `{"session_id":"session#1","label":"bg","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}`},
 	{actor, "session.create", `{"label":"work","initial_windows":[{"window_label":"editor","layout":` + sh + `}]}`},
 	{actor, "client.set_label", `{"label":"cli"}`},
 	{observer, "client.set_label", `{"label":"watcher"}`},

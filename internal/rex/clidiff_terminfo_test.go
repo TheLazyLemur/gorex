@@ -190,7 +190,7 @@ func TestTerminalType(t *testing.T) {
 	dir := testDir(t)
 	c, _ := serveAt(t, dir)
 	defer c.Shutdown()
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c", `echo "TERM=$TERM"; sleep 600`}, Dir: testWork}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", `echo "TERM=$TERM"; sleep 600`}, Dir: testWork}}}
 	sid, blocks := newSession(t, c, layout)
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 

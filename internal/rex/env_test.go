@@ -31,7 +31,7 @@ func TestRexVariables(t *testing.T) {
 	c, _ := serveWith(t, o)
 	defer c.Shutdown()
 	script := `env | grep -e '^REX_' -e '^TERM_PROGRAM=' | sort; echo "PATH=${PATH%%:*}"; echo END; sleep 600`
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c", script}, Dir: testWork}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}, Dir: testWork}}}
 	sid, blocks := newSession(t, c, layout)
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 

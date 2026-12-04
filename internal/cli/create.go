@@ -65,6 +65,9 @@ func (o *terminal) layout(label string) (map[string]any, error) {
 		}
 		opts["interactive"] = true
 	}
+	if o.shell != "" && len(o.command) == 0 {
+		return nil, errors.New("--shell requires a command after --")
+	}
 	if o.cwd != "" {
 		opts["cwd"] = o.cwd
 	}

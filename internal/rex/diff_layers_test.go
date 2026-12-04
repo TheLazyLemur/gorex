@@ -3,7 +3,7 @@
 package rex
 
 // exitsSoon is a layout of one block whose program exits after a second.
-const exitsSoon = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c","sleep 1"],"cwd":"/tmp"}}}`
+const exitsSoon = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","sleep 1"],"cwd":"/tmp"}}}`
 
 // layerScenarios are the floating layers': creating, floating, stacking,
 // sizing, minimizing and closing them, and how focus, zoom and the other

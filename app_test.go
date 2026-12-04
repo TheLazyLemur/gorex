@@ -98,17 +98,25 @@ func serverDir(t *testing.T) string {
 	t.Helper()
 	dir := testDir(t)
 	t.Setenv("GOREX_DIR", dir)
-	if runtime.GOOS == "darwin" {
-		// The test's server and shells get a home of the test's, whose
-		// caches, as mygo's libghostty, are the user's.
-		home, _ := os.UserHomeDir()
-		if err := os.MkdirAll(filepath.Join(dir, "Library"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(filepath.Join(home, "Library", "Caches"), filepath.Join(dir, "Library", "Caches")); err != nil {
-			t.Fatal(err)
+	if runtime.GOOS != "windows" {
+		// The test's server and shells, which start as login programs,
+		// get a home of the test's, whose caches, as mygo's libghostty,
+		// are the user's, and no other startup files.
+		cache, _ := os.UserCacheDir()
+		if runtime.GOOS == "darwin" {
+			if err := os.MkdirAll(filepath.Join(dir, "Library"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(cache, filepath.Join(dir, "Library", "Caches")); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			t.Setenv("XDG_CACHE_HOME", cache)
 		}
 		t.Setenv("HOME", dir)
+		for _, name := range []string{"ZDOTDIR", "ENV", "BASH_ENV", "XDG_CONFIG_HOME"} {
+			t.Setenv(name, "")
+		}
 	}
 	// The server reads a configuration file of the test's, never the user's.
 	t.Setenv("REX_CONFIG", filepath.Join(dir, "init.lua"))

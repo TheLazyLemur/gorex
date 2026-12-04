@@ -198,6 +198,9 @@ var systemPath = []string{"/usr/bin", "/bin", "/usr/sbin", "/sbin"}
 // The test fails when the target is not one the test made.
 func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string, []string) {
 	t.Helper()
+	if err := refuseLoginArgs(args); err != nil {
+		t.Fatalf("refusing to run rex %s: %v", strings.Join(args, " "), err)
+	}
 	target, terr := rexTarget(sock)
 	if terr != nil {
 		t.Fatalf("refusing to run rex %s: %v", strings.Join(args, " "), terr)
@@ -495,7 +498,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	sshDir = dir
-	checkCall = guardWrite
+	CheckCall = guardCall
 	code := m.Run()
 	os.RemoveAll(dir)
 	if cliBuild.dir != "" {
@@ -605,7 +608,7 @@ func TestSIGTERM(t *testing.T) {
 		PID int `json:"pid"`
 	}
 	if err := c.Call("session.create", map[string]any{"label": "kept", "initial_windows": []any{map[string]any{"layout": map[string]any{"block": map[string]any{
-		"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"shell": "none", "command": []string{"/bin/cat"}}}}}}}, nil); err != nil {
+		"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"shell": "none", "login": false, "command": []string{"/bin/cat"}}}}}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Call("server.status", map[string]any{}, &st); err != nil {

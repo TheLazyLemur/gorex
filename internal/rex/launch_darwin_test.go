@@ -52,7 +52,7 @@ func TestLaunchedEnvironment(t *testing.T) {
 	}
 	defer c.Shutdown()
 	script := `echo "PROBE=$GOREX_LEAK_PROBE"; echo "HOME=$HOME"; echo "PATH=$PATH"; echo END; sleep 600`
-	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c", script}, Dir: testWork}}})
+	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}, Dir: testWork}}})
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 
 	// when
