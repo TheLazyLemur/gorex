@@ -398,8 +398,13 @@ func TestLabels(t *testing.T) {
 func TestCloseButtons(t *testing.T) {
 	a, tt := newTestApp(t)
 	first := a.tabs[0]
-	a.newTab(os.TempDir())
-	tt.Frame()
+	second := a.newTab(os.TempDir())
+	// The tabs' labels, and so where the close button is, change as their
+	// shells start: they must have started before it is found.
+	waitFor(t, tt, "both shells", func() bool {
+		return first.Focus.info.Shell != "" && second.Focus != nil && second.Focus.info.Shell != "" &&
+			second.Focus.term != nil && strings.Contains(second.Focus.term.Text(), testShell.prompt)
+	})
 	track, ok := tt.Find("Tabs")
 	if !ok {
 		t.Fatal("no tab bar")
