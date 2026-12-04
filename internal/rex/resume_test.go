@@ -1,0 +1,134 @@
+//go:build darwin || linux
+
+package rex
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// resumeShells gives the test a PATH of the resumer stand-ins and the
+// system's directories alone, so that no real agent can start, and
+// startup files of its own for every shell: a home, ZDOTDIR and XDG
+// directories in directories it made.
+func resumeShells(t *testing.T) {
+	t.Helper()
+	bin := resumer(t)
+	testHome(t)
+	t.Setenv("PATH", strings.Join(append([]string{bin}, systemPath...), string(os.PathListSeparator)))
+	for _, name := range []string{"ZDOTDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
+		t.Setenv(name, testDir(t))
+	}
+}
+
+// resumeRecords waits until the block's records are as ok wants them,
+// and returns them.
+func resumeRecords(t *testing.T, c *Client, sid, block string, ok func([]resumeOut) bool) []resumeOut {
+	t.Helper()
+	var out resumeRecordsOut
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		err := c.Call(TerminalCreator+".program_resume_records", map[string]any{"session_id": sid, "block_id": block}, &out)
+		if err == nil && ok(out.Records) {
+			return out.Records
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("records %+v: %v", out.Records, err)
+		}
+	}
+}
+
+func trustedOne(rs []resumeOut) bool { return len(rs) == 1 && rs[0].Trusted && rs[0].Chosen }
+
+// TestResumeAfterRestart checks that a program a trust rule trusts, run
+// at a shell's prompt, starts again after a restart as that shell's
+// first job, in its directory, with the variables the rule keeps.
+func TestResumeAfterRestart(t *testing.T) {
+	for _, kind := range []string{"zsh", "bash", "fish"} {
+		t.Run(kind, func(t *testing.T) {
+			// given
+			// ... a server, and a shell of the test's own that runs a stand-in claude with a variable the claude rule keeps, which reported
+			shell, err := exec.LookPath(kind)
+			if err != nil {
+				t.Skipf("no %s: %v", kind, err)
+			}
+			resumeShells(t)
+			dir, work := testDir(t), testDir(t)
+			work, _ = filepath.EvalSymlinks(work)
+			c, done := serveAt(t, dir)
+			no := false
+			typed := "env CLAUDE_CONFIG_DIR=/tmp/ccd claude --resume " + resumeSession + " --model opus --continue\n"
+			sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor,
+				Options: &BlockOptions{Shell: shell, Login: &no, Dir: work, InitialInput: typed}}})
+			must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+			resumeRecords(t, c, sid, blocks[0], trustedOne)
+
+			// when
+			// ... the server stops and starts again
+			c.Shutdown()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			c, _ = serveAt(t, dir)
+			defer c.Shutdown()
+			must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+
+			// then
+			// ... the shell runs claude again as its job, as the rule builds its command, and claude reports again
+			waitForeground(t, c, sid, blocks[0], "claude")
+			rs := resumeRecords(t, c, sid, blocks[0], trustedOne)
+			var p processOut
+			must(t, c, TerminalCreator+".process", map[string]any{"session_id": sid, "block_id": blocks[0]}, &p)
+			var screen struct {
+				Content string `json:"content"`
+			}
+			must(t, c, TerminalCreator+".format", map[string]any{"session_id": sid, "block_id": blocks[0], "args": map[string]any{"format": "text"}}, &screen)
+			jobs, _ := os.ReadDir(filepath.Join(dir, "terminal", "resume-jobs"))
+			text := strings.ReplaceAll(screen.Content, "\n", "")
+			want := []string{"claude", "--resume", resumeSession, "--model", "opus"}
+			if !slices.Equal(rs[0].Command, want) || rs[0].Cwd != work || p.Child.Name != kind || p.Child.PID == p.Foreground.PID ||
+				!strings.Contains(text, "CCD:/tmp/ccd") || !strings.Contains(text, "CWD:"+work) || len(jobs) != 0 {
+				t.Errorf("after the restart: records %+v, processes %+v, jobs left %v, screen:\n%s", rs, p, jobs, screen.Content)
+			}
+		})
+	}
+}
+
+// TestRestartStartsShells checks that a block whose program no rule
+// resumes comes back after a restart as a shell, in the directory its
+// program was in, its command not run again, as in Rex.
+func TestRestartStartsShells(t *testing.T) {
+	// given
+	// ... a server, and a block that runs a command in a directory
+	resumeShells(t)
+	dir, work := testDir(t), testDir(t)
+	work, _ = filepath.EvalSymlinks(work)
+	c, done := serveAt(t, dir)
+	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor,
+		Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c", "cd " + work + " && exec sleep 600"}}}})
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	waitForeground(t, c, sid, blocks[0], "sleep")
+
+	// when
+	// ... the server stops and starts again
+	c.Shutdown()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	c, _ = serveAt(t, dir)
+	defer c.Shutdown()
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+
+	// then
+	// ... the block runs the account's shell, in that directory
+	waitForeground(t, c, sid, blocks[0], shellKind(loginShell()))
+	var p processOut
+	must(t, c, TerminalCreator+".process", map[string]any{"session_id": sid, "block_id": blocks[0]}, &p)
+	if p.Foreground.CWD != work {
+		t.Errorf("after the restart %+v, not a shell in %s", p.Foreground, work)
+	}
+}

@@ -1,0 +1,268 @@
+//go:build darwin || linux || windows
+
+package rex
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// A restored terminal whose program a trust rule lets run again starts
+// its shell with a resume job: files in a directory of their own that the
+// shell reads once its startup files have run, which start the program as
+// the shell's first job, after the hooks of its first prompt, as one the
+// user typed. The job's files go as the shell reads them.
+
+// resumeJob is the program a restored terminal's shell starts, its
+// command and the variables it keeps, and root, where its files go.
+type resumeJob struct {
+	root    string
+	argv    []string
+	vars    []string
+	program string
+	rule    string
+}
+
+// errShellUnsupported is a shell GoRex cannot start a job in.
+var errShellUnsupported = errors.New("shell_unsupported")
+
+// shellKind is the kind of shell a program is, by its name.
+func shellKind(path string) string {
+	return strings.TrimPrefix(filepath.Base(path), "-")
+}
+
+// prepare writes the job's files for the shell of kind and gives the
+// arguments and environment the shell starts with; login says whether
+// it starts as a login shell, whose profile the job then reads.
+func (j *resumeJob) prepare(kind string, argv, env []string) ([]string, []string, error) {
+	if kind != "zsh" && kind != "bash" && kind != "fish" {
+		return argv, env, errShellUnsupported
+	}
+	if err := os.MkdirAll(j.root, 0o700); err != nil {
+		return argv, env, err
+	}
+	dir, err := os.MkdirTemp(j.root, "resume-job-")
+	if err != nil {
+		return argv, env, err
+	}
+	write := func(name, text string) {
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600)
+		}
+	}
+	write("argv", nulTerminated(j.argv))
+	if len(j.vars) > 0 {
+		vars := j.vars
+		if kind == "fish" {
+			vars = nil
+			for _, kv := range j.vars {
+				k, v, _ := strings.Cut(kv, "=")
+				vars = append(vars, k, v)
+			}
+		}
+		write("vars", nulTerminated(vars))
+	}
+	login := strings.HasPrefix(argv[0], "-")
+	switch kind {
+	case "zsh":
+		if old, ok := lookup(env, "ZDOTDIR"); ok {
+			write("zdotdir", old+"\x00")
+		}
+		write(".zshenv", zshJob)
+		env = setEnv(env, "ZDOTDIR", dir)
+	case "bash":
+		if login {
+			// The job reads the profile, as bash itself reads no --rcfile
+			// as a login shell.
+			write("login", "")
+			argv[0] = strings.TrimPrefix(argv[0], "-")
+		}
+		write("rc", bashJob)
+		argv = append(argv, "--rcfile", filepath.Join(dir, "rc"))
+	case "fish":
+		write("job.fish", fishJob(len(j.vars)))
+		argv = append(argv, "-C", "builtin source "+fishQuote(filepath.Join(dir, "job.fish"))+" "+fishQuote(dir))
+	}
+	if err != nil {
+		os.RemoveAll(dir)
+	}
+	return argv, env, err
+}
+
+func nulTerminated(words []string) string {
+	var b strings.Builder
+	for _, w := range words {
+		b.WriteString(w + "\x00")
+	}
+	return b.String()
+}
+
+func lookup(env []string, name string) (string, bool) {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, name+"="); ok {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+func setEnv(env []string, name, value string) []string {
+	env = slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
+	return append(env, name+"="+value)
+}
+
+// fishQuote quotes s for fish: in single quotes, its \ and ' escaped.
+func fishQuote(s string) string {
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
+}
+
+// zshJob is the .zshenv of a zsh job, whose ZDOTDIR is the job's
+// directory: it takes the job's command, puts ZDOTDIR back for the
+// user's own startup files, which it then reads, and schedules the job
+// for the first prompt, which zsh runs once those files and the prompt's
+// precmd hooks have run.
+const zshJob = `__gorex_resume() {
+  \builtin \emulate -L zsh
+  builtin local gorex_line=${(j: :)${(q-)__gorex_argv[@]}} gorex_f gorex_s
+  # The program runs as one typed at the prompt: preexec hooks first.
+  for gorex_f in preexec "${preexec_functions[@]}"; do
+    (( ${+functions[$gorex_f]} )) && "$gorex_f" "$gorex_line" "$gorex_line" "$gorex_line"
+  done
+  if (( $#__gorex_vars )); then
+    ( \builtin \trap - DEBUG; \builtin \export "${__gorex_vars[@]}"; \builtin \exec \command -- "${__gorex_argv[@]}" )
+  else
+    \command -- "${__gorex_argv[@]}"
+  fi
+  gorex_s=$?
+  builtin unset __gorex_argv __gorex_vars
+  builtin unfunction __gorex_resume
+  # Then the prompt's hooks again, to see how it ended.
+  for gorex_f in precmd "${precmd_functions[@]}"; do
+    (( ${+functions[$gorex_f]} )) && { () { builtin return $1; } $gorex_s; "$gorex_f"; }
+  done
+  builtin zle && builtin zle .reset-prompt
+  builtin return $gorex_s
+}
+\builtin \emulate zsh -o no_aliases -c '() {
+  builtin local gorex_dir=$ZDOTDIR
+  builtin local -a gorex_old
+  builtin typeset -ga __gorex_argv __gorex_vars
+  if [[ -o interactive && -r $gorex_dir/argv ]]; then
+    __gorex_argv=("${(@ps:\0:)$(<"$gorex_dir/argv")}")
+    __gorex_argv[-1]=()
+  fi
+  if [[ -o interactive && -r $gorex_dir/vars ]]; then
+    __gorex_vars=("${(@ps:\0:)$(<"$gorex_dir/vars")}")
+    __gorex_vars[-1]=()
+  fi
+  if [[ -r $gorex_dir/zdotdir ]]; then
+    gorex_old=("${(@ps:\0:)$(<"$gorex_dir/zdotdir")}")
+    builtin export ZDOTDIR=$gorex_old[1]
+  else
+    builtin unset ZDOTDIR
+  fi
+  [[ -o interactive ]] && \command rm -rf -- "$gorex_dir" 2>/dev/null
+  if (( $#__gorex_argv )) && builtin zmodload zsh/sched 2>/dev/null; then
+    builtin sched +0 __gorex_resume
+  else
+    builtin unset __gorex_argv __gorex_vars
+    builtin unfunction __gorex_resume
+  fi
+}'
+[[ -r "${ZDOTDIR-$HOME}/.zshenv" ]] && \builtin \source "${ZDOTDIR-$HOME}/.zshenv"
+`
+
+// bashJob is the --rcfile of a bash job: it reads the user's startup
+// files, as bash would have, takes the job's command, and adds itself
+// last to PROMPT_COMMAND, so that the program starts after the first
+// prompt's other hooks, which run again once it has ended, to see how.
+const bashJob = `{
+  if [[ -e ${BASH_SOURCE[0]%/*}/login ]]; then
+    [[ -r /etc/profile ]] && . /etc/profile
+    if [[ -r ~/.bash_profile ]]; then
+      . ~/.bash_profile
+    elif [[ -r ~/.bash_login ]]; then
+      . ~/.bash_login
+    elif [[ -r ~/.profile ]]; then
+      . ~/.profile
+    fi
+  else
+    [[ -r ~/.bashrc ]] && . ~/.bashrc
+  fi
+  __gorex_d=${BASH_SOURCE[0]%/*}
+  __gorex_argv=() __gorex_vars=()
+  if [[ -r $__gorex_d/argv ]]; then
+    while IFS= builtin read -r -d '' __gorex_v; do __gorex_argv+=("$__gorex_v"); done < "$__gorex_d/argv"
+  fi
+  if [[ -r $__gorex_d/vars ]]; then
+    while IFS= builtin read -r -d '' __gorex_v; do __gorex_vars+=("$__gorex_v"); done < "$__gorex_d/vars"
+  fi
+  [[ $__gorex_d == /*/resume-job-* ]] && builtin command rm -rf -- "$__gorex_d" 2>/dev/null
+  builtin unset __gorex_d __gorex_v
+  if (( ${#__gorex_argv[@]} )); then
+    __gorex_resume() {
+      builtin local gorex_s gorex_pc
+      # Out of PROMPT_COMMAND, what came before it stays.
+      if [[ $(builtin declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a"* ]]; then
+        builtin unset 'PROMPT_COMMAND[${#PROMPT_COMMAND[@]}-1]'
+        gorex_pc=$(builtin printf '%s\n' "${PROMPT_COMMAND[@]}")
+      else
+        PROMPT_COMMAND=${PROMPT_COMMAND%$'\n'__gorex_resume}
+        [[ $PROMPT_COMMAND == __gorex_resume ]] && builtin unset PROMPT_COMMAND
+        gorex_pc=${PROMPT_COMMAND-}
+      fi
+      builtin unset -f __gorex_resume
+      ( builtin trap - DEBUG; (( ${#__gorex_vars[@]} )) && builtin export -- "${__gorex_vars[@]}"; builtin exec -- "${__gorex_argv[@]}" )
+      gorex_s=$?
+      builtin unset __gorex_argv __gorex_vars
+      (( gorex_s > 128 )) && builtin jobs -ns
+      __gorex_status() { builtin unset -f __gorex_status; builtin return "$1"; }
+      __gorex_status "$gorex_s"
+      builtin eval "$gorex_pc"
+      builtin return "$gorex_s"
+    }
+    if [[ $(builtin declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a"* ]]; then
+      PROMPT_COMMAND+=(__gorex_resume)
+    else
+      PROMPT_COMMAND=${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}__gorex_resume
+    fi
+  else
+    builtin unset __gorex_argv __gorex_vars
+  fi
+}
+`
+
+// fishJob is the job.fish of a fish job with n variables, which fish
+// sources once its startup files have run, the job's directory its
+// argument: the first prompt's hooks, then the program as a job, then
+// fish_postexec, as for a command the user typed.
+func fishJob(n int) string {
+	var vars strings.Builder
+	for i := range n {
+		fmt.Fprintf(&vars, "    set -lx -- $gorex_vars[%d..%d]\n", 2*i+1, 2*i+2)
+	}
+	return `builtin set -l gorex_argv (builtin string split0 <$argv[1]/argv)
+builtin set -l gorex_vars
+builtin test -r $argv[1]/vars; and builtin set gorex_vars (builtin string split0 <$argv[1]/vars)
+command rm -rf -- $argv[1] 2>/dev/null
+if builtin set -q gorex_argv[1]
+  builtin emit fish_prompt
+  builtin set -l gorex_mode interactive
+  builtin status is-full-job-control; and builtin set gorex_mode full
+  builtin status is-no-job-control; and builtin set gorex_mode none
+  builtin set -l gorex_line (builtin string escape -- $gorex_argv | builtin string join ' ')
+  builtin emit fish_preexec $gorex_line
+  builtin status job-control full
+  begin
+` + vars.String() + `    command $gorex_argv
+  end
+  builtin set -l gorex_status $status
+  builtin status job-control $gorex_mode
+  builtin emit fish_postexec $gorex_line
+end
+`
+}

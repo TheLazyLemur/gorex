@@ -713,6 +713,18 @@ type savedSession struct {
 	Flavors map[string]string `json:"flavors"`
 	// FontSizes are the sizes block.set_font_size gave blocks.
 	FontSizes map[string]float64 `json:"font_sizes,omitempty"`
+	// Resume are the programs a trust rule lets the blocks start again.
+	Resume map[string]savedResume `json:"resume,omitempty"`
+}
+
+// savedResume is a block's chosen, trusted Program Resume record, as a
+// restart runs it.
+type savedResume struct {
+	Program string   `json:"program"`
+	Rule    string   `json:"rule"`
+	Command []string `json:"command"`
+	Cwd     string   `json:"cwd,omitempty"`
+	Env     []string `json:"env,omitempty"`
 }
 
 func (s *Server) statePath() string { return filepath.Join(s.dir, "state.json") }
@@ -765,6 +777,12 @@ func (s *Server) save() {
 			o.Size = &TerminalSize{Columns: uint32(cols), Rows: uint32(rows)}
 			o.InitialInput = "" // typed once, as the block started
 			st.Sessions[i].Blocks[id] = o
+			if r := blk.resumeToSave(); r != nil {
+				if st.Sessions[i].Resume == nil {
+					st.Sessions[i].Resume = map[string]savedResume{}
+				}
+				st.Sessions[i].Resume[id] = *r
+			}
 			st.Sessions[i].Flavors[id] = blk.flavor
 		}
 	}
@@ -791,6 +809,9 @@ func (s *Server) load() {
 	}
 	// Held as adopt needs it: the watches of blocks started for earlier
 	// sessions read the sessions while later ones load.
+	// Jobs a restart before left unread are of no use now.
+	jobs := filepath.Join(s.dir, "terminal", "resume-jobs")
+	os.RemoveAll(jobs)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, ss := range st.Sessions {
@@ -803,7 +824,20 @@ func (s *Server) load() {
 		}
 		var started []*block
 		again := func(id string) bool {
+			// A block starts again as a shell, in its directory, as in Rex:
+			// its command is not run again, though a program a trust rule
+			// lets resume starts as the shell's first job.
 			o := ss.Blocks[id]
+			o.Command, o.Args = nil, nil
+			if o.Shell == "none" {
+				o.Shell = ""
+			}
+			if r, ok := ss.Resume[id]; ok {
+				o.job = &resumeJob{root: jobs, argv: r.Command, vars: r.Env, program: r.Program, rule: r.Rule}
+				if r.Cwd != "" {
+					o.Dir = r.Cwd
+				}
+			}
 			if st, err := os.Stat(o.Dir); err != nil || !st.IsDir() {
 				o.Dir = ""
 			}

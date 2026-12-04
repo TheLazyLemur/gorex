@@ -4,6 +4,7 @@ package rex
 
 import (
 	"bytes"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -163,6 +164,15 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 	env := blockEnv(id, o, shell, dir, sock, binDir, term)
 	if o.token != "" {
 		env = append(env, programresume.TokenVar+"="+o.token)
+	}
+	if j := o.job; j != nil {
+		kind := shellKind(path)
+		if a, e, err := j.prepare(kind, slices.Clone(argv), env); err != nil {
+			log.Printf("rex: not resuming %s in block %s, starting a shell: %v (shell %s)", j.program, id, err, kind)
+		} else {
+			argv, env = a, e
+			log.Printf("rex: resuming %s in block %s by rule %s, as a job of %s", j.program, id, j.rule, kind)
+		}
 	}
 	p, err := startPTY(path, argv, dir, env, cols, rows)
 	if err != nil {

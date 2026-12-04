@@ -94,8 +94,10 @@ type BlockOptions struct {
 	InitialInput string        `json:"initial_input,omitempty" jsonschema:"Text typed into the terminal once its program starts, as it is: end it with a newline to run a command."`
 	Exit         *ExitOptions  `json:"exit,omitempty" jsonschema:"When the terminal closes after its program exits; left out, after most exits, though not after a quick failure, whose error stays to be read."`
 	// token is the OSC7577_TOKEN the server gives the block's programs,
-	// not an option a client gives.
+	// and job the resume job its shell starts with; neither is an option
+	// a client gives.
 	token string
+	job   *resumeJob
 }
 
 // TerminalSize is a terminal's size in cells, and of its cells in

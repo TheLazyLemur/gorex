@@ -367,3 +367,21 @@ func resumeSchema(s *jsonschema.Schema) {
 		}
 	}
 }
+
+// resumeToSave is the block's chosen record when a trust rule lets a
+// restart run it, as the saved sessions keep it.
+func (b *block) resumeToSave() *savedResume {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	chosen := b.pickResume()
+	if chosen == nil {
+		return nil
+	}
+	set := b.rulesOf()
+	home, _ := os.UserHomeDir()
+	v := programresume.Judge(set.rules, chosen.argv, chosen.launch, chosen.cwd, home, set.incomplete)
+	if !v.Trusted {
+		return nil
+	}
+	return &savedResume{Program: chosen.program, Rule: v.Rule, Command: v.Command, Cwd: chosen.cwd, Env: v.Env}
+}
