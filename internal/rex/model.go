@@ -655,6 +655,9 @@ func (s *Server) statePath() string { return filepath.Join(s.dir, "state.json") 
 func (s *Server) save() {
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
+	if s.saved {
+		return
+	}
 	s.mu.Lock()
 	st := savedState{Sessions: []savedSession{}}
 	blocks := map[string]*block{}

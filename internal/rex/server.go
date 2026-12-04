@@ -28,7 +28,11 @@ type Server struct {
 	// to start them again next time.
 	quitting bool
 	saveMu   sync.Mutex
-	started  time.Time
+	// saved is set, under saveMu, once the stopping server has saved its
+	// sessions for the last time: a request still running saves nothing
+	// after Serve returns.
+	saved   bool
+	started time.Time
 	// dir and sock are the server's directory and socket, fixed as it
 	// starts.
 	dir, sock string
@@ -102,6 +106,9 @@ func Serve() error {
 	log.Printf("rex: serving on %s (pid %d)", sock, os.Getpid())
 	s.serve(ln)
 	s.save()
+	s.saveMu.Lock()
+	s.saved = true
+	s.saveMu.Unlock()
 	s.mu.Lock()
 	s.quitting = true
 	all := make([]*block, 0, len(s.blocks))

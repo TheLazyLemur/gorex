@@ -25,13 +25,24 @@ var testShell, testWork = func() (string, string) {
 }()
 
 // serve starts a server in a directory of its own and connects to it; the
-// channel gets what Serve returns.
+// channel gets what Serve returns. The test must stop the server, and its
+// end waits for Serve to return, before the directory is removed.
 func serve(t *testing.T, dir string) (*Client, chan error) {
 	t.Helper()
 	testHome(t)
 	t.Setenv("GOREX_DIR", dir)
-	done := make(chan error, 1)
-	go func() { done <- Serve() }()
+	done, returned := make(chan error, 1), make(chan struct{})
+	go func() {
+		done <- Serve()
+		close(returned)
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-returned:
+		case <-time.After(15 * time.Second):
+			t.Errorf("the server in %s still runs as the test ends", dir)
+		}
+	})
 	// Dialled until it answers: a named pipe, on Windows, is no file.
 	c, err := Dial()
 	for i := 0; i < 100 && err != nil; i++ {
@@ -64,6 +75,30 @@ func testDir(t *testing.T) string {
 
 // testDirs holds the directories testDir made, with symlinks resolved.
 var testDirs sync.Map
+
+// TestServeLeavesNoDirectory checks that a test's server, stopped as the
+// test ends, writes nothing after the test's directory is removed.
+func TestServeLeavesNoDirectory(t *testing.T) {
+	// given
+	// ... a test whose server has a session, stopped as the test ends
+	var dir string
+	t.Run("server", func(t *testing.T) {
+		dir = testDir(t)
+		c, _ := serve(t, dir)
+		t.Cleanup(func() { c.Shutdown() })
+		newSession(t, c, shellBlock())
+
+		// when
+		// ... the test ends
+	})
+
+	// then
+	// ... its directory is gone
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		entries, _ := os.ReadDir(dir)
+		t.Errorf("%s is left, with %v: %v", dir, entries, err)
+	}
+}
 
 // testHome gives the test a home directory of its own, in HOME, so that
 // the servers and Rex CLI it runs keep their runtime files there and not
