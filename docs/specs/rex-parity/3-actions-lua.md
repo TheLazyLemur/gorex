@@ -11,14 +11,36 @@ default shortcut), transcribed from the Mac Actions page and checked against
 an installed Rex app's own list, and a parity test against GoRex's action
 registry. See [phase 0](0-checklist.md).
 
+## Status
+
+In progress. Unit 3.1 is done: the action table
+([mac-actions.txt](mac-actions.txt): Rex's 232 Mac actions, each GoRex
+lacks marked with the unit or phase that brings it, the out-of-scope ones
+and the one Rex's installed app has not yet marked so), the app's action
+registry (`actions.go`), Rex's default keys on macOS, and the palette under
+Rex's groups. `TestActionTableRex` checks the table's names against an
+installed Rex app's binary, `TestActionTable` checks the registry's names,
+titles, groups, order and default keys against the table, and
+`TestRexKeys`, `TestPaletteGroups` and `TestPerform` check that the keys,
+the palette and `client.perform` run the registry's actions.
+
+GoRex's commands Rex has no action for are gone: Clear Screen and
+Scrollback, Clear Scrollback and Quit and End All Sessions, as the parent
+spec decides, and Restart Shell in Pane, Move Divider and the three
+Appearance commands, which were GoRex's own names. View ▸ Appearance keeps
+choosing the appearance until phase 7 brings Rex's settings.
+
+Left: font size per block (the decision below) is not done; the three
+`client.font.*` actions still size every pane, as Rex's do.
+
 ## User Stories
 
 ### Actions, keys and Lua (phase 3)
 
-39. As a Rex user, I want every app action named as Rex names it (`client.tab.new`, `pane.split.right`, `session.switch`, …), so that `rex.bind` and `rex do` take the same names.
-40. As a Rex user, I want every action's default shortcut to be Rex's, so that my muscle memory works.
-41. As a Rex user, I want `⌘K` to open Change Session, `⇧⌘W` to close the window, `⌥⌘W` to close the tab, `⌘]`/`⌘[` to focus the next/previous pane, `⌃Tab`/`⌃⇧Tab` to change tab, `⇧⌘=` to increase the font size and `⌘R` to refresh sessions, so that GoRex no longer contradicts Rex.
-42. As a user, I want the command palette to list every action under Rex's groups (Window, App, Session, Host, Tab, Pane, Keys, Find, View), so that I can find any action.
+39. As a Rex user, I want every app action named as Rex names it (`client.tab.new`, `pane.split.right`, `session.switch`, …), so that `rex.bind` and `rex do` take the same names. Done so far: the 26 actions GoRex has carry Rex's names, titles and groups in one registry, which the menus, the palette, the keys, `client.perform` and `rex actions` read; the table marks the rest with the unit or phase that brings them.
+40. As a Rex user, I want every action's default shortcut to be Rex's, so that my muscle memory works. Done so far: every action GoRex has takes all of Rex's default macOS keys, and no others; elsewhere GoRex's translation, as decided below.
+41. As a Rex user, I want `⌘K` to open Change Session, `⇧⌘W` to close the window, `⌥⌘W` to close the tab, `⌘]`/`⌘[` to focus the next/previous pane, `⌃Tab`/`⌃⇧Tab` to change tab, `⇧⌘=` to increase the font size and `⌘R` to refresh sessions, so that GoRex no longer contradicts Rex. Done so far: all but `⌘K`, which no longer clears the screen, and `⌘R`; both do nothing until phase 4 brings Change Session and Refresh Sessions (story 55).
+42. As a user, I want the command palette to list every action under Rex's groups (Window, App, Session, Host, Tab, Pane, Keys, Find, View), so that I can find any action. Done so far: the palette lists every action GoRex has under its group, in Rex's order, but Go to Tab and Resize Pane, which need arguments the palette cannot ask for until phase 4's prompts; panes moved from it to Go to Anything (`⌘P`), which finds only panes until phase 4 (story 66).
 43. As a user, I want `init.lua` in Rex's location, loaded at start and reloaded with `client.config.reload` or `rex config reload`, so that I configure GoRex as I configure Rex.
 44. As a user, I want `rex.bind` and `rex.unbind` for actions, actions with arguments and Lua functions, so that I can change shortcuts.
 45. As a user, I want key sequences (two or more keys in a row), so that I can use leader-style bindings.
@@ -51,9 +73,9 @@ registry. See [phase 0](0-checklist.md).
   | --- | --- |
   | `⌘K` clears the screen | `⌘K` is Change Session (`session.switch`) |
   | `⇧⌘W` closes the tab | `⇧⌘W` closes the window; Close Tab is `⌥⌘W` |
-  | `⇧⌘]` / `⇧⌘[` change tab | `⌃Tab` / `⌃⇧Tab` change tab; `⌘]` / `⌘[` focus the next/previous pane |
+  | `⌘]` / `⌘[` do nothing | `⌘]` / `⌘[` focus the next/previous pane; `⌃Tab` / `⌃⇧Tab` change tab, as `⇧⌘]` / `⇧⌘[` still do |
   | `⇧⌘R` renames the tab | Rename Tab has no default; `⌘R` is Refresh Sessions |
-  | `⌃⌘`+arrows move a divider | Resize Pane has no default (Rex resizes through a key mode); `⌥⇧⌘`+arrows move the pane |
+  | `⌃⌘`+arrows move a divider | Resize Pane has no default (Rex resizes through a key mode); `⌥⇧⌘`+arrows move the pane (phase 4) |
   | `⌃⌘=` equalises panes | Balance Splits has no default |
   | `⌘P` opens the palette at panes | `⌘P` is Go to Anything |
 

@@ -33,28 +33,35 @@ server keeps its terminals in libghostty-vt as Rex's does, linked in with cgo.
   have a context menu.
 - **Host chip** with the machine's name and model; its popover shows the
   chip, memory, OS and the session server.
-- **Command palette** (⇧⌘P, Ctrl+Shift+P, or the ⌘ button): every command, and every pane
-  to jump to, fuzzy-matched.
+- **Command palette** (⇧⌘P, Ctrl+Shift+P, or the ⌘ button): every action,
+  under Rex's groups, fuzzy-matched; ⌘P jumps to a pane.
 - Light and dark appearances (View ▸ Appearance), text size (⌘+ ⌘− ⌘0),
   JetBrains Mono embedded.
 
 ## Shortcuts
 
+Rex's default shortcuts, by Rex's action names: a Rex user's keys work
+unchanged.
+
 | macOS | Windows, Linux | |
 |---|---|---|
-| ⌘T | Ctrl+Shift+T | New tab |
-| ⌘D / ⇧⌘D | Ctrl+Shift+D / Ctrl+Shift+E | Split right / down |
-| ⌘W / ⇧⌘W | Ctrl+Shift+W | Close pane / tab |
-| ⇧⌘↩ | Ctrl+Shift+Enter | Zoom the pane |
-| ⌥⌘ arrows | Alt+arrows | Focus the pane in that direction |
-| ⌃⌘ arrows | Alt+Shift+arrows | Move the nearest divider |
-| ⌃⌘= | | Equalize panes |
-| ⌘1…⌘9, ⇧⌘[ ⇧⌘], ⌃Tab | Ctrl+Shift+1…9, Ctrl+PageUp/PageDown, Ctrl+Tab | Switch tabs |
-| ⇧⌘R | Ctrl+Shift+R | Rename tab |
-| ⇧⌘P, ⌘P | Ctrl+Shift+P | Command palette |
-| ⌘K | Ctrl+Shift+K | Clear |
-| ⌘+ ⌘− ⌘0 | Ctrl+= Ctrl+- Ctrl+0 | Text size |
-| ⌥⌘Q | | Quit and end all sessions |
+| ⌘T | Ctrl+Shift+T | New tab (`client.tab.new`) |
+| ⌘D or ⇧⌘→ / ⇧⌘D or ⇧⌘↓ | Ctrl+Shift+D / Ctrl+Shift+E | Split right / down (`pane.split.right`, `.down`) |
+| ⌘W | Ctrl+Shift+W | Close the pane, else the tab, else the window (`client.close`) |
+| ⌥⌘W | | Close the tab (`client.tab.close`) |
+| ⇧⌘W | | Close the window (`client.window.close`) |
+| ⇧⌘↩ | Ctrl+Shift+Enter | Zoom the pane (`pane.zoom`) |
+| ⌥⌘ arrows | Alt+arrows | Focus the pane in that direction (`pane.focus.left`…) |
+| ⌘] / ⌘[ | Ctrl+Shift+] / Ctrl+Shift+[ | Focus the next / previous pane (`pane.focus_next`, `_previous`) |
+| ⌘1…⌘9 | Ctrl+Shift+1…9 | Go to a tab (`client.tab.goto`) |
+| ⌃Tab or ⇧⌘], ⌃⇧Tab or ⇧⌘[ | Ctrl+Tab or Ctrl+PageDown, Ctrl+Shift+Tab or Ctrl+PageUp | Next / previous tab |
+| ⇧⌘P | Ctrl+Shift+P | Command palette (`client.palette.toggle`) |
+| ⌘P | | Go to a pane (`pane.go_to`) |
+| ⇧⌘= or ⌘=, ⌘−, ⌘0 | Ctrl+=, Ctrl+-, Ctrl+0 | Text size (`client.font.*`) |
+| ⌃⌘F | F11 | Full screen (`client.window.fullscreen.toggle`) |
+
+Rename Tab (`client.tab.rename`), Balance Splits (`pane.balance`) and
+Resize Pane (`pane.resize`) have no default key, as in Rex.
 
 Elsewhere than on macOS, Control and a letter are the terminal's (Ctrl+C,
 Ctrl+D, Ctrl+W…), so GoRex's shortcuts take Shift too, as copying and

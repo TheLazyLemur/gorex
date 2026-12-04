@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -189,10 +188,7 @@ func (a *App) tabMenu(m *ui.Menu, t *Tab) {
 		a.moveTab(t, i+1)
 	}
 	m.Separator()
-	mods, key := ui.Cmd, ui.KeyT
-	if runtime.GOOS != "darwin" {
-		mods, key = cmdNewTab.Other.Mods, cmdNewTab.Other.Key
-	}
+	mods, key, _ := uiKey(keysOf("client.tab.new")[0].key())
 	if m.Item("New Tab").Shortcut(mods, key).Chosen() {
 		a.newTab(a.currentDir())
 	}

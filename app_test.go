@@ -183,7 +183,7 @@ func TestPanesAndTabs(t *testing.T) {
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
 
 	// The command palette splits the pane.
-	a.openPalette()
+	a.togglePalette(false)
 	tt.Frame()
 	tt.Type("split right")
 	tt.Key(0, ui.KeyEnter)
@@ -442,7 +442,7 @@ func TestPaletteScrolls(t *testing.T) {
 	}
 	a.tabs = []*Tab{tab}
 	tt := ui.NewTester(func(c *ui.Context) { a.palette(c, colorsOf(c)) }, 1000, 620)
-	a.openPalette()
+	a.togglePalette(true)
 	tt.Frame()
 	// A row out of sight finds an empty box.
 	top, _ := tt.Find("shell00")
@@ -493,12 +493,16 @@ func TestUnknownCreator(t *testing.T) {
 }
 
 // TestPerform checks that the app declares the actions it has under
-// Rex's names, performs one another client asks for, and that the server
-// refuses one it lacks.
+// Rex's names, performs those another client asks for with their
+// arguments, and that the server refuses one it lacks and one without the
+// arguments the app declared it needs.
 func TestPerform(t *testing.T) {
 	// given
-	// ... the app, and another client asking it to split its pane right, then for a new window
+	// ... the app with a second tab, and another client asking it to split
+	// its pane right, then to go to the first tab, then for a new window,
+	// then to go to a tab it does not name
 	a, tt := newTestApp(t)
+	a.newTab(os.TempDir())
 	other, err := rex.Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -512,29 +516,115 @@ func TestPerform(t *testing.T) {
 	if err := other.Call("client.inspect", map[string]any{"client_id": a.client.ID}, &inspected); err != nil {
 		t.Fatal(err)
 	}
-	split := make(chan error, 1)
+	performed := make(chan [2]error, 1)
 	go func() {
-		split <- other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "pane.split.right"}, nil)
+		splitErr := other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "pane.split.right"}, nil)
+		gotoErr := other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.tab.goto", "args": map[string]any{"index": 1}}, nil)
+		performed <- [2]error{splitErr, gotoErr}
 	}()
 
 	// when
-	// ... the app runs frames until it has answered
-	var splitErr error
-	waitFor(t, tt, "the answer", func() bool {
+	// ... the app runs frames until it has answered both
+	var errs [2]error
+	waitFor(t, tt, "the answers", func() bool {
 		select {
-		case splitErr = <-split:
+		case errs = <-performed:
 			return true
 		default:
 			return false
 		}
 	})
 	lacks := other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.window.new"}, nil)
+	noIndex := other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.tab.goto"}, nil)
 
 	// then
-	// ... it listed its actions, split the pane, and the server refused what it lacks with not_supported
-	var ae *rex.APIError
-	if len(inspected.Actions) != len(rexActions) || splitErr != nil || len(a.tab().panes()) != 2 || !errors.As(lacks, &ae) || ae.Code != rex.CodeNotSupported {
-		t.Errorf("actions %+v, split %v with %d panes, new window %v", inspected.Actions, splitErr, len(a.tab().panes()), lacks)
+	// ... it listed its actions, split the second tab's pane, showed the
+	// first tab, and the server refused what it lacks with not_supported and
+	// the tab without an index with bad_request
+	var lacksErr, noIndexErr *rex.APIError
+	if len(inspected.Actions) != len(actions) || errs != [2]error{} || len(a.tabs[1].panes()) != 2 || a.active != 0 {
+		t.Errorf("actions %+v, split and go to tab %v, %d panes in the second tab, tab %d shown", inspected.Actions, errs, len(a.tabs[1].panes()), a.active)
+	}
+	if !errors.As(lacks, &lacksErr) || lacksErr.Code != rex.CodeNotSupported || !errors.As(noIndex, &noIndexErr) || noIndexErr.Code != rex.CodeBadRequest {
+		t.Errorf("new window %v, go to tab without an index %v", lacks, noIndex)
+	}
+}
+
+// TestRexKeys presses Rex's default keys on macOS, among them those that
+// changed from GoRex's, and checks that each runs its action.
+func TestRexKeys(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Rex's default keys are macOS's")
+	}
+	// given
+	// ... the app showing its shell, its window's closing seen, its text size kept
+	a, tt := newTestApp(t)
+	closed := false
+	a.closeWindow = func() { closed = true }
+	first := a.tab()
+	waitFor(t, tt, "the shell", func() bool {
+		return first.Focus.term != nil && strings.Contains(first.Focus.term.Text(), testShell.prompt)
+	})
+	size := termFont.Size
+	t.Cleanup(func() { termFont.Size, prefs.FontSize = size, size })
+	press := func(mods ui.Modifiers, key ui.Key) {
+		tt.Key(mods, key)
+		tt.Frame()
+	}
+
+	// when
+	// ... ⌘D splits the pane right, ⌘[ focuses the previous pane, ⌘T opens a
+	// tab, ⌃Tab shows the next tab, ⌘2 the second, ⌥⌘W closes it, ⇧⌘=
+	// enlarges the text and ⇧⌘W closes the window
+	press(ui.Super, ui.KeyD)
+	right := first.Focus
+	press(ui.Super, ui.KeyBracketLeft)
+	left := first.Focus
+	press(ui.Super, ui.KeyT)
+	tabs := len(a.tabs)
+	press(ui.Ctrl, ui.KeyTab)
+	afterCtrlTab := a.active
+	press(ui.Super, ui.Key2)
+	afterCmd2 := a.active
+	press(ui.Alt|ui.Super, ui.KeyW)
+	press(ui.Shift|ui.Super, ui.KeyEqual)
+	press(ui.Shift|ui.Super, ui.KeyW)
+
+	// then
+	// ... each did
+	if len(first.panes()) != 2 || right == left || left != first.panes()[0] || tabs != 2 || afterCtrlTab != 0 || afterCmd2 != 1 || len(a.tabs) != 1 || termFont.Size != size+1 || !closed {
+		t.Errorf("%d panes, focus %v then %v, %d tabs then %d, tab %d after ⌃Tab and %d after ⌘2, text size %v from %v, window closed %v",
+			len(first.panes()), right, left, tabs, len(a.tabs), afterCtrlTab, afterCmd2, termFont.Size, size, closed)
+	}
+}
+
+// TestPaletteGroups checks that the command palette lists GoRex's actions
+// under Rex's groups, in Rex's order, but those that need arguments.
+func TestPaletteGroups(t *testing.T) {
+	// given
+	// ... an app without tabs, the palette's view, and the palette's groups and titles
+	registerFonts()
+	a := &App{}
+	tt := ui.NewTester(func(c *ui.Context) { a.palette(c, colorsOf(c)) }, 1000, 620)
+	want := []string{
+		"Window", "Close Window", "Toggle Full Screen", "Close",
+		"App", "Command Palette…",
+		"Tab", "New Tab", "Close Tab", "Rename Tab", "Show Next Tab", "Show Previous Tab",
+		"Pane", "Split Pane Right", "Split Pane Down", "Focus Pane Left", "Focus Pane Right", "Focus Pane Up", "Focus Pane Down",
+		"Focus Next Pane", "Focus Previous Pane", "Zoom Pane", "Close Pane", "Balance Splits", "Go to Anything…",
+		"View", "Increase Font Size", "Decrease Font Size", "Reset Font Size",
+	}
+
+	// when
+	// ... the palette opens
+	a.togglePalette(false)
+	tt.Frame()
+
+	// then
+	// ... it shows the groups and the titles, in order, with nothing else but keys
+	got := slices.DeleteFunc(tt.Texts(), func(s string) bool { return !slices.Contains(want, s) })
+	if !slices.Equal(got, want) {
+		t.Errorf("the palette shows %q", tt.Texts())
 	}
 }
 
@@ -603,7 +693,7 @@ func TestAppOnRex(t *testing.T) {
 	if labelErr != nil || splitErr != nil || inspectErr != nil || zoomErr != nil || exitErr != nil {
 		t.Errorf("label %v, split %v, inspect %v, zoom %v, exit %v", labelErr, splitErr, inspectErr, zoomErr, exitErr)
 	}
-	if len(inspected.Actions) != len(rexActions) || !zoomed || a.tab().panes()[0] != p {
+	if len(inspected.Actions) != len(actions) || !zoomed || a.tab().panes()[0] != p {
 		t.Errorf("actions %+v, zoomed %v, panes left %v", inspected.Actions, zoomed, a.tab().panes())
 	}
 }

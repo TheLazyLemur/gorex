@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -38,6 +39,39 @@ func tableRows(t *testing.T) []tableRow {
 		rows = append(rows, tableRow{f[0], f[1], f[2], f[3], mark})
 	}
 	return rows
+}
+
+// TestActionTable checks that GoRex's actions are the rows the table does
+// not mark, with Rex's titles, groups and default macOS keys, in the
+// table's order.
+func TestActionTable(t *testing.T) {
+	// given
+	// ... the table's rows for what GoRex has
+	var want []tableRow
+	for _, r := range tableRows(t) {
+		if r.mark == "" {
+			want = append(want, r)
+		}
+	}
+
+	// when
+	// ... each of GoRex's actions is written as a row, with its bindings' macOS keys
+	var got []tableRow
+	for _, act := range actions {
+		var keys []string
+		for _, b := range bindings {
+			if b.action == act.name && b.mac != "" {
+				keys = append(keys, b.mac)
+			}
+		}
+		got = append(got, tableRow{act.group, act.name, act.title, strings.Join(keys, " "), ""})
+	}
+
+	// then
+	// ... they are the table's
+	if !slices.Equal(got, want) {
+		t.Errorf("GoRex's actions and the table differ:\nthe table's: %q\nGoRex's:     %q", want, got)
+	}
 }
 
 // TestActionTableRex checks the table's names against the Rex app

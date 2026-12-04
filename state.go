@@ -118,6 +118,10 @@ type App struct {
 	quitting     bool
 	focusedWin   bool
 	title        string
+	// paletteGoTo makes the palette Go to Anything's.
+	paletteGoTo bool
+	// menuKeys are the keys the menu bar runs, which shortcuts leaves.
+	menuKeys map[string]bool
 
 	// posted are changes to make in the next frame, from terminals of a
 	// view without a window, as in tests.

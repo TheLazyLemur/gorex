@@ -65,10 +65,8 @@ func (a *App) debug(dir, line string) {
 			win.SetSize(w, h)
 		}
 	default:
-		for _, cmd := range commands {
-			if strings.EqualFold(strings.ReplaceAll(cmd.Title, " ", "-"), verb) {
-				a.run(cmd)
-			}
+		if act := actionNamed(verb); act != nil {
+			a.run(act, nil)
 		}
 		switch verb {
 		case "tab":
