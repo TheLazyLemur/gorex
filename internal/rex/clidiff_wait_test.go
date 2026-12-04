@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -11,30 +12,46 @@ import (
 // a signal or with a status above 255, before and during the wait, for
 // windows that close and sessions that end, and for none of them.
 func waitCases() []cliCase {
+	var made struct{ session, block string }
 	// running makes a session labelled session whose one block, labelled
 	// block, runs script, with no shell to report its status in its place.
-	// A script that ends does so after a second, while the command waits,
-	// however slowly it starts.
 	running := func(session, block, script string) func(*testing.T, *Client) {
 		return func(t *testing.T, c *Client) {
 			layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: block, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}}}}
-			must(t, c, "session.create", map[string]any{"label": session, "initial_windows": []map[string]any{{"layout": layout}}}, nil)
-		}
-	}
-	// ended has a session end a while after the command starts waiting.
-	ended := func(session, block string) func(*testing.T, *Client) {
-		return func(t *testing.T, c *Client) {
 			var out struct {
-				ID string `json:"session_id"`
+				ID      string `json:"session_id"`
+				Windows []struct {
+					BlockIDs []string `json:"block_ids"`
+				} `json:"initial_windows"`
 			}
-			layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: block, Options: &BlockOptions{Shell: "none", Command: []string{"/bin/cat"}}}}
 			must(t, c, "session.create", map[string]any{"label": session, "initial_windows": []map[string]any{{"layout": layout}}}, &out)
 			must(t, c, "session.attach", map[string]any{"session_id": out.ID}, nil)
-			go func() {
-				time.Sleep(700 * time.Millisecond)
-				c.Call("session.destroy", map[string]any{"session_id": out.ID}, nil)
-			}()
+			made.session, made.block = out.ID, out.Windows[0].BlockIDs[0]
 		}
+	}
+	// waited returns once the command has attached to the session made
+	// last, to wait.
+	waited := func(t *testing.T, c *Client) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			var list clientListOut
+			must(t, c, "client.list", map[string]any{"kinds": []string{"cli"}, "session_id": made.session}, &list)
+			if slices.ContainsFunc(list.Clients, func(l listedClient) bool { return l.Info.Kind == "cli" }) {
+				return
+			}
+		}
+		t.Error("the command did not attach to wait")
+	}
+	// enter has the program, which reads a line first, go on once the
+	// command waits.
+	enter := func(t *testing.T, c *Client) {
+		waited(t, c)
+		must(t, c, "block.method", map[string]any{"session_id": made.session, "block_id": made.block, "method": "write", "args": map[string]any{"data": "\n"}}, nil)
+	}
+	// end ends the session once the command waits.
+	end := func(t *testing.T, c *Client) {
+		waited(t, c)
+		must(t, c, "session.destroy", map[string]any{"session_id": made.session}, nil)
 	}
 	// exited has the program exit before the command starts waiting.
 	exited := func(session, block, script string) func(*testing.T, *Client) {
@@ -44,19 +61,19 @@ func waitCases() []cliCase {
 		}
 	}
 	return []cliCase{
-		{args: []string{"wait", "seven"}, before: running("s1", "seven", "sleep 1; exit 7")},
-		{args: []string{"wait", "seven2", "--json"}, before: running("s2", "seven2", "sleep 1; exit 7")},
-		{args: []string{"wait", "killed", "--json"}, before: running("s3", "killed", "sleep 1; kill -9 $$")},
-		{args: []string{"wait", "big"}, before: running("s4", "big", "sleep 1; exit 300")},
-		{args: []string{"wait", "zero", "--json"}, before: running("s5", "zero", "sleep 1; exit 0")},
+		{args: []string{"wait", "seven"}, before: running("s1", "seven", "read x; exit 7"), during: enter},
+		{args: []string{"wait", "seven2", "--json"}, before: running("s2", "seven2", "read x; exit 7"), during: enter},
+		{args: []string{"wait", "killed", "--json"}, before: running("s3", "killed", "read x; kill -9 $$"), during: enter},
+		{args: []string{"wait", "big"}, before: running("s4", "big", "read x; exit 300"), during: enter},
+		{args: []string{"wait", "zero", "--json"}, before: running("s5", "zero", "read x; exit 0"), during: enter},
 		{args: []string{"wait", "quick"}, before: exited("s6", "quick", "exit 5")},
 		{args: []string{"wait", "quick", "--json"}},
 		{args: []string{"wait", "-s", "s6", "quick"}},
 		{args: []string{"wait", "-w", "1", "-s", "s6", "quick", "--json"}},
-		{args: []string{"wait", "-s", "s7", "1", "--json"}, before: running("s7", "short", "sleep 1")},
-		{args: []string{"wait", "s8", "--json"}, before: ended("s8", "cat8")},
-		{args: []string{"wait", "cat9", "--json"}, before: ended("s9", "cat9")},
-		{args: []string{"wait", "-s", "s10", "1"}, before: ended("s10", "cat10")},
+		{args: []string{"wait", "-s", "s7", "1", "--json"}, before: running("s7", "short", "read x"), during: enter},
+		{args: []string{"wait", "s8", "--json"}, before: running("s8", "cat8", "exec cat"), during: end},
+		{args: []string{"wait", "cat9", "--json"}, before: running("s9", "cat9", "exec cat"), during: end},
+		{args: []string{"wait", "-s", "s10", "1"}, before: running("s10", "cat10", "exec cat"), during: end},
 		{args: []string{"wait", "cat11", "--for", "200ms"}, before: running("s11", "cat11", "exec cat")},
 		{args: []string{"wait", "cat11", "--for", "200ms", "--json"}},
 		{args: []string{"wait", "s11", "--for", "200ms"}},

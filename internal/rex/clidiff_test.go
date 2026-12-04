@@ -36,8 +36,9 @@ type cliCase struct {
 	// build; exitOnly compares how the command ended alone, where each
 	// prints its own words, as help does.
 	shape, exitOnly bool
-	// interrupted has the command interrupted once it is connected and
-	// during has run, when there is one, and it has printed until.
+	// during runs once the command has connected; interrupted has the
+	// command interrupted once it has, and during has run, when there is
+	// one, and it has printed until.
 	interrupted bool
 	during      func(t *testing.T, c *Client)
 	until       string
@@ -265,8 +266,8 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 		for i := range args {
 			args[i] = strings.ReplaceAll(args[i], "<dir>", filepath.Dir(sock))
 		}
-		if cc.interrupted {
-			stdout, stderr, err = interruptedCLI(t, bin, sock, env, c, cc.during, cc.until, args...)
+		if cc.interrupted || cc.during != nil {
+			stdout, stderr, err = whileCLI(t, bin, sock, env, c, cc.during, cc.interrupted, cc.until, args...)
 		} else {
 			stdout, stderr, err = guardedCLI(t, bin, sock, env, cc.stdin, args...)
 		}

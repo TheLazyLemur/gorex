@@ -199,11 +199,12 @@ func finish(t *testing.T, cmd *exec.Cmd, args []string, while func()) error {
 	}
 }
 
-// interruptedCLI runs the CLI bin as guardedCLI does, with the client c
+// whileCLI runs the CLI bin as guardedCLI does, with the client c
 // connected to the same server: once the CLI's own client has connected,
-// and a moment more for it to ask for what it waits on, during runs,
-// then the CLI is interrupted once what it printed holds until.
-func interruptedCLI(t *testing.T, bin, sock string, env []string, c *Client, during func(*testing.T, *Client), until string, args ...string) (stdout, stderr string, err error) {
+// and a moment more for it to ask for what it waits on, during runs;
+// then, with interrupt, the CLI is interrupted once what it printed
+// holds until.
+func whileCLI(t *testing.T, bin, sock string, env []string, c *Client, during func(*testing.T, *Client), interrupt bool, until string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	cmd := guardedCmd(t, bin, sock, env, args...)
 	var out, errOut lockedBuffer
@@ -218,9 +219,12 @@ func interruptedCLI(t *testing.T, bin, sock string, env []string, c *Client, dur
 				break
 			}
 		}
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(500 * time.Millisecond)
 		if during != nil {
 			during(t, c)
+		}
+		if !interrupt {
+			return
 		}
 		for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.String(), until) && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
