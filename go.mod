@@ -25,3 +25,5 @@ require (
 tool github.com/egoist/mygo/cmd/mygo
 
 replace github.com/yuin/gopher-lua => ./third_party/gopher-lua
+
+replace github.com/egoist/mygo => ./third_party/mygo
