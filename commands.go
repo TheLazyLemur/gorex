@@ -308,7 +308,10 @@ func (a *App) paletteItems() []paletteItem {
 			if s.ID == a.session {
 				detail = "this window's"
 			}
-			items = append(items, paletteItem{title: s.Label, detail: detail, glyph: "command", run: func() { a.showSession(s.ID) }})
+			if a.shownIn(s.ID) != nil {
+				detail = "in another window"
+			}
+			items = append(items, paletteItem{title: s.Label, detail: detail, glyph: "command", run: func() { a.goToSession(s.ID) }})
 		}
 		return items
 	case paletteActions, paletteShortcut:
@@ -428,9 +431,12 @@ func (a *App) palette(c *ui.Context, k *colors) {
 				items[a.paletteSel].run()
 			}
 		})
+		if a.paletteFor == paletteRename {
+			return // a name to type, no list
+		}
 		listH := float32(min(max(len(items), 1)*34+headers*26+12, 384))
 		ui.Scroll(c).Height(listH).Padding(6).Children(func() {
-			if len(items) == 0 && a.paletteFor != paletteRename {
+			if len(items) == 0 {
 				ui.Text(c, "No matches").FontSize(13).TextColor(k.textFaint).Padding(14)
 			}
 			for i, it := range items {

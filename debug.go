@@ -9,8 +9,8 @@ import (
 )
 
 // debugHook lets a script drive the app while GOREX_DEBUG names a
-// directory: each line of its file "do" is run, and "shot" captures the
-// window into shot.png.
+// directory: each line of its file "do" is run in the front window, and
+// "shot" captures that window into shot.png.
 func (a *App) debugHook() {
 	dir := os.Getenv("GOREX_DEBUG")
 	if dir == "" {
@@ -34,10 +34,11 @@ func (a *App) debugHook() {
 
 func (a *App) debug(dir, line string) {
 	verb, arg, _ := strings.Cut(line, " ")
-	win := a.win
-	if win == nil {
+	// Each line acts on the front window.
+	if a = a.front(); a == nil || a.win == nil {
 		return
 	}
+	win := a.win
 	switch verb {
 	case "shot":
 		time.Sleep(100 * time.Millisecond)

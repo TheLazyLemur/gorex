@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"gorex/internal/rex"
 )
 
 // labels are the labels of the server's sessions, in its order.
@@ -139,32 +141,54 @@ func TestUndoClose(t *testing.T) {
 	}
 }
 
-// TestNewWindow checks that New Window opens another window on the
-// window's session, and that a window whose session another closes shows
-// another session.
+// TestNewWindow checks that New Window opens another window on a new
+// session, that a session one window shows does not show in another, and
+// that closing a session leaves a window a session no other window shows.
 func TestNewWindow(t *testing.T) {
 	// given
-	// ... the app with two sessions, showing the first
+	// ... the app on its first session
 	a, _ := newTestApp(t)
 	first := a.session
-	actionNamed("session.new").run(a, nil)
-	second := a.session
-	actionNamed("session.select").run(a, map[string]any{"session_id": first})
 
 	// when
-	// ... New Window opens a window, which then closes the first session
+	// ... New Window opens a window, which goes to the first session, then the first window closes its session
 	actionNamed("client.window.new").run(a, nil)
 	b := a.windows[len(a.windows)-1]
-	bt := ui.NewTester(b.view, 1000, 620)
 	opened := b.session
-	actionNamed("session.close").run(b, nil)
+	actionNamed("session.select").run(b, map[string]any{"session_id": first})
+	stayed := b.session
+	actionNamed("session.close").run(a, nil)
 
 	// then
-	// ... the new window showed the first session; both show the second once it closed
-	tt := ui.NewTester(a.view, 1000, 620)
-	waitFor(t, tt, "the first window to leave the closed session", func() bool { return a.session == second })
-	bt.Frame()
-	if len(a.windows) != 2 || opened != first || b.session != second {
-		t.Errorf("%d windows, the new one opened on %s (want %s), shows %s (want %s)", len(a.windows), opened, first, b.session, second)
+	// ... the new window opened on a new session and kept it; the first window shows a third session
+	if len(a.windows) != 2 || opened == first || stayed != opened || a.session == first || a.session == opened || len(a.sessions()) != 2 {
+		t.Errorf("%d windows; the new one opened on %s, then showed %s; the first shows %s; %d sessions", len(a.windows), opened, stayed, a.session, len(a.sessions()))
 	}
+}
+
+// TestSessionClosedElsewhere checks that a window whose session another
+// client destroys shows another session.
+func TestSessionClosedElsewhere(t *testing.T) {
+	// given
+	// ... the app on its first session, and another client attached to it
+	a, tt := newTestApp(t)
+	first := a.session
+	other, err := rex.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err := other.Call("session.attach", map[string]any{"session_id": first}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... the other client destroys the session
+	if err := other.Call("session.destroy", map[string]any{"session_id": first}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// then
+	// ... the window shows a new session, with a tab
+	waitFor(t, tt, "the window to leave the destroyed session", func() bool { return a.session != first && a.session != "" && len(a.tabs) == 1 })
 }

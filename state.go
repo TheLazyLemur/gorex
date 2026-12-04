@@ -86,11 +86,13 @@ type shared struct {
 		StartedAt time.Time `json:"started_at"`
 	}
 	host rex.HostInfo
-	// windows are the app's windows, in the order they opened; attached
-	// are the sessions the client attached to, and listening whether it
-	// takes the server's events.
+	// windows are the app's windows, in the order they opened, focused
+	// the one that drew with the focus last; attached are the sessions the
+	// client attached to, and listening whether it takes the server's
+	// events.
 	winMu     sync.Mutex
 	windows   []*App
+	focused   *App
 	attached  map[string]bool
 	listening bool
 	// makeWindow gives a new window its window on the screen; tests give
@@ -264,7 +266,8 @@ func (a *App) call(method string, params map[string]any, out any) error {
 }
 
 // newWindow opens a window of the app's on a session, or with none, on
-// the server's first session, or a new one.
+// the server's first session no window shows, or a new one. A session
+// shows in one window at a time: the client has one stream of a block.
 func (s *shared) newWindow(session string) *App {
 	a := &App{shared: s}
 	s.winMu.Lock()
@@ -279,12 +282,36 @@ func (s *shared) newWindow(session string) *App {
 		a.loadKeymap()
 	}
 	if session == "" {
-		session = a.firstSession()
+		session = a.freeSession(nil)
 	}
 	if session != "" {
 		a.showSession(session)
 	}
 	return a
+}
+
+// shownIn is the other window that shows a session, nil when none does.
+func (a *App) shownIn(id string) *App {
+	a.winMu.Lock()
+	defer a.winMu.Unlock()
+	for _, w := range a.windows {
+		if w != a && w.session == id {
+			return w
+		}
+	}
+	return nil
+}
+
+// goToSession shows a session in the window, or, when another window
+// shows it, brings that window to the front.
+func (a *App) goToSession(id string) {
+	if w := a.shownIn(id); w != nil {
+		if w.win != nil {
+			w.win.Focus()
+		}
+		return
+	}
+	a.showSession(id)
 }
 
 // closed forgets a window that closed; the last one to close takes the
@@ -305,14 +332,14 @@ func (a *App) closed() {
 }
 
 // front is the window actions without one of their own run in: the one
-// with the focus, else the one opened last; nil when none is open.
+// that had the focus last, else the one opened last; nil when none is
+// open. It asks no window, as the client's goroutine calls it while the
+// main thread may wait on the client.
 func (s *shared) front() *App {
 	s.winMu.Lock()
 	defer s.winMu.Unlock()
-	for _, w := range s.windows {
-		if w.win != nil && w.win.IsFocused() {
-			return w
-		}
+	if slices.Contains(s.windows, s.focused) {
+		return s.focused
 	}
 	if len(s.windows) == 0 {
 		return nil
@@ -348,11 +375,17 @@ func (a *App) sessions() []sessionInfo {
 	return list.Sessions
 }
 
-// firstSession is the server's first session, or a new one when it has
-// none.
-func (a *App) firstSession() string {
-	if list := a.sessions(); len(list) > 0 {
-		return list[0].ID
+// freeSession is the first of the server's sessions in prefer, then in
+// its order, that no other window shows, or a new one when there is none.
+func (a *App) freeSession(prefer []string) string {
+	list := a.sessions()
+	for _, s := range list {
+		prefer = append(prefer, s.ID)
+	}
+	for _, id := range prefer {
+		if id != a.session && slices.ContainsFunc(list, func(s sessionInfo) bool { return s.ID == id }) && a.shownIn(id) == nil {
+			return id
+		}
 	}
 	return a.createSession()
 }
@@ -459,13 +492,13 @@ func (s *shared) onEvent(e rex.Event) {
 }
 
 // sessionGone takes a destroyed session: the client is no longer attached
-// to it, and a window that showed it shows the first session left, or a
-// new one.
+// to it, and a window that showed it shows the first session left that no
+// window shows, or a new one.
 func (a *App) sessionGone(id string) {
 	delete(a.attached, id)
 	if a.session == id {
 		a.forget()
-		a.showSession(a.firstSession())
+		a.showSession(a.freeSession(nil))
 	}
 }
 

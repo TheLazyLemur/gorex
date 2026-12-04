@@ -15,12 +15,13 @@ func (a *App) newSession() {
 
 // stepSession shows the session after the window's, or before it, in the
 // server's order, coming round at the ends, as session.next and
-// session.previous do.
+// session.previous do; a session another window shows brings that window
+// to the front.
 func (a *App) stepSession(d int) {
 	list := a.sessions()
 	i := slices.IndexFunc(list, func(s sessionInfo) bool { return s.ID == a.session })
 	if n := len(list); n > 1 && i >= 0 {
-		a.showSession(list[((i+d)%n+n)%n].ID)
+		a.goToSession(list[((i+d)%n+n)%n].ID)
 	}
 }
 
@@ -28,7 +29,7 @@ func (a *App) stepSession(d int) {
 func (a *App) selectSession(args map[string]any) {
 	id, _ := args["session_id"].(string)
 	if slices.ContainsFunc(a.sessions(), func(s sessionInfo) bool { return s.ID == id }) {
-		a.showSession(id)
+		a.goToSession(id)
 	} else {
 		log.Printf("session.select: no session %q", id)
 	}
@@ -41,8 +42,8 @@ func (a *App) renameSession(name string) {
 }
 
 // closeSession destroys the window's session, so that Undo Close can
-// bring it back, and shows the session after it, else the one before, else
-// a new one, as session.close does.
+// bring it back, and shows the session after it, else the one before,
+// that no other window shows, else a new one, as session.close does.
 func (a *App) closeSession() {
 	id := a.session
 	list := a.sessions()
@@ -50,22 +51,19 @@ func (a *App) closeSession() {
 	if i < 0 {
 		return
 	}
-	next := ""
-	switch {
-	case i+1 < len(list):
-		next = list[i+1].ID
-	case i > 0:
-		next = list[i-1].ID
+	var near []string
+	for _, s := range list[i+1:] {
+		near = append(near, s.ID)
+	}
+	for _, s := range slices.Backward(list[:i]) {
+		near = append(near, s.ID)
 	}
 	if a.call("session.destroy", map[string]any{"undoable": true}, nil) != nil {
 		return
 	}
 	delete(a.attached, id)
 	a.forget()
-	if next == "" {
-		next = a.createSession()
-	}
-	a.showSession(next)
+	a.showSession(a.freeSession(near))
 }
 
 // undoClose reopens what the app closed last, a pane, a tab or a session,
@@ -79,7 +77,7 @@ func (a *App) undoClose() {
 		return
 	}
 	if out.SessionID != a.session {
-		a.showSession(out.SessionID)
+		a.goToSession(out.SessionID)
 		return
 	}
 	a.sync()
@@ -88,6 +86,8 @@ func (a *App) undoClose() {
 	}
 }
 
-// newAppWindow opens another window of the app's on the window's session,
-// as client.window.new does.
-func (a *App) newAppWindow() { a.shared.newWindow(a.session) }
+// newAppWindow opens another window of the app's, as client.window.new
+// does, on a new session: a session shows in one window at a time.
+// shortcut: Rex's app cannot be driven here to see which session its New
+// Window shows; its binary names creating a session in a new window.
+func (a *App) newAppWindow() { a.shared.newWindow(a.createSession()) }
