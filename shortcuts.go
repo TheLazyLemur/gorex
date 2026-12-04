@@ -35,10 +35,13 @@ func (a *App) editShortcut() {
 
 // setShortcut makes key the action's one shortcut outside the modes,
 // above the configuration file's, or with key "" leaves it none: the keys
-// it has beneath come off, and the layer is kept in the settings.
+// it has beneath come off, another action recorded on the key loses it,
+// and the layer is kept in the settings.
 func (a *App) setShortcut(name, key string) {
 	l := &prefs.Shortcuts
-	l.Bindings = slices.DeleteFunc(l.Bindings, func(b keyBinding) bool { return b.Action == name })
+	l.Bindings = slices.DeleteFunc(l.Bindings, func(b keyBinding) bool {
+		return b.Action == name || key != "" && slices.Equal(b.Keys, []string{key})
+	})
 	for _, b := range a.bound {
 		r := keyRemoval{Keys: b.Keys, Action: name}
 		if b.Mode == "" && b.Action == name && b.Source != shortcutLayer && !slices.ContainsFunc(l.Removals, func(o keyRemoval) bool {

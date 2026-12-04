@@ -865,7 +865,8 @@ func TestFontSizePerBlock(t *testing.T) {
 
 // TestChangeShortcut records a shortcut with Change Shortcut…: the palette
 // chooses the action, the next key pressed becomes its only key, above the
-// defaults, kept in the settings, and the key runs it.
+// defaults, kept in the settings, and the key runs it; recorded for
+// another action, the key leaves the first.
 func TestChangeShortcut(t *testing.T) {
 	// given
 	// ... an app with two panes and its keymap
@@ -874,8 +875,20 @@ func TestChangeShortcut(t *testing.T) {
 	a.split(false)
 	waitFor(t, tt, "the keymap", func() bool { return a.bound != nil })
 
+	record := func(query string, mods ui.Modifiers, key ui.Key) {
+		actionNamed("client.shortcuts.edit").run(a, nil)
+		tt.Frame()
+		tt.Type(query)
+		tt.Frame()
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		tt.Key(mods, key)
+		tt.Frame()
+	}
+
 	// when
-	// ... Change Shortcut… chooses Zoom Pane, ⌃Z is pressed, then pressed again
+	// ... Change Shortcut… chooses Zoom Pane and ⌃Z is pressed, then pressed
+	// again; then ⌃Z is recorded for Balance Splits
 	actionNamed("client.shortcuts.edit").run(a, nil)
 	tt.Frame()
 	tt.Type("zoom pane")
@@ -888,12 +901,17 @@ func TestChangeShortcut(t *testing.T) {
 	waitFor(t, tt, "the new keymap", func() bool { return slices.Equal(a.keysOf("pane.zoom", nil), []string{"ctrl+z"}) })
 	tt.Key(ui.Ctrl, ui.KeyZ)
 	tt.Frame()
+	zoomed := a.tab().Zoom != nil
 	saved, _ := os.ReadFile(settingsPath())
+	record("balance splits", ui.Ctrl, ui.KeyZ)
+	waitFor(t, tt, "the key moved", func() bool { return slices.Equal(a.keysOf("pane.balance", nil), []string{"ctrl+z"}) })
+	moved, _ := os.ReadFile(settingsPath())
 
 	// then
-	// ... the prompt asked for the key, which zoomed the pane and is kept in the settings
-	if !prompt || a.tab().Zoom == nil || !strings.Contains(string(saved), `"ctrl+z"`) {
-		t.Errorf("prompt %v, zoom %v, settings %s", prompt, a.tab().Zoom, saved)
+	// ... the prompt asked for the key, which zoomed the pane and was kept
+	// in the settings, and then was kept for Balance Splits alone
+	if !prompt || !zoomed || !strings.Contains(string(saved), `"ctrl+z"`) || strings.Count(string(moved), `"ctrl+z"`) != 1 {
+		t.Errorf("prompt %v, zoomed %v, settings %s, then %s", prompt, zoomed, saved, moved)
 	}
 }
 
