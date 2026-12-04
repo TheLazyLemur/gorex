@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"gorex/internal/keys"
 )
 
 // blockMethod calls one of a block's own methods with args.
@@ -70,13 +72,13 @@ func sendKeyCmd(g *globals) *cobra.Command {
 				}
 				actions = []string{action}
 			}
-			keys := make([]keyEvent, len(args))
+			pressed := make([]keys.Event, len(args))
 			for i, a := range args {
-				k, err := parseKey(a)
+				k, err := keys.ParseEvent(a)
 				if err != nil {
 					return fmt.Errorf("invalid key %q: %v", a, err)
 				}
-				keys[i] = k
+				pressed[i] = k
 			}
 			s, err := g.connect()
 			if err != nil {
@@ -87,7 +89,7 @@ func sendKeyCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			for _, k := range keys {
+			for _, k := range pressed {
 				for _, a := range actions {
 					k.Action = a
 					if a == "release" {

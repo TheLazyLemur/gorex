@@ -1,4 +1,4 @@
-package cli
+package keys
 
 import (
 	"errors"
@@ -6,12 +6,10 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"gorex/internal/keys"
 )
 
-// keyEvent is a key as client.key takes it.
-type keyEvent struct {
+// Event is a key as client.key takes it.
+type Event struct {
 	Key                string `json:"key"`
 	Mods               string `json:"mods"`
 	ConsumedMods       string `json:"consumed_mods"`
@@ -21,16 +19,16 @@ type keyEvent struct {
 	Action             string `json:"action"`
 }
 
-// modNames are the names a modifier may be written with, and the
-// modifier each is; modOrder is the order client.key lists them in.
+// eventMods are the names a modifier may be written with, and the
+// modifier each is; eventModOrder is the order client.key lists them in.
 var (
-	modNames = map[string]string{
+	eventMods = map[string]string{
 		"shift": "shift",
 		"ctrl":  "ctrl", "control": "ctrl",
 		"alt": "alt", "opt": "alt", "option": "alt",
 		"super": "super", "cmd": "super", "command": "super", "meta": "super", "win": "super",
 	}
-	modOrder = []string{"shift", "ctrl", "alt", "super"}
+	eventModOrder = []string{"shift", "ctrl", "alt", "super"}
 )
 
 // usKey is a key that types text on a US keyboard: its name, and what
@@ -60,9 +58,9 @@ var usKeys = func() map[rune]usKey {
 	return keys
 }()
 
-// namedKeys are the keys written by a name, and the key each is: the
+// eventKeys are the keys written by a name, and the key each is: the
 // name client.key has for it, or the character it types.
-var namedKeys = func() map[string]string {
+var eventKeys = func() map[string]string {
 	keys := map[string]string{
 		"backspace": "backspace", "enter": "enter", "tab": "tab", "escape": "escape", "esc": "escape",
 		"delete": "delete", "insert": "insert", "home": "home", "end": "end",
@@ -81,7 +79,7 @@ var namedKeys = func() map[string]string {
 // code in lower case, and the name client.key has for each.
 var physicalKeys = func() map[string]string {
 	names := map[string]string{}
-	for _, c := range keys.Codes {
+	for _, c := range Codes {
 		var b strings.Builder
 		for i, r := range c {
 			if i > 0 && (unicode.IsUpper(r) || unicode.IsDigit(r) && !unicode.IsDigit(rune(c[i-1]))) {
@@ -94,45 +92,45 @@ var physicalKeys = func() map[string]string {
 	return names
 }()
 
-// parseKey reads a key written as a key binding is: modifiers and one
-// key, joined with +, as ctrl+c, shift+left or ctrl+[KeyQ]. Like a US
-// keyboard, it types text for a key that has some, with shift or not,
-// when no other modifier is held.
-func parseKey(binding string) (keyEvent, error) {
+// ParseEvent reads a key written as a key binding is, as an event to
+// press it: modifiers and one key, joined with +, as ctrl+c, shift+left
+// or ctrl+[KeyQ]. Like a US keyboard, it types text for a key that has
+// some, with shift or not, when no other modifier is held.
+func ParseEvent(binding string) (Event, error) {
 	b := strings.TrimSpace(binding)
 	if b == "" {
-		return keyEvent{}, errors.New("the key binding is empty")
+		return Event{}, errors.New("the key binding is empty")
 	}
-	tokens, ok := keyTokens(b)
+	tokens, ok := eventTokens(b)
 	if !ok {
-		return keyEvent{}, fmt.Errorf("%q is not a key binding", b)
+		return Event{}, fmt.Errorf("%q is not a key binding", b)
 	}
 	held := map[string]bool{}
 	var key string
 	for _, tok := range tokens {
-		if m, ok := modNames[strings.ToLower(tok)]; ok {
+		if m, ok := eventMods[strings.ToLower(tok)]; ok {
 			held[m] = true
 			continue
 		}
 		if key != "" {
-			return keyEvent{}, fmt.Errorf("the key binding %q has more than one key", b)
+			return Event{}, fmt.Errorf("the key binding %q has more than one key", b)
 		}
-		k, err := lookupKey(tok)
+		k, err := eventKey(tok)
 		if err != nil {
-			return keyEvent{}, err
+			return Event{}, err
 		}
 		key = k
 	}
 	if key == "" {
-		return keyEvent{}, fmt.Errorf("the key binding %q has no key", b)
+		return Event{}, fmt.Errorf("the key binding %q has no key", b)
 	}
 	var mods []string
-	for _, m := range modOrder {
+	for _, m := range eventModOrder {
 		if held[m] {
 			mods = append(mods, m)
 		}
 	}
-	e := keyEvent{Key: key, Mods: strings.Join(mods, "+")}
+	e := Event{Key: key, Mods: strings.Join(mods, "+")}
 	r, _ := utf8.DecodeRuneInString(key)
 	us, types := usKeys[r]
 	if !types || utf8.RuneCountInString(key) != 1 {
@@ -148,14 +146,14 @@ func parseKey(binding string) (keyEvent, error) {
 	return e, nil
 }
 
-// keyTokens splits a key binding at its +s, trimmed; a + that ends it
+// eventTokens splits a key binding at its +s, trimmed; a + that ends it
 // after another is the + key.
-func keyTokens(b string) ([]string, bool) {
+func eventTokens(b string) ([]string, bool) {
 	switch {
 	case b == "+":
 		return []string{"+"}, true
 	case strings.HasSuffix(b, "++"):
-		rest, ok := keyTokens(b[:len(b)-2])
+		rest, ok := eventTokens(b[:len(b)-2])
 		return append(rest, "+"), ok
 	}
 	tokens := strings.Split(b, "+")
@@ -168,10 +166,10 @@ func keyTokens(b string) ([]string, bool) {
 	return tokens, true
 }
 
-// lookupKey reads the key of a binding: a character a US keyboard types,
+// eventKey reads the key of a binding: a character a US keyboard types,
 // a key's name, or a key's place, its W3C code in brackets. A key that
 // types a character is returned as the character.
-func lookupKey(tok string) (string, error) {
+func eventKey(tok string) (string, error) {
 	if utf8.RuneCountInString(tok) > 1 && strings.ContainsAny(tok, "[]") {
 		if len(tok) < 3 || tok[0] != '[' || tok[len(tok)-1] != ']' {
 			return "", fmt.Errorf("%q is not a key's place, as [KeyA]", tok)
@@ -192,7 +190,7 @@ func lookupKey(tok string) (string, error) {
 	if _, ok := usKeys[r]; ok && utf8.RuneCountInString(lower) == 1 {
 		return lower, nil
 	}
-	if k, ok := namedKeys[lower]; ok {
+	if k, ok := eventKeys[lower]; ok {
 		return k, nil
 	}
 	return "", fmt.Errorf("no key is called %q", tok)
