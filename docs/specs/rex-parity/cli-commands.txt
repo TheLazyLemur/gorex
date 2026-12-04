@@ -315,7 +315,7 @@ rex server install [flags] [ssh://[USER@]HOST[:PORT]] [-- SERVER-FLAG...]  # pha
 	--user
 	--yes
 
-rex server logs [flags]  # 2.4
+rex server logs [flags]
 	--all
 	--follow
 	-n, --lines N (default 200)
@@ -323,23 +323,23 @@ rex server logs [flags]  # 2.4
 
 rex server run [flags]
 	--allow-anonymous  # phase 6
-	--block-dir DIR  # 2.4
-	--block-plugin-reload  # 2.4
-	--config PATH  # 2.4
-	--exit-empty  # 2.4
+	--block-dir DIR  # out of scope
+	--block-plugin-reload  # out of scope
+	--config PATH
+	--exit-empty
 	--extra-listen ENDPOINT  # phase 6
-	--listen ENDPOINT  # 2.4
-	--log-format FORMAT (default text)  # 2.4
-	--log-level LEVEL  # 2.4
-	--log-max-size SIZE  # 2.4
-	--max-blocks N (default 1024)  # 2.4
-	--max-panes N (default 64)  # 2.4
-	--max-sessions N (default 64)  # 2.4
-	--max-windows N (default 64)  # 2.4
+	--listen ENDPOINT
+	--log-format FORMAT (default text)
+	--log-level LEVEL
+	--log-max-size SIZE
+	--max-blocks N (default 1024)
+	--max-panes N (default 64)
+	--max-sessions N (default 64)
+	--max-windows N (default 64)
 	--no-fs  # phase 6
-	--restore (default true)  # 2.4
-	--socket-mode MODE  # 2.4
-	--state-dir DIR  # 2.4
+	--restore (default true)
+	--socket-mode MODE
+	--state-dir DIR
 	--tailnet-allow-identified  # phase 6
 	--tailscale  # phase 6
 	--tailscale-advertise-tag TAG  # phase 6
@@ -350,14 +350,14 @@ rex server run [flags]
 	--tailscaled-socket PATH  # phase 6
 	--websocket-origin-pattern PATTERN  # phase 6
 
-rex server start [flags]  # 2.4
-	--allow-anonymous
-	--block-dir DIR
-	--block-plugin-reload
+rex server start [flags]
+	--allow-anonymous  # phase 6
+	--block-dir DIR  # out of scope
+	--block-plugin-reload  # out of scope
 	--config PATH
 	--elevated
 	--env NAME
-	--extra-listen ENDPOINT
+	--extra-listen ENDPOINT  # phase 6
 	--json
 	--log-format FORMAT (default text)
 	--log-level LEVEL
@@ -369,20 +369,20 @@ rex server start [flags]  # 2.4
 	--restore (default true)
 	--socket-mode MODE
 	--state-dir DIR
-	--tailnet-allow-identified
-	--tailscale
-	--tailscale-advertise-tag TAG
-	--tailscale-allow-tailnet-members
-	--tailscale-auth-key-file FILE
-	--tailscale-control-url URL
-	--tailscale-hostname NAME (default rex)
-	--tailscaled-socket PATH
-	--websocket-origin-pattern PATTERN
+	--tailnet-allow-identified  # phase 6
+	--tailscale  # phase 6
+	--tailscale-advertise-tag TAG  # phase 6
+	--tailscale-allow-tailnet-members  # phase 6
+	--tailscale-auth-key-file FILE  # phase 6
+	--tailscale-control-url URL  # phase 6
+	--tailscale-hostname NAME (default rex)  # phase 6
+	--tailscaled-socket PATH  # phase 6
+	--websocket-origin-pattern PATTERN  # phase 6
 
 rex server status [flags]
 	--json
 
-rex server stop [flags]  # 2.4
+rex server stop [flags]
 	--discard
 	--if-idle
 	--state-dir DIR

@@ -3,8 +3,11 @@
 package rex
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log"
+	"math"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -55,6 +58,7 @@ type Server struct {
 	configGen uint64
 	limits    serverLimits
 	idleFrom  time.Time
+	opts      ServeOptions
 	quit      chan struct{}
 	quitOnce  sync.Once
 }
@@ -63,12 +67,89 @@ type Server struct {
 // before it exits.
 const idleTimeout = 10 * time.Minute
 
+// ServeOptions are how a server runs, as rex server run's flags set them.
+type ServeOptions struct {
+	// Dir holds the server's lock and saved sessions, and Socket is where
+	// it listens; ServerDir gives the directory for a socket.
+	Dir, Socket string
+	// Restore starts the saved sessions again and saves them; without it
+	// the server starts with none and saves nothing.
+	Restore bool
+	// Config is the configuration file's path; init.lua in Dir when empty.
+	Config string
+	// ExitEmpty stops the server a while after its last block and client
+	// are gone.
+	ExitEmpty bool
+	// SocketMode is the socket's permissions; 0600 when 0.
+	SocketMode os.FileMode
+	// MaxSessions, MaxBlocks, MaxWindows and MaxPanes are the server's
+	// limits, as Rex's: 0, or less, for none.
+	MaxSessions, MaxBlocks, MaxWindows, MaxPanes int
+}
+
+// defaultOptions are how the app's server runs: in GoRex's directory,
+// with Rex's default limits, stopping once nothing uses it.
+func defaultOptions(dir string) ServeOptions {
+	l := defaultLimits
+	return ServeOptions{Dir: dir, Socket: socketIn(dir), Restore: true, ExitEmpty: true,
+		MaxSessions: l.sessions, MaxBlocks: l.blocks, MaxWindows: l.windows, MaxPanes: l.panes}
+}
+
 // Serve runs the server until it is shut down: it returns an error at
 // once when another server already runs.
-func Serve() error { return serveIn(Dir()) }
+func Serve() error { return ServeWith(defaultOptions(Dir())) }
 
 // serveIn is Serve with dir as the server's directory.
-func serveIn(dir string) error {
+func serveIn(dir string) error { return ServeWith(defaultOptions(dir)) }
+
+// ServerDir is the directory the server listening on sock keeps its lock
+// and saved sessions in: GoRex's own directory for its own socket, else,
+// as Rex keeps a server's, servers/<SHA-256 of its endpoint>/snapshot
+// below stateDir, GoRex's own directory when stateDir is empty.
+func ServerDir(stateDir, sock string) string {
+	if stateDir == "" && sock == SocketPath() {
+		return Dir()
+	}
+	return filepath.Join(serversDir(stateDir), endpointHash(sock), "snapshot")
+}
+
+// DetachedLog is where the server listening on sock logs when rex server
+// start launched it, as Rex keeps it: servers/<SHA-256 of its
+// endpoint>.log below stateDir, GoRex's own directory when it is empty.
+func DetachedLog(stateDir, sock string) string {
+	return filepath.Join(serversDir(stateDir), endpointHash(sock)+".log")
+}
+
+func serversDir(stateDir string) string {
+	if stateDir == "" {
+		stateDir = Dir()
+	}
+	return filepath.Join(stateDir, "servers")
+}
+
+func endpointHash(sock string) string {
+	sum := sha256.Sum256([]byte(Endpoint(sock)))
+	return hex.EncodeToString(sum[:])
+}
+
+// DiscardSessions deletes the sessions a stopped server saved in dir,
+// and tells whether it had any.
+func DiscardSessions(dir string) (bool, error) {
+	_, err := os.Stat(filepath.Join(dir, "state.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if dir == Dir() {
+		// GoRex's own directory holds the socket and log too.
+		return true, os.Remove(filepath.Join(dir, "state.json"))
+	}
+	return true, os.RemoveAll(dir)
+}
+
+// ServeWith runs a server as o says until it is shut down: it returns an
+// error at once when another server already runs in o.Dir.
+func ServeWith(o ServeOptions) error {
+	dir := o.Dir
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -80,20 +161,40 @@ func serveIn(dir string) error {
 		return errors.New("rex: a server already runs")
 	}
 	defer lock.Close()
-	sock := socketIn(dir)
+	sock := o.Socket
 	ln, err := listenLocal(sock)
 	if err != nil {
 		return err
 	}
+	if o.SocketMode != 0 {
+		if err := chmodSocket(sock, o.SocketMode); err != nil {
+			ln.Close()
+			return err
+		}
+	}
+	unlimited := func(n int) int {
+		if n <= 0 {
+			return math.MaxInt
+		}
+		return n
+	}
 	s := &Server{
 		blocks: map[string]*block{}, ctrls: map[*ctrl]struct{}{}, tickets: map[string]*ticket{}, started: time.Now(),
-		idleFrom: time.Now(), configGen: 1, limits: defaultLimits, quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock, hostID: hostID(dir),
+		idleFrom: time.Now(), configGen: 1, quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock, hostID: hostID(dir),
+		limits: serverLimits{unlimited(o.MaxSessions), unlimited(o.MaxBlocks), unlimited(o.MaxWindows), unlimited(o.MaxPanes)},
+		opts:   o,
 	}
 	// The app's layout of before the server kept sessions.
 	os.Remove(filepath.Join(dir, "layout.json"))
-	s.load()
+	if o.Restore {
+		s.load()
+	} else {
+		log.Print("rex: not restoring or saving sessions, as the server started with --restore=false")
+	}
 	s.exe, s.exeTime = Executable()
-	go s.watchIdle()
+	if o.ExitEmpty {
+		go s.watchIdle()
+	}
 	// A SIGTERM stops the server as server.stop does, its sessions saved.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM)
@@ -151,14 +252,20 @@ func (s *Server) shutdown() { s.quitOnce.Do(func() { close(s.quit) }) }
 // outlives its caller: this executable run with args, -server for the
 // app's, server run for the rex command line's.
 func Spawn(args ...string) error {
+	return SpawnLogged(filepath.Join(Dir(), "server.log"), nil, args...)
+}
+
+// SpawnLogged is Spawn with the server's output appended to the file
+// log, and env added to its environment.
+func SpawnLogged(logPath string, env []string, args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(Dir(), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 		return err
 	}
-	logf, err := os.OpenFile(filepath.Join(Dir(), "server.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
@@ -170,6 +277,9 @@ func Spawn(args ...string) error {
 	defer devnull.Close()
 	cmd := exec.Command(exe, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = devnull, logf, logf
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	cmd.SysProcAttr = detached()
 	if err := cmd.Start(); err != nil {
 		return err

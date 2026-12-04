@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // cliCase is a command line run through Rex's CLI and GoRex's against the
@@ -164,6 +166,10 @@ var (
 	eventClock     = regexp.MustCompile(`(?m)^\d\d:\d\d:\d\d  `)
 	eventPID       = regexp.MustCompile(`"pid":\d+`)
 	eventConnected = regexp.MustCompile(`"connected_at":"[^"]*"`)
+	// serverPID is a server's pid as server start shows it, and digest a
+	// SHA-256, as Rex names a server's directories by its endpoint's.
+	serverPID = regexp.MustCompile(`\(pid \d+\)`)
+	digest    = regexp.MustCompile(`\b[0-9a-f]{64}\b`)
 	// windowLabel is a label the server made from a window's ID.
 	windowLabel = regexp.MustCompile(`\bWindow [0-9a-f]{8}\b`)
 	// shapeValue and shapeLine take the values out of JSON and of lines
@@ -194,6 +200,8 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 	o.Stdout = cliConnected.ReplaceAllString(o.Stdout, "${1}<time>")
 	o.Stdout = cliVersion.ReplaceAllString(o.Stdout, "${1}<version>")
 	o.Stdout = eventClock.ReplaceAllString(o.Stdout, "<clock>  ")
+	o.Stdout = serverPID.ReplaceAllString(o.Stdout, "(pid <pid>)")
+	o.Stdout = digest.ReplaceAllString(o.Stdout, "<sha256>")
 	o.Stdout = eventPID.ReplaceAllString(o.Stdout, `"pid":<pid>`)
 	o.Stdout = eventConnected.ReplaceAllString(o.Stdout, `"connected_at":<time>`)
 	o.Stdout = bareUUID.ReplaceAllString(o.Stdout, "${1}<host>")
@@ -252,10 +260,15 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 		}
 		var stdout, stderr string
 		var err error
+		// <dir> in an argument is the directory of the server's socket.
+		args := slices.Clone(cc.args)
+		for i := range args {
+			args[i] = strings.ReplaceAll(args[i], "<dir>", filepath.Dir(sock))
+		}
 		if cc.interrupted {
-			stdout, stderr, err = interruptedCLI(t, bin, sock, env, c, cc.during, cc.until, cc.args...)
+			stdout, stderr, err = interruptedCLI(t, bin, sock, env, c, cc.during, cc.until, args...)
 		} else {
-			stdout, stderr, err = guardedCLI(t, bin, sock, env, cc.stdin, cc.args...)
+			stdout, stderr, err = guardedCLI(t, bin, sock, env, cc.stdin, args...)
 		}
 		// Each CLI's server has a socket of its own, in a directory of
 		// its own.
@@ -299,6 +312,20 @@ func differCLI(t *testing.T, server func(t *testing.T) (string, *Client), cases 
 	for i, cc := range cases() {
 		if rex.outcomes[i] != gorex.outcomes[i] {
 			t.Errorf("rex %s %q differs:\nRex's CLI:   %+v\nGoRex's CLI: %+v\nstderr: %q\nand %q%s", strings.Join(rex.env[i], " "), cc.args, rex.outcomes[i], gorex.outcomes[i], rex.stderr[i], gorex.stderr[i], firstDifference(rex.stdout[i], gorex.stdout[i]))
+		}
+	}
+}
+
+// stopAt stops the server listening on sock, when one does, and waits for
+// it to let its socket go.
+func stopAt(sock string) {
+	if c, err := dialSocket(sock); err == nil {
+		c.Call("server.stop", map[string]any{}, nil)
+		c.Close()
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(sock); err != nil {
+			return
 		}
 	}
 }
@@ -369,6 +396,24 @@ func TestCLIDifferential(t *testing.T) {
 				differCLI(t, server, r.cases)
 			})
 		}
+	})
+	t.Run("started", func(t *testing.T) {
+		t.Parallel()
+		// given
+		// ... for each CLI, a socket no server listens on yet, where the
+		// cases start one with the CLI's own server start, stopped as the
+		// test ends if they leave it running
+		server := func(t *testing.T) (string, *Client) {
+			sock := filepath.Join(testDir(t), "server.sock")
+			t.Cleanup(func() { stopAt(sock) })
+			return sock, nil
+		}
+
+		// when
+		// ... each command line runs through each CLI
+		// then
+		// ... each ends the same
+		differCLI(t, server, func() []cliCase { return startedCases })
 	})
 	t.Run("none", func(t *testing.T) {
 		t.Parallel()

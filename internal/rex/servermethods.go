@@ -185,7 +185,7 @@ func (s *Server) serverStatus(*ctrl, struct{}) (statusOut, error) {
 	defer s.mu.Unlock()
 	sock := s.sock
 	return statusOut{
-		PID: os.Getpid(), InstanceID: s.instance, HostID: s.hostID, StartedAt: s.started, ExitEmpty: true, SessionCount: len(s.rsessions),
+		PID: os.Getpid(), InstanceID: s.instance, HostID: s.hostID, StartedAt: s.started, ExitEmpty: s.opts.ExitEmpty, SessionCount: len(s.rsessions),
 		APIRevision: apiRevision, Config: configStatus{Generation: s.configGen},
 		Listeners: []listener{{Endpoint: Endpoint(sock), Addresses: []string{sock},
 			Transport: localTransport, Admission: "peer_credentials", Primary: true}},

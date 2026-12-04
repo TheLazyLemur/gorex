@@ -136,8 +136,11 @@ func (s *Server) clientKeymap(c *ctrl, in keymapIn) (keymapOut, error) {
 	}
 	server := serverActions()
 	out := keymapOut{Diagnostics: []diagnostic{}, Config: keymapConfig{
-		Path: filepath.Join(s.dir, "init.lua"), Generation: s.configGen, InstanceID: s.instance,
+		Path: s.opts.Config, Generation: s.configGen, InstanceID: s.instance,
 	}}
+	if out.Config.Path == "" {
+		out.Config.Path = filepath.Join(s.dir, "init.lua")
+	}
 	var known map[string]bool
 	if len(in.Actions) > 0 {
 		known = map[string]bool{}

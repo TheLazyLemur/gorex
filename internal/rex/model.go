@@ -655,7 +655,7 @@ func (s *Server) statePath() string { return filepath.Join(s.dir, "state.json") 
 func (s *Server) save() {
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
-	if s.saved {
+	if s.saved || !s.opts.Restore {
 		return
 	}
 	s.mu.Lock()

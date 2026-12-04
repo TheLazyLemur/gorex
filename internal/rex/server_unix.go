@@ -30,6 +30,9 @@ func listenLocal(sock string) (net.Listener, error) {
 	return ln, os.Chmod(sock, 0o600)
 }
 
+// chmodSocket sets the socket's permissions.
+func chmodSocket(sock string, mode os.FileMode) error { return os.Chmod(sock, mode) }
+
 // lockFile locks f for this process, or fails at once when another holds
 // it.
 func lockFile(f *os.File) error { return unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) }

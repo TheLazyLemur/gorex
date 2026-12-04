@@ -28,6 +28,10 @@ func listenLocal(pipe string) (net.Listener, error) {
 }
 
 // lockFile locks f for this process, or fails at once when another holds
+// chmodSocket does nothing: a named pipe has no mode, and server run
+// takes none on Windows.
+func chmodSocket(string, os.FileMode) error { return nil }
+
 // it.
 func lockFile(f *os.File) error {
 	var ol windows.Overlapped

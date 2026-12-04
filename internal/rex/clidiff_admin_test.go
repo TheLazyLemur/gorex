@@ -4,8 +4,8 @@ package rex
 
 import "testing"
 
-// adminCases are unit 2.4's cases: api, actions, server status, config
-// reload and keymap.
+// adminCases are unit 2.4's cases: api, actions, server status, start and
+// logs where a server runs, config reload and keymap.
 func adminCases() []cliCase {
 	// acts has c take a label and offer actions, which actions -C lists.
 	var me string
@@ -74,6 +74,10 @@ func adminCases() []cliCase {
 		{args: []string{"server", "status"}},
 		{args: []string{"server", "status", "--json"}},
 		{args: []string{"server", "status", "x"}},
+		{args: []string{"server", "start"}},
+		{args: []string{"server", "start", "--json"}},
+		{args: []string{"server", "start", "--env", "FOO=1"}},
+		{args: []string{"server", "logs"}},
 
 		// config reload, keymap
 		{args: []string{"config", "reload"}},

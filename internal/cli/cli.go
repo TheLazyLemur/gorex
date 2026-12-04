@@ -177,13 +177,21 @@ func (g *globals) target() (target, error) {
 	if addr == "" {
 		return target{sock: own, endpoint: rex.Endpoint(own), own: true}, nil
 	}
+	sock, err := socketOf(addr)
+	if err != nil {
+		return target{}, fail(exitUnreachable, "%v", err)
+	}
+	return target{sock: sock, endpoint: rex.Endpoint(sock), own: sock == own}, nil
+}
+
+// socketOf is the socket or pipe of a unix:// or npipe:// address.
+func socketOf(addr string) (string, error) {
 	u, err := url.Parse(addr)
 	if err != nil || (u.Scheme != "unix" && u.Scheme != "npipe") || u.Path == "" {
 		// shortcut: only unix:// and npipe:// addresses work; host labels and other transports come with phase 6's hosts.
-		return target{}, fail(exitUnreachable, "GoRex reaches a server by a unix:// or npipe:// address only, not %q", addr)
+		return "", fmt.Errorf("GoRex reaches a server by a unix:// or npipe:// address only, not %q", addr)
 	}
-	sock := filepath.FromSlash(u.Path)
-	return target{sock: sock, endpoint: rex.Endpoint(sock), own: sock == own}, nil
+	return filepath.FromSlash(u.Path), nil
 }
 
 // conn is a connection to the server, and where it is.
@@ -191,6 +199,14 @@ type conn struct {
 	*rex.Client
 	g *globals
 	target
+}
+
+// running connects to the server when it runs, never starting one.
+func (g *globals) running() (*conn, error) {
+	autostart := g.autostart
+	g.autostart = false
+	defer func() { g.autostart = autostart }()
+	return g.connect()
 }
 
 // connect connects to the server, starting GoRex's own when it is the
