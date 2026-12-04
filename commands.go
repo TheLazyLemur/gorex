@@ -110,6 +110,11 @@ func (a *App) menu() *mygo.Menu {
 			{Role: mygo.RoleCopy},
 			{Role: mygo.RolePaste},
 			{Role: mygo.RoleSelectAll},
+			mygo.Separator(),
+			{Label: "Find", Submenu: []*mygo.MenuItem{
+				item("client.find.open", "", nil), item("client.find.next", "", nil), item("client.find.previous", "", nil),
+			}},
+			item("pane.copy_mode.enter", "", nil),
 		}},
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			item("client.palette.toggle", "", nil),

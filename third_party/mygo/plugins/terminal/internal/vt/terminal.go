@@ -357,10 +357,15 @@ func (t *Terminal) SetResizePullBack(v bool) {
 // RowText returns the text of row y of the viewport, and the column of
 // each of its runes.
 func (t *Terminal) RowText(y int) (text []rune, cols []int) {
+	return t.rowText(func(x int) (GridRef, bool) { return t.CellAt(x, y) })
+}
+
+// rowText returns the text of the row whose cell at column x at gives.
+func (t *Terminal) rowText(at func(x int) (GridRef, bool)) (text []rune, cols []int) {
 	c, _ := t.Size()
 	var buf [16]uint32
 	for x := range c {
-		ref, found := t.CellAt(x, y)
+		ref, found := at(x)
 		if !found {
 			break
 		}

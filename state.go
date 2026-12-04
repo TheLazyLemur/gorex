@@ -240,6 +240,9 @@ type App struct {
 	// caught is whether catchKeys keeps the keyboard, and held whether a
 	// key it took is still down.
 	caught, held bool
+	// find is the find bar, copy copy mode, nil when neither is open.
+	find *findBar
+	copy *copyMode
 
 	// posted are changes to make in the next frame, from terminals of a
 	// view without a window, as in tests.

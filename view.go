@@ -391,6 +391,7 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 			if th := themeOf(a.dark); th.ID != "" {
 				tv.Background(ui.Hex(th.Background))
 			}
+			a.findView(c, k, p)
 			if a.focusReq == p && a.tab() == t {
 				tv.Focus()
 				a.focusReq = nil

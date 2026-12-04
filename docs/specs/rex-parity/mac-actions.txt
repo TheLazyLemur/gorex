@@ -117,36 +117,36 @@ Pane	pane.rename	Rename Pane
 Pane	pane.paste	Paste into Pane
 Pane	pane.copy	Copy from Pane
 Pane	pane.select_all	Select All in Pane
-Pane	pane.copy_mode.enter	Enter Copy Mode	shift+cmd+c  # phase 4
-Pane	pane.copy_mode.exit	Exit Copy Mode	esc q  # phase 4
-Pane	pane.copy_mode.move	Move Copy Mode Cursor	h left l right k up j down w b e shift+w shift+b shift+e 0 home shift+6 shift+4 end shift+h shift+m shift+l ctrl+u ctrl+d ctrl+b pageup ctrl+f pagedown ctrl+y ctrl+e g shift+g shift+[ shift+] shift+left shift+right shift+up shift+down alt+shift+left alt+shift+right shift+cmd+left shift+cmd+right shift+home shift+end shift+pageup shift+pagedown shift+cmd+up shift+cmd+down  # phase 4
-Pane	pane.copy_mode.select	Select in Copy Mode	v shift+v ctrl+v  # phase 4
-Pane	pane.copy_mode.swap_ends	Swap Copy Mode Selection Ends	o  # phase 4
-Pane	pane.copy_mode.yank	Yank Copy Mode Selection	y enter  # phase 4
-Pane	pane.copy_mode.copy_to_line_end	Yank to End of Line in Copy Mode	shift+d  # phase 4
-Pane	pane.copy_mode.search	Search in Copy Mode	/ shift+/  # phase 4
-Pane	pane.copy_mode.search_again	Repeat Copy Mode Search	n shift+n  # phase 4
-Pane	pane.copy_mode.find	Find Character in Copy Mode	f shift+f t shift+t  # phase 4
-Pane	pane.copy_mode.find_again	Repeat Copy Mode Character Find	; ,  # phase 4
-Pane	pane.copy_mode.count	Type Copy Mode Count	0 1 2 3 4 5 6 7 8 9  # phase 4
+Pane	pane.copy_mode.enter	Enter Copy Mode	shift+cmd+c
+Pane	pane.copy_mode.exit	Exit Copy Mode	esc q
+Pane	pane.copy_mode.move	Move Copy Mode Cursor	h left l right k up j down w b e shift+w shift+b shift+e 0 home shift+6 shift+4 end shift+h shift+m shift+l ctrl+u ctrl+d ctrl+b pageup ctrl+f pagedown ctrl+y ctrl+e g shift+g shift+[ shift+] shift+left shift+right shift+up shift+down alt+shift+left alt+shift+right shift+cmd+left shift+cmd+right shift+home shift+end shift+pageup shift+pagedown shift+cmd+up shift+cmd+down
+Pane	pane.copy_mode.select	Select in Copy Mode	v shift+v ctrl+v
+Pane	pane.copy_mode.swap_ends	Swap Copy Mode Selection Ends	o
+Pane	pane.copy_mode.yank	Yank Copy Mode Selection	y enter
+Pane	pane.copy_mode.copy_to_line_end	Yank to End of Line in Copy Mode	shift+d
+Pane	pane.copy_mode.search	Search in Copy Mode	/ shift+/
+Pane	pane.copy_mode.search_again	Repeat Copy Mode Search	n shift+n
+Pane	pane.copy_mode.find	Find Character in Copy Mode	f shift+f t shift+t
+Pane	pane.copy_mode.find_again	Repeat Copy Mode Character Find	; ,
+Pane	pane.copy_mode.count	Type Copy Mode Count	0 1 2 3 4 5 6 7 8 9
 Pane	pane.send_key	Send Key	cmd+backspace cmd+left cmd+right alt+left alt+right
 Pane	client.key.forward	Send Key to Server  # 3.3
-Pane	client.prompt.previous	Jump to Previous Prompt	cmd+up  # phase 4
-Pane	client.prompt.next	Jump to Next Prompt	cmd+down  # phase 4
-Pane	client.scroll.page_up	Scroll Page Up	cmd+pageup  # phase 4
-Pane	client.scroll.page_down	Scroll Page Down	cmd+pagedown  # phase 4
-Pane	client.scroll.lines	Scroll by Lines  # phase 4
-Pane	client.scroll.pages	Scroll by Pages  # phase 4
-Pane	client.scroll.top	Scroll to Top	cmd+home  # phase 4
-Pane	client.scroll.bottom	Scroll to Bottom	cmd+end  # phase 4
+Pane	client.prompt.previous	Jump to Previous Prompt	cmd+up
+Pane	client.prompt.next	Jump to Next Prompt	cmd+down
+Pane	client.scroll.page_up	Scroll Page Up	cmd+pageup
+Pane	client.scroll.page_down	Scroll Page Down	cmd+pagedown
+Pane	client.scroll.lines	Scroll by Lines
+Pane	client.scroll.pages	Scroll by Pages
+Pane	client.scroll.top	Scroll to Top	cmd+home
+Pane	client.scroll.bottom	Scroll to Bottom	cmd+end
 Pane	client.quick_look	Quick Look	cmd+y
 Keys	client.mode.enter	Enter Mode
 Keys	client.mode.exit	Exit Mode
 Keys	client.mode.exit_all	Exit All Modes
 Keys	client.key_hints.show	Show Key Hints  # not in the installed Rex
-Find	client.find.open	Find…	cmd+f  # phase 4
-Find	client.find.next	Find Next	cmd+g  # phase 4
-Find	client.find.previous	Find Previous	shift+cmd+g  # phase 4
+Find	client.find.open	Find…	cmd+f
+Find	client.find.next	Find Next	cmd+g
+Find	client.find.previous	Find Previous	shift+cmd+g
 View	client.font.increase	Increase Font Size	shift+cmd+= cmd+=
 View	client.font.decrease	Decrease Font Size	cmd+-
 View	client.font.reset	Reset Font Size	cmd+[Digit0]

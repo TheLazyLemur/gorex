@@ -64,6 +64,9 @@ func (a *App) loadKeymap() {
 			if b.args != nil {
 				d["args"] = b.args
 			}
+			if b.mode != "" {
+				d["mode"] = b.mode
+			}
 			defaults = append(defaults, d)
 		}
 	}
@@ -108,7 +111,8 @@ func (a *App) candidates() (out []keyBinding, blocked [][]string, exclusive bool
 			}
 		}
 		blocked = append(blocked, a.keyModes[m.name].Blocked...)
-		if a.keyModes[m.name].Exclusive {
+		// Copy mode's keys never reach the terminal, its mode being the app's.
+		if a.keyModes[m.name].Exclusive || m.name == copyModeName {
 			return out, blocked, true
 		}
 	}
@@ -134,6 +138,9 @@ type combo struct {
 // the sequence, or else leaves the mode entered last, unless a binding
 // takes it.
 func (a *App) shortcuts(c *ui.Context) {
+	if a.find != nil && a.find.typing {
+		return // the find bar's field has the keyboard
+	}
 	cands, blocked, _ := a.candidates()
 	taken := map[combo]bool{}
 	take := func(k combo) {
@@ -170,6 +177,10 @@ func (a *App) shortcuts(c *ui.Context) {
 // that no binding takes ends it, or leaves the mode entered last; in a
 // mode that is not exclusive, another key goes to the focused block.
 func (a *App) press(k combo) {
+	if m := a.inCopyMode(); m != nil && m.waiting {
+		a.copyFindChar(k)
+		return
+	}
 	cands, blocked, exclusive := a.candidates()
 	for _, b := range cands {
 		next := b.Keys[len(a.pending)]
@@ -199,6 +210,8 @@ func (a *App) press(k combo) {
 	switch {
 	case len(a.pending) > 0:
 		a.pending = nil
+	case k == combo{0, ui.KeyEscape} && len(a.entered) > 0 && a.entered[len(a.entered)-1].name == copyModeName:
+		a.exitCopyMode()
 	case k == combo{0, ui.KeyEscape} && len(a.entered) > 0:
 		a.entered = a.entered[:len(a.entered)-1]
 	case len(a.entered) > 0 && !exclusive && !isBlocked:
@@ -218,7 +231,7 @@ func (a *App) catchKeys(c *ui.Context) {
 	if !a.focusedWin {
 		a.held = false
 	}
-	if a.paletteOpen || a.renaming != nil {
+	if a.paletteOpen || a.renaming != nil || a.find != nil && (a.find.typing || a.find.focus) {
 		a.caught, a.held = false, false // the palette or the field has the keyboard
 		return
 	}
@@ -323,8 +336,14 @@ func (a *App) enterMode(args map[string]any) {
 	a.entered = append(a.entered, activeMode{name: name, once: once})
 }
 
-// exitMode leaves the mode entered last, or with all, every mode.
+// exitMode leaves the mode entered last, or with all, every mode; copy
+// mode's leaving ends it.
 func (a *App) exitMode(all bool) {
+	defer func() {
+		if a.copy != nil && !slices.ContainsFunc(a.entered, func(m activeMode) bool { return m.name == copyModeName }) {
+			a.exitCopyMode()
+		}
+	}()
 	if all || len(a.entered) <= 1 {
 		a.entered = nil
 		return

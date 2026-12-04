@@ -70,6 +70,7 @@ type view struct {
 	colors    vt.Colors
 	cursor    vt.Cursor
 	scrollbar vt.Scrollbar
+	marks     []Mark
 	lines     []rowCache
 	shaped    lru
 

@@ -116,6 +116,7 @@ func (v *view) paint(p *ui.Painter, r ui.Rect) {
 		t.rs.BeginUpdate(t.term)
 	}
 	v.scrollbar = t.term.Scrollbar()
+	v.marks = t.marks
 	t.mu.Unlock()
 	rs := t.rs
 	if !held {
@@ -457,6 +458,7 @@ func (v *view) draw(p *ui.Painter, r ui.Rect) {
 			}
 		})
 	}
+	v.drawMarks(p, v.marks, int(v.scrollbar.Offset), ox, oy, cw, ch)
 	if v.preedit != "" && v.focused {
 		v.drawPreedit(p, ox, oy, cw, ch, base)
 	}

@@ -149,6 +149,8 @@ type Terminal struct {
 	// guards it. v is the view's state, on the main thread.
 	curTheme *Theme
 	v        *view
+	// marks are the spans the app highlights, under t.mu.
+	marks []Mark
 }
 
 // gridSize is the size of the screen in cells and of a cell in pixels.

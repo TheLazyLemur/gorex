@@ -6,6 +6,7 @@ import (
 	"log"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -40,6 +41,19 @@ var tabDirections = map[string]any{"type": "string", "enum": []string{"backward"
 // splitDirections are where a split puts the new pane, auto choosing for
 // the pane's shape.
 var splitDirections = map[string]any{"type": "string", "enum": []string{"left", "right", "up", "down", "auto"}}
+
+// copyMotions are where pane.copy_mode.move takes copy mode's cursor.
+var copyMotions = map[string]any{"type": "string", "enum": []string{"left", "right", "up", "down", "word_forward", "word_backward", "word_end",
+	"big_word_forward", "big_word_backward", "big_word_end", "line_start", "line_first_non_blank", "line_end", "screen_top", "screen_middle",
+	"screen_bottom", "half_page_up", "half_page_down", "page_up", "page_down", "scroll_up", "scroll_down", "history_top", "history_bottom",
+	"paragraph_backward", "paragraph_forward"}}
+
+// searchDirections are which way copy mode searches, againDirections
+// which way it repeats one.
+var (
+	searchDirections = map[string]any{"type": "string", "enum": []string{"forward", "backward"}}
+	againDirections  = map[string]any{"type": "string", "enum": []string{"same", "opposite"}}
+)
 
 // actions are in the order of Rex's list, so its groups follow one
 // another as Rex's palette shows them. They are made in init, as some
@@ -133,11 +147,34 @@ func actionList() []*action {
 		{name: "pane.paste", title: "Paste into Pane", group: "Pane", run: func(a *App, _ map[string]any) { a.pastePane() }},
 		{name: "pane.copy", title: "Copy from Pane", group: "Pane", run: func(a *App, _ map[string]any) { a.paneCommand("copy") }},
 		{name: "pane.select_all", title: "Select All in Pane", group: "Pane", run: func(a *App, _ map[string]any) { a.paneCommand("selectAll") }},
+		{name: "pane.copy_mode.enter", title: "Enter Copy Mode", group: "Pane", run: func(a *App, _ map[string]any) { a.enterCopyMode() }},
+		{name: "pane.copy_mode.exit", title: "Exit Copy Mode", group: "Pane", run: func(a *App, _ map[string]any) { a.exitCopyMode() }},
+		{name: "pane.copy_mode.move", title: "Move Copy Mode Cursor", group: "Pane", args: argsOf(map[string]any{"to": copyMotions, "count": map[string]any{"type": "integer"}, "select": map[string]any{"type": "boolean"}}, "to"), repeats: true, run: func(a *App, args map[string]any) { a.copyMove(args) }},
+		{name: "pane.copy_mode.select", title: "Select in Copy Mode", group: "Pane", args: argsOf(map[string]any{"mode": map[string]any{"type": "string", "enum": []string{"char", "line", "block"}}}, "mode"), run: func(a *App, args map[string]any) { a.copySelect(args) }},
+		{name: "pane.copy_mode.swap_ends", title: "Swap Copy Mode Selection Ends", group: "Pane", run: func(a *App, _ map[string]any) { a.copySwapEnds() }},
+		{name: "pane.copy_mode.yank", title: "Yank Copy Mode Selection", group: "Pane", run: func(a *App, _ map[string]any) { a.copyYank(false) }},
+		{name: "pane.copy_mode.copy_to_line_end", title: "Yank to End of Line in Copy Mode", group: "Pane", run: func(a *App, _ map[string]any) { a.copyYank(true) }},
+		{name: "pane.copy_mode.search", title: "Search in Copy Mode", group: "Pane", args: argsOf(map[string]any{"direction": searchDirections}, "direction"), run: func(a *App, args map[string]any) { a.copySearch(args) }},
+		{name: "pane.copy_mode.search_again", title: "Repeat Copy Mode Search", group: "Pane", args: argsOf(map[string]any{"direction": againDirections}, "direction"), repeats: true, run: func(a *App, args map[string]any) { a.copySearchAgain(args) }},
+		{name: "pane.copy_mode.find", title: "Find Character in Copy Mode", group: "Pane", args: argsOf(map[string]any{"direction": searchDirections, "till": map[string]any{"type": "boolean"}}, "direction"), run: func(a *App, args map[string]any) { a.copyFind(args) }},
+		{name: "pane.copy_mode.find_again", title: "Repeat Copy Mode Character Find", group: "Pane", args: argsOf(map[string]any{"direction": againDirections}, "direction"), repeats: true, run: func(a *App, args map[string]any) { a.copyFindAgain(args) }},
+		{name: "pane.copy_mode.count", title: "Type Copy Mode Count", group: "Pane", args: argsOf(map[string]any{"digit": map[string]any{"type": "integer", "minimum": 0, "maximum": 9}}, "digit"), run: func(a *App, args map[string]any) { a.copyCount(args) }},
 		{name: "pane.send_key", title: "Send Key", group: "Pane", args: argsOf(map[string]any{"key": map[string]any{"type": "string"}}, "key"), run: func(a *App, args map[string]any) { a.sendKey(args) }},
+		{name: "client.prompt.previous", title: "Jump to Previous Prompt", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.jumpPrompt(-1) }},
+		{name: "client.prompt.next", title: "Jump to Next Prompt", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.jumpPrompt(1) }},
+		{name: "client.scroll.page_up", title: "Scroll Page Up", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.scrollPagesBy(-1) }},
+		{name: "client.scroll.page_down", title: "Scroll Page Down", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.scrollPagesBy(1) }},
+		{name: "client.scroll.lines", title: "Scroll by Lines", group: "Pane", args: argsOf(map[string]any{"count": map[string]any{"type": "integer"}}, "count"), repeats: true, run: func(a *App, args map[string]any) { a.scrollLines(args) }},
+		{name: "client.scroll.pages", title: "Scroll by Pages", group: "Pane", args: argsOf(map[string]any{"count": map[string]any{"type": "number"}}, "count"), repeats: true, run: func(a *App, args map[string]any) { a.scrollPages(args) }},
+		{name: "client.scroll.top", title: "Scroll to Top", group: "Pane", run: func(a *App, _ map[string]any) { a.scrollEnd(true) }},
+		{name: "client.scroll.bottom", title: "Scroll to Bottom", group: "Pane", run: func(a *App, _ map[string]any) { a.scrollEnd(false) }},
 		{name: "client.quick_look", title: "Quick Look", group: "Pane", run: func(a *App, _ map[string]any) { a.quickLookPane() }},
 		{name: "client.mode.enter", title: "Enter Mode", group: "Keys", args: argsOf(map[string]any{"name": map[string]any{"type": "string"}, "once": map[string]any{"type": "boolean"}}, "name"), run: func(a *App, args map[string]any) { a.enterMode(args) }},
 		{name: "client.mode.exit", title: "Exit Mode", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(false) }},
 		{name: "client.mode.exit_all", title: "Exit All Modes", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(true) }},
+		{name: "client.find.open", title: "Find…", group: "Find", run: func(a *App, _ map[string]any) { a.openFind() }},
+		{name: "client.find.next", title: "Find Next", group: "Find", repeats: true, run: func(a *App, _ map[string]any) { a.findStep(1) }},
+		{name: "client.find.previous", title: "Find Previous", group: "Find", repeats: true, run: func(a *App, _ map[string]any) { a.findStep(-1) }},
 		{name: "client.font.increase", title: "Increase Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(1) }},
 		{name: "client.font.decrease", title: "Decrease Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(-1) }},
 		{name: "client.font.reset", title: "Reset Font Size", group: "View", run: func(a *App, _ map[string]any) { a.sizeFont(0) }},
@@ -174,11 +211,13 @@ func actionNamed(name string) *action {
 type binding struct {
 	mac, other, action string
 	args               map[string]any
+	// mode is the mode the key is in, "" for none.
+	mode string
 }
 
 // bindings are in the order of Rex's list. A key two actions have is the
 // first one's.
-var bindings = append([]binding{
+var bindings = slices.Concat([]binding{
 	{mac: "shift+cmd+n", action: "client.window.new"},
 	{mac: "shift+cmd+w", action: "client.window.close"},
 	{mac: "ctrl+cmd+f", other: "f11", action: "client.window.fullscreen.toggle"},
@@ -196,7 +235,7 @@ var bindings = append([]binding{
 	{mac: "shift+cmd+]", other: "ctrl+pagedown", action: "client.tab.next"},
 	{mac: "ctrl+shift+tab", other: "ctrl+shift+tab", action: "client.tab.previous"},
 	{mac: "shift+cmd+[", other: "ctrl+pageup", action: "client.tab.previous"},
-}, append(tabKeys(), []binding{
+}, tabKeys(), []binding{
 	{mac: "ctrl+shift+up", action: "client.tab.move.backward"},
 	{mac: "ctrl+shift+down", action: "client.tab.move.forward"},
 	{mac: "alt+cmd+u", action: "client.tab.unread"},
@@ -225,11 +264,22 @@ var bindings = append([]binding{
 	{mac: "shift+cmd+g", other: "ctrl+shift+g", action: "pane.go_to_directory"},
 	{mac: "cmd+p", action: "pane.go_to"},
 	{mac: "ctrl+cmd+i", action: "pane.insert_path"},
+	{mac: "shift+cmd+c", action: "pane.copy_mode.enter"},
+}, copyKeys(), []binding{
 	{mac: "cmd+backspace", action: "pane.send_key", args: map[string]any{"key": "ctrl+u"}},
 	{mac: "cmd+left", action: "pane.send_key", args: map[string]any{"key": "ctrl+a"}},
 	{mac: "cmd+right", action: "pane.send_key", args: map[string]any{"key": "ctrl+e"}},
 	{mac: "alt+left", action: "pane.send_key", args: map[string]any{"key": "alt+b"}},
 	{mac: "alt+right", action: "pane.send_key", args: map[string]any{"key": "alt+f"}},
+	{mac: "cmd+up", action: "client.prompt.previous"},
+	{mac: "cmd+down", action: "client.prompt.next"},
+	{mac: "cmd+pageup", action: "client.scroll.page_up"},
+	{mac: "cmd+pagedown", action: "client.scroll.page_down"},
+	{mac: "cmd+home", action: "client.scroll.top"},
+	{mac: "cmd+end", action: "client.scroll.bottom"},
+	{mac: "cmd+f", other: "ctrl+shift+f", action: "client.find.open"},
+	{mac: "cmd+g", action: "client.find.next"},
+	{mac: "shift+cmd+g", action: "client.find.previous"},
 	{mac: "cmd+y", action: "client.quick_look"},
 	{mac: "shift+cmd+=", action: "client.font.increase"},
 	{mac: "cmd+=", other: "ctrl+=", action: "client.font.increase"},
@@ -241,7 +291,63 @@ var bindings = append([]binding{
 	{mac: "alt+shift+cmd+t", action: "client.pane_header.reveal"},
 	{mac: "cmd+.", action: "client.sidebar.activity.toggle"},
 	{mac: "alt+cmd+f", action: "client.sidebar.filter.focus"},
-}...)...)
+})
+
+// copyKeys are copy mode's, in its mode, as Rex's list gives them; the
+// arguments each takes are Rex's binary's and vi's. Elsewhere they are the
+// same, but those with ⌘.
+func copyKeys() []binding {
+	var out []binding
+	add := func(action string, args map[string]any, keys ...string) {
+		for _, k := range keys {
+			other := k
+			if strings.Contains(k, "cmd") {
+				other = ""
+			}
+			out = append(out, binding{mac: k, other: other, action: action, args: args, mode: copyModeName})
+		}
+	}
+	add("pane.copy_mode.exit", nil, "esc", "q")
+	for _, m := range []struct{ keys, to string }{
+		{"h left", "left"}, {"l right", "right"}, {"k up", "up"}, {"j down", "down"}, {"w", "word_forward"}, {"b", "word_backward"},
+		{"e", "word_end"}, {"shift+w", "big_word_forward"}, {"shift+b", "big_word_backward"}, {"shift+e", "big_word_end"},
+		{"0 home", "line_start"}, {"shift+6", "line_first_non_blank"}, {"shift+4 end", "line_end"}, {"shift+h", "screen_top"},
+		{"shift+m", "screen_middle"}, {"shift+l", "screen_bottom"}, {"ctrl+u", "half_page_up"}, {"ctrl+d", "half_page_down"},
+		{"ctrl+b pageup", "page_up"}, {"ctrl+f pagedown", "page_down"}, {"ctrl+y", "scroll_up"}, {"ctrl+e", "scroll_down"},
+		{"g", "history_top"}, {"shift+g", "history_bottom"}, {"shift+[", "paragraph_backward"}, {"shift+]", "paragraph_forward"},
+	} {
+		add("pane.copy_mode.move", map[string]any{"to": m.to}, strings.Fields(m.keys)...)
+	}
+	// Shift with a motion extends a selection, as in Windows Terminal's mark mode.
+	for _, m := range []struct{ keys, to string }{
+		{"shift+left", "left"}, {"shift+right", "right"}, {"shift+up", "up"}, {"shift+down", "down"},
+		{"alt+shift+left", "word_backward"}, {"alt+shift+right", "word_forward"}, {"shift+cmd+left", "line_start"},
+		{"shift+cmd+right", "line_end"}, {"shift+home", "line_start"}, {"shift+end", "line_end"}, {"shift+pageup", "page_up"},
+		{"shift+pagedown", "page_down"}, {"shift+cmd+up", "history_top"}, {"shift+cmd+down", "history_bottom"},
+	} {
+		add("pane.copy_mode.move", map[string]any{"to": m.to, "select": true}, m.keys)
+	}
+	add("pane.copy_mode.select", map[string]any{"mode": "char"}, "v")
+	add("pane.copy_mode.select", map[string]any{"mode": "line"}, "shift+v")
+	add("pane.copy_mode.select", map[string]any{"mode": "block"}, "ctrl+v")
+	add("pane.copy_mode.swap_ends", nil, "o")
+	add("pane.copy_mode.yank", nil, "y", "enter")
+	add("pane.copy_mode.copy_to_line_end", nil, "shift+d")
+	add("pane.copy_mode.search", map[string]any{"direction": "forward"}, "/")
+	add("pane.copy_mode.search", map[string]any{"direction": "backward"}, "shift+/")
+	add("pane.copy_mode.search_again", map[string]any{"direction": "same"}, "n")
+	add("pane.copy_mode.search_again", map[string]any{"direction": "opposite"}, "shift+n")
+	add("pane.copy_mode.find", map[string]any{"direction": "forward"}, "f")
+	add("pane.copy_mode.find", map[string]any{"direction": "backward"}, "shift+f")
+	add("pane.copy_mode.find", map[string]any{"direction": "forward", "till": true}, "t")
+	add("pane.copy_mode.find", map[string]any{"direction": "backward", "till": true}, "shift+t")
+	add("pane.copy_mode.find_again", map[string]any{"direction": "same"}, ";")
+	add("pane.copy_mode.find_again", map[string]any{"direction": "opposite"}, ",")
+	for d := range 10 {
+		add("pane.copy_mode.count", map[string]any{"digit": d}, strconv.Itoa(d))
+	}
+	return out
+}
 
 // tabKeys are Go to Tab's: ⌘1 to ⌘9.
 func tabKeys() []binding {
@@ -275,7 +381,7 @@ func keysOf(name string) []binding {
 // key runs.
 func (b binding) owns() bool {
 	k := b.key()
-	return k != "" && bindings[slices.IndexFunc(bindings, func(o binding) bool { return o.key() == k })].action == b.action
+	return k != "" && bindings[slices.IndexFunc(bindings, func(o binding) bool { return o.key() == k && o.mode == b.mode })].action == b.action
 }
 
 // accelerator is the key as a menu takes it: a key named by its place as
