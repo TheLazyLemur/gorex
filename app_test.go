@@ -318,6 +318,34 @@ func TestEmptySession(t *testing.T) {
 	}
 }
 
+// TestZoomFromElsewhere checks that keys still reach the focused pane after
+// another client, as the rex command line, zooms it.
+func TestZoomFromElsewhere(t *testing.T) {
+	// given
+	// ... the app with two panes, the focused one's shell ready, and another client attached
+	a, tt := newTestApp(t)
+	a.split(false)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	other := dial(t)
+	defer other.Close()
+	attachErr := other.Call("session.attach", map[string]any{"session_id": a.session}, nil)
+
+	// when
+	// ... the other client zooms the focused pane and the app types a command
+	zoomErr := other.Call("session.zoom_block", map[string]any{"session_id": a.session, "block_id": p.Block, "zoom": true}, nil)
+	waitFor(t, tt, "the zoom", func() bool { return a.tab().Zoom == p })
+	tt.Type("echo zoom-typed")
+	tt.Key(0, ui.KeyEnter)
+
+	// then
+	// ... the command reached the zoomed pane's shell, echoed and run
+	if attachErr != nil || zoomErr != nil {
+		t.Fatalf("attach %v, zoom %v", attachErr, zoomErr)
+	}
+	waitFor(t, tt, "the typed command in the zoomed pane", func() bool { return strings.Count(p.term.Text(), "zoom-typed") >= 2 })
+}
+
 func TestLabels(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	site, short := filepath.Join(home, "Sites", "rex-snake"), filepath.Join("~", "Sites", "rex-snake")

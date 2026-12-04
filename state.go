@@ -361,9 +361,9 @@ func (a *App) show(v rex.SessionView) {
 	if a.panes == nil {
 		a.panes = map[string]*Pane{}
 	}
-	var focusBefore *Pane
+	var focusBefore, zoomBefore *Pane
 	if t := a.tab(); t != nil {
-		focusBefore = t.Focus
+		focusBefore, zoomBefore = t.Focus, t.Zoom
 	}
 	hadTabs := len(a.tabs) > 0
 	byWID := map[string]*Tab{}
@@ -414,7 +414,8 @@ func (a *App) show(v rex.SessionView) {
 	if a.renaming != nil && !slices.Contains(tabs, a.renaming) {
 		a.renaming = nil
 	}
-	if t := a.tab(); t != nil && t.Focus != focusBefore {
+	// A zoom draws the focused pane anew, which loses the keyboard focus.
+	if t := a.tab(); t != nil && (t.Focus != focusBefore || t.Zoom != zoomBefore) {
 		a.focusReq = t.Focus
 	}
 	// The last tab closing closes the window; a session that had none, as
