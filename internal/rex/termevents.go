@@ -82,17 +82,19 @@ var terminalEvents = func() map[string]any {
 	size.Properties["owner"] = &jsonschema.Schema{Type: "object", Properties: map[string]*jsonschema.Schema{},
 		AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}}, Description: size.Properties["owner"].Description}
 	return map[string]any{
-		"child_exited":         event(schemaOf[childExited](), "Sent as the terminal's program exits, after the events of its last output."),
-		"title_changed":        event(schemaOf[titleChanged](), "Sent when a program sets the terminal's title."),
-		"pwd_changed":          event(schemaOf[pwdChanged](), "Sent when a program reports its working directory, as a shell does after cd."),
-		"bell":                 event(schemaOf[bellRung](), "Sent when a program rings the bell."),
-		"desktop_notification": event(schemaOf[desktopNotification](), "Sent when a program asks for a desktop notification with OSC 9 or OSC 777; the client decides whether to show it."),
-		"progress_report":      event(schemaOf[progressReport](), "Sent when a program reports its progress with OSC 9;4."),
-		"clipboard_written":    event(schemaOf[copied](), "Sent when a program copies text to the clipboard with OSC 52; only the client can put it on the user's clipboard."),
-		"selection_copied":     event(schemaOf[copied](), "Sent when the user finishes selecting text with the mouse, for the client to put on the clipboard."),
-		"size_changed":         event(size, "Sent when the terminal's size changes, as a client resizes it or a new owner's size applies."),
-		"url_clicked":          event(schemaOf[urlClicked](), "Sent when the user clicks a link a program printed; the server never opens it."),
-		"process_changed":      event(schemaOf[processChanged](), "Sent when the foreground process changes or moves to another directory, as the program starts, and as a client starts receiving the terminal's output."),
+		"child_exited":           event(schemaOf[childExited](), "Sent as the terminal's program exits, after the events of its last output."),
+		"title_changed":          event(schemaOf[titleChanged](), "Sent when a program sets the terminal's title."),
+		"pwd_changed":            event(schemaOf[pwdChanged](), "Sent when a program reports its working directory, as a shell does after cd."),
+		"bell":                   event(schemaOf[bellRung](), "Sent when a program rings the bell."),
+		"desktop_notification":   event(schemaOf[desktopNotification](), "Sent when a program asks for a desktop notification with OSC 9 or OSC 777; the client decides whether to show it."),
+		"progress_report":        event(schemaOf[progressReport](), "Sent when a program reports its progress with OSC 9;4."),
+		"clipboard_written":      event(schemaOf[copied](), "Sent when a program copies text to the clipboard with OSC 52; only the client can put it on the user's clipboard."),
+		"selection_copied":       event(schemaOf[copied](), "Sent when the user finishes selecting text with the mouse, for the client to put on the clipboard."),
+		"size_changed":           event(size, "Sent when the terminal's size changes, as a client resizes it or a new owner's size applies."),
+		"url_clicked":            event(schemaOf[urlClicked](), "Sent when the user clicks a link a program printed; the server never opens it."),
+		"process_changed":        event(schemaOf[processChanged](), "Sent when the foreground process changes or moves to another directory, as the program starts, and as a client starts receiving the terminal's output."),
+		"program_status_changed": event(statusChangedSchema(), "Sent for each OSC 7501 report a program makes, even one that changes nothing but updated_at: it holds the whole record the report made or replaced."),
+		"program_status_removed": event(statusRemovedSchema(), "Sent as records go, all those that go together for one reason in one event."),
 	}
 }()
 
@@ -145,6 +147,7 @@ type held struct {
 func (b *block) send(name string, payload any) {
 	b.evMu.Lock()
 	defer b.evMu.Unlock()
+	b.flushClearing()
 	e := blockEvt{name, payload}
 	if throttled[name] {
 		if b.held == nil {
@@ -262,4 +265,9 @@ func (b *block) pollProcess(force bool) {
 	b.procGen++
 	ev.Generation = b.procGen
 	b.send("process_changed", ev)
+	if ev.Foreground != nil {
+		b.mu.Lock()
+		b.leftForeground(append([]processDesc{*ev.Foreground}, ev.Ancestors...))
+		b.mu.Unlock()
+	}
 }

@@ -57,6 +57,7 @@ var terminalMethods = func() map[string]*blockMethod {
 		bdef("clear", "Clear the screen and scrollback, the cursor's line kept at the top; nothing changes while a full-screen program runs.", (*Server).terminalClear),
 		bdef("set_theme", "Replace the terminal's default colours; as with resize, they apply at once when the caller owns the block or no client does, else when it becomes the owner.", (*Server).terminalSetTheme),
 		bdef("modes", "List the modes programs can set in the terminal, such as the alternate screen, bracketed paste and mouse reporting, each with its name, number and whether it is on.", (*Server).terminalModes),
+		programStatusMethod(),
 		bdef("input_mode", "Tell how the terminal takes what is typed, such as whether it shows it; fails with not_found on Windows.", (*Server).terminalInputMode),
 	} {
 		out[m.name] = m

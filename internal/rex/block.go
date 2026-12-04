@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"bytes"
 	"maps"
 	"os"
 	"path/filepath"
@@ -72,6 +73,8 @@ type block struct {
 	// and what programs copied, to read in parts.
 	titleBy, pwdBy  *processRef
 	results, copies *blobs
+	// status holds the records programs reported with OSC 7501, by id.
+	status map[string]*statusRecord
 	// theme is the terminal's colours; themes, the server's, under its
 	// lock, the colours each client asked for.
 	theme  Theme
@@ -103,8 +106,11 @@ type block struct {
 	// to send them; evMu guards them, under b.mu or not. procGen and
 	// procLast are what the last process_changed said, and procGone
 	// whether the last poll found the foreground exited, the watch's alone.
-	evMu     sync.Mutex
-	events   []blockEvt
+	evMu   sync.Mutex
+	events []blockEvt
+	// clearing are the records a clear of every record removed, until
+	// what follows tells whether a full reset did it.
+	clearing []string
 	held     map[string]*held
 	wake     chan struct{}
 	procGen  uint64
@@ -199,7 +205,31 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 		}
 		return libghostty.ClipboardWriteReply{Result: libghostty.ClipboardWriteSuccess}
 	})
-	vt.SetEffectReset(func(*libghostty.Terminal) { s.titleBy, s.pwdBy = nil, nil })
+	vt.SetEffectProgramStatus(func(_ *libghostty.Terminal, r libghostty.ProgramStatus) { s.reportStatus(r) })
+	// The server answers OSC 7501's query, as Rex's does.
+	// shortcut: Rex's server answers every query (device attributes and
+	// the rest) while GoRex's app answers the others; move them all here
+	// once the app stops answering them.
+	vt.SetEffectWritePty(func(_ *libghostty.Terminal, data []byte) {
+		// Not under s.mu: a program that does not read would hold it.
+		if bytes.HasPrefix(data, []byte("\x1b]7501;")) {
+			go p.write(bytes.Clone(data))
+		}
+	})
+	vt.SetEffectSemanticPrompt(func(_ *libghostty.Terminal, e libghostty.TerminalSemanticPrompt) {
+		if e.Kind == libghostty.SemanticPromptStart && e.PromptKind == libghostty.PromptPrimary {
+			s.endStatus("prompt")
+		}
+	})
+	vt.SetEffectReset(func(*libghostty.Terminal) {
+		s.titleBy, s.pwdBy = nil, nil
+		s.evMu.Lock()
+		if s.clearing != nil {
+			s.queue(blockEvt{"program_status_removed", statusRemoved{IDs: s.clearing, Reason: "reset"}})
+			s.clearing = nil
+		}
+		s.evMu.Unlock()
+	})
 	read := make(chan struct{})
 	go func() {
 		s.read()
@@ -224,6 +254,7 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 		// the last one. The streams stay open, as the block may.
 		s.exited, s.keep, s.code, s.why = true, keep, code, why
 		s.release()
+		s.endStatus("child_exited")
 		for st := range s.streams {
 			st.message(exitMsg{Type: "child_exited", ExitCode: code})
 		}
@@ -314,7 +345,12 @@ func (s *block) foregroundRef() *processRef {
 	if pid <= 0 {
 		return nil
 	}
-	return &processRef{PID: pid, Name: inspect(pid).name}
+	// One that exited before its name was read is not told, as in Rex.
+	name := inspect(pid).name
+	if name == "" {
+		return nil
+	}
+	return &processRef{PID: pid, Name: name}
 }
 
 // blockEnv returns the environment of a block's program: the server's
@@ -421,6 +457,9 @@ func (s *block) feed(p []byte) {
 			st.push(p)
 		}
 	}
+	s.evMu.Lock()
+	s.flushClearing()
+	s.evMu.Unlock()
 }
 
 // inject gives the terminal and its streams sequences of the server's

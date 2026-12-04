@@ -464,7 +464,7 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 
 // laterActions are the server actions of Rex's that GoRex's keymap
 // lists only once later phases bring their creators and methods.
-var laterActions = regexp.MustCompile(`^com\.superlogical\.(onboarding|tunnel|fs)\.|^com\.superlogical\.terminal\.(download_begin|upload_begin|list_dir|ports|program_status|program_resume_records)$`)
+var laterActions = regexp.MustCompile(`^com\.superlogical\.(onboarding|tunnel|fs)\.|^com\.superlogical\.terminal\.(download_begin|upload_begin|list_dir|ports|program_resume_records)$`)
 
 // normaliseKeymap leaves out of a client.keymap result what differs by
 // design: the configuration file's path and the server's instance, each
@@ -685,7 +685,7 @@ func differences(path string, rex, ours any) []string {
 // step that differs.
 func TestDifferential(t *testing.T) {
 	testHome(t)
-	for _, sc := range slices.Concat(scenarios, eventScenarios, serverScenarios, clientScenarios) {
+	for _, sc := range slices.Concat(scenarios, eventScenarios, statusScenarios, serverScenarios, clientScenarios) {
 		t.Run(sc.name, func(t *testing.T) {
 			t.Parallel()
 			differ(t, sc)
