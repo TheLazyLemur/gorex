@@ -69,8 +69,11 @@ func (a *App) menu() *mygo.Menu {
 			item("client.window.new", "", nil),
 			item("client.tab.new", "", nil),
 			mygo.Separator(),
+			item("pane.split.left", "", nil),
 			item("pane.split.right", "", nil),
+			item("pane.split.up", "", nil),
 			item("pane.split.down", "", nil),
+			item("pane.split.auto", "", nil),
 			mygo.Separator(),
 			item("client.close", "", nil),
 			item("client.tab.close", "", nil),
@@ -106,6 +109,11 @@ func (a *App) menu() *mygo.Menu {
 				item("pane.focus.left", "", nil), item("pane.focus.right", "", nil), item("pane.focus.up", "", nil), item("pane.focus.down", "", nil),
 				item("pane.focus_next", "", nil), item("pane.focus_previous", "", nil),
 			}},
+			{Label: "Move", Submenu: []*mygo.MenuItem{
+				item("pane.move.left", "", nil), item("pane.move.right", "", nil), item("pane.move.up", "", nil), item("pane.move.down", "", nil),
+				mygo.Separator(),
+				item("pane.move_to_new_tab", "", nil), item("pane.move_to_tab", "", nil),
+			}},
 			mygo.Separator(),
 			item("client.font.increase", "", nil),
 			item("client.font.decrease", "", nil),
@@ -119,7 +127,11 @@ func (a *App) menu() *mygo.Menu {
 			item("client.window.fullscreen.toggle", "", nil),
 			{Role: mygo.RoleToggleDevTools, Label: "Inspector", Hidden: !mygo.IsDev()},
 		}},
-		{Label: "Tabs", Submenu: append(tabItems, mygo.Separator(), item("client.tab.rename", "", nil))},
+		{Label: "Tabs", Submenu: append(tabItems, mygo.Separator(), item("client.tab.rename", "", nil),
+			item("client.tab.move.backward", "", nil), item("client.tab.move.forward", "", nil),
+			item("client.tab.move_to_new_window", "", nil),
+			item("client.tab.move_to_previous_session", "", nil), item("client.tab.move_to_next_session", "", nil),
+			mygo.Separator(), item("client.tab.close_others", "", nil))},
 		{Role: mygo.RoleWindowMenu},
 	})
 }
@@ -165,12 +177,14 @@ func (a *App) toggleFullScreen() {
 	}
 }
 
-// gotoTab shows the tab at index, counted from one, or the last when
-// there are fewer.
-// shortcut: counts from one as Rex's other positions do (window move
-// --index); check against Rex's app when phase 4 brings Rex's tab actions.
+// gotoTab shows the tab at index, counted from one, -1 the last, as Rex's
+// app counts them, or the last when there are fewer.
 func (a *App) gotoTab(args map[string]any) {
-	if n, err := strconv.Atoi(fmt.Sprint(args["index"])); err == nil && n >= 1 && len(a.tabs) > 0 {
+	n, err := strconv.Atoi(fmt.Sprint(args["index"]))
+	if n == -1 {
+		n = len(a.tabs)
+	}
+	if err == nil && n >= 1 && len(a.tabs) > 0 {
 		a.selectTab(min(n, len(a.tabs)) - 1)
 	}
 }
@@ -205,13 +219,16 @@ func (a *App) reloadConfig() {
 	}
 }
 
-// resizePane moves the divider nearest the focused pane toward direction.
-// shortcut: a fixed step, without Rex's amount; phase 4 brings Rex's
-// resizing.
+// resizePane moves the divider nearest the focused pane toward direction
+// by amount, a percentage of the split it divides, 5 when left out, as
+// Rex's app does.
 func (a *App) resizePane(args map[string]any) {
-	d := map[string][2]int{"left": {-1, 0}, "right": {1, 0}, "up": {0, -1}, "down": {0, 1}}[fmt.Sprint(args["direction"])]
-	if d != [2]int{} {
-		a.resizeFocused(d[0], d[1])
+	amount, ok := args["amount"].(float64)
+	if !ok {
+		amount = 5
+	}
+	if d, ok := steps[fmt.Sprint(args["direction"])]; ok {
+		a.resizeFocused(d[0], d[1], float32(amount/100))
 	}
 }
 
@@ -259,8 +276,12 @@ const (
 	paletteGoTo
 	// paletteSessions is Change Session…'s, of the server's sessions.
 	paletteSessions
-	// paletteRename takes Rename Session's new name.
+	// paletteRename takes Rename Session's new name, and paletteRenamePane
+	// Rename Pane's.
 	paletteRename
+	paletteRenamePane
+	// paletteTabs is Move Pane to Tab…'s, of the window's other tabs.
+	paletteTabs
 )
 
 // togglePalette opens the palette of a kind, or closes it when that one
@@ -297,8 +318,17 @@ func (a *App) paletteItems() []paletteItem {
 	q := strings.ToLower(strings.TrimSpace(a.paletteQuery))
 	match := func(s string) bool { return q == "" || fuzzy(strings.ToLower(s), q) }
 	switch a.paletteFor {
-	case paletteRename:
+	case paletteRename, paletteRenamePane:
 		return nil
+	case paletteTabs:
+		for _, t := range a.tabs {
+			name, detail := t.label()
+			if t == a.tab() || !match(name+" "+detail) {
+				continue
+			}
+			items = append(items, paletteItem{title: name, detail: detail, glyph: "command", run: func() { a.movePaneToTab(t) }})
+		}
+		return items
 	case paletteSessions:
 		for _, s := range a.paletteSessions {
 			if !match(s.Label) {
@@ -389,11 +419,13 @@ func (a *App) palette(c *ui.Context, k *colors) {
 	}
 	items := a.paletteItems()
 	placeholder := map[paletteKind]string{
-		paletteActions:  "Type the name of an action…",
-		paletteShortcut: "Type the name of the action whose shortcut to change…",
-		paletteGoTo:     "Type the name of a pane…",
-		paletteSessions: "Type the name of a session…",
-		paletteRename:   "Type a new session name",
+		paletteActions:    "Type the name of an action…",
+		paletteShortcut:   "Type the name of the action whose shortcut to change…",
+		paletteGoTo:       "Type the name of a pane…",
+		paletteSessions:   "Type the name of a session…",
+		paletteRename:     "Type a new session name",
+		paletteRenamePane: "Type a new pane name",
+		paletteTabs:       "Type the name of the tab to move the pane to…",
 	}[a.paletteFor]
 	headers := 0
 	for i, it := range items {
@@ -426,12 +458,15 @@ func (a *App) palette(c *ui.Context, k *colors) {
 			case in.Submitted() && a.paletteFor == paletteRename:
 				a.paletteOpen = false
 				a.renameSession(strings.TrimSpace(a.paletteQuery))
+			case in.Submitted() && a.paletteFor == paletteRenamePane:
+				a.paletteOpen = false
+				a.renamePane(strings.TrimSpace(a.paletteQuery))
 			case in.Submitted() && len(items) > 0:
 				a.paletteOpen = false
 				items[a.paletteSel].run()
 			}
 		})
-		if a.paletteFor == paletteRename {
+		if a.paletteFor == paletteRename || a.paletteFor == paletteRenamePane {
 			return // a name to type, no list
 		}
 		listH := float32(min(max(len(items), 1)*34+headers*26+12, 384))

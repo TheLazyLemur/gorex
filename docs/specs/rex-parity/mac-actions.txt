@@ -62,25 +62,25 @@ Host	client.host.connect	Connect Host…  # phase 6
 Host	client.host.forward_port	Forward Port…  # phase 6
 Tab	client.tab.new	New Tab	cmd+t
 Tab	client.tab.close	Close Tab	alt+cmd+w
-Tab	client.tab.close_others	Close Other Tabs  # phase 4
+Tab	client.tab.close_others	Close Other Tabs
 Tab	client.tab.rename	Rename Tab
 Tab	client.tab.next	Show Next Tab	ctrl+tab shift+cmd+]
 Tab	client.tab.previous	Show Previous Tab	ctrl+shift+tab shift+cmd+[
 Tab	client.tab.goto	Go to Tab	cmd+[Digit1] cmd+[Digit2] cmd+[Digit3] cmd+[Digit4] cmd+[Digit5] cmd+[Digit6] cmd+[Digit7] cmd+[Digit8] cmd+[Digit9]
-Tab	client.tab.move	Move Tab  # phase 4
-Tab	client.tab.move.backward	Move Tab Backward	ctrl+shift+up  # phase 4
-Tab	client.tab.move.forward	Move Tab Forward	ctrl+shift+down  # phase 4
-Tab	client.tab.move_to_new_window	Move Tab to New Window  # phase 4
-Tab	client.tab.move_to_previous_session	Move Tab to Previous Session  # phase 4
-Tab	client.tab.move_to_next_session	Move Tab to Next Session  # phase 4
+Tab	client.tab.move	Move Tab
+Tab	client.tab.move.backward	Move Tab Backward	ctrl+shift+up
+Tab	client.tab.move.forward	Move Tab Forward	ctrl+shift+down
+Tab	client.tab.move_to_new_window	Move Tab to New Window
+Tab	client.tab.move_to_previous_session	Move Tab to Previous Session
+Tab	client.tab.move_to_next_session	Move Tab to Next Session
 Tab	client.tab.mute	Mute Tab  # phase 4
 Tab	client.tab.unread	Mark as Unread	alt+cmd+u  # phase 4
 Pane	pane.split	Split Pane
-Pane	pane.split.left	Split Pane Left	shift+cmd+left  # phase 4
+Pane	pane.split.left	Split Pane Left	shift+cmd+left
 Pane	pane.split.right	Split Pane Right	cmd+d shift+cmd+right
-Pane	pane.split.up	Split Pane Up	shift+cmd+up  # phase 4
+Pane	pane.split.up	Split Pane Up	shift+cmd+up
 Pane	pane.split.down	Split Pane Down	shift+cmd+d shift+cmd+down
-Pane	pane.split.auto	Split Pane Best Fit	cmd+enter  # phase 4
+Pane	pane.split.auto	Split Pane Best Fit	cmd+enter
 Pane	pane.focus	Focus Pane
 Pane	pane.focus.left	Focus Pane Left	alt+cmd+left
 Pane	pane.focus.right	Focus Pane Right	alt+cmd+right
@@ -90,33 +90,33 @@ Pane	pane.focus_next	Focus Next Pane	cmd+]
 Pane	pane.focus_previous	Focus Previous Pane	cmd+[
 Pane	client.navigate.back	Navigate Back	alt+cmd+[  # phase 4
 Pane	client.navigate.forward	Navigate Forward	alt+cmd+]  # phase 4
-Pane	pane.move	Move Pane  # phase 4
-Pane	pane.move.left	Move Pane Left	alt+shift+cmd+left  # phase 4
-Pane	pane.move.right	Move Pane Right	alt+shift+cmd+right  # phase 4
-Pane	pane.move.up	Move Pane Up	alt+shift+cmd+up  # phase 4
-Pane	pane.move.down	Move Pane Down	alt+shift+cmd+down  # phase 4
+Pane	pane.move	Move Pane
+Pane	pane.move.left	Move Pane Left	alt+shift+cmd+left
+Pane	pane.move.right	Move Pane Right	alt+shift+cmd+right
+Pane	pane.move.up	Move Pane Up	alt+shift+cmd+up
+Pane	pane.move.down	Move Pane Down	alt+shift+cmd+down
 Pane	pane.float	Float Pane	alt+cmd+enter  # phase 4
 Pane	pane.new_floating	New Floating Pane  # phase 4
 Pane	pane.minimize_floating	Minimize Floating Window	alt+cmd+m  # phase 4
 Pane	pane.minimize_all_floating	Minimize All Floating Windows	alt+shift+cmd+enter  # phase 4
 Pane	pane.zoom	Zoom Pane	shift+cmd+enter
 Pane	pane.close	Close Pane	cmd+w
-Pane	pane.close_others	Close Other Panes  # phase 4
+Pane	pane.close_others	Close Other Panes
 Pane	pane.balance	Balance Splits
 Pane	pane.resize	Resize Pane
-Pane	pane.move_to_new_tab	Move Pane to New Tab  # phase 4
-Pane	pane.move_to_tab	Move Pane to Tab…  # phase 4
+Pane	pane.move_to_new_tab	Move Pane to New Tab
+Pane	pane.move_to_tab	Move Pane to Tab…
 Pane	pane.go_to_directory	Go to Directory…	shift+cmd+g  # phase 4
 Pane	pane.go_to	Go to Anything…	cmd+p
 Pane	pane.view_activity	View Activity…  # phase 4
 Pane	pane.insert_path	Insert Path…	ctrl+cmd+i  # phase 4
 Pane	pane.insert_photo	Insert Photo…  # 4.6c
 Pane	pane.insert_file	Insert File…  # 4.6c
-Pane	pane.copy_id	Copy Block ID  # phase 4
-Pane	pane.rename	Rename Pane  # phase 4
-Pane	pane.paste	Paste into Pane  # phase 4
-Pane	pane.copy	Copy from Pane  # phase 4
-Pane	pane.select_all	Select All in Pane  # phase 4
+Pane	pane.copy_id	Copy Block ID
+Pane	pane.rename	Rename Pane
+Pane	pane.paste	Paste into Pane
+Pane	pane.copy	Copy from Pane
+Pane	pane.select_all	Select All in Pane
 Pane	pane.copy_mode.enter	Enter Copy Mode	shift+cmd+c  # phase 4
 Pane	pane.copy_mode.exit	Exit Copy Mode	esc q  # phase 4
 Pane	pane.copy_mode.move	Move Copy Mode Cursor	h left l right k up j down w b e shift+w shift+b shift+e 0 home shift+6 shift+4 end shift+h shift+m shift+l ctrl+u ctrl+d ctrl+b pageup ctrl+f pagedown ctrl+y ctrl+e g shift+g shift+[ shift+] shift+left shift+right shift+up shift+down alt+shift+left alt+shift+right shift+cmd+left shift+cmd+right shift+home shift+end shift+pageup shift+pagedown shift+cmd+up shift+cmd+down  # phase 4
@@ -129,7 +129,7 @@ Pane	pane.copy_mode.search_again	Repeat Copy Mode Search	n shift+n  # phase 4
 Pane	pane.copy_mode.find	Find Character in Copy Mode	f shift+f t shift+t  # phase 4
 Pane	pane.copy_mode.find_again	Repeat Copy Mode Character Find	; ,  # phase 4
 Pane	pane.copy_mode.count	Type Copy Mode Count	0 1 2 3 4 5 6 7 8 9  # phase 4
-Pane	pane.send_key	Send Key	cmd+backspace cmd+left cmd+right alt+left alt+right  # phase 4
+Pane	pane.send_key	Send Key	cmd+backspace cmd+left cmd+right alt+left alt+right
 Pane	client.key.forward	Send Key to Server  # 3.3
 Pane	client.prompt.previous	Jump to Previous Prompt	cmd+up  # phase 4
 Pane	client.prompt.next	Jump to Next Prompt	cmd+down  # phase 4

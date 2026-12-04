@@ -196,13 +196,7 @@ func (a *App) tabMenu(m *ui.Menu, t *Tab) {
 		a.laterService(func() { a.closeTab(t) })
 	}
 	if m.Item("Close Other Tabs").Disabled(len(a.tabs) < 2).Chosen() {
-		a.laterService(func() {
-			for _, o := range slices.Clone(a.tabs) {
-				if o != t {
-					a.closeTab(o)
-				}
-			}
-		})
+		a.laterService(func() { a.closeOtherTabs(t) })
 	}
 }
 

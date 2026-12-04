@@ -72,6 +72,8 @@ type Pane struct {
 	fontSize float64
 	closed   bool
 	startDir string
+	// name is the label someone gave the block, "" when none did.
+	name string
 }
 
 // shared is what the app's windows share: one connection to the server,
@@ -681,6 +683,7 @@ func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]
 			a.panes[id] = p
 		}
 		live[id] = true
+		p.name = userLabel(blocks[id])
 		n := &Node{ID: p.ID, Pane: p, Parent: parent}
 		p.Tab, p.Node = t, n
 		return n
@@ -783,9 +786,9 @@ func (a *App) currentDir() string {
 func (a *App) split(vertical bool) { a.splitAt(vertical, false) }
 
 // splitPane splits the focused pane as pane.split does: towards its
-// direction, or with none or auto, along the pane's longer side.
-// shortcut: Rex's best fit is undocumented; this splits the longer side of
-// the pane's card. Probe Rex's rule when phase 4 brings pane.split.auto.
+// direction, or with none or auto, along the pane's longer side, as Rex's
+// app describes Best Fit: a pane wider than it is tall splits right,
+// another down. The sides are the pane's on the screen, not in cells.
 func (a *App) splitPane(args map[string]any) {
 	dir, _ := args["direction"].(string)
 	if t := a.tab(); (dir == "" || dir == "auto") && t != nil && t.Focus != nil {
@@ -883,7 +886,7 @@ func (a *App) focus(p *Pane) {
 // focusPane focuses the pane in the direction pane.focus names.
 func (a *App) focusPane(args map[string]any) {
 	dir, _ := args["direction"].(string)
-	d, ok := map[string][2]int{"left": {-1, 0}, "right": {1, 0}, "up": {0, -1}, "down": {0, 1}}[dir]
+	d, ok := steps[dir]
 	if !ok {
 		log.Printf("pane.focus: no direction %q", dir)
 		return
@@ -894,50 +897,7 @@ func (a *App) focusPane(args map[string]any) {
 // moveFocus gives the focus to the pane next to the focused one, toward
 // dx, dy.
 func (a *App) moveFocus(dx, dy int) {
-	t := a.tab()
-	if t == nil || t.Focus == nil || t.Zoom != nil {
-		return
-	}
-	from := t.Focus.bounds
-	cx, cy := from.X+from.W/2, from.Y+from.H/2
-	var best *Pane
-	bestScore := float32(1e9)
-	for _, p := range t.panes() {
-		if p == t.Focus {
-			continue
-		}
-		r := p.bounds
-		var dist, overlap float32
-		switch {
-		case dx > 0:
-			dist = r.X - (from.X + from.W)
-			overlap = min(r.Y+r.H, from.Y+from.H) - max(r.Y, from.Y)
-		case dx < 0:
-			dist = from.X - (r.X + r.W)
-			overlap = min(r.Y+r.H, from.Y+from.H) - max(r.Y, from.Y)
-		case dy > 0:
-			dist = r.Y - (from.Y + from.H)
-			overlap = min(r.X+r.W, from.X+from.W) - max(r.X, from.X)
-		default:
-			dist = from.Y - (r.Y + r.H)
-			overlap = min(r.X+r.W, from.X+from.W) - max(r.X, from.X)
-		}
-		if dist < -4 || overlap <= 0 {
-			continue
-		}
-		// The nearest, then the one most in line with the focused pane's
-		// center.
-		px, py := r.X+r.W/2, r.Y+r.H/2
-		off := px - cx
-		if dx != 0 {
-			off = py - cy
-		}
-		score := dist*4 + abs(off)
-		if score < bestScore {
-			best, bestScore = p, score
-		}
-	}
-	if best != nil {
+	if best := a.neighbour(dx, dy); best != nil {
 		a.focus(best)
 		a.focusReq = best
 	}
@@ -961,8 +921,8 @@ func (a *App) setRatio(n *Node, ratio float32) {
 }
 
 // resizeFocused moves the nearest divider of the focused pane on the
-// axis of dx, dy.
-func (a *App) resizeFocused(dx, dy int) {
+// axis of dx, dy by step of the split it divides.
+func (a *App) resizeFocused(dx, dy int, step float32) {
 	t := a.tab()
 	if t == nil || t.Focus == nil {
 		return
@@ -973,7 +933,6 @@ func (a *App) resizeFocused(dx, dy int) {
 		if p.Vertical != vertical {
 			continue
 		}
-		step := float32(0.05)
 		if dx < 0 || dy < 0 {
 			step = -step
 		}
@@ -1022,10 +981,13 @@ func (a *App) toggleZoom() {
 	a.focusReq = t.Focus
 }
 
-// label returns how a pane names itself: its program, or the title the
-// program set, and the directory it works in.
+// label returns how a pane names itself: the name someone gave it, its
+// program, or the title the program set, and the directory it works in.
 func (p *Pane) label() (name, detail string) {
-	if p.Creator != rex.TerminalCreator {
+	switch {
+	case p.name != "":
+		return p.name, shortDir(p.info.Dir)
+	case p.Creator != rex.TerminalCreator:
 		return p.Creator, ""
 	}
 	in := p.info
