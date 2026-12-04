@@ -863,6 +863,40 @@ func TestFontSizePerBlock(t *testing.T) {
 	}
 }
 
+// TestChangeShortcut records a shortcut with Change Shortcut…: the palette
+// chooses the action, the next key pressed becomes its only key, above the
+// defaults, kept in the settings, and the key runs it.
+func TestChangeShortcut(t *testing.T) {
+	// given
+	// ... an app with two panes and its keymap
+	a, tt := newTestApp(t)
+	t.Cleanup(func() { prefs.Shortcuts = keyLayer{} })
+	a.split(false)
+	waitFor(t, tt, "the keymap", func() bool { return a.bound != nil })
+
+	// when
+	// ... Change Shortcut… chooses Zoom Pane, ⌃Z is pressed, then pressed again
+	actionNamed("client.shortcuts.edit").run(a, nil)
+	tt.Frame()
+	tt.Type("zoom pane")
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	prompt := slices.Contains(tt.Texts(), "Press the new shortcut for Zoom Pane")
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	tt.Frame()
+	waitFor(t, tt, "the new keymap", func() bool { return slices.Equal(a.keysOf("pane.zoom", nil), []string{"ctrl+z"}) })
+	tt.Key(ui.Ctrl, ui.KeyZ)
+	tt.Frame()
+	saved, _ := os.ReadFile(settingsPath())
+
+	// then
+	// ... the prompt asked for the key, which zoomed the pane and is kept in the settings
+	if !prompt || a.tab().Zoom == nil || !strings.Contains(string(saved), `"ctrl+z"`) {
+		t.Errorf("prompt %v, zoom %v, settings %s", prompt, a.tab().Zoom, saved)
+	}
+}
+
 // TestPaletteGroups checks that the command palette lists GoRex's actions
 // under Rex's groups, in Rex's order, but those that need arguments.
 func TestPaletteGroups(t *testing.T) {
@@ -873,7 +907,7 @@ func TestPaletteGroups(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) { a.palette(c, colorsOf(c)) }, 1000, 620)
 	want := []string{
 		"Window", "Close Window", "Toggle Full Screen", "Close",
-		"App", "Command Palette…",
+		"App", "Command Palette…", "Change Shortcut…",
 		"Tab", "New Tab", "Close Tab", "Rename Tab", "Show Next Tab", "Show Previous Tab",
 		"Pane", "Split Pane Right", "Split Pane Down", "Focus Pane Left", "Focus Pane Right", "Focus Pane Up", "Focus Pane Down",
 		"Focus Next Pane", "Focus Previous Pane", "Zoom Pane", "Close Pane", "Balance Splits", "Go to Anything…",

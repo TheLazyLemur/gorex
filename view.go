@@ -36,9 +36,12 @@ func (a *App) view(c *ui.Context) {
 	if a.err != "" {
 		a.errorBanner(c, k)
 	}
-	a.shortcuts(c)
-	a.catchKeys(c)
+	if a.recording == nil {
+		a.shortcuts(c)
+		a.catchKeys(c)
+	}
 	a.palette(c, k)
+	a.recordShortcut(c, k)
 	// The window's title, which the Window menu and Mission Control show,
 	// is the active tab's.
 	if t := a.tab(); t != nil && a.win != nil {

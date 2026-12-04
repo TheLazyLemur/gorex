@@ -42,6 +42,7 @@ var actions = []*action{
 	{name: "client.window.fullscreen.toggle", title: "Toggle Full Screen", group: "Window", run: func(a *App, _ map[string]any) { a.toggleFullScreen() }},
 	{name: "client.close", title: "Close", group: "Window", run: func(a *App, _ map[string]any) { a.closeAny() }},
 	{name: "client.palette.toggle", title: "Command Palette…", group: "App", run: func(a *App, _ map[string]any) { a.togglePalette(false) }},
+	{name: "client.shortcuts.edit", title: "Change Shortcut…", group: "App", run: func(a *App, _ map[string]any) { a.editShortcut() }},
 	{name: "client.tab.new", title: "New Tab", group: "Tab", run: func(a *App, _ map[string]any) { a.newTab(a.currentDir()) }},
 	{name: "client.tab.close", title: "Close Tab", group: "Tab", run: func(a *App, _ map[string]any) { a.closeActiveTab() }},
 	{name: "client.tab.rename", title: "Rename Tab", group: "Tab", run: func(a *App, _ map[string]any) { a.startRename() }},

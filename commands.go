@@ -38,6 +38,10 @@ func (a *App) menu() *mygo.Menu {
 			a.menuKeys[accel] = true
 		}
 		return &mygo.MenuItem{Label: label, Accelerator: accelerator(accel), Click: func(*mygo.MenuItem, *mygo.Window) {
+			if a.recording != nil && accel != "" {
+				a.do(func() { a.takeMenuKey(accel) })
+				return
+			}
 			a.run(act, args)
 		}}
 	}
@@ -240,7 +244,7 @@ func (a *App) togglePalette(goTo bool) {
 		}
 		return
 	}
-	a.paletteOpen, a.paletteGoTo, a.paletteQuery, a.paletteSel = true, goTo, "", 0
+	a.paletteOpen, a.paletteGoTo, a.paletteShortcut, a.paletteQuery, a.paletteSel = true, goTo, false, "", 0
 	a.focusReq = nil // the palette takes the focus
 }
 
@@ -265,7 +269,7 @@ func (a *App) paletteItems() []paletteItem {
 			if needsArgs(act) || !(match(act.title) || match(act.name)) {
 				continue
 			}
-			items = append(items, paletteItem{title: act.title, keys: a.firstKey(act.name), group: act.group, glyph: "command", run: func() { act.run(a, nil) }})
+			items = append(items, paletteItem{title: act.title, keys: a.firstKey(act.name), group: act.group, glyph: "command", run: a.choose(act.name, act.title, func() { act.run(a, nil) })})
 		}
 		// Then the configuration file's actions, under their categories.
 		for _, sa := range a.serverActions {
@@ -274,7 +278,7 @@ func (a *App) paletteItems() []paletteItem {
 				continue
 			}
 			items = append(items, paletteItem{title: sa.Title, keys: a.firstKey(sa.Name), group: sa.Category, glyph: "command",
-				run: func() { a.runAction(sa.Name, nil, "palette") }})
+				run: a.choose(sa.Name, sa.Title, func() { a.runAction(sa.Name, nil, "palette") })})
 		}
 		return items
 	}
@@ -296,6 +300,15 @@ func (a *App) paletteItems() []paletteItem {
 		}
 	}
 	return items
+}
+
+// choose is what choosing an action in the palette does: run it, or in
+// Change Shortcut…'s, record its shortcut.
+func (a *App) choose(name, title string, run func()) func() {
+	if !a.paletteShortcut {
+		return run
+	}
+	return func() { a.recording = &recording{name, title} }
 }
 
 // needsArgs reports whether the action takes an argument it cannot go
@@ -328,6 +341,9 @@ func (a *App) palette(c *ui.Context, k *colors) {
 	placeholder, headers := "Type the name of an action…", 0
 	if a.paletteGoTo {
 		placeholder = "Type the name of a pane…"
+	}
+	if a.paletteShortcut {
+		placeholder = "Type the name of the action whose shortcut to change…"
 	}
 	for i, it := range items {
 		if it.group != "" && (i == 0 || items[i-1].group != it.group) {
@@ -397,7 +413,7 @@ func (a *App) palette(c *ui.Context, k *colors) {
 		})
 	})
 	if was && !a.paletteOpen {
-		if t := a.tab(); t != nil && a.focusReq == nil {
+		if t := a.tab(); t != nil && a.focusReq == nil && a.recording == nil {
 			a.focusReq = t.Focus
 		}
 	}

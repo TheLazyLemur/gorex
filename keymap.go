@@ -22,6 +22,7 @@ type keyBinding struct {
 	Action string         `json:"action"`
 	Args   map[string]any `json:"args,omitempty"`
 	Mode   string         `json:"mode,omitempty"`
+	Source string         `json:"source,omitempty"`
 }
 
 // keyMode is a mode of the keymap: whether keys it does not bind are
@@ -69,8 +70,11 @@ func (a *App) loadKeymap() {
 		Modes    []keyMode      `json:"modes"`
 		Actions  []serverAction `json:"actions"`
 	}
-	err := a.client.Call("client.keymap", map[string]any{"actions": declared,
-		"defaults": []any{map[string]any{"name": "default", "bindings": defaults}}}, &km)
+	in := map[string]any{"actions": declared, "defaults": []any{map[string]any{"name": "default", "bindings": defaults}}}
+	if l := prefs.Shortcuts; len(l.Bindings)+len(l.Removals) > 0 {
+		in["overrides"] = []any{map[string]any{"name": shortcutLayer, "bindings": l.Bindings, "removals": l.Removals}}
+	}
+	err := a.client.Call("client.keymap", in, &km)
 	if err != nil {
 		log.Printf("client.keymap: %v", err)
 		return

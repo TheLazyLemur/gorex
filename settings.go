@@ -16,6 +16,8 @@ type settings struct {
 	// Appearance is "light", "dark", or "" to follow the system.
 	Appearance string  `json:"appearance,omitempty"`
 	FontSize   float32 `json:"fontSize,omitempty"`
+	// Shortcuts are those recorded with Change Shortcut….
+	Shortcuts keyLayer `json:"shortcuts,omitzero"`
 }
 
 const defaultFontSize = 11.6

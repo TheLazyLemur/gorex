@@ -121,8 +121,11 @@ type App struct {
 	quitting     bool
 	focusedWin   bool
 	title        string
-	// paletteGoTo makes the palette Go to Anything's.
-	paletteGoTo bool
+	// paletteGoTo makes the palette Go to Anything's, and paletteShortcut
+	// Change Shortcut…'s, whose choice is the action recording records a
+	// key for.
+	paletteGoTo, paletteShortcut bool
+	recording                    *recording
 	// menuKeys are the keys the menu bar runs, which shortcuts leaves.
 	menuKeys map[string]bool
 	// bound and keyModes are the keymap the server resolved for the app,
