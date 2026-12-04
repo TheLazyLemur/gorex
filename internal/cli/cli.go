@@ -80,7 +80,8 @@ func newRoot(g *globals) *cobra.Command {
 	}
 	g.register(root.PersistentFlags())
 	root.AddCommand(lsCmd(g), killCmd(g), versionCmd(), whoamiCmd(g), serverCmd(),
-		newCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g))
+		newCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g),
+		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), resizeCmd())
 	return root
 }
 

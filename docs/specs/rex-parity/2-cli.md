@@ -26,10 +26,12 @@ lines through Rex's CLI and GoRex's against a throwaway Rex, a GoRex server
 and no server, comparing exit status, stdout and the shape of stderr with
 IDs and ages normalised.
 
-Unit 2.2 is done in part: `rex new`, `run`, `split`, `send`, `send-key` and
-`capture`, with all their flags. `TestCLIDifferential` runs each against a
-fresh session and compares what each CLI left behind too: the sessions'
-windows, layouts, focus and zoom, and the text each terminal shows.
+Unit 2.2 is done: `rex new`, `run`, `split`, `send`, `send-key`,
+`capture`, `focus`, `zoom`, `move`, `swap` and `resize`, with all their
+flags; `resize`, as in Rex, says it is not implemented and exits with 1.
+`TestCLIDifferential` runs each against a fresh session and compares what
+each CLI left behind too: the sessions' windows, layouts, focus and zoom,
+and the text each terminal shows.
 
 Left, and known differences from Rex:
 
@@ -57,7 +59,7 @@ Left, and known differences from Rex:
 24. As a user, I want `rex` on the `PATH` of every terminal GoRex opens, with `REX_BIN_DIR` set, so that I can use the CLI anywhere inside GoRex.
 25. As a user, I want `REX_BLOCK`, `REX_SERVER` and `REX_BIN_DIR` set in every terminal, as Rex sets them, so that commands default to the terminal I type them in. `REX_BLOCK` and `REX_SERVER` are done in phase 1.
 26. As a user, I want the common commands (`rex new`, `ls`, `run`, `split`, `do`, `send`, `send-key`, `capture`, `kill`), so that everyday automation works. Done so far: all but `do`, which runs Lua and comes with phase 3.
-27. As a user, I want the layout commands (`rex focus`, `zoom`, `move`, `swap`, `resize`), so that I can rearrange panes from a script.
+27. As a user, I want the layout commands (`rex focus`, `zoom`, `move`, `swap`, `resize`), so that I can rearrange panes from a script. Done: all of them, `resize` failing as Rex's does, since Rex has not made it yet.
 28. As a user, I want the resource commands (`rex session …`, `rex window …`, `rex block …`, `rex client …`) with Rex's subcommands and flags, so that every object can be managed from the CLI.
 29. As a user, I want `rex events`, `rex wait`, `rex api list|describe|call` and `rex actions`, so that I can automate and explore the API.
 30. As a user, I want `rex server run|start|status|logs|stop`, `rex config check|reload`, `rex keymap`, `rex whoami` and `rex version`, so that I can administer the server.

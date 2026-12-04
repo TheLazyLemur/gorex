@@ -145,8 +145,8 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 		return o
 	}
 	o.Stdout = cliText(m, cliPID.ReplaceAllString(stdout, "${1}<pid>"))
-	if len(o.Stdout) > 64<<10 {
-		o.Stdout = fmt.Sprintf("%d bytes, SHA-256 %x", len(o.Stdout), sha256.Sum256([]byte(o.Stdout)))
+	if out := o.Stdout; len(out) > 64<<10 {
+		o.Stdout = fmt.Sprintf("%d bytes, SHA-256 %x, from %q to %q", len(out), sha256.Sum256([]byte(out)), out[:80], out[len(out)-160:])
 	}
 	if cc.shape {
 		o.Stdout = shapeLine.ReplaceAllString(shapeValue.ReplaceAllString(o.Stdout, "${1}<value>${2}"), "${1}")

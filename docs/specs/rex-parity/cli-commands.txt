@@ -175,7 +175,7 @@ rex events [flags]  # 2.4
 	--json
 	-s, --session SESSION
 
-rex focus TARGET|DIRECTION [flags]  # 2.2
+rex focus TARGET|DIRECTION [flags]
 	-s, --session SESSION
 	-w, --window WINDOW
 	--wrap
@@ -260,7 +260,7 @@ rex ls [flags]
 	-q, --quiet
 	--short (default true)
 
-rex move [BLOCK] DIRECTION ANCHOR [flags]  # 2.2
+rex move [BLOCK] DIRECTION ANCHOR [flags]
 	--ratio PCT (default 50)
 	-s, --session SESSION
 	-w, --window WINDOW
@@ -276,7 +276,7 @@ rex new [LABEL] [-- COMMAND...] [flags]
 
 rex open URL|FILE... [flags]  # phase 6
 
-rex resize [BLOCK] [flags]  # 2.2
+rex resize [BLOCK] [flags]
 
 rex run [flags] -- COMMAND...
 	-b, --block BLOCK
@@ -484,7 +484,7 @@ rex split [flags] [-- COMMAND...]
 	--wait
 	-w, --window WINDOW
 
-rex swap BLOCK OTHER [flags]  # 2.2
+rex swap BLOCK OTHER [flags]
 	-s, --session SESSION
 	-w, --window WINDOW
 
@@ -570,7 +570,7 @@ rex window new [-s SESSION] [LABEL] [-- COMMAND...] [flags]  # 2.3
 rex window rename [WINDOW] LABEL [flags]  # 2.3
 	-s, --session SESSION
 
-rex zoom [BLOCK] [flags]  # 2.2
+rex zoom [BLOCK] [flags]
 	-b, --block BLOCK
 	--off
 	--on

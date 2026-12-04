@@ -177,8 +177,8 @@ func drawNode(n *ViewNode, labels map[ID]string) string {
 	return labels[n.BlockID]
 }
 
-// commandCases are unit 2.2's cases: new, run, split, send, send-key and
-// capture. Each that changes
+// commandCases are unit 2.2's cases: new, run, split, send, send-key,
+// capture, focus, zoom, move, swap and resize. Each that changes
 // anything starts from a fresh w, made by scratch, and is checked by what
 // it left behind.
 func commandCases() []cliCase {
@@ -257,6 +257,22 @@ func commandCases() []cliCase {
 		{args: []string{"send-key", "[key_a]"}},
 		{args: []string{"send-key", "arrow_left"}},
 		{args: []string{"send-key", "return"}},
+		{args: []string{"focus"}},
+		{args: []string{"focus", "a", "b"}},
+		{args: []string{"focus", "-w", "1", "left"}},
+		{args: []string{"focus", "-w", "1", "next"}},
+		{args: []string{"zoom", "a", "b"}},
+		{args: []string{"zoom", "x", "-b", "y"}},
+		{args: []string{"zoom", "--on", "--off"}},
+		{args: []string{"move", "x"}},
+		{args: []string{"move", "a", "b", "c", "d"}},
+		{args: []string{"move", "x", "diag", "y"}},
+		{args: []string{"move", "--ratio", "0", "x", "diag", "y"}},
+		{args: []string{"move", "x", "right", "y", "--ratio", "0"}},
+		{args: []string{"swap", "x"}},
+		{args: []string{"resize"}},
+		{args: []string{"resize", "x", "y"}},
+		{args: []string{"resize", "-s", "w"}},
 
 		// new
 		{args: with("new", "n1", "--window", "win"), before: fresh, check: sessions},
@@ -332,6 +348,60 @@ func commandCases() []cliCase {
 		{args: []string{"capture"}},
 		{args: []string{"capture", "-s", "big"}},
 		{args: []string{"capture", "-s", "big", "--trim", "--format=html"}},
+
+		// focus
+		{args: []string{"focus", "-s", "w", "two"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "2"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "second"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "three"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "right"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "left"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "left", "--wrap"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "next"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "prev", "--wrap"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "up"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "down"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "-w", "1", "two"}, before: fresh, check: sessions},
+		{args: []string{"focus", "-s", "w", "-w", "1", "2"}, before: fresh},
+		{args: []string{"focus", "-s", "w", "nosuch"}, before: fresh},
+		{args: []string{"focus", "-s", "w", "LEFT"}, before: fresh},
+		{args: []string{"focus", "-s", "nosuch", "left"}, before: fresh},
+		{args: []string{"focus", "right"}, before: fresh, env: inOne, check: sessions},
+		{args: []string{"focus", "right"}, before: fresh},
+
+		// zoom
+		{args: []string{"zoom", "-s", "w"}, before: fresh, check: sessions},
+		{args: []string{"zoom", "-s", "w", "--on"}, before: fresh, check: sessions},
+		{args: []string{"zoom", "-s", "w", "--off"}, before: fresh, check: sessions},
+		{args: []string{"zoom", "-s", "w", "--on=false"}, before: fresh, check: sessions},
+		{args: []string{"zoom", "-s", "w", "two", "--on"}, before: fresh, check: sessions},
+		{args: []string{"zoom", "-s", "w", "-b", "two"}, before: fresh, check: sessions},
+		{args: []string{"zoom", "-s", "w", "-w", "2"}, before: fresh, check: sessions},
+		{args: []string{"zoom", "-s", "w", "nosuch"}, before: fresh},
+		{args: []string{"zoom"}, before: fresh, env: inOne, check: sessions},
+
+		// move
+		{args: []string{"move", "-s", "w", "one", "below", "two"}, before: fresh, check: sessions},
+		{args: []string{"move", "-s", "w", "one", "left", "two", "--ratio", "30"}, before: fresh, check: sessions},
+		{args: []string{"move", "-s", "w", "below", "two", "--ratio", "70"}, before: fresh, check: sessions},
+		{args: []string{"move", "-s", "w", "three", "above", "one"}, before: fresh, check: sessions},
+		{args: []string{"move", "-s", "w", "one", "right", "three"}, before: fresh, check: sessions},
+		{args: []string{"move", "-s", "w", "-w", "1", "two", "below", "one"}, before: fresh, check: sessions},
+		{args: []string{"move", "-s", "w", "one", "right", "one"}, before: fresh, check: sessions},
+		{args: []string{"move", "-s", "w", "left", "left"}, before: fresh},
+		{args: []string{"move", "-s", "w", "one", "below", "nosuch"}, before: fresh},
+		{args: []string{"move", "one", "below", "bigblock"}, before: fresh},
+
+		// swap
+		{args: []string{"swap", "-s", "w", "one", "two"}, before: fresh, check: sessions},
+		{args: []string{"swap", "-s", "w", "one", "three"}, before: fresh, check: sessions},
+		{args: []string{"swap", "-s", "w", "-w", "1", "two", "one"}, before: fresh, check: sessions},
+		{args: []string{"swap", "-s", "w", "one", "nosuch"}, before: fresh},
+		{args: []string{"swap", "-s", "w", "one", "one"}, before: fresh, check: sessions},
+		{args: []string{"swap", "one", "bigblock"}, before: fresh},
+
+		// resize, which Rex has not made either
+		{args: []string{"resize", "one"}, before: fresh},
 	}
 	// big, made once, holds more than one reply carries.
 	cases[0].setup = func(t *testing.T, c *Client) {
@@ -376,4 +446,11 @@ var noServerCommandCases = []cliCase{
 	{args: []string{"send-key", "bogus"}},
 	{args: []string{"capture"}},
 	{args: []string{"capture", "--format=bad"}},
+	{args: []string{"focus", "left"}},
+	{args: []string{"focus", "x"}},
+	{args: []string{"zoom"}},
+	{args: []string{"move", "a", "b"}},
+	{args: []string{"move", "x", "diag", "y"}},
+	{args: []string{"swap", "a", "b"}},
+	{args: []string{"resize"}},
 }
