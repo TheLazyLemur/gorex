@@ -167,6 +167,19 @@ type moveWindowIn struct {
 	BeforeWindowID ID `json:"before_window_id,omitempty" jsonschema:"The window to move it before. Left out, it moves to the end."`
 }
 
+type transferWindowIn struct {
+	inSession
+	WindowID       string `json:"window_id" jsonschema:"The window to move."`
+	ToSessionID    string `json:"to_session_id" jsonschema:"The session to move it to, another than session_id."`
+	BeforeWindowID ID     `json:"before_window_id,omitempty" jsonschema:"The window of the other session to put it before. Left out, it goes last."`
+	Focus          *bool  `json:"focus,omitempty" jsonschema:"Whether it becomes the other session's active window; it does not when left out, unless that session has none."`
+}
+
+type transferWindowOut struct {
+	Revision   uint64 `json:"revision" jsonschema:"The revision of the session the window left."`
+	ToRevision uint64 `json:"to_revision" jsonschema:"The revision of the session the window joined."`
+}
+
 const (
 	exSession = "session:<uuid>"
 	exWindow  = "window:<uuid>"
@@ -242,6 +255,12 @@ func sessionMethods() []*method {
 		def("session.move_window", "Move a window before another, or to the end.", (*Server).sessionMoveWindow).
 			example(moveWindowIn{inSession: inSession{exSession}, WindowID: exWindow}, outRevision{Revision: 15}).
 			note("Windows that are not in the session fail with not_found; moving a window before itself fails with bad_request."),
+		def("session.transfer_window", "Move a window to another session, its blocks running on.", (*Server).sessionTransferWindow).
+			example(transferWindowIn{inSession: inSession{exSession}, WindowID: exWindow, ToSessionID: "session:<other-uuid>"}, transferWindowOut{Revision: 16, ToRevision: 3}).
+			note("The window and its blocks keep their IDs, layout, focus and zoom, and the programs, their screens and scrollback.",
+				"The session it leaves tells window_closed and block_closed, as for a closed window; the one it joins tells block_created for each block, then window_created.",
+				"Streams of its blocks end: open them again through the session it joined. The caller owns the blocks when it is attached to that session; otherwise no client does until one claims them.",
+				"The same session twice fails with bad_request; a session that does not exist, with session_not_found; a window not in the session, or a before_window_id not in the other, with not_found; a session at its most windows, with conflict."),
 	}
 }
 
@@ -788,6 +807,64 @@ func (s *Server) sessionMoveWindow(_ *ctrl, in moveWindowIn) (outRevision, error
 		s.bump(rs)
 	}
 	return outRevision{rs.model.Revision}, nil
+}
+
+func (s *Server) sessionTransferWindow(c *ctrl, in transferWindowIn) (transferWindowOut, error) {
+	if in.ToSessionID == in.SessionID {
+		return transferWindowOut{}, apiErr(CodeBadRequest, "to_session_id must be another session than session_id")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	from, err := s.rsession(in.SessionID)
+	if err != nil {
+		return transferWindowOut{}, err
+	}
+	to, err := s.rsession(in.ToSessionID)
+	if err != nil {
+		return transferWindowOut{}, err
+	}
+	w := from.window(in.WindowID)
+	if w == nil {
+		return transferWindowOut{}, apiErr(CodeNotFound, "no window %q in session %s", in.WindowID, in.SessionID)
+	}
+	at := len(to.model.Windows)
+	if in.BeforeWindowID != "" {
+		if at = slices.IndexFunc(to.model.Windows, func(o *windowModel) bool { return o.ID == string(in.BeforeWindowID) }); at < 0 {
+			return transferWindowOut{}, apiErr(CodeNotFound, "no window %q in session %s", in.BeforeWindowID, in.ToSessionID)
+		}
+	}
+	if err := s.roomForWindows(to, 1, "", 0); err != nil {
+		return transferWindowOut{}, err
+	}
+	blocks := w.Layout.Blocks()
+	// It leaves as a window closing.
+	s.dropWindow(from, w)
+	from.closing = append(from.closing, blocks...)
+	s.bump(from)
+	// It arrives as a window opening, its streams ended, and its blocks
+	// the caller's when it is attached to the session they join.
+	_, owns := c.sessions[to.model.ID]
+	for _, id := range blocks {
+		b := s.blocks[id]
+		if b == nil {
+			panic("a placed block is not one of the server's: " + id)
+		}
+		b.endStreams(func(*stream) bool { return true }, 4000, "block closed")
+		s.emit(to, "block_created", map[string]string{"block_id": id})
+		// As in Rex, the blocks lose their owner without a word.
+		b.owner, b.lostBy, b.lostTo, b.line = nil, nil, nil, nil
+		if owns {
+			b.inLine(c, true)
+			s.setOwner(to, b, c, "create")
+		}
+	}
+	to.model.Windows = slices.Insert(to.model.Windows, at, w)
+	s.emit(to, "window_created", map[string]string{"window_id": w.ID, "label": labelOf(w)})
+	if in.Focus != nil && *in.Focus || to.model.Active == "" {
+		s.activate(to, w)
+	}
+	s.bump(to)
+	return transferWindowOut{Revision: from.model.Revision, ToRevision: to.model.Revision}, nil
 }
 
 func ids(ss []string) []ID {

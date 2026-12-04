@@ -257,13 +257,18 @@ func windowFocusCmd(g *globals) *cobra.Command {
 func windowMoveCmd(g *globals) *cobra.Command {
 	var w where
 	var o order
+	var to string
+	var focus bool
 	cmd := &cobra.Command{
 		Use:   "move [WINDOW] (--before W | --after W | --index N | --to SESSION) [-s SESSION]",
-		Short: "Move a window to another place in its session's order",
+		Short: "Move a window to another place in its session's order, or to another session",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := o.check(cmd); err != nil {
 				return err
+			}
+			if focus && to == "" {
+				return usageError{"--focus goes with --to"}
 			}
 			s, err := g.connect()
 			if err != nil {
@@ -271,14 +276,38 @@ func windowMoveCmd(g *globals) *cobra.Command {
 			}
 			defer s.Close()
 			queries := []string{first(args)}
-			if o.anchor() != "" {
+			if o.anchor() != "" && to == "" {
 				queries = append(queries, o.anchor())
 			}
 			ts, err := s.targets("window", w, queries...)
 			if err != nil {
 				return err
 			}
-			v, _, err := s.view(ts[0].SessionID)
+			// The order it goes into: its own session's, or with --to the
+			// other session's, where --before and --after look.
+			dest := ts[0].SessionID
+			if to != "" {
+				d, err := s.session(where{session: to})
+				if err != nil {
+					return err
+				}
+				if d.SessionID == ts[0].SessionID {
+					return fail(exitFailed, "the window is in that session already: leave out --to to move it within it")
+				}
+				dest = d.SessionID
+			}
+			anchor := ""
+			switch {
+			case len(ts) == 2:
+				anchor = ts[1].WindowID
+			case to != "" && o.anchor() != "":
+				a, err := s.resolve([]string{"window"}, map[string]string{"session": dest}, o.anchor())
+				if err != nil {
+					return err
+				}
+				anchor = a[0].WindowID
+			}
+			v, _, err := s.view(dest)
 			if err != nil {
 				return err
 			}
@@ -286,18 +315,21 @@ func windowMoveCmd(g *globals) *cobra.Command {
 			for _, win := range v.Windows {
 				ids = append(ids, string(win.WindowID))
 			}
-			anchor := ""
-			if len(ts) == 2 {
-				anchor = ts[1].WindowID
-			}
 			in := map[string]any{"session_id": ts[0].SessionID, "window_id": ts[0].WindowID}
 			if before := o.placeBefore(ids, ts[0].WindowID, anchor); before != "" {
 				in["before_window_id"] = before
 			}
-			return s.call("session.move_window", in, nil)
+			if to == "" {
+				return s.call("session.move_window", in, nil)
+			}
+			in["to_session_id"], in["focus"] = dest, focus
+			return s.call("session.transfer_window", in, nil)
 		},
 	}
 	o.flags(cmd, cmd.Flags(), "W", "window")
+	cmd.Flags().StringVar(&to, "to", "", "move it to `SESSION`, at the end unless --before, --after or --index place it there")
+	cmd.Flags().BoolVar(&focus, "focus", false, "with --to, make it that session's active window")
+	cmd.MarkFlagsOneRequired("before", "after", "index", "to")
 	w.sessionFlag(cmd.Flags())
 	return cmd
 }

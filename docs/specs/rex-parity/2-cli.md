@@ -35,9 +35,9 @@ each CLI left behind too: the sessions' windows, layouts, focus and zoom,
 and the text each terminal shows.
 
 Unit 2.3 is done: `rex session`, `window`, `block` and `client`, with all
-their subcommands and flags but `window move --to` and its `--focus`, which
-move a window to another session with `session.transfer_window` and come
-with phase 4 (story 59). `block new` and `block stream`, as in Rex, say they
+their subcommands and flags. `window move --to` and its `--focus`, which
+move a window to another session with `session.transfer_window`, came with
+phase 4 (story 59). `block new` and `block stream`, as in Rex, say they
 are not implemented and exit with 1. `TestCLIDifferential` runs each, with
 their bad command lines, against the same fresh session as unit 2.2's, and
 against sessions with an owned block, a detached block, a zoom and a client
@@ -77,7 +77,6 @@ with status 2, as Rex's do; before, GoRex printed its help.
 Left, with the phase that brings it:
 
 - `rex do` (phase 3, story 26).
-- `window move --to` and `--focus` (phase 4, story 59).
 - `rex skill` (phase 5).
 - `rex open`, `cp`, `forward`, `hosts`, `server install`, `uninstall` and
   `tailscale`, `server run|start`'s listener and Tailscale flags, and `-S`
@@ -149,7 +148,7 @@ Known differences from Rex:
 25. As a user, I want `REX_BLOCK`, `REX_SERVER` and `REX_BIN_DIR` set in every terminal, as Rex sets them, so that commands default to the terminal I type them in. `REX_BLOCK` and `REX_SERVER` are done in phase 1. Done: `REX_BIN_DIR` too, where the server knows its CLI (story 24); none for an app built without its `rex`.
 26. As a user, I want the common commands (`rex new`, `ls`, `run`, `split`, `do`, `send`, `send-key`, `capture`, `kill`), so that everyday automation works. Done so far: all but `do`, which runs Lua and comes with phase 3.
 27. As a user, I want the layout commands (`rex focus`, `zoom`, `move`, `swap`, `resize`), so that I can rearrange panes from a script. Done: all of them, `resize` failing as Rex's does, since Rex has not made it yet.
-28. As a user, I want the resource commands (`rex session …`, `rex window …`, `rex block …`, `rex client …`) with Rex's subcommands and flags, so that every object can be managed from the CLI. Done: all of them, but `window move --to` and `--focus`, which need `session.transfer_window` (phase 4); `block new` and `block stream` fail as Rex's do, since Rex has not made them yet.
+28. As a user, I want the resource commands (`rex session …`, `rex window …`, `rex block …`, `rex client …`) with Rex's subcommands and flags, so that every object can be managed from the CLI. Done: all of them, `window move --to` and `--focus` with phase 4's `session.transfer_window`, `--before`, `--after` and `--index` then placing the window in the other session, as in Rex; `block new` and `block stream` fail as Rex's do, since Rex has not made them yet.
 29. As a user, I want `rex events`, `rex wait`, `rex api list|describe|call` and `rex actions`, so that I can automate and explore the API. Done: all of them; `api list` and `describe` read the server's `GET /api/help`, which now carries Rex's `http` paths, `/llms.html` among them.
 30. As a user, I want `rex server run|start|status|logs|stop`, `rex config check|reload`, `rex keymap`, `rex whoami` and `rex version`, so that I can administer the server. Done: all of them, `rex config check` with phase 3 (story 53).
 31. As a user, I want `rex completion` for bash, zsh, fish, PowerShell and nu, so that the CLI completes targets and commands. Done: Bash's, zsh's, fish's and PowerShell's scripts are Cobra's, as Rex's are, and the same byte for byte; Nushell's, which Cobra has not, is GoRex's own and completes what Rex's does, as `TestNuCompletion` checks by running both in `nu`. Each asks `rex __complete`, which completes commands, flags and, as in Rex, `-C`'s clients through `target.complete`, each with where it is; Rex completes no other target, nor any positional argument. Commands are listed in Rex's order and a command's flags in the order Rex defines them, which `TestCLIDifferential` checks for every command GoRex has, and, as in Rex, a command of commands refuses one it does not have, with status 2.

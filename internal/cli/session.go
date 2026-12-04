@@ -125,13 +125,13 @@ type order struct {
 	index         int
 }
 
-// flags gives a move --before, --after and --index, one of which it
-// needs, as what of a kind, named by letter, it moves near.
+// flags gives a move --before, --after and --index, no two together, as
+// what of a kind, named by letter, it moves near. The move marks which
+// it needs one of.
 func (o *order) flags(cmd *cobra.Command, f *pflag.FlagSet, letter, kind string) {
 	f.StringVar(&o.before, "before", "", fmt.Sprintf("put it just before %s `%s`", kind, letter))
 	f.StringVar(&o.after, "after", "", fmt.Sprintf("put it just after %s `%s`", kind, letter))
 	f.IntVar(&o.index, "index", 0, "put it at position `N`, counting from one; past the end is the end")
-	cmd.MarkFlagsOneRequired("before", "after", "index")
 	cmd.MarkFlagsMutuallyExclusive("before", "after", "index")
 }
 
@@ -147,8 +147,8 @@ func (o *order) check(cmd *cobra.Command) error {
 func (o *order) anchor() string { return o.before + o.after }
 
 // placeBefore is the ID of what to put id just before, in ids, the
-// order it is in, given anchor, the ID --before or --after named; empty
-// for the end.
+// order it goes into, given anchor, the ID --before or --after named;
+// empty for the end.
 func (o *order) placeBefore(ids []string, id, anchor string) string {
 	switch {
 	case o.before != "":
@@ -163,7 +163,8 @@ func (o *order) placeBefore(ids []string, id, anchor string) string {
 		return ""
 	}
 	rest := slices.DeleteFunc(slices.Clone(ids), func(x string) bool { return x == id })
-	if o.index <= len(rest) {
+	// No --index, as with --to alone, is the end.
+	if o.index > 0 && o.index <= len(rest) {
 		return rest[o.index-1]
 	}
 	return ""
@@ -219,6 +220,7 @@ func sessionMoveCmd(g *globals) *cobra.Command {
 		},
 	}
 	o.flags(cmd, cmd.Flags(), "S", "session")
+	cmd.MarkFlagsOneRequired("before", "after", "index")
 	return cmd
 }
 

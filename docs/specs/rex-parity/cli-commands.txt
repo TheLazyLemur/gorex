@@ -552,10 +552,10 @@ rex window ls [flags]
 rex window move [WINDOW] (--before W | --after W | --index N | --to SESSION) [-s SESSION] [flags]
 	--after W
 	--before W
-	--focus  # phase 4
+	--focus
 	--index N
 	-s, --session SESSION
-	--to SESSION  # phase 4
+	--to SESSION
 
 rex window new [-s SESSION] [LABEL] [-- COMMAND...] [flags]
 	-c, --cwd DIR

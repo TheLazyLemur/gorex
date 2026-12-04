@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -17,7 +18,8 @@ import (
 // stream.open opens the connection's stream of block_id, past its
 // snapshot, and stream.read reads on. Each reads until a message of
 // Rex's whose type is until, or output that holds until, and gives the
-// messages, without their nonce, and the output read.
+// messages, without their nonce, and the output read, and the status
+// and reason the stream closed with when it closes first.
 type streams map[string]*openStream
 
 type openStream struct {
@@ -108,6 +110,9 @@ func (s *openStream) read(until string) (any, error) {
 		}
 		buf := make([]byte, 64<<10)
 		n, err := s.r.Read(buf)
+		if ce := (websocket.CloseError{}); errors.As(err, &ce) {
+			return map[string]any{"messages": messages, "output": string(output), "closed": int(ce.Code), "reason": ce.Reason}, nil
+		}
 		if err != nil {
 			return nil, fmt.Errorf("reading the stream for %q, with %q read: %w", until, output, err)
 		}

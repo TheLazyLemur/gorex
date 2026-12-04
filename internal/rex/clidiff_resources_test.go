@@ -41,6 +41,13 @@ func resourceCases() []cliCase {
 		return func() []string { return []string{"REX_BLOCK=" + w.blocks[block]} }
 	}
 	typed := func(t *testing.T, c *Client) string { return screen(t, c, w.session, w.blocks["one"]) }
+	// two is w and w2, a session of one window, third, to move windows to.
+	two := func(t *testing.T, c *Client) {
+		fresh(t, c)
+		must(t, c, "session.create", map[string]any{"label": "w2", "initial_windows": []map[string]any{
+			{"window_label": "third", "layout": &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: "four", Options: &BlockOptions{Shell: "none", Command: catForever}}}},
+		}}, nil)
+	}
 	// held has c own block two, block three leave its window and block
 	// one zoomed, so that listings show an owner, a detached block and a
 	// zoom.
@@ -250,6 +257,18 @@ func resourceCases() []cliCase {
 		{args: []string{"window", "move", "--index", "1"}, before: fresh, env: in("three"), check: sessions},
 		{args: []string{"window", "move", "-s", "w", "nosuch", "--index", "1"}},
 		{args: []string{"window", "move", "-s", "w", "1", "--after", "nosuch"}},
+		{args: []string{"window", "move", "-s", "w", "second", "--to", "w2"}, before: two, check: sessions},
+		{args: []string{"window", "move", "-s", "w", "first", "--to", "w2", "--focus"}, before: two, check: sessions},
+		{args: []string{"window", "move", "-s", "w", "--to", "w2"}, before: two, check: sessions},
+		{args: []string{"window", "move", "--to", "w2"}, before: two, env: in("three"), check: sessions},
+		{args: []string{"window", "move", "-s", "w", "first", "--to", "w"}, before: two, check: sessions},
+		{args: []string{"window", "move", "-s", "w", "first", "--to", "nosuch"}, before: two, check: sessions},
+		{args: []string{"window", "move", "-s", "w", "first", "--to", "w2", "--index", "1"}, before: two, check: sessions},
+		{args: []string{"window", "move", "-s", "w", "first", "--to", "w2", "--before", "third"}, before: two, check: sessions},
+		{args: []string{"window", "move", "-s", "w", "first", "--to", "w2", "--after", "third"}, before: two, check: sessions},
+		{args: []string{"window", "move", "-s", "w", "first", "--to", "w2", "--before", "second"}, before: two, check: sessions},
+		{args: []string{"window", "move", "-s", "w", "first", "--focus", "--index", "1"}, before: two, check: sessions},
+		{args: []string{"window", "move", "-s", "w", "first", "--focus"}, before: two, check: sessions},
 		{args: []string{"window", "close", "-s", "w", "first"}, before: fresh, check: sessions},
 		{args: []string{"window", "close", "-s", "w", "first", "second"}, before: fresh, check: sessions},
 		{args: []string{"window", "close", "-s", "w", "first", "nosuch"}, before: fresh, check: sessions},
