@@ -67,11 +67,14 @@ func resumeScenario(name, bin, prog, env, args string) scenario {
 	return resumeScript(name, fmt.Sprintf("cd /tmp; QUIET=1 %s exec %s %s", env, filepath.Join(bin, prog), args))
 }
 
-// resumeScript is resumeScenario of a script.
+// resumeScript is resumeScenario of a script. The title the stand-in
+// sets once it has reported and the records' events are waited for each
+// on its own: under load Rex may send the events after the title.
 func resumeScript(name, script string) scenario {
 	return scenario{name, []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(script, "") + `}`},
-		{observer, "events.block until MARK", `{"names":["program_resume_changed","title_changed"]}`},
+		{observer, "events.block until MARK", `{"names":["title_changed"]}`},
+		{observer, "events.block settled", `{"names":["program_resume_changed"]}`},
 		{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
 	}}
 }

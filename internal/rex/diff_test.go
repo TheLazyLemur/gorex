@@ -42,7 +42,9 @@ import (
 // directory, from a file of testdata/config or {"text": ...}, or removes
 // it for null;
 // server.status config gives server.status's config alone. A method
-// written "m words" leaves out its diagnostics' messages.
+// written "m words" leaves out its diagnostics' messages, and one written
+// "m settled" calls m again until its result stays the same a while, for
+// events a server may send late under load.
 type call struct {
 	conn   int
 	method string
@@ -332,6 +334,7 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 		var o outcome
 		method, until, _ := strings.Cut(s.method, " until ")
 		method, words := strings.CutSuffix(method, " words")
+		method, settled := strings.CutSuffix(method, " settled")
 		call := func() error { return conns[s.conn].Call(method, m.resolve(args), &res) }
 		switch {
 		case strings.HasPrefix(method, "stream."):
@@ -421,6 +424,12 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 		}
 		for deadline := time.Now().Add(10 * time.Second); err == nil && until != "" && !strings.Contains(fmt.Sprint(res), until) && time.Now().Before(deadline); {
 			time.Sleep(20 * time.Millisecond)
+			res = nil
+			err = call()
+		}
+		for deadline, last := time.Now().Add(10*time.Second), ""; err == nil && settled && fmt.Sprint(res) != last && time.Now().Before(deadline); {
+			last = fmt.Sprint(res)
+			time.Sleep(500 * time.Millisecond)
 			res = nil
 			err = call()
 		}
