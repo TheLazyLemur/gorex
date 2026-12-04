@@ -372,10 +372,13 @@ func differCLI(t *testing.T, server func(t *testing.T) (string, *Client), cases 
 			gorex = runLane(t, sock, c, cases(), gorexCLIBin(t))
 		})
 	})
-	if len(rex.outcomes) != len(gorex.outcomes) {
-		t.Fatalf("Rex's CLI ran %d cases, GoRex's %d", len(rex.outcomes), len(gorex.outcomes))
+	// A lane that stopped early has fewer: comparing would panic, and a
+	// panic leaves the throwaway Rex servers running.
+	all := cases()
+	if len(rex.outcomes) != len(all) || len(gorex.outcomes) != len(all) {
+		t.Fatalf("of %d cases, Rex's CLI ran %d, GoRex's %d", len(all), len(rex.outcomes), len(gorex.outcomes))
 	}
-	for i, cc := range cases() {
+	for i, cc := range all {
 		if rex.outcomes[i] != gorex.outcomes[i] {
 			t.Errorf("rex %s %q differs:\nRex's CLI:   %+v\nGoRex's CLI: %+v\nstderr: %q\nand %q%s", strings.Join(rex.env[i], " "), cc.args, rex.outcomes[i], gorex.outcomes[i], rex.stderr[i], gorex.stderr[i], firstDifference(rex.stdout[i], gorex.stdout[i]))
 		}
