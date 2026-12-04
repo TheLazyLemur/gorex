@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -626,7 +627,9 @@ func startRex(t *testing.T, flags ...string) string {
 		}
 	})
 	for i := 0; i < 250; i++ {
-		if _, err := os.Stat(filepath.Join(dir, "server.sock")); err == nil {
+		// Listening, not only there: Rex makes its socket before it listens.
+		if conn, err := net.Dial("unix", filepath.Join(dir, "server.sock")); err == nil {
+			conn.Close()
 			return dir
 		}
 		time.Sleep(20 * time.Millisecond)
