@@ -29,8 +29,11 @@ type closeHold struct {
 	split    LayoutSplit
 	before   bool
 	sibling  string
-	blocks   []*block
-	timer    *time.Timer
+	// A block alone in its layer has no sibling: float is its floating
+	// layer, at index in the window's, nil for the tiled layout.
+	float  *floatModel
+	blocks []*block
+	timer  *time.Timer
 }
 
 // hold keeps what a close took away for the client to undo, its blocks
@@ -93,11 +96,20 @@ func (s *Server) freeExited(id string) []*block {
 // holdBlock takes a block out of its window for the client to undo; one
 // alone in its window takes the window.
 func (s *Server) holdBlock(c *ctrl, rs *rsession, w *windowModel, id string) {
-	if w.Layout.Block != nil {
+	if len(w.blocks()) == 1 {
 		s.holdWindow(c, rs, w)
 		return
 	}
-	n, parent := find(w.Layout, id)
+	n, parent, f := w.locate(id)
+	if parent == nil {
+		// shortcut: a tiled layout's only block that comes back to a layout
+		// filled meanwhile splits it in half; Rex's choice is unprobed.
+		h := &closeHold{rs: rs, node: n.Block, windowID: w.ID, float: f, index: slices.Index(w.Floats, f), blocks: []*block{s.blocks[id]},
+			split: LayoutSplit{ID: newID("split"), Direction: "horizontal", Ratio: 0.5}}
+		s.unplace(rs, w, id)
+		s.hold(c, h)
+		return
+	}
 	h := &closeHold{rs: rs, node: n.Block, windowID: w.ID, split: *parent.Split, before: parent.Split.Before == n, blocks: []*block{s.blocks[id]}}
 	h.split.Before, h.split.After = nil, nil
 	other := parent.Split.After
@@ -112,7 +124,7 @@ func (s *Server) holdBlock(c *ctrl, rs *rsession, w *windowModel, id string) {
 // holdWindow closes a window for the client to undo.
 func (s *Server) holdWindow(c *ctrl, rs *rsession, w *windowModel) {
 	h := &closeHold{rs: rs, window: w, index: slices.Index(rs.model.Windows, w)}
-	for _, id := range w.Layout.Blocks() {
+	for _, id := range w.blocks() {
 		h.blocks = append(h.blocks, s.blocks[id])
 	}
 	s.dropWindow(rs, w)
@@ -187,15 +199,23 @@ func (s *Server) clientUndoClose(c *ctrl, _ struct{}) (undoCloseOut, error) {
 func (s *Server) replace(rs *rsession, h *closeHold) *windowModel {
 	block := &LayoutNode{Block: h.node}
 	for _, w := range rs.model.Windows {
-		n, _ := find(w.Layout, h.sibling)
-		if n == nil {
+		n, _, _ := w.locate(h.sibling)
+		if h.sibling == "" || n == nil {
 			continue
 		}
 		s.wrap(n, h, block)
 		return w
 	}
 	if w := rs.window(h.windowID); w != nil {
-		s.wrap(w.Layout, h, block)
+		switch {
+		case h.sibling == "" && h.float != nil:
+			h.float.Layout = block
+			w.Floats = slices.Insert(w.Floats, min(h.index, len(w.Floats)), h.float)
+		case w.Layout == nil:
+			w.Layout = block
+		default:
+			s.wrap(w.Layout, h, block)
+		}
 		return w
 	}
 	w := &windowModel{ID: h.windowID, LayerID: newID("layer"), Layout: block, Focus: h.node.ID}

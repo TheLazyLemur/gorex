@@ -56,8 +56,8 @@ type SessionView struct {
 	Windows        []WindowView `json:"windows,omitempty" jsonschema:"The session's windows, in the order their tabs show."`
 }
 
-// WindowView is a window of a view. GoRex's windows have one layer, the
-// tiled one; floating layers are Rex's alone so far.
+// WindowView is a window of a view: its tiled layer, then its floating
+// layers, back to front.
 type WindowView struct {
 	WindowID       ID     `json:"window_id" jsonschema:"The window."`
 	Label          string `json:"label,omitempty" jsonschema:"The window's label, or one made from its ID when it has none."`

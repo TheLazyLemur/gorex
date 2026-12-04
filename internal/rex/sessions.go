@@ -456,12 +456,12 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 		kill(started)
 		return newSplitOut{}, err
 	}
-	if err := s.roomForWindows(rs, 0, w.ID, len(w.Layout.Blocks())+added); err != nil {
+	if err := s.roomForWindows(rs, 0, w.ID, len(w.blocks())+added); err != nil {
 		s.adopt(rs, started, c)
 		s.refuse(rs, started)
 		return newSplitOut{}, err
 	}
-	n, _ := find(w.Layout, anchor)
+	n, _, _ := w.locate(anchor)
 	old := *n
 	sp := &LayoutSplit{ID: newID("split"), Direction: string(in.Direction), Ratio: cmp(in.Ratio, 0.5), Before: &old, After: layout}
 	if in.Side == "before" {
@@ -543,7 +543,7 @@ func (s *Server) blockClose(c *ctrl, in blockCloseIn) (blockCloseOut, error) {
 		}
 		id = w.Focus
 	}
-	if in.KeepLast && w.Layout.Block != nil {
+	if in.KeepLast && len(w.blocks()) == 1 {
 		s.mu.Unlock()
 		return blockCloseOut{}, apiErr(CodeBadRequest, "block %s is the only one left in its window", id)
 	}
@@ -630,7 +630,12 @@ func (s *Server) sessionZoomBlock(_ *ctrl, in zoomBlockIn) (zoomBlockOut, error)
 		}
 		id = w.Focus
 	}
-	zoom := w.Zoom != id
+	// The tiled layout and the floating layers have a zoom each.
+	cur := &w.Zoom
+	if _, _, f := w.locate(id); f != nil {
+		cur = &w.FloatZoom
+	}
+	zoom := *cur != id
 	if in.Zoom != nil {
 		zoom = *in.Zoom
 	}
@@ -638,8 +643,8 @@ func (s *Server) sessionZoomBlock(_ *ctrl, in zoomBlockIn) (zoomBlockOut, error)
 	if zoom {
 		zoomed = id
 	}
-	if w.Zoom != zoomed {
-		w.Zoom = zoomed
+	if *cur != zoomed {
+		*cur = zoomed
 		changed = true
 	}
 	if changed {
@@ -663,8 +668,10 @@ func (s *Server) sessionResizePane(_ *ctrl, in resizePaneIn) (outRevision, error
 	if wb == nil || wa == nil {
 		return outRevision{}, apiErr(CodeNotFound, "both blocks must be in a window")
 	}
-	sp := border(wb.Layout, string(in.Direction), before, after)
-	if wb != wa || sp == nil {
+	_, _, fb := wb.locate(before)
+	_, _, fa := wa.locate(after)
+	sp := border(*wb.root(fb), string(in.Direction), before, after)
+	if wb != wa || fb != fa || sp == nil {
 		return outRevision{}, apiErr(CodeBadRequest, "no %s split has %s before it and %s after it", in.Direction, before, after)
 	}
 	sp.Ratio = in.Ratio
@@ -711,7 +718,7 @@ func (s *Server) sessionSetBlockLabel(_ *ctrl, in setBlockLabelIn) (outRevision,
 	var b *LayoutBlock
 	if w := rs.windowOf(string(in.BlockID)); w != nil {
 		// windowOf also finds splits, which have no label.
-		if n, _ := find(w.Layout, string(in.BlockID)); n.Block != nil {
+		if n, _, _ := w.locate(string(in.BlockID)); n.Block != nil {
 			b = n.Block
 		}
 	}
@@ -832,7 +839,7 @@ func (s *Server) sessionTransferWindow(c *ctrl, in transferWindowIn) (transferWi
 	if err := s.roomForWindows(to, 1, "", 0); err != nil {
 		return transferWindowOut{}, err
 	}
-	blocks := w.Layout.Blocks()
+	blocks := w.blocks()
 	// It leaves as a window closing.
 	s.dropWindow(from, w)
 	from.closing = append(from.closing, blocks...)

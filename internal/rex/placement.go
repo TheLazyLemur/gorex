@@ -302,12 +302,15 @@ func (s *Server) sessionMoveBlock(_ *ctrl, in moveBlockIn) (moveBlockOut, error)
 		return moveBlockOut{}, apiErr(CodeNotFound, "block %s must be in the session, and %s in a window", id, anchor)
 	}
 	if from != to {
-		if err := s.roomForWindows(rs, 0, to.ID, len(to.Layout.Blocks())+1); err != nil {
+		if err := s.roomForWindows(rs, 0, to.ID, len(to.blocks())+1); err != nil {
 			return moveBlockOut{}, err
 		}
 	}
 	focused := from != nil && from.Focus == id
+	// A zoom follows its block while it stays in its window's tiled
+	// layout, or focused in a floating layer.
 	zoomed := from == to && to.Zoom == id
+	floatZoomed := from == to && to.FloatZoom == id
 	var b *LayoutBlock
 	removed := ""
 	if from != nil {
@@ -315,15 +318,18 @@ func (s *Server) sessionMoveBlock(_ *ctrl, in moveBlockIn) (moveBlockOut, error)
 	} else {
 		b = rs.takeDetached(id)
 	}
-	n, _ := find(to.Layout, anchor)
+	n, _, layer := to.locate(anchor)
 	old := *n
 	sp := &LayoutSplit{ID: newID("split"), Direction: string(dir), Ratio: cmp(in.Ratio, 0.5), Before: &old, After: &LayoutNode{Block: b}}
 	if sd == "before" {
 		sp.Before, sp.After = sp.After, sp.Before
 	}
 	*n = LayoutNode{Split: sp}
-	if zoomed {
+	if zoomed && layer == nil {
 		to.Zoom = id
+	}
+	if floatZoomed && layer != nil {
+		to.FloatZoom = id
 	}
 	if focused {
 		s.activate(rs, to)
@@ -353,8 +359,8 @@ func (s *Server) sessionSwapBlocks(_ *ctrl, in swapIn) (outRevision, error) {
 	if w := rs.window(rs.model.Active); w != nil && (w.Focus == a || w.Focus == b) {
 		follow = w.Focus
 	}
-	na, _ := find(wa.Layout, a)
-	nb, _ := find(wb.Layout, b)
+	na, _, _ := wa.locate(a)
+	nb, _, _ := wb.locate(b)
 	na.Block, nb.Block = nb.Block, na.Block
 	windows := []*windowModel{wa}
 	if wb != wa {
@@ -369,8 +375,11 @@ func (s *Server) sessionSwapBlocks(_ *ctrl, in swapIn) (outRevision, error) {
 		case b:
 			w.Focus = a
 		}
-		if (w.Zoom == a || w.Zoom == b) && rs.placedIn(w.Zoom) != w {
+		if _, _, f := w.locate(w.Zoom); (w.Zoom == a || w.Zoom == b) && (rs.placedIn(w.Zoom) != w || f != nil) {
 			w.Zoom = ""
+		}
+		if _, _, f := w.locate(w.FloatZoom); w.FloatZoom != "" && (f == nil || w.Focus != w.FloatZoom) {
+			w.FloatZoom = ""
 		}
 	}
 	if follow != "" {

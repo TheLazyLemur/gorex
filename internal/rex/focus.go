@@ -36,17 +36,17 @@ func focusMethods() []*method {
 	return []*method{
 		def("session.focus_direction", "Move the focus to the nearest block left of, right of, above or below the focused one.", (*Server).sessionFocusDirection).
 			example(focusDirectionIn{inSession: ex, Direction: "right", Wrap: true}, outRevision{Revision: 16}).
-			note("The search starts from the focused block of the active window and goes by where the window's blocks are on screen.",
+			note("The search starts from the focused block of the active window and goes by where the window's blocks are on screen, floating ones included; of two as near, the one in front wins.",
 				"With no block that way the focus stays, and the call succeeds. Moving the focus ends a zoom as session.focus_block says.",
 				"A session that does not exist fails with session_not_found; one with no windows, with conflict."),
 		def("session.focus_next_pane", "Move the focus to the next block of the active window.", (*Server).sessionFocusNextPane).
 			example(wrapIn{inSession: ex, Wrap: true}, outRevision{Revision: 17}).
-			note("The blocks go in layout order, each split's before side ahead of its after side.",
+			note("The blocks go in layout order, each split's before side ahead of its after side, the tiled layout's then each floating layer's, back to front, minimized ones aside.",
 				"With no next block the focus stays, and the call succeeds. Moving the focus ends a zoom as session.focus_block says.",
 				"A session that does not exist fails with session_not_found; one with no windows, with conflict."),
 		def("session.focus_previous_pane", "Move the focus to the previous block of the active window.", (*Server).sessionFocusPreviousPane).
 			example(wrapIn{inSession: ex, Wrap: true}, outRevision{Revision: 18}).
-			note("The blocks go in layout order, each split's before side ahead of its after side.",
+			note("The blocks go in layout order, each split's before side ahead of its after side, the tiled layout's then each floating layer's, back to front, minimized ones aside.",
 				"With no previous block the focus stays, and the call succeeds. Moving the focus ends a zoom as session.focus_block says.",
 				"A session that does not exist fails with session_not_found; one with no windows, with conflict."),
 		def("session.focus_next_window", "Make the next window the active one.", (*Server).sessionFocusNextWindow).
@@ -99,19 +99,30 @@ func (s *Server) sessionFocusDirection(_ *ctrl, in focusDirectionIn) (outRevisio
 }
 
 // nearest returns the block of a window nearest its focused one in a
-// direction, by where they are on screen, or none. With wrap, a search
-// that finds none starts again from beyond the window's other edge.
+// direction, by where they are on screen, minimized layers aside, or
+// none; of two as near, the one in front. With wrap, a search that finds
+// none starts again from beyond the window's other edge.
 func nearest(w *windowModel, dir string, wrap bool) string {
 	rects := map[string][4]float64{}
+	var order []string
 	var walk func(n *LayoutNode, r [4]float64)
 	walk = func(n *LayoutNode, r [4]float64) {
-		if n.Block != nil {
+		switch {
+		case n == nil:
+		case n.Block != nil:
 			rects[n.Block.ID] = r
-			return
+			order = append(order, n.Block.ID)
+		default:
+			before, after := splitRect(n.Split, r)
+			walk(n.Split.Before, before)
+			walk(n.Split.After, after)
 		}
-		before, after := splitRect(n.Split, r)
-		walk(n.Split.Before, before)
-		walk(n.Split.After, after)
+	}
+	// Front to back, as the first of two as near wins.
+	for _, f := range slices.Backward(w.Floats) {
+		if !f.Minimized {
+			walk(f.Layout, f.Bounds)
+		}
 	}
 	walk(w.Layout, [4]float64{0, 0, 1, 1})
 	from := rects[w.Focus]
@@ -129,7 +140,7 @@ func nearest(w *windowModel, dir string, wrap bool) string {
 	const eps = 1e-9
 	search := func(from [4]float64) string {
 		best, bestGap := "", 2.0
-		for _, id := range w.Layout.Blocks() {
+		for _, id := range order {
 			r := rects[id]
 			// The gap from the focused block's edge to the block's near one.
 			gap := r[axis] - (from[axis] + from[axis+2])
@@ -170,7 +181,7 @@ func (s *Server) focusPane(in wrapIn, by int) (outRevision, error) {
 	if err != nil {
 		return outRevision{}, err
 	}
-	return s.moveFocus(rs, w, step(w.Layout.Blocks(), w.Focus, by, in.Wrap)), nil
+	return s.moveFocus(rs, w, step(w.visible(), w.Focus, by, in.Wrap)), nil
 }
 
 func (s *Server) focusWindow(in wrapIn, by int) (outRevision, error) {

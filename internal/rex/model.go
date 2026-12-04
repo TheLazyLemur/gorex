@@ -57,15 +57,19 @@ type sessionModel struct {
 	Detached []*LayoutBlock `json:"detached_blocks,omitempty"`
 }
 
-// windowModel is a window of a session: its one layer, the tiled one,
-// and its layout.
+// windowModel is a window of a session: its tiled layer, whose layout
+// is nil once floating its last block emptied it, and its floating
+// layers, back to front. Zoom is the tiled layout's zoomed block, and
+// FloatZoom a floating layer's, which is always the focused block.
 type windowModel struct {
-	ID      string      `json:"window_id"`
-	LayerID string      `json:"layer_id,omitempty"`
-	Label   string      `json:"label"`
-	Layout  *LayoutNode `json:"layout"`
-	Focus   string      `json:"focused_block_id,omitempty"`
-	Zoom    string      `json:"zoomed_block_id,omitempty"`
+	ID        string        `json:"window_id"`
+	LayerID   string        `json:"layer_id,omitempty"`
+	Label     string        `json:"label"`
+	Layout    *LayoutNode   `json:"layout"`
+	Floats    []*floatModel `json:"floating_layers,omitempty"`
+	Focus     string        `json:"focused_block_id,omitempty"`
+	Zoom      string        `json:"zoomed_block_id,omitempty"`
+	FloatZoom string        `json:"floating_zoomed_block_id,omitempty"`
 }
 
 // ctrl is a client of the server. Its connection, conn, may drop and be
@@ -246,7 +250,7 @@ func (s *Server) watch(b *block) {
 // removeBlock takes a block out of its window, the other side of its
 // split taking the split's place, or closes the window it was alone in.
 func (s *Server) removeBlock(rs *rsession, w *windowModel, id string) *block {
-	if w.Layout.Block != nil {
+	if len(w.blocks()) == 1 {
 		if bs := s.removeWindow(rs, w); len(bs) > 0 {
 			return bs[0]
 		}
@@ -258,23 +262,25 @@ func (s *Server) removeBlock(rs *rsession, w *windowModel, id string) *block {
 }
 
 // unplace takes a block out of its window, the other side of its split
-// taking the split's place, or closes the window it was alone in. It
-// returns the block's node and the split it left, if any.
+// taking the split's place, a floating layer it was alone in going, or
+// closes the window it was alone in. It returns the block's node and the
+// split it left, if any.
 func (s *Server) unplace(rs *rsession, w *windowModel, id string) (*LayoutBlock, string) {
-	n, parent := find(w.Layout, id)
+	n, parent, f := w.locate(id)
 	b := n.Block
-	if parent == nil {
+	if len(w.blocks()) == 1 {
 		s.dropWindow(rs, w)
 		return b, ""
 	}
-	removed := parent.Split.ID
-	other := parent.Split.Before
-	if other == n {
-		other = parent.Split.After
+	removed := cutNode(w.root(f), n, parent)
+	if f != nil && f.Layout == nil {
+		w.dropFloat(f)
 	}
-	*parent = *other
 	if w.Zoom == id {
 		w.Zoom = ""
+	}
+	if w.FloatZoom == id {
+		w.FloatZoom = ""
 	}
 	if w.Focus == id {
 		w.Focus = ""
@@ -283,14 +289,17 @@ func (s *Server) unplace(rs *rsession, w *windowModel, id string) (*LayoutBlock,
 	return b, removed
 }
 
-// lastFocused returns the block of a window that had the focus last, or
-// its first block when none of them had it.
+// lastFocused returns the block of a window, of those a minimized layer
+// does not hide, that had the focus last, or its first such block when
+// none of them had it, or its first block when a minimized layer hides
+// them all.
 func (rs *rsession) lastFocused(w *windowModel) string {
-	blocks := w.Layout.Blocks()
-	for i := len(rs.history) - 1; i >= 0; i-- {
-		if id := rs.history[i].Block; slices.Contains(blocks, id) {
-			return id
-		}
+	blocks := w.visible()
+	if id := rs.lastIn(blocks); id != "" {
+		return id
+	}
+	if len(blocks) == 0 {
+		blocks = w.blocks()
 	}
 	return blocks[0]
 }
@@ -299,7 +308,7 @@ func (rs *rsession) lastFocused(w *windowModel) string {
 // it becomes the active one, or the one before when it was last.
 func (s *Server) removeWindow(rs *rsession, w *windowModel) []*block {
 	var out []*block
-	for _, id := range w.Layout.Blocks() {
+	for _, id := range w.blocks() {
 		rs.closing = append(rs.closing, id)
 		if b := s.dropBlock(id); b != nil {
 			out = append(out, b)
@@ -361,15 +370,24 @@ func (s *Server) activate(rs *rsession, w *windowModel) bool {
 	return true
 }
 
-// focus focuses a block of a window, ending a zoom of another, and
-// reports whether the focus moved.
+// focus focuses a block of a window, showing its floating layer when
+// minimized, and reports whether the focus moved. The tiled layout's
+// zoom ends when another of its blocks takes the focus; a floating
+// layer's, when any other block does.
 func (rs *rsession) focus(w *windowModel, id string) bool {
 	if w.Focus == id {
 		return false
 	}
 	w.Focus = id
-	if w.Zoom != "" && w.Zoom != id {
+	_, _, f := w.locate(id)
+	if f == nil && w.Zoom != "" && w.Zoom != id {
 		w.Zoom = ""
+	}
+	if f != nil {
+		f.Minimized = false
+	}
+	if w.FloatZoom != id {
+		w.FloatZoom = ""
 	}
 	return true
 }
@@ -461,7 +479,7 @@ func (rs *rsession) placedIn(id string) *windowModel {
 	if w == nil {
 		return nil
 	}
-	if n, _ := find(w.Layout, id); n.Block == nil {
+	if n, _, _ := w.locate(id); n.Block == nil {
 		return nil
 	}
 	return w
@@ -495,7 +513,7 @@ func (rs *rsession) hasBlock(id string) bool { return rs.placedIn(id) != nil || 
 func (m sessionModel) blockIDs() []string {
 	var out []string
 	for _, w := range m.Windows {
-		out = append(out, w.Layout.Blocks()...)
+		out = append(out, w.blocks()...)
 	}
 	for _, b := range m.Detached {
 		out = append(out, b.ID)
@@ -509,7 +527,7 @@ func (rs *rsession) windowOf(id string) *windowModel {
 		return nil
 	}
 	for _, w := range rs.model.Windows {
-		if n, _ := find(w.Layout, id); n != nil {
+		if n, _, _ := w.locate(id); n != nil {
 			return w
 		}
 	}
@@ -518,6 +536,9 @@ func (rs *rsession) windowOf(id string) *windowModel {
 
 // find returns the node of a block or a split, and its parent.
 func find(n *LayoutNode, id string) (node, parent *LayoutNode) {
+	if n == nil {
+		return nil, nil
+	}
 	if n.Block != nil {
 		if n.Block.ID == id {
 			return n, nil
@@ -560,24 +581,42 @@ func border(n *LayoutNode, direction, before, after string) *LayoutSplit {
 func (s *Server) viewOf(rs *rsession) SessionView {
 	v := SessionView{Revision: rs.model.Revision, SessionID: ID(rs.model.ID), Label: rs.model.Label, ActiveWindowID: ID(rs.model.Active)}
 	for _, w := range rs.model.Windows {
-		l := LayerView{LayerID: ID(w.LayerID), Kind: "tiled", Bounds: [4]float64{0, 0, 1, 1}, Layout: viewNode(w.Layout, [4]float64{0, 0, 1, 1}), Blocks: []ViewBlock{}}
-		w.Layout.walk(func(b *LayoutBlock) {
-			creator, flavor := s.kindOf(b.ID)
-			l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Owner: s.ownerOf(b.ID), FontSize: s.blocks[b.ID].fontSize})
-		})
-		wv := WindowView{WindowID: ID(w.ID), Label: labelOf(w), FocusedBlockID: ID(w.Focus), TiledZoomedBlockID: ID(w.Zoom), Layers: []LayerView{l}}
+		wv := WindowView{WindowID: ID(w.ID), Label: labelOf(w), FocusedBlockID: ID(w.Focus), TiledZoomedBlockID: ID(w.Zoom),
+			Layers: []LayerView{s.layerView(w.LayerID, "tiled", rect{0, 0, 1, 1}, false, w.Layout)}}
+		for _, f := range w.Floats {
+			wv.Layers = append(wv.Layers, s.layerView(f.ID, "floating", f.Bounds, f.Minimized, f.Layout))
+		}
 		// zoomed_block_id is the focused block, when it is the zoomed one.
 		if w.Zoom == w.Focus {
 			wv.ZoomedBlockID = wv.TiledZoomedBlockID
+		}
+		if w.FloatZoom != "" {
+			wv.ZoomedBlockID = ID(w.FloatZoom)
 		}
 		v.Windows = append(v.Windows, wv)
 	}
 	return v
 }
 
+// layerView returns a layer of a window as a view shows it.
+func (s *Server) layerView(id, kind string, bounds rect, minimized bool, layout *LayoutNode) LayerView {
+	l := LayerView{LayerID: ID(id), Kind: kind, Bounds: [4]float64(bounds), Layout: viewNode(layout, [4]float64(bounds)), Blocks: []ViewBlock{}}
+	if minimized {
+		l.State = "minimized"
+	}
+	layout.walk(func(b *LayoutBlock) {
+		creator, flavor := s.kindOf(b.ID)
+		l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Owner: s.ownerOf(b.ID), FontSize: s.blocks[b.ID].fontSize})
+	})
+	return l
+}
+
 // viewNode returns a layout's node in a view, the node in rect, which is
-// x, y, width and height.
+// x, y, width and height; nil for an empty layout.
 func viewNode(n *LayoutNode, rect [4]float64) *ViewNode {
+	if n == nil {
+		return nil
+	}
 	if n.Block != nil {
 		return &ViewNode{Rect: rect, BlockID: ID(n.Block.ID)}
 	}
@@ -785,7 +824,7 @@ func (s *Server) load() {
 			if w.LayerID == "" { // saved before windows had layers
 				w.LayerID = newID("layer")
 			}
-			for _, id := range w.Layout.Blocks() {
+			for _, id := range w.blocks() {
 				if !again(id) {
 					s.removeBlock(rs, w, id)
 				}

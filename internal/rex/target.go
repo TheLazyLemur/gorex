@@ -339,7 +339,7 @@ func (f *finder) blockTarget(rs *rsession, id string) target {
 	t := target{Kind: "block", SessionID: rs.model.ID, BlockID: id, Where: "detached"}
 	var b *LayoutBlock
 	if w := rs.placedIn(id); w != nil {
-		n, _ := find(w.Layout, id)
+		n, _, _ := w.locate(id)
 		b, t.WindowID = n.Block, w.ID
 		t.Where = "window " + strconv.Itoa(slices.Index(rs.model.Windows, w)+1)
 	} else {

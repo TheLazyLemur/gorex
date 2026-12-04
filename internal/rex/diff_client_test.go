@@ -32,6 +32,7 @@ var clientScenarios = []scenario{
 	}},
 	{"client.undo_close of blocks", undoBlockSteps},
 	{"client.undo_close of windows", undoWindowSteps},
+	{"client.undo_close of floating blocks", undoFloatSteps},
 	{"client.undo_close of sessions", undoSessionSteps},
 }
 
@@ -61,6 +62,27 @@ var undoBlockSteps = []call{
 	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable":true}`},
 	{actor, "session.detach", `{` + s1 + `}`},
 	{actor, "client.undo_close", `{}`},
+}
+
+// undoFloatSteps close blocks of floating layers so that they can be
+// undone: one of a split, one alone in its layer, and the last of a
+// tiled layout, which floating layers keep open.
+var undoFloatSteps = []call{
+	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
+	{actor, "session.new_layer", `{` + s1 + `,"bounds":[0.1,0.1,0.5,0.5],"focus":true,"layout":{"split":{"direction":"vertical","before":` + sh + `,"after":` + sh + `}}}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable":true}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.view", `{` + s1 + `}`},
+	{actor, "session.new_layer", `{` + s1 + `,"bounds":[0.5,0.5,0.4,0.4],"layout":` + sh + `}`},
+	{actor, "session.lower_layer", `{` + s1 + `,"layer_id":"layer#3"}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#4","undoable":true}`},
+	{actor, "session.view", `{` + s1 + `}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.view", `{` + s1 + `}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#1","undoable":true}`},
+	{actor, "session.view", `{` + s1 + `}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.view", `{` + s1 + `}`},
 }
 
 // undoWindowSteps close windows so that they can be undone, one zoomed,

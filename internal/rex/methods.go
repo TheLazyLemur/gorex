@@ -104,6 +104,7 @@ var typeSchemas = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[keyName]():    {Type: "string", Enum: keyNames()},
 	reflect.TypeFor[keyAction]():  {Type: "string", Enum: []any{"press", "release", "repeat"}},
 	reflect.TypeFor[ViewNode]():   viewNodeSchema(),
+	reflect.TypeFor[rect]():       rectSchema(),
 	// A variable's new value, or false or null to remove it.
 	reflect.TypeFor[EnvVars](): {Type: "object", AdditionalProperties: &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
 		{Types: []string{"string", "number", "null"}}, {Const: jsonschema.Ptr[any](false)}}}},
@@ -118,6 +119,18 @@ type (
 	side      string
 	compass   string
 )
+
+// rectSchema is a floating layer's bounds: an array, or an object.
+func rectSchema() *jsonschema.Schema {
+	n := func(d string) *jsonschema.Schema { return &jsonschema.Schema{Type: "number", Description: d} }
+	return &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
+		{Type: "array", Items: &jsonschema.Schema{Type: "number"}, MinItems: jsonschema.Ptr(4), MaxItems: jsonschema.Ptr(4),
+			Description: "x, y, width and height, each a fraction of the window's width or height."},
+		{Type: "object", Description: "The same as an object, as earlier clients send it.",
+			Properties:    map[string]*jsonschema.Schema{"x": n("The left edge."), "y": n("The top edge."), "w": n("The width."), "h": n("The height.")},
+			PropertyOrder: []string{"x", "y", "w", "h"}, Required: []string{"x", "y", "w", "h"}},
+	}}
+}
 
 func viewNodeSchema() *jsonschema.Schema {
 	rect := &jsonschema.Schema{Type: "array", Items: &jsonschema.Schema{Type: "number"}, MinItems: jsonschema.Ptr(4), MaxItems: jsonschema.Ptr(4),
@@ -210,7 +223,7 @@ func init() {
 		},
 		run: func(*Server, *ctrl, json.RawMessage) (any, error) { return helpAll(), nil },
 	}
-	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), focusMethods(), blockPlaceMethods(), listBlocksMethods(),
+	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), focusMethods(), layerMethods(), blockPlaceMethods(), listBlocksMethods(),
 		clientMethods(), performMethods(), keymapMethods(), actionMethods(), laterClientMethods(), dataMethods(), blockMethods(), blockEventMethods(), serverMethods(), targetMethods(), []*method{help})
 	for _, m := range all {
 		if methods[m.name] != nil {

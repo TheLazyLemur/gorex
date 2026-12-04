@@ -337,7 +337,7 @@ func (s *Server) listBlocks(rs *rsession) []listedBlock {
 		out = append(out, l)
 	}
 	for _, w := range rs.model.Windows {
-		w.Layout.walk(func(b *LayoutBlock) { add(b, w) })
+		w.walk(func(b *LayoutBlock) { add(b, w) })
 	}
 	for _, b := range rs.model.Detached {
 		add(b, nil)
