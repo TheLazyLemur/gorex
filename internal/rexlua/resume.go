@@ -156,6 +156,13 @@ func (r *run) resolveSettings(c *Config) {
 						break
 					}
 				}
+				words, _ := v["command"].([]any)
+				for i, w := range words {
+					if m, _ := w.(map[string]any); e.gone == "" && m["match"] == "any" && v["detect"] != true {
+						r.warn(s.source, fmt.Sprintf("setting: %s: command element %d: rex.match.any needs detect = true, because a program that reports could put anything in its place, so this rule is ignored", s.key, i+1))
+						e.gone, e.goneAt = "mistake", s.source
+					}
+				}
 				entries[name] = e
 			}
 			continue

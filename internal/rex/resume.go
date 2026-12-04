@@ -42,8 +42,12 @@ type resumeRecord struct {
 	reportedAt time.Time
 	argv       []string
 	launch     programresume.Launch
-	// exited is when the server found the owner gone, zero while it runs.
+	// exited is when the server found the owner gone, or for a detected
+	// record out of the foreground, zero while it runs or leads it.
 	exited time.Time
+	// detected is set for a record of a program that never reported,
+	// which a detect rule named as it ran in the foreground.
+	detected bool
 }
 
 // resumeOut is a record as program_resume_records lists it; the event
@@ -69,7 +73,7 @@ type resumeRecordsOut struct {
 
 type resumeChanged struct {
 	Records []resumeOut `json:"records" jsonschema:"The whole list, without commands or variables: replace yours with it."`
-	Reason  string      `json:"reason" jsonschema:"Why it changed: report, clear, rejected, owner_exited or rules_changed; replace the list whatever the reason."`
+	Reason  string      `json:"reason" jsonschema:"Why it changed: report, clear, rejected, owner_exited, rules_changed or detected; replace the list whatever the reason."`
 }
 
 // ruleSet is the trust rules in force, from the configuration the
@@ -168,7 +172,8 @@ func (b *block) report(body string) {
 		return
 	}
 	i := slices.IndexFunc(b.resume, func(rec *resumeRecord) bool { return rec.owner.PID == r.PID })
-	if i >= 0 && r.Time.Before(b.resume[i].reportedAt) {
+	// A report replaces a detected record, whenever it was made.
+	if i >= 0 && !b.resume[i].detected && r.Time.Before(b.resume[i].reportedAt) {
 		return
 	}
 	if r.Clear {
@@ -260,14 +265,25 @@ func summaryKey(list []resumeOut) string {
 // resumeList is the records as the method lists them, or as the event
 // does, without commands, under b.mu.
 func (b *block) resumeList(commands bool) []resumeOut {
-	set := b.rulesOf()
-	home, _ := os.UserHomeDir()
 	out := []resumeOut{}
 	chosen := b.pickResume()
 	for _, rec := range b.resume {
-		v := programresume.Judge(set.rules, rec.argv, rec.launch, rec.cwd, home, set.incomplete)
+		v := b.verdict(rec)
 		o := resumeOut{Owner: rec.owner, Program: rec.program, Cwd: rec.cwd, ReportedAt: rec.reportedAt, Chosen: rec == chosen,
 			Trusted: v.Trusted, Rule: v.Rule, UntrustedReason: v.Reason}
+		if rec.detected {
+			// What it was started with stays unseen unless trusted, as it
+			// can hold a secret.
+			o.Source, o.Command = "detected", []string{rec.program}
+			if len(v.Command) > 0 {
+				o.Program, o.Command = filepath.Base(v.Command[0]), v.Command
+			}
+			if !commands {
+				o.Command = nil
+			}
+			out = append(out, o)
+			continue
+		}
 		if commands {
 			o.Command = rec.argv
 			if v.Trusted {
@@ -282,13 +298,29 @@ func (b *block) resumeList(commands bool) []resumeOut {
 	return out
 }
 
+// verdict is whether the rules in force trust the record, under b.mu.
+func (b *block) verdict(rec *resumeRecord) programresume.Verdict {
+	set := b.rulesOf()
+	home, _ := os.UserHomeDir()
+	if rec.detected {
+		v, named := programresume.Detect(set.rules, rec.launch, rec.cwd, home, set.incomplete)
+		if !named {
+			// Until rulesChanged takes it away.
+			v.Reason = programresume.NoRule
+		}
+		return v
+	}
+	return programresume.Judge(set.rules, rec.argv, rec.launch, rec.cwd, home, set.incomplete)
+}
+
 // pickResume is the record a restart resumes, under b.mu: of those whose
-// process has no running parent with a record of its own, the one of the
-// foreground or one of its parents, else the newest.
+// process has no running parent with a record of its own, and but a
+// detected record the rules do not trust, the one of the foreground or
+// one of its parents, else the newest.
 func (b *block) pickResume() *resumeRecord {
 	var left []*resumeRecord
 	for _, rec := range b.resume {
-		hidden := false
+		hidden := rec.detected && !b.verdict(rec).Trusted
 		for up, n := inspect(rec.owner.PID).ppid, 0; up > 1 && n < 64 && !hidden; up, n = inspect(up).ppid, n+1 {
 			hidden = slices.ContainsFunc(b.resume, func(o *resumeRecord) bool { return o.owner.PID == up && o.exited.IsZero() })
 		}
@@ -307,12 +339,20 @@ func (b *block) pickResume() *resumeRecord {
 	return left[0]
 }
 
-// checkOwners marks the records whose process exited and removes those
-// gone for longer than ownerGrace, under b.mu.
+// checkOwners marks the records whose process exited, and the detected
+// ones whose process left the foreground, and removes those gone for
+// longer than ownerGrace, under b.mu.
 func (b *block) checkOwners() {
 	now := time.Now()
 	for _, rec := range b.resume {
-		if rec.exited.IsZero() && (!processAlive(rec.owner.PID) || inspect(rec.owner.PID).zombie) {
+		gone := !processAlive(rec.owner.PID) || inspect(rec.owner.PID).zombie
+		if rec.detected && !gone {
+			gone = !slices.Contains(b.fgChain, rec.owner.PID)
+			if !gone {
+				rec.exited = time.Time{}
+			}
+		}
+		if rec.exited.IsZero() && gone {
 			rec.exited = now
 		}
 	}
@@ -321,10 +361,46 @@ func (b *block) checkOwners() {
 	}
 }
 
+// detectForeground makes a record of the foreground process pid when a
+// detect rule names it and it has none, in place of a detected record of
+// an earlier one, under b.mu.
+func (b *block) detectForeground(pid int) {
+	if b.token == "" || pid == b.detectTried || slices.ContainsFunc(b.resume, func(rec *resumeRecord) bool { return rec.owner.PID == pid }) {
+		return
+	}
+	p := inspect(pid)
+	set := b.rulesOf()
+	home, _ := os.UserHomeDir()
+	l := programresume.Launch{Args: p.args, Names: launchNames(p)}
+	v, named := programresume.Detect(set.rules, l, p.dir, home, set.incomplete)
+	if !named {
+		b.detectTried = pid
+		return
+	}
+	b.dropResume(func(rec *resumeRecord) bool { return rec.detected })
+	if len(b.resume) >= maxResumeRecords {
+		b.resume = b.resume[:len(b.resume)-1]
+	}
+	rec := &resumeRecord{owner: processRef{PID: pid, Name: p.name}, program: filepath.Base(v.Command[0]), cwd: p.dir,
+		reportedAt: time.Now().UTC().Truncate(time.Second), launch: l, detected: true}
+	b.resume = slices.Insert(b.resume, 0, rec)
+	b.resumeChanged("detected")
+}
+
 // rulesChanged tells the block's clients when new rules change a
-// record's verdict, under b.mu.
+// record's verdict, and then, as Rex does, takes away a detected record
+// whose program no rule names any more, under b.mu.
 func (b *block) rulesChanged() {
+	b.detectTried = 0
 	if len(b.resume) > 0 && summaryKey(b.resumeList(false)) != b.resumeSent {
+		b.resumeChanged("rules_changed")
+	}
+	set := b.rulesOf()
+	home, _ := os.UserHomeDir()
+	if b.dropResume(func(rec *resumeRecord) bool {
+		_, named := programresume.Detect(set.rules, rec.launch, rec.cwd, home, set.incomplete)
+		return rec.detected && !named
+	}) {
 		b.resumeChanged("rules_changed")
 	}
 }
@@ -377,11 +453,9 @@ func (b *block) resumeToSave() *savedResume {
 	if chosen == nil {
 		return nil
 	}
-	set := b.rulesOf()
-	home, _ := os.UserHomeDir()
-	v := programresume.Judge(set.rules, chosen.argv, chosen.launch, chosen.cwd, home, set.incomplete)
+	v := b.verdict(chosen)
 	if !v.Trusted {
 		return nil
 	}
-	return &savedResume{Program: chosen.program, Rule: v.Rule, Command: v.Command, Cwd: chosen.cwd, Env: v.Env}
+	return &savedResume{Program: filepath.Base(v.Command[0]), Rule: v.Rule, Command: v.Command, Cwd: chosen.cwd, Env: v.Env}
 }

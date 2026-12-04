@@ -123,12 +123,89 @@ func resumeScenarios(bin string) []scenario {
 	}
 }
 
+// withRules is sc run under the trust rules lua sets.
+func withRules(lua string, sc scenario) scenario {
+	sc.steps = append([]call{
+		{actor, "config.use", `{"init.lua":{"text":` + jsonString(lua) + `}}`},
+		{actor, "server.config_reload", `{}`},
+	}, sc.steps...)
+	return sc
+}
+
+// detectRules are trust rules that name programs that never report, as
+// the stand-in started as vim or codex with NO_REPORT is.
+const detectRules = `rex.set("resume.trust.vim", {command = {"vim", "-f", rex.match.any}, detect = true,
+  flags = {["-n"] = {"keep", values = 1}, ["-q"] = "refuse", ["-b"] = {"drop", values = 1}}})
+rex.set("resume.trust.codex", {command = {"codex"}, detect = true, run = {"nvim", "-R"}})
+rex.set("resume.trust.claude", {command = {"claude", rex.match.any}, detect = true, dir = "/usr"})
+`
+
+// detectScenario is a scenario of a stand-in that never reports, started
+// in /tmp as prog in bin with args, under detectRules: a block that runs
+// it, once the server has made a record of it or not, and its records.
+func detectScenario(name, bin, prog, args string) scenario {
+	return withRules(detectRules, scenario{"program resume detected " + name, []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+filepath.Join(bin, prog)+" "+args, "") + `}`},
+		{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+		{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+	}})
+}
+
+// detectScenarios are the differential test's scenarios of detect rules,
+// run and refuse: which launch lines a rule names, what it keeps and
+// drops, why it does not trust one, and how long a detected record lasts.
+func detectScenarios(bin string) []scenario {
+	vim := filepath.Join(bin, "vim")
+	return []scenario{
+		detectScenario("kept and dropped flags", bin, "vim", "-n 5 -b 6 -f y -n 7"),
+		detectScenario("refused flag", bin, "vim", "-q -f y"),
+		detectScenario("flag not listed", bin, "vim", "-c 5 -f y"),
+		detectScenario("flag value", bin, "vim", "-f y -n"),
+		detectScenario("extra argument", bin, "vim", "-f -- y"),
+		detectScenario("run", bin, "codex", ""),
+		detectScenario("dir not allowed", bin, "claude", "x"),
+		// A line the rule does not name makes no record; the next block's does.
+		withRules(detectRules, scenario{"program resume detected not named", []call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+vim+" y -f", "") + `}`},
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
+			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+		}}),
+		// A shell with job control runs it in the foreground until it is
+		// killed; its record goes a while later.
+		withRules(detectRules, scenario{"program resume detected leaves", []call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,` +
+				`"command":["/bin/bash","--norc","--noprofile","-i"],"cwd":"/tmp","size":{"columns":40,"rows":10},` +
+				`"initial_input":` + jsonString("NO_REPORT=1 perl -e 'alarm 2; exec @ARGV' "+vim+" -f y\n") + `}}}}`},
+			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+			{observer, "events.block until owner_exited", `{"names":["program_resume_changed"]}`},
+			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+		}}),
+		// A reload that turns detect off takes the record away.
+		withRules(detectRules, scenario{"program resume detected reload", []call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
+			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+			{actor, "config.use", `{"init.lua":{"text":"rex.set(\"resume.trust.vim\", {command = {\"vim\", \"-f\"}})"}}`},
+			{actor, "server.config_reload", `{}`},
+			{observer, "events.block until rules_changed", `{"names":["program_resume_changed"]}`},
+			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+		}}),
+		// A reported launch line with a flag the rule refuses is not
+		// trusted, and a rule with an any word names no reported command;
+		// its launch line is one the rule does not name, so that the
+		// report never races a detection.
+		withRules(`rex.set("resume.trust.vim", {command = {"vim"}, flags = {["-q"] = "refuse"}})`,
+			resumeScenario("program resume refused flag", bin, "vim", "REPORT_ARGV=vim", "-q")),
+		withRules(detectRules, resumeScenario("program resume any word", bin, "vim", "REPORT_ARGV='vim|-f|y'", "y")),
+	}
+}
+
 // TestDifferentialResume runs the Program Resume scenarios against a
 // throwaway Rex that keeps its sessions, as Rex gives its terminals a
 // token only then, and a GoRex server.
 func TestDifferentialResume(t *testing.T) {
 	testHome(t)
-	for _, sc := range resumeScenarios(resumer(t)) {
+	for _, sc := range append(resumeScenarios(resumer(t)), detectScenarios(resumer(t))...) {
 		t.Run(sc.name, func(t *testing.T) {
 			t.Parallel()
 			differ(t, sc, "--restore=true")

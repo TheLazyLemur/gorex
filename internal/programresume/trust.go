@@ -19,6 +19,7 @@ const (
 	FlagValue        = "flag_value"
 	WordExcepted     = "word_excepted"
 	FlagsDiffer      = "flags_differ"
+	ExtraArgument    = "extra_argument"
 	DirNotAllowed    = "dir_not_allowed"
 	LaunchUnreadable = "launch_unreadable"
 	ConfigIncomplete = "config_incomplete"
@@ -26,8 +27,10 @@ const (
 
 // Rule is a trust rule, as resume.trust.<name> sets it: the start of a
 // command the server may run again by itself, the flags of the launch
-// line it keeps or drops, the subcommands that mean no interactive
-// session, the variables it keeps and the directories it may start in.
+// line it keeps, drops or refuses, the subcommands that mean no
+// interactive session, the variables it keeps and the directories it
+// may start in; whether it names programs that never report as they run
+// in the foreground, and the command a restart runs in place of one.
 type Rule struct {
 	Name    string
 	Command []Word
@@ -36,6 +39,7 @@ type Rule struct {
 	Env     map[string]string
 	Dir     []string
 	Detect  bool
+	Run     []string
 }
 
 // Word is a word of a rule's command: the word itself, or a match.
@@ -44,14 +48,14 @@ type Word struct {
 }
 
 // Flag is what a rule does with a flag of the launch line: keep or drop
-// it, and how many values follow it: none, "1", "optional" or "many".
+// it, or trust no line that has it, and how many values follow it: none,
+// "1", "optional" or "many".
 type Flag struct {
-	Keep   bool
-	Values string
+	Keep, Refuse bool
+	Values       string
 }
 
 // ParseRule reads a rule from its JSON, as rex config check prints it.
-// shortcut: detect, run and refuse are taken but change nothing: no record is made for a program that never reports; until a user's rule needs them.
 func ParseRule(name string, raw json.RawMessage) (Rule, error) {
 	var in struct {
 		Command []json.RawMessage          `json:"command"`
@@ -60,6 +64,7 @@ func ParseRule(name string, raw json.RawMessage) (Rule, error) {
 		Env     map[string]string          `json:"env"`
 		Dir     json.RawMessage            `json:"dir"`
 		Detect  bool                       `json:"detect"`
+		Run     []string                   `json:"run"`
 	}
 	r := Rule{Name: name, Flags: map[string]Flag{}}
 	if err := json.Unmarshal(raw, &in); err != nil {
@@ -91,7 +96,7 @@ func ParseRule(name string, raw json.RawMessage) (Rule, error) {
 			}
 			how = spec.How
 		}
-		flag := Flag{Keep: how == "keep"}
+		flag := Flag{Keep: how == "keep", Refuse: how == "refuse"}
 		switch v := strings.Trim(string(spec.Values), `"`); v {
 		case "", "1", "many", "optional":
 			flag.Values = v
@@ -100,7 +105,7 @@ func ParseRule(name string, raw json.RawMessage) (Rule, error) {
 		}
 		r.Flags[name] = flag
 	}
-	r.Except, r.Env, r.Detect = in.Except, in.Env, in.Detect
+	r.Except, r.Env, r.Detect, r.Run = in.Except, in.Env, in.Detect, in.Run
 	var dir string
 	if json.Unmarshal(in.Dir, &dir) == nil {
 		r.Dir = []string{dir}
@@ -157,7 +162,9 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 	}
 	var rule *Rule
 	for i := range rules {
-		if rules[i].names(argv) {
+		// A rule with an any word names detected programs alone: a
+		// report could put anything in its place.
+		if !rules[i].anyWord() && rules[i].names(argv) {
 			rule = &rules[i]
 			break
 		}
@@ -199,6 +206,11 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 	return v
 }
 
+// anyWord reports whether a word of the rule's command is rex.match.any.
+func (r Rule) anyWord() bool {
+	return slices.ContainsFunc(r.Command, func(w Word) bool { return w.Match == "any" })
+}
+
 // names reports whether the rule's command is the start of argv.
 func (r Rule) names(argv []string) bool {
 	if len(argv) < len(r.Command) {
@@ -236,7 +248,7 @@ func (r Rule) walk(args []string) (kept []string, reason string) {
 		}
 		name, value, inline := strings.Cut(a, "=")
 		f, ok := r.Flags[name]
-		if !ok {
+		if !ok || f.Refuse {
 			return nil, FlagNotListed
 		}
 		words := []string{a}
@@ -278,6 +290,119 @@ func (r Rule) walk(args []string) (kept []string, reason string) {
 		}
 	}
 	return kept, ""
+}
+
+// Detect decides whether a detect rule names the process launched as l,
+// running in the terminal's foreground in cwd, home being the account's
+// home: named is false when none does. A rule names it when the launch
+// line, its first word one of the names the rule's program goes by, has
+// the rule's other words in order, the words between them skipped. Then
+// the flags the rule lists are kept or dropped with their values, as
+// Judge's are, and the command is the line with the dropped ones left
+// out, or run, when the rule gives it; another flag, or a word left over,
+// leaves the record untrusted.
+func Detect(rules []Rule, l Launch, cwd, home string, incomplete bool) (v Verdict, named bool) {
+	if incomplete || len(l.Args) == 0 {
+		return Verdict{}, false
+	}
+	for _, r := range rules {
+		if r.Detect && slices.Contains(l.Names, r.Command[0].Lit) {
+			if v, named := r.detect(l.Args[1:], cwd, home); named {
+				return v, true
+			}
+		}
+	}
+	return Verdict{}, false
+}
+
+// detect is Detect for one rule.
+func (r Rule) detect(args []string, cwd, home string) (Verdict, bool) {
+	cmd, reason := []string{r.Command[0].Lit}, ""
+	next, leftover := 1, false
+	// dash is a word that reads as a flag; -- does not, as Rex has it.
+	dash := func(a string) bool { return strings.HasPrefix(a, "-") && a != "-" && a != "--" }
+	fail := func(why string) {
+		if reason == "" {
+			reason = why
+		}
+	}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if next < len(r.Command) {
+			w := r.Command[next]
+			if w.Lit == a || w.Match != "" && !dash(a) && matches[w.Match].MatchString(a) {
+				cmd = append(cmd, a)
+				next++
+				continue
+			}
+		}
+		if !dash(a) {
+			if !leftover && slices.Contains(r.Except, a) {
+				fail(WordExcepted)
+			}
+			leftover = true
+			fail(ExtraArgument)
+			continue
+		}
+		// Only a long flag carries its value after =.
+		name, _, inline := a, "", false
+		if strings.HasPrefix(a, "--") {
+			name, _, inline = strings.Cut(a, "=")
+		}
+		f, ok := r.Flags[name]
+		if !ok || f.Refuse {
+			fail(FlagNotListed)
+			continue
+		}
+		words := []string{a}
+		plain := func(i int) bool { return i < len(args) && !dash(args[i]) }
+		switch f.Values {
+		case "":
+			if inline {
+				fail(FlagValue)
+			}
+		case "1":
+			if !inline {
+				if !plain(i + 1) {
+					fail(FlagValue)
+					continue
+				}
+				i++
+				words = append(words, args[i])
+			}
+		case "optional":
+			if !inline && plain(i+1) {
+				i++
+				words = append(words, args[i])
+			}
+		case "many":
+			n := 0
+			for !inline && plain(i+1) {
+				i++
+				n++
+				words = append(words, args[i])
+			}
+			if !inline && n == 0 {
+				fail(FlagValue)
+			}
+		}
+		if f.Keep {
+			cmd = append(cmd, words...)
+		}
+	}
+	if next < len(r.Command) {
+		return Verdict{}, false
+	}
+	if reason == "" && len(r.Dir) > 0 && !slices.ContainsFunc(r.Dir, func(d string) bool { return within(cwd, expand(d, home)) }) {
+		reason = DirNotAllowed
+	}
+	if reason != "" {
+		return Verdict{Reason: reason, Command: cmd[:1]}, true
+	}
+	if len(r.Run) > 0 {
+		cmd = slices.Clone(r.Run)
+	}
+	return Verdict{Trusted: true, Rule: r.Name, Command: cmd}, true
 }
 
 func expand(dir, home string) string {

@@ -84,9 +84,16 @@ type block struct {
 	// resumeSeq is a report read so far, resumeTail what may start one,
 	// fgChain the foreground and its parents as the watch saw them last,
 	// and rules the server's trust rules.
-	token                 string
-	resume                []*resumeRecord
-	resumeSent            string
+	token      string
+	resume     []*resumeRecord
+	resumeSent string
+	// detectTried is the foreground process no detect rule named, the
+	// last the server looked at, so that it looks again only when the
+	// foreground or the rules change.
+	detectTried int
+	// fgSince is when the foreground process the watch saw last began
+	// to lead the terminal.
+	fgSince               time.Time
 	resumeSeq, resumeTail []byte
 	fgChain               []int
 	rules                 *atomic.Pointer[ruleSet]

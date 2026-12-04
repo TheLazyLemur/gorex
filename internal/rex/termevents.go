@@ -237,6 +237,12 @@ func (s *Server) sendEvents(b *block) {
 // processPoll is how often the server looks at a terminal's foreground.
 const processPoll = 100 * time.Millisecond
 
+// detectDelay is how long a program leads the foreground before a detect
+// rule may name it, so that one that reports as it starts is not
+// detected first, as in Rex, which names one 100 to 200 ms after it
+// starts.
+const detectDelay = 150 * time.Millisecond
+
 // pollProcess sends process_changed when the foreground differs from
 // what the last one said, or when force asks for it anyway. It runs on
 // the block's watch alone.
@@ -244,6 +250,9 @@ func (b *block) pollProcess(force bool) {
 	b.mu.Lock()
 	exited := b.exited
 	b.checkOwners()
+	if len(b.fgChain) > 0 && time.Since(b.fgSince) >= detectDelay {
+		b.detectForeground(b.fgChain[0])
+	}
 	b.mu.Unlock()
 	if exited {
 		return
@@ -268,6 +277,9 @@ func (b *block) pollProcess(force bool) {
 	ev.Generation = b.procGen
 	b.send("process_changed", ev)
 	b.mu.Lock()
+	if ev.Foreground == nil || len(b.fgChain) == 0 || b.fgChain[0] != ev.Foreground.PID {
+		b.fgSince = time.Now()
+	}
 	b.fgChain = nil
 	if ev.Foreground != nil {
 		chain := append([]processDesc{*ev.Foreground}, ev.Ancestors...)

@@ -132,3 +132,38 @@ func TestRestartStartsShells(t *testing.T) {
 		t.Errorf("after the restart %+v, not a shell in %s", p.Foreground, work)
 	}
 }
+
+// TestResumeDetectedRun checks that a program that never reports, which
+// a detect rule with run names, starts again after a restart as run's
+// command, the first job of its shell.
+func TestResumeDetectedRun(t *testing.T) {
+	// given
+	// ... a server whose rule names vim and runs claude in its place, and a shell of the test's own running a stand-in vim that never reports
+	resumeShells(t)
+	dir := testDir(t)
+	writeFile(t, filepath.Join(dir, "init.lua"), `rex.set("resume.trust.vim", {command = {"vim"}, detect = true, run = {"claude", "--resume", "`+resumeSession+`"}})`)
+	c, done := serveAt(t, dir)
+	no := false
+	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor,
+		Options: &BlockOptions{Shell: "/bin/bash", Login: &no, Dir: testWork, InitialInput: "NO_REPORT=1 vim\n"}}})
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	resumeRecords(t, c, sid, blocks[0], trustedOne)
+
+	// when
+	// ... the server stops and starts again
+	c.Shutdown()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	c, _ = serveAt(t, dir)
+	defer c.Shutdown()
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+
+	// then
+	// ... the shell runs claude as its job, which reports its command
+	waitForeground(t, c, sid, blocks[0], "claude")
+	rs := resumeRecords(t, c, sid, blocks[0], trustedOne)
+	if want := []string{"claude", "--resume", resumeSession}; !slices.Equal(rs[0].Command, want) || rs[0].Source != "" {
+		t.Errorf("after the restart: records %+v", rs)
+	}
+}

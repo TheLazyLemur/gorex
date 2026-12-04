@@ -10,6 +10,9 @@
 // ends the report with BEL. Unless QUIET is set, it first prints its
 // arguments, directory and kept variable.
 //
+// With NO_REPORT set, it reports nothing and waits, as a program that
+// never reports.
+//
 // With HOOK set, it runs a hook instead, as an agent runs its
 // SessionStart hook: HOOK under /bin/sh with HOOK_STDIN on its stdin, and
 // waits a moment once it has ended.
@@ -32,6 +35,10 @@ func main() {
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		cmd.Run()
 		time.Sleep(500 * time.Millisecond)
+		return
+	}
+	if os.Getenv("NO_REPORT") != "" {
+		time.Sleep(time.Hour)
 		return
 	}
 	argv := strings.Split(os.Getenv("REPORT_ARGV"), "|")
