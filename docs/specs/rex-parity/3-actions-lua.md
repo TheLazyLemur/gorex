@@ -161,7 +161,8 @@ the file's in the palette under their categories, then performs the
 client actions they queue. `TestCLIDifferential`'s "do" run (and its
 no-server cases) compares each command line with Rex's CLI against a
 throwaway Rex and a GoRex server; the differential test's
-"configuration actions" scenario compares `client.action` step by step;
+"configuration actions" scenario compares `client.action` step by step,
+and what a function bound to a key may call once the file has loaded;
 `TestCustomActions` runs an action from a key and the palette.
 `session.describe_block` now lists a method's actions, as Rex's does,
 which Rex's CLI reads to refuse arguments to a block's action.

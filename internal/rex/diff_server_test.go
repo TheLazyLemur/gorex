@@ -60,6 +60,7 @@ var actionConfigSteps = []call{
 	{actor, "client.action", `{"action":"bad"}`},
 	{stranger, "client.action", `{"action":"hello","session_id":"session#1"}`},
 	{stranger, "client.action", `{"action":"hello"}`},
+	{actor, "client.key", `{"session_id":"session#1","key":` + key("key_q", "ctrl", "", 113, "press") + `}`},
 }
 
 // bindingSteps are unit 3.3's: each configuration file of keys loaded, and

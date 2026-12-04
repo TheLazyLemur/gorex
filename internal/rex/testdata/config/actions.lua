@@ -101,3 +101,9 @@ rex.bind("ctrl+l", "hello")
 rex.bind("ctrl+m", "nosuchaction")
 rex.action{ name = "bad", title = "Bad", args = { a = "weird" }, run = function() end }
 rex.action{ name = "repeats", title = "Repeats", repeats = true, run = function() end }
+rex.bind("ctrl+q", function(ctx, ev)
+  local queued = pcall(rex.client.queue, "pane.zoom")
+  local invoked = rex.invoke("rets")
+  rex.session.set_label{ label = table.concat({ tostring(queued), type(rex.sleep), type(rex.exec), tostring(invoked), ev.keybinding }, " ") }
+  return true
+end)
