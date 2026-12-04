@@ -88,6 +88,8 @@ func serverDir(t *testing.T) string {
 		t.Setenv("HOME", dir)
 	}
 	t.Setenv("SHELL", testShell.path)
+	// The server reads a configuration file of the test's, never the user's.
+	t.Setenv("REX_CONFIG", filepath.Join(dir, "init.lua"))
 	return dir
 }
 
@@ -547,6 +549,50 @@ func TestPerform(t *testing.T) {
 	}
 	if !errors.As(lacks, &lacksErr) || lacksErr.Code != rex.CodeNotSupported || !errors.As(noIndex, &noIndexErr) || noIndexErr.Code != rex.CodeBadRequest {
 		t.Errorf("new window %v, go to tab without an index %v", lacks, noIndex)
+	}
+}
+
+// TestReloadConfig checks that Reload Config has the server load its
+// configuration file again.
+func TestReloadConfig(t *testing.T) {
+	// given
+	// ... the app, then a configuration file that stops with an error, and
+	// another client asking the app to reload it
+	a, tt := newTestApp(t)
+	if err := os.WriteFile(os.Getenv("REX_CONFIG"), []byte("error(\"broken\")\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other, err := rex.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	performed := make(chan error, 1)
+	go func() {
+		performed <- other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.config.reload"}, nil)
+	}()
+
+	// when
+	// ... the app runs frames until it has answered
+	var perr error
+	waitFor(t, tt, "the answer", func() bool {
+		select {
+		case perr = <-performed:
+			return true
+		default:
+			return false
+		}
+	})
+	var km struct {
+		Diagnostics []struct{ Source, Message string } `json:"diagnostics"`
+		Config      struct{ Generation int }           `json:"config"`
+	}
+	kerr := other.Call("client.keymap", map[string]any{}, &km)
+
+	// then
+	// ... the server loaded the file a second time and found the error
+	if perr != nil || kerr != nil || km.Config.Generation != 2 || len(km.Diagnostics) != 1 || km.Diagnostics[0].Message != "broken" {
+		t.Errorf("perform %v, keymap %v: %+v", perr, kerr, km)
 	}
 }
 

@@ -30,8 +30,55 @@ spec decides, and Restart Shell in Pane, Move Divider and the three
 Appearance commands, which were GoRex's own names. View ▸ Appearance keeps
 choosing the appearance until phase 7 brings Rex's settings.
 
-Left: font size per block (the decision below) is not done; the three
-`client.font.*` actions still size every pane, as Rex's do.
+Unit 3.2 is done: the Lua runtime (`internal/rexlua`, gopher-lua 1.1.2,
+the version Rex's binary names; Rex's own fork of it differed in nothing
+the tests reach), `init.lua` where Rex looks for it, which the server
+loads as it starts and again at each `server.config_reload` (`rex config
+reload`, and the app's Reload Config, `client.config.reload`), and `rex
+config check`, which loads a file in the CLI itself, as Rex's does, with
+no server needed. What each load finds wrong comes back as Rex reports
+it: an error that stops the file at the line of the file it was raised
+in, one raised in a module with its whole message, a syntax error at its
+line or at the end; a call that fails or warns at the line that made it.
+The server reports the last load's hash and diagnostics in
+`client.keymap`, `server.status` and `keymap_changed`, whether or not the
+file ran to its end. Lua runs as Rex's does: the standard library, modules
+from the file's directory alone, `io.popen`, `os.execute` and `os.exit`
+raising errors. The rex table follows Rex's "Where Each Function Works"
+table (`where` in `internal/rexlua/where.go`, all four contexts): while the
+file loads, `rex.call`, `rex.session.*` and `rex.block.call` fail with a
+warning, `rex.invoke` warns and fails, `rex.on` warns once for all its
+handlers, `rex.client.queue` raises an error, and the script-only names
+are nil. `TestCLIDifferential` runs `rex config check`, `config reload` and
+`keymap` through Rex's CLI and GoRex's on files of each kind, against a
+throwaway Rex, a GoRex server and no server; the differential test's
+"configuration file" scenario and `TestConfigAtStart` compare what Rex's
+server and GoRex's report for the same files; `TestReloadConfig` runs the
+app's action.
+
+Known differences from Rex:
+
+- The diagnostics Rex writes itself, as for `rex.call` while the file
+  loads or a module not found, and `rex config check`'s notes under its
+  counts, are in GoRex's own words; Lua's own messages are Rex's, byte for
+  byte.
+- The hash covers the modules a file requires in GoRex's own way: Rex's
+  is the SHA-256 of the file when it requires none, as GoRex's is, but
+  how it adds a module's text is unknown, so the two differ once one is
+  required.
+- `rex config check` shows Rex's built-in Program Resume rules alone, and
+  no settings: `rex.set` comes with phase 5.
+- Rex's `rex.ui` (its Custom UI page) and `rex.servers`/`rex.server`
+  (phase 6) are not in the rex table.
+
+Left: the bodies of the rex table's functions: keys with unit 3.3, which
+also keeps a failed load's bindings from the last load that ran to its
+end, as Rex does; actions, scripts, calls, events, timers, `rex.exec`,
+`rex.layout`, `rex.json` and `rex.log` with unit 3.4; `rex.set` and
+`rex.match` with phase 5; `rex.host` with phase 6. Until then a call to
+one is Lua's error for calling nil. Font size per block (the decision
+below) is not done; the three `client.font.*` actions still size every
+pane, as Rex's do.
 
 ## User Stories
 
@@ -41,7 +88,7 @@ Left: font size per block (the decision below) is not done; the three
 40. As a Rex user, I want every action's default shortcut to be Rex's, so that my muscle memory works. Done so far: every action GoRex has takes all of Rex's default macOS keys, and no others; elsewhere GoRex's translation, as decided below.
 41. As a Rex user, I want `⌘K` to open Change Session, `⇧⌘W` to close the window, `⌥⌘W` to close the tab, `⌘]`/`⌘[` to focus the next/previous pane, `⌃Tab`/`⌃⇧Tab` to change tab, `⇧⌘=` to increase the font size and `⌘R` to refresh sessions, so that GoRex no longer contradicts Rex. Done so far: all but `⌘K`, which no longer clears the screen, and `⌘R`; both do nothing until phase 4 brings Change Session and Refresh Sessions (story 55).
 42. As a user, I want the command palette to list every action under Rex's groups (Window, App, Session, Host, Tab, Pane, Keys, Find, View), so that I can find any action. Done so far: the palette lists every action GoRex has under its group, in Rex's order, but Go to Tab and Resize Pane, which need arguments the palette cannot ask for until phase 4's prompts; panes moved from it to Go to Anything (`⌘P`), which finds only panes until phase 4 (story 66).
-43. As a user, I want `init.lua` in Rex's location, loaded at start and reloaded with `client.config.reload` or `rex config reload`, so that I configure GoRex as I configure Rex. Done: `REX_CONFIG`, else `$XDG_CONFIG_HOME/rex/init.lua`, else `~/.config/rex/init.lua` (`%AppData%\rex\init.lua` on Windows), or `server run --config`; loaded as the server starts and at each reload, by `rex config reload`; the app's Reload Config is not done. What a file sets up takes effect with the units that bring the functions it calls.
+43. As a user, I want `init.lua` in Rex's location, loaded at start and reloaded with `client.config.reload` or `rex config reload`, so that I configure GoRex as I configure Rex. Done: `REX_CONFIG`, else `$XDG_CONFIG_HOME/rex/init.lua`, else `~/.config/rex/init.lua` (`%AppData%\rex\init.lua` on Windows), or `server run --config`; loaded as the server starts and at each reload, by `rex config reload` or the app's Reload Config. What a file sets up takes effect with the units that bring the functions it calls.
 44. As a user, I want `rex.bind` and `rex.unbind` for actions, actions with arguments and Lua functions, so that I can change shortcuts.
 45. As a user, I want key sequences (two or more keys in a row), so that I can use leader-style bindings.
 46. As a user, I want key modes (`rex.mode`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`), so that ordinary keys can do something else for a while, such as resizing panes with arrows.

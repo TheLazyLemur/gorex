@@ -53,6 +53,7 @@ var actions = []*action{
 	{name: "client.font.increase", title: "Increase Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.setFontSize(termFont.Size + 1) }},
 	{name: "client.font.decrease", title: "Decrease Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.setFontSize(termFont.Size - 1) }},
 	{name: "client.font.reset", title: "Reset Font Size", group: "View", run: func(a *App, _ map[string]any) { a.setFontSize(defaultFontSize) }},
+	{name: "client.config.reload", title: "Reload Config", group: "View", run: func(a *App, _ map[string]any) { a.reloadConfig() }},
 }
 
 // actionNamed is the action of that name, nil when GoRex lacks it.

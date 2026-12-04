@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"runtime"
 	"strconv"
 	"strings"
@@ -166,6 +167,24 @@ func (a *App) focusNext(method string) {
 	a.sync()
 	if t := a.tab(); t != nil {
 		a.focusReq = t.Focus
+	}
+}
+
+// reloadConfig has the server load its configuration file again.
+//
+// shortcut: what the load finds wrong goes to the log alone, as how Rex's
+// app shows it is unchecked; show it once phase 4 brings the app's notices.
+func (a *App) reloadConfig() {
+	var out struct {
+		Diagnostics []struct{ Severity, Source, Message string } `json:"diagnostics"`
+	}
+	if err := a.client.Call("server.config_reload", map[string]any{}, &out); err != nil {
+		log.Printf("server.config_reload: %v", err)
+		a.err = err.Error()
+		return
+	}
+	for _, d := range out.Diagnostics {
+		log.Printf("configuration: %s %s: %s", d.Severity, d.Source, d.Message)
 	}
 }
 

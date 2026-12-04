@@ -160,7 +160,7 @@ View	client.theme.change	Change Theme…  # phase 7
 View	client.theme.import	Import Theme File  # phase 7
 View	client.appearance.switch_mode	Switch Appearance Mode  # phase 7
 View	client.config.copy_path	Copy Config File Path  # phase 7
-View	client.config.reload	Reload Config  # 3.2
+View	client.config.reload	Reload Config
 Settings	client.setting.notifications.overview.position	Notification Position  # phase 7
 Settings	client.setting.notifications.activity.tab_activity	Show Activity in Tabs  # phase 7
 Settings	client.setting.notifications.activity.idle_in_activity	Include Idle Processes in Activity  # phase 7
