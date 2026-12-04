@@ -41,13 +41,15 @@ func configCheckCmd() *cobra.Command {
 				path = args[0]
 			}
 			c := rexlua.LoadConfig(path)
+			defer c.Close()
 			r := checkReport{
 				Path: c.Path, Exists: c.Exists, SettingsIncomplete: c.Failed, ResumeRules: rexlua.BuiltInResumeRules(),
+				Bindings: len(c.Bindings), Removals: len(c.Removals), Modes: c.ModeCount,
 				Actions: []json.RawMessage{}, Settings: []json.RawMessage{}, RemovedSettings: []json.RawMessage{},
 				ResumeRulesOmitted: []json.RawMessage{}, Diagnostics: []diagnostic{},
 			}
 			for _, d := range c.Diagnostics {
-				r.Diagnostics = append(r.Diagnostics, diagnostic{Severity: d.Severity, Source: d.Source, Message: d.Message})
+				r.Diagnostics = append(r.Diagnostics, diagnostic(d))
 			}
 			w := cmd.OutOrStdout()
 			if asJSON {

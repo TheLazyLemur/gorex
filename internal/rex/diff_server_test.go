@@ -4,6 +4,7 @@ package rex
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,6 +25,42 @@ var serverScenarios = []scenario{
 	{"target.resolve reasons", targetSteps3},
 	{"target.complete", targetSteps4},
 	{"configuration file", configSteps},
+	{"key bindings", bindingSteps()},
+}
+
+// bindingSteps are unit 3.3's: each configuration file of keys loaded, and
+// its keymap resolved for the request of its own, when it has one; the
+// files whose loads stop with an error; then keys given to the functions
+// a file binds, in session#1's focused block.
+func bindingSteps() []call {
+	var steps []call
+	keymap := func(request string) call {
+		args := `{"server_actions":"none"}`
+		if request != "" {
+			b, err := os.ReadFile(fixture(request + ".json"))
+			if err != nil {
+				panic(err)
+			}
+			args = string(b)
+		}
+		return call{actor, "client.keymap words", args}
+	}
+	for _, f := range keyFiles {
+		steps = append(steps, call{actor, "config.use", `{"init.lua":"` + f.name + `.lua"}`}, call{actor, "server.config_reload words", `{}`}, keymap(f.request))
+	}
+	for _, name := range keptFiles {
+		steps = append(steps, call{actor, "config.use", `{"init.lua":"` + name + `"}`}, call{actor, "server.config_reload words", `{}`}, keymap(""))
+	}
+	steps = append(steps, call{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		call{actor, "config.use", `{"init.lua":"keyfns.lua"}`}, call{actor, "server.config_reload words", `{}`}, keymap(""))
+	b, err := os.ReadFile(fixture("keyfns.json"))
+	if err != nil {
+		panic(err)
+	}
+	for _, key := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		steps = append(steps, call{actor, "client.key", key})
+	}
+	return steps
 }
 
 // configSteps load the configuration file at each server.config_reload:

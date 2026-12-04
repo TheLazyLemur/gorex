@@ -70,11 +70,10 @@ var where = []struct {
 }
 
 // bodies are the functions that do each one's work, by name. A function
-// without one is left out where it works: keys come with unit 3.3,
-// actions, scripts, calls, events, timers, exec, layout, json and log
-// with unit 3.4, set and match with phase 5's Program Resume, and host
-// with phase 6's hosts.
-var bodies = map[string]lua.LGFunction{}
+// without one is left out where it works: actions, scripts, calls,
+// events, timers, exec, layout, json and log come with unit 3.4, set and
+// match with phase 5's Program Resume, and host with phase 6's hosts.
+var bodies = map[string]func(*run, *lua.LState) int{}
 
 // members are the names a table of the rex table whose members where
 // names with .* has: the session methods rex.session calls.
@@ -98,6 +97,8 @@ type run struct {
 	// handlers counts the rex.on handlers the configuration file set
 	// while it loaded, which do nothing.
 	handlers int
+	// keys is what the file binds, removes and declares.
+	keys layer
 }
 
 // state is a Lua state for the run: the standard library, but what would
@@ -223,7 +224,7 @@ func (r *run) function(L *lua.LState, name string, ru rule) lua.LValue {
 	switch ru {
 	case works, functionsOnly, actionsOnly:
 		if body := bodies[name]; body != nil {
-			return L.NewFunction(body)
+			return L.NewFunction(func(L *lua.LState) int { return body(r, L) })
 		}
 		return nil
 	case noEffect:
@@ -283,12 +284,25 @@ func (r *run) warn(source, msg string) {
 
 // where is the source of the Lua code that called the running function.
 func (r *run) where(L *lua.LState) string {
-	w := strings.TrimSuffix(L.Where(1), ":")
+	w := luaWhere(L)
 	i := strings.LastIndexByte(w, ':')
 	if i < 0 {
 		return ""
 	}
 	return r.source(w[:i], w[i+1:])
+}
+
+// luaWhere is the file and line of the Lua code nearest the running
+// function on the stack, past a Go function such as pcall that called it.
+func luaWhere(L *lua.LState) string {
+	for level := 1; ; level++ {
+		if _, ok := L.GetStack(level); !ok {
+			return ""
+		}
+		if w := strings.TrimSuffix(L.Where(level), ":"); w != "" && !strings.HasPrefix(w, "[G]") {
+			return w
+		}
+	}
 }
 
 // source is a file and line as a diagnostic names them: the file from

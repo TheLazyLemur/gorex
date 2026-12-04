@@ -2,7 +2,10 @@
 
 package rex
 
-import "slices"
+import (
+	"os"
+	"slices"
+)
 
 // check is rex config check with args, its notes compared by place.
 func check(args ...string) cliCase {
@@ -84,5 +87,51 @@ func configCases() []cliCase {
 		{args: []string{"config", "check", "<dir>/init.lua"}, notes: true},
 		{args: []string{"config", "reload"}, files: map[string]string{"init.lua": gone}},
 		{args: []string{"keymap"}},
-	})
+	}, keyCases())
 }
+
+// keyCases are unit 3.3's: each configuration file of keys checked, then
+// loaded by the server, whose keymap the CLI shows, for a request of the
+// file's when it has one; then loads that stop with an error, which
+// leave the keymap of the last load that ran to its end.
+func keyCases() []cliCase {
+	var cases []cliCase
+	for _, f := range keyFiles {
+		text, err := os.ReadFile(fixture(f.name + ".lua"))
+		if err != nil {
+			panic(err)
+		}
+		request := []string{}
+		if f.request != "" {
+			request = []string{"--request", fixture(f.request + ".json")}
+		}
+		cases = append(cases, checkWords(fixture(f.name+".lua"), "--json"), checkWords(fixture(f.name+".lua")),
+			cliCase{args: []string{"config", "reload", "--json"}, files: map[string]string{"init.lua": string(text)}, words: true},
+			cliCase{args: slices.Concat([]string{"keymap", "--json"}, request), words: true},
+			cliCase{args: slices.Concat([]string{"keymap"}, request), words: true})
+	}
+	for _, name := range keptFiles {
+		text, err := os.ReadFile(fixture(name))
+		if err != nil {
+			panic(err)
+		}
+		cases = append(cases, cliCase{args: []string{"config", "reload"}, files: map[string]string{"init.lua": string(text)}, words: true},
+			cliCase{args: []string{"keymap"}, words: true})
+	}
+	return cases
+}
+
+// keyFiles are unit 3.3's configuration files of testdata/config, each
+// by its name, and the client.keymap request its keymap is resolved for,
+// by the name of its file there, when it has one.
+var keyFiles = []struct{ name, request string }{
+	{"keys", ""}, {"spell", ""}, {"bindargs", ""}, {"bindnan", ""}, {"bindnumbers", ""}, {"bindmistakes", ""},
+	{"bindnames", "names"}, {"dups", "names"}, {"fns", "names"}, {"fnorder", ""}, {"fnunbind", ""}, {"unbind", ""},
+	{"unbindforms", ""}, {"modes", ""}, {"modefns", ""}, {"sequences", ""}, {"mix", "mix"}, {"layers", "layers"},
+	{"ok", "defaultsonly"}, {"bindnoaction", ""},
+}
+
+// keptFiles are configuration files loaded in turn, of which those that
+// stop with an error leave the keymap of the last that loaded a file to
+// its end, or with none, their own.
+var keptFiles = []string{"fail1.lua", "fail2.lua", "good.lua", "fail4.lua", "empty.lua", "fail6.lua"}

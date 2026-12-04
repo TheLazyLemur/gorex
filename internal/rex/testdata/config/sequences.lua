@@ -1,0 +1,8 @@
+rex.bind("ctrl+b>c", "client.tab.new")
+rex.bind("ctrl+b>shift+5", "pane.split", { direction = "right" })
+rex.bind("ctrl+x>ctrl+k>s", "session.switch")
+rex.bind("cmd+k", "pane.zoom")
+rex.bind("cmd+k>s", "session.switch")
+rex.bind("cmd+j>s", "session.switch")
+rex.bind("cmd+j", "pane.zoom")
+rex.bind("ctrl+b > z", "pane.zoom")

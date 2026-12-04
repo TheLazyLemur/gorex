@@ -60,10 +60,13 @@ type Server struct {
 	// focusSeq numbers the sessions' focus changes, to order them.
 	focusSeq uint64
 	// configGen counts the loads of the configuration file, the first as
-	// the server starts, and config is what the last one found; configMu
-	// keeps loads in turn.
+	// the server starts, and config is what the last one found; keyConfig
+	// is the load whose bindings the keymap has, which one that stops with
+	// an error replaces only when no load before it read a file to its
+	// end; configMu keeps loads in turn.
 	configGen uint64
 	config    *rexlua.Config
+	keyConfig *rexlua.Config
 	configMu  sync.Mutex
 	limits    serverLimits
 	idleFrom  time.Time

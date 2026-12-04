@@ -3,8 +3,14 @@
 package rex
 
 import (
+	"context"
 	"encoding/json"
+	"slices"
 	"strings"
+	"time"
+
+	"gorex/internal/keys"
+	"gorex/internal/rexlua"
 
 	"go.mitchellh.com/libghostty"
 )
@@ -12,8 +18,7 @@ import (
 // client.action performs an action as the calling client: a block's
 // action or method, named after its creator, or one the configuration
 // file defines, which GoRex has none of until unit 3.4. client.key gives a
-// key to the Lua functions bound to it, none until unit 3.3, then to a
-// block.
+// key to the Lua functions bound to it, then to a block.
 
 type actionIn struct {
 	Action    string          `json:"action" jsonschema:"The action's full name: one the configuration file defines, as dev_layout, or a block's action or method, as com.superlogical.terminal.reset."`
@@ -104,8 +109,9 @@ func actionMethods() []*method {
 			note("The connection must be attached to session_id.",
 				"The key goes to block_id, or to the session's focused block, read before any Lua function runs; with no focused block it goes nowhere, and the call succeeds.",
 				"A key that ends a sequence comes with the keys before it in prefix, as [\"ctrl+b\"]; they never reach the block. One the server cannot read fails with bad_request.",
-				"A block_id not in the session fails with not_found.",
-				"GoRex runs no Lua yet, so no function takes a key: handled is always false and every key goes to the block."),
+				"A block_id not in the session fails with not_found, unless a function takes the key.",
+				"Only a key bound to a Lua function, pressed or repeating, reaches Lua: the functions the configuration file bound to it, the latest first, each called as fn(ctx, ev) until one returns true. A function that raises an error, or runs for more than 5 seconds, fails the call with internal, and the key goes nowhere.",
+				"A key goes to the functions bound to it as the keyboard's layout spells it, as ctrl+a, and as bound by its place, as ctrl+[KeyA]; ev gives both, as keybinding and physical_keybinding."),
 	}
 }
 
@@ -215,13 +221,14 @@ func (c *blockCreator) action(name string) (clientAction, bool) {
 	return clientAction{}, false
 }
 
-// shortcut: no Lua function is bound to a key until unit 3.3, so every
-// key goes to its block.
 func (s *Server) clientKey(c *ctrl, in clientKeyIn) (clientKeyOut, error) {
+	prefix := make([]string, len(in.Prefix))
 	for i, k := range in.Prefix {
-		if _, ok := spellKey(k); !ok {
-			return clientKeyOut{}, apiErr(CodeBadRequest, "prefix[%d] %q is not a key the server can read", i, k)
+		spelt, err := keys.Parse(k)
+		if err != nil {
+			return clientKeyOut{}, apiErr(CodeBadRequest, "prefix[%d] %q is not a key the server can read: %v", i, k, err)
 		}
+		prefix[i] = spelt
 	}
 	s.mu.Lock()
 	rs, err := s.rsession(in.SessionID)
@@ -233,7 +240,17 @@ func (s *Server) clientKey(c *ctrl, in clientKeyIn) (clientKeyOut, error) {
 	if block == "" {
 		block = rs.focused()
 	}
+	var fns *rexlua.Keys
+	if s.keyConfig != nil {
+		fns = s.keyConfig.Keys
+	}
 	s.mu.Unlock()
+	if fns != nil && in.Key.Action != "release" {
+		handled, err := pressKey(fns, in, prefix, block)
+		if err != nil || handled {
+			return clientKeyOut{Handled: handled}, err
+		}
+	}
 	if block == "" {
 		return clientKeyOut{}, nil
 	}
@@ -242,4 +259,47 @@ func (s *Server) clientKey(c *ctrl, in clientKeyIn) (clientKeyOut, error) {
 		return clientKeyOut{}, err
 	}
 	return clientKeyOut{}, nil
+}
+
+// pressKey gives a key, after prefix, to the functions the configuration
+// file bound to it, for 5 seconds at most, and reports whether one took
+// it. They are called as fn(ctx, ev): ctx names the session and the block
+// the key goes to, and ev is the key, with how a binding spells it, as
+// the keyboard's layout types it and by its place.
+func pressKey(fns *rexlua.Keys, in clientKeyIn, prefix []string, block string) (bool, error) {
+	var mods []string
+	for _, m := range strings.Split(in.Key.Mods, "+") {
+		if m == "super" {
+			m = "cmd"
+		}
+		mods = append(mods, m)
+	}
+	layout, place := keys.Pressed(mods, string(in.Key.Key), rune(in.Key.UnshiftedCodepoint))
+	var seqs [][]string
+	for _, k := range []string{layout, place} {
+		if k != "" {
+			seqs = append(seqs, append(slices.Clone(prefix), k))
+		}
+	}
+	payload, _ := json.Marshal(in.Key)
+	ev := map[string]any{}
+	json.Unmarshal(payload, &ev)
+	ev["type"], ev["source"], ev["session_id"], ev["payload"] = "key", "input", in.SessionID, json.RawMessage(payload)
+	ev["keybinding"], ev["physical_keybinding"] = layout, place
+	ctx := map[string]any{"session_id": in.SessionID}
+	if block != "" {
+		ev["block_id"], ctx["block_id"] = block, block
+	}
+	if len(prefix) > 0 {
+		ev["prefix"] = prefix
+	}
+	evJSON, _ := json.Marshal(ev)
+	ctxJSON, _ := json.Marshal(ctx)
+	deadline, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	handled, err := fns.Press(deadline, seqs, ctxJSON, evJSON)
+	if err != nil {
+		return false, apiErr(CodeInternal, "a function the configuration file bound to the key failed: %v", err)
+	}
+	return handled, nil
 }

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"gorex/internal/keys"
 )
 
 // keyEvent is a key as client.key takes it.
@@ -78,24 +80,8 @@ var namedKeys = func() map[string]string {
 // physicalKeys are the keys written by place, as [KeyA], by their W3C
 // code in lower case, and the name client.key has for each.
 var physicalKeys = func() map[string]string {
-	codes := []string{
-		"Backquote", "Backslash", "BracketLeft", "BracketRight", "Comma", "Equal", "IntlBackslash", "IntlRo", "IntlYen",
-		"Minus", "Period", "Quote", "Semicolon", "Slash", "Backspace", "CapsLock", "Enter", "Space", "Tab",
-		"Delete", "End", "Home", "Insert", "PageDown", "PageUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp",
-		"NumpadAdd", "NumpadComma", "NumpadDecimal", "NumpadDivide", "NumpadEnter", "NumpadEqual", "NumpadMultiply",
-		"NumpadSubtract", "Escape", "Pause",
-	}
-	for i := 0; i <= 9; i++ {
-		codes = append(codes, fmt.Sprintf("Digit%d", i), fmt.Sprintf("Numpad%d", i))
-	}
-	for r := 'A'; r <= 'Z'; r++ {
-		codes = append(codes, "Key"+string(r))
-	}
-	for i := 1; i <= 25; i++ {
-		codes = append(codes, fmt.Sprintf("F%d", i))
-	}
-	keys := map[string]string{}
-	for _, c := range codes {
+	names := map[string]string{}
+	for _, c := range keys.Codes {
 		var b strings.Builder
 		for i, r := range c {
 			if i > 0 && (unicode.IsUpper(r) || unicode.IsDigit(r) && !unicode.IsDigit(rune(c[i-1]))) {
@@ -103,9 +89,9 @@ var physicalKeys = func() map[string]string {
 			}
 			b.WriteRune(unicode.ToLower(r))
 		}
-		keys[strings.ToLower(c)] = b.String()
+		names[strings.ToLower(c)] = b.String()
 	}
-	return keys
+	return names
 }()
 
 // parseKey reads a key written as a key binding is: modifiers and one

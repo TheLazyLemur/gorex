@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,6 +50,10 @@ type Diagnostic struct {
 	// configuration file's directory; empty when unknown.
 	Source  string `json:"source,omitempty"`
 	Message string `json:"message"`
+	// Action, Key and Mode are what it is about, when it is about one.
+	Action string `json:"action,omitempty"`
+	Key    string `json:"key,omitempty"`
+	Mode   string `json:"mode,omitempty"`
 }
 
 // Config is what loading the configuration file found.
@@ -63,6 +68,29 @@ type Config struct {
 	// what it set up before then is not to be used.
 	Failed      bool
 	Diagnostics []Diagnostic
+	// Bindings, Removals and Modes are the keymap's layer of the file:
+	// what it binds, in order, each key bound to functions once, as
+	// Forward, where the latest of them is; what it takes off the layers
+	// beneath; and the modes it declares.
+	Bindings []Binding
+	Removals []Removal
+	Modes    []Mode
+	// ModeCount is how many modes the file names: those it declares, and
+	// those its bindings and removals of keys are in.
+	ModeCount int
+	// Keys runs the functions the file bound to keys, nil when it bound
+	// none; Close lets it go.
+	Keys *Keys
+}
+
+// Close lets go of what the file left running, once no function runs.
+func (c *Config) Close() {
+	if c.Keys != nil {
+		c.Keys.mu.Lock()
+		defer c.Keys.mu.Unlock()
+		c.Keys.L.Close()
+		c.Keys.L = nil
+	}
 }
 
 // LoadConfig runs the configuration file at path, as it runs while it
@@ -85,7 +113,6 @@ func LoadConfig(path string) *Config {
 	r := &run{ctx: configLoad, main: path, dir: filepath.Dir(path), hash: sha256.New()}
 	r.hash.Write(src)
 	L := r.state()
-	defer L.Close()
 	fn, err := L.Load(bytes.NewReader(src), path)
 	if err == nil {
 		L.Push(fn)
@@ -98,6 +125,21 @@ func LoadConfig(path string) *Config {
 		r.warn("", handlersWarning(r.handlers))
 	}
 	c.Hash, c.Diagnostics = hex.EncodeToString(r.hash.Sum(nil)), r.diags
+	c.Bindings, c.Removals, c.Modes, c.ModeCount = r.keys.layer()
+	if !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
+		L.Close()
+		return c
+	}
+	// The functions run later, where the rex table is the one of the
+	// configuration file once it has loaded.
+	r.ctx = configLater
+	L.SetGlobal("rex", r.rexTable(L))
+	c.Keys = &Keys{L: L, r: r, loaded: map[string]bool{}}
+	for _, b := range c.Bindings {
+		if b.Action == Forward {
+			c.Keys.loaded[strings.Join(b.Keys, " ")] = true
+		}
+	}
 	return c
 }
 

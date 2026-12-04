@@ -71,9 +71,39 @@ Known differences from Rex:
 - Rex's `rex.ui` (its Custom UI page) and `rex.servers`/`rex.server`
   (phase 6) are not in the rex table.
 
-Left: the bodies of the rex table's functions: keys with unit 3.3, which
-also keeps a failed load's bindings from the last load that ran to its
-end, as Rex does; actions, scripts, calls, events, timers, `rex.exec`,
+Unit 3.3's server half is done: keys spelt and read as Rex reads them
+(`internal/keys`: Rex's modifiers and their other names, its key names,
+its W3C codes in brackets, sequences joined with `>`, a mode before a
+slash, and Rex's message for each mistake), shared by the configuration
+file, the server's keymap and `client.key`, and its codes by the CLI's
+`send-key`;
+`rex.bind` for actions, actions with arguments and Lua functions,
+`rex.unbind` in each of its forms, `rex.mode`, `rex.bindings` and
+`rex.modes`, and `rex config check`'s counts of bindings, removals and
+modes; the configuration file's layer of `client.keymap`, between a
+client's defaults and its overrides, with Rex's checks (a binding the
+same layer already has, an unknown action, a block action or method's
+arguments, a mode declared with nothing bound, a binding that enters no
+mode, a key that both runs a binding and starts a sequence); a load
+that stops with an error leaving the keymap of the last load that read
+a file to its end, or with none, its own bindings, as Rex's does; and
+`client.key` running the functions bound to a key, the latest first,
+until one returns true, for 5 seconds at most. `TestCLIDifferential`'s
+config run and the differential test's "key bindings" scenario compare
+each with a throwaway Rex.
+
+Known differences from Rex in unit 3.3: the warnings and errors about
+keys that Rex words in sentences of its own (a duplicate, a sequence
+that never starts, a mode with nothing bound, rex.mode's options,
+rex.unbind's tables, the arguments of a binding) are in GoRex's own
+words; the short ones (`unknown key "foo"`, `expected a string, got
+table`) are Rex's. A function bound to a key calls only what the "Where
+Each Function Works" table lets it once the file has loaded, and
+`rex.session.*` and the other calls come with unit 3.4.
+
+Left: the app's half of unit 3.3 (it sends its defaults, runs what the
+keymap resolves, sequences, modes and keys forwarded to `client.key`);
+the bodies of the rex table's other functions: actions, scripts, calls, events, timers, `rex.exec`,
 `rex.layout`, `rex.json` and `rex.log` with unit 3.4; `rex.set` and
 `rex.match` with phase 5; `rex.host` with phase 6. Until then a call to
 one is Lua's error for calling nil. Font size per block (the decision
@@ -89,16 +119,16 @@ pane, as Rex's do.
 41. As a Rex user, I want `⌘K` to open Change Session, `⇧⌘W` to close the window, `⌥⌘W` to close the tab, `⌘]`/`⌘[` to focus the next/previous pane, `⌃Tab`/`⌃⇧Tab` to change tab, `⇧⌘=` to increase the font size and `⌘R` to refresh sessions, so that GoRex no longer contradicts Rex. Done so far: all but `⌘K`, which no longer clears the screen, and `⌘R`; both do nothing until phase 4 brings Change Session and Refresh Sessions (story 55).
 42. As a user, I want the command palette to list every action under Rex's groups (Window, App, Session, Host, Tab, Pane, Keys, Find, View), so that I can find any action. Done so far: the palette lists every action GoRex has under its group, in Rex's order, but Go to Tab and Resize Pane, which need arguments the palette cannot ask for until phase 4's prompts; panes moved from it to Go to Anything (`⌘P`), which finds only panes until phase 4 (story 66).
 43. As a user, I want `init.lua` in Rex's location, loaded at start and reloaded with `client.config.reload` or `rex config reload`, so that I configure GoRex as I configure Rex. Done: `REX_CONFIG`, else `$XDG_CONFIG_HOME/rex/init.lua`, else `~/.config/rex/init.lua` (`%AppData%\rex\init.lua` on Windows), or `server run --config`; loaded as the server starts and at each reload, by `rex config reload` or the app's Reload Config. What a file sets up takes effect with the units that bring the functions it calls.
-44. As a user, I want `rex.bind` and `rex.unbind` for actions, actions with arguments and Lua functions, so that I can change shortcuts.
-45. As a user, I want key sequences (two or more keys in a row), so that I can use leader-style bindings.
-46. As a user, I want key modes (`rex.mode`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`), so that ordinary keys can do something else for a while, such as resizing panes with arrows.
+44. As a user, I want `rex.bind` and `rex.unbind` for actions, actions with arguments and Lua functions, so that I can change shortcuts. Done so far: both, in each of Rex's forms, with `rex.bindings`, spelt and checked as Rex does, in the server's keymap between a client's defaults and overrides, and functions run by `client.key`; the app runs them with the rest of unit 3.3.
+45. As a user, I want key sequences (two or more keys in a row), so that I can use leader-style bindings. Done so far: bound and resolved as Rex does, with its warning for a key that both runs a binding and starts a sequence, and functions bound to a sequence run by `client.key` with its prefix; the app waits for the next key with the rest of unit 3.3.
+46. As a user, I want key modes (`rex.mode`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`), so that ordinary keys can do something else for a while, such as resizing panes with arrows. Done so far: `rex.mode`, `rex.modes`, a mode's bindings, blocked keys and whole-mode removal in the keymap, with Rex's warnings; the app's three actions come with the rest of unit 3.3.
 47. As a user, I want custom actions (`rex.action{…}`) that work like built-in ones, so that they can be bound, run from the palette and called with `rex do`.
 48. As a user, I want `rex do` to run an action, a script file or `-e` code, with `KEY=VALUE` arguments in `rex.args`, so that I can script GoRex.
 49. As a script author, I want `rex.call`, `rex.session.<method>`, `rex.block.call`, `rex.layout`, `rex.invoke` and `rex.client.queue`, so that scripts can do anything the API can.
 50. As a script author, I want `rex.on`, `rex.wait`, `rex.sleep`, `rex.stop`, `rex.after` and `rex.every`, so that scripts can react to events and keep running.
 51. As a script author, I want `rex.exec`, `rex.exec.start`, `rex.json.encode|decode` and `rex.log`, so that scripts can run programs and handle JSON.
 52. As a script author, I want each Lua function to work, warn, fail or be missing in exactly the contexts Rex's "Where Each Function Works" table says, so that shared config files behave the same. Done so far: the table, for all four contexts, and what each function that does not work does while the configuration file loads; the other contexts come with unit 3.4, and each function's work with the unit or phase that brings it.
-53. As a user, I want `rex config check` to report errors in `init.lua` without applying it, so that a bad config doesn't break my keys. Done: the account's file or a file named, its counts, Rex's built-in Program Resume rules and its diagnostics, as text and `--json`, exiting with 1 on an error; the counts of bindings, removals, modes, actions and settings stay at 0 until the units that bring them.
+53. As a user, I want `rex config check` to report errors in `init.lua` without applying it, so that a bad config doesn't break my keys. Done: the account's file or a file named, its counts, Rex's built-in Program Resume rules and its diagnostics, as text and `--json`, exiting with 1 on an error; the counts of bindings, removals and modes as Rex counts them, those of actions and settings at 0 until the units that bring them.
 54. As a user, I want Change Shortcut… (`client.shortcuts.edit`), so that I can rebind a key from the app.
 
 ## Implementation Decisions

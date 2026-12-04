@@ -1,0 +1,22 @@
+print(pcall(rex.mode))
+print(pcall(rex.mode, 5))
+print(pcall(rex.mode, "Bad"))
+print(pcall(rex.mode, "root"))
+print(pcall(rex.mode, "ok", 5))
+print(pcall(rex.mode, "ok2", { exclusive = "yes" }))
+print(pcall(rex.mode, "ok3", { other = true }))
+print(pcall(rex.mode, "ok4", { exclusive = true }))
+print(pcall(rex.mode, "ok4", { exclusive = false }))
+print(pcall(rex.mode, "ok4"))
+for _, m in ipairs(rex.modes()) do print(m.name, m.exclusive, m.source) end
+rex.bind("ok4/a", "pane.zoom")
+print(#rex.bindings(5))
+print(#rex.bindings({ key = "Cmd+A" }))
+print(#rex.bindings({ key = "foo" }))
+print(#rex.bindings({ mode = "ok4", key = "a" }))
+print(#rex.bindings({ other = 1 }))
+print(#rex.bindings({ key = "ok4/a" }))
+print(#rex.modes(5))
+local b = rex.bindings()[1]
+b.key = "cmd+z"
+print(rex.unbind(b))

@@ -1,0 +1,27 @@
+{"server_actions":"none","actions":[{"name":"pane.zoom","kind":"client"},{"name":"pane.split","kind":"client"},{"name":"client.tab.new","kind":"client"},{"name":"pane.close","kind":"client"},{"name":"client.mode.enter","kind":"client"}],
+ "defaults":[{"name":"default","bindings":[
+   {"keys":["cmd+d"],"action":"pane.split","args":{"direction":"right"}},
+   {"keys":["cmd+t"],"action":"client.tab.new"},
+   {"keys":["cmd+w"],"action":"pane.close"},
+   {"keys":["cmd+w"],"action":"pane.zoom"},
+   {"keys":["ctrl+b"],"action":"pane.zoom"},
+   {"keys":["x"],"action":"pane.zoom","mode":"dm"},
+   {"keys":["x"],"action":"pane.zoom","mode":"dm3"},
+   {"keys":["Cmd+Shift+K"],"action":"pane.zoom"},
+   {"keys":["command+j"],"action":"pane.zoom"},
+   {"keys":["arrow_left"],"action":"pane.zoom"},
+   {"keys":["ctrl+b>c"],"action":"pane.zoom"},
+   {"keys":["cmd+[keya]"],"action":"pane.zoom"},
+   {"keys":["escape"],"action":"pane.zoom"},
+   {"keys":["a+b"],"action":"pane.zoom"},
+   {"keys":["opt+ctrl+left"],"action":"pane.zoom"},
+   {"keys":["cmd+y"],"action":"pane.zoom"},
+   {"keys":["cmd+y"],"action":"pane.zoom"},
+   {"keys":["cmd+u"],"action":"nosuch.default"},
+   {"keys":["cmd+u","x"],"action":"pane.zoom"}
+ ],"removals":[{"keys":["cmd+nothing"]}]}],
+ "overrides":[{"name":"settings","bindings":[
+   {"keys":["ctrl+b"],"action":"pane.split","args":{"direction":"up"}},
+   {"keys":["cmd+i"],"action":"nosuch.override"},
+   {"keys":["y"],"action":"pane.zoom","mode":"ovm"}
+ ],"removals":[{"keys":["cmd+zz"]},{"keys":["z"],"mode":"ovm2"}]}]}

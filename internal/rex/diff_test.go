@@ -39,7 +39,8 @@ import (
 // it heard since the last app.heard. config.use writes the server's
 // configuration file and its modules, each named from the server's
 // directory, from a file of testdata/config, or removes it for null;
-// server.status config gives server.status's config alone.
+// server.status config gives server.status's config alone. A method
+// written "m words" leaves out its diagnostics' messages.
 type call struct {
 	conn   int
 	method string
@@ -327,6 +328,7 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 		var res any
 		var o outcome
 		method, until, _ := strings.Cut(s.method, " until ")
+		method, words := strings.CutSuffix(method, " words")
 		call := func() error { return conns[s.conn].Call(method, m.resolve(args), &res) }
 		switch {
 		case strings.HasPrefix(method, "stream."):
@@ -404,6 +406,9 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 		if method == "client.keymap" && err == nil {
 			res = normaliseKeymap(res)
 		}
+		if words && err == nil {
+			res = diagnosticsInWords(res)
+		}
 		// Each server's directory is its own: a diagnostic names files in it.
 		if b, _ := json.Marshal(res); bytes.Contains(b, []byte(dir)) {
 			json.Unmarshal(bytes.ReplaceAll(b, []byte(dir), []byte("<dir>")), &res)
@@ -475,6 +480,18 @@ func normaliseKeymap(res any) any {
 		r["actions"] = kept
 	}
 	return r
+}
+
+// diagnosticsInWords is a result whose diagnostics' messages are left
+// out, where each server words them its own way: their severity, source,
+// action, key and mode are still compared.
+func diagnosticsInWords(res any) any {
+	if ds, ok := res.(map[string]any)["diagnostics"].([]any); ok {
+		for _, d := range ds {
+			d.(map[string]any)["message"] = "<words>"
+		}
+	}
+	return res
 }
 
 // withoutDescriptions returns v without its objects' description strings.

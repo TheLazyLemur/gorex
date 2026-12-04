@@ -1,0 +1,25 @@
+{"key": {"key": "key_g", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 103, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_t", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 116, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_f", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 102, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_n", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 110, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_o", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 111, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_p", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 112, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_x", "mods": "", "consumed_mods": "", "text": "x", "unshifted_codepoint": 120, "composing": false, "action": "press"}, "prefix": ["ctrl+b"], "session_id": "session#1"}
+{"key": {"key": "key_x", "mods": "", "consumed_mods": "", "text": "x", "unshifted_codepoint": 120, "composing": false, "action": "press"}, "prefix": ["Ctrl+B"], "session_id": "session#1"}
+{"key": {"key": "key_x", "mods": "", "consumed_mods": "", "text": "x", "unshifted_codepoint": 120, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_q", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 97, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_a", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 113, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_d", "mods": "shift+super", "consumed_mods": "shift", "text": "", "unshifted_codepoint": 100, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_d", "mods": "shift+super", "consumed_mods": "", "text": "", "unshifted_codepoint": 100, "composing": false, "action": "release"}, "session_id": "session#1"}
+{"key": {"key": "key_d", "mods": "shift+super", "consumed_mods": "", "text": "", "unshifted_codepoint": 100, "composing": false, "action": "repeat"}, "session_id": "session#1"}
+{"key": {"key": "key_e", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 101, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_h", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 104, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_y", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 121, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_u", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 117, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_k", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 107, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_j", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 106, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_w", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 119, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_v", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 118, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "digit_1", "mods": "", "consumed_mods": "", "text": "1", "unshifted_codepoint": 49, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "digit_1", "mods": "shift", "consumed_mods": "shift", "text": "!", "unshifted_codepoint": 49, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "key_x", "mods": "", "consumed_mods": "", "text": "x", "unshifted_codepoint": 120, "composing": false, "action": "press"}, "prefix": ["nope"], "session_id": "session#1"}

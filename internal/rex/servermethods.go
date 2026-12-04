@@ -222,6 +222,17 @@ func (s *Server) loadConfig() (uint64, *rexlua.Config) {
 	defer s.mu.Unlock()
 	s.configGen++
 	s.config = c
+	// A load that stops with an error leaves the keymap of the last one
+	// that loaded a file to its end, as Rex's does; with none, what it
+	// bound before it stopped.
+	if kept := s.keyConfig; !c.Failed || kept == nil || kept.Failed || !kept.Exists {
+		if kept != nil {
+			s.keyConfig.Close()
+		}
+		s.keyConfig = c
+	} else {
+		c.Close()
+	}
 	s.serverEvent("keymap_changed", keymapChanged{Generation: s.configGen, Hash: c.Hash}, "", "session", "all")
 	return s.configGen, c
 }
@@ -230,7 +241,7 @@ func (s *Server) loadConfig() (uint64, *rexlua.Config) {
 func configDiagnostics(c *rexlua.Config) []diagnostic {
 	out := []diagnostic{}
 	for _, d := range c.Diagnostics {
-		out = append(out, diagnostic{Severity: d.Severity, Source: d.Source, Message: d.Message})
+		out = append(out, diagnostic(d))
 	}
 	return out
 }
