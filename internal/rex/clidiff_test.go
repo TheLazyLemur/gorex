@@ -180,7 +180,14 @@ var (
 	// the server's own, and cliConnected when it connected, or the server
 	// started.
 	cliPID       = regexp.MustCompile(`(?m)^(\s*"?pid"?: )\d+`)
-	cliConnected = regexp.MustCompile(`(?m)^(\s*"(?:connected|started)_at": |started: )("[^"]*"|\S+$)`)
+	cliConnected = regexp.MustCompile(`(?m)^(\s*"(?:connected|started|updated)_at": |\s*"copy_time": |started: )("[^"]*"|\S+$)`)
+	// remoteAddr is the address a TCP client connected from, and
+	// homeHost the start of a home's host ID, each server's its own.
+	remoteAddr = regexp.MustCompile(`("remote_addr": "|over tcp from )127\.0\.0\.1:\d+`)
+	homeHost   = regexp.MustCompile(`\(host [0-9a-f]{8}…\)`)
+	// appDir is the directory each app keeps its own files in, home.json
+	// among them.
+	appDir = regexp.MustCompile(`Library/Application( |%20)Support/(rex|GoRex)\b`)
 	// cliVersion is the version a CLI says it is, as a client of the
 	// server; each CLI's is its own, of the same length so far.
 	cliVersion = regexp.MustCompile(`("name": "rex",\s*"version": "|\brex )\d+\.\d+\.\d+`)
@@ -239,6 +246,9 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 	o.Stdout = digest.ReplaceAllString(o.Stdout, "<sha256>")
 	o.Stdout = eventPID.ReplaceAllString(o.Stdout, `"pid":<pid>`)
 	o.Stdout = eventConnected.ReplaceAllString(o.Stdout, `"connected_at":<time>`)
+	o.Stdout = remoteAddr.ReplaceAllString(o.Stdout, "${1}127.0.0.1:<port>")
+	o.Stdout = homeHost.ReplaceAllString(o.Stdout, "(host <hex>…)")
+	o.Stdout = appDir.ReplaceAllString(o.Stdout, "Library/Application${1}Support/<app>")
 	o.Stdout = bareUUID.ReplaceAllString(o.Stdout, "${1}<host>")
 	o.Stdout = cliText(m, windowLabel.ReplaceAllString(o.Stdout, "Window <hex>"))
 	o.Stdout = callFailure.ReplaceAllString(o.Stdout, `stream response \"control-<n>\" failed: <words> (status=`)
@@ -301,6 +311,9 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 	t.Helper()
 	m := newPlaceholders()
 	var lane cliLane
+	// <tcp> is the loopback address the server listens on besides its
+	// socket, when it does, each server's its own.
+	tcp := tcpAddress(t, c)
 	for _, cc := range cases {
 		if cc.setup != nil {
 			cc.setup(t, c)
@@ -315,7 +328,7 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 		var env []string
 		if cc.env != nil {
 			for _, kv := range cc.env() {
-				env = append(env, strings.ReplaceAll(kv, "<dir>", dir))
+				env = append(env, strings.ReplaceAll(strings.ReplaceAll(kv, "<dir>", dir), "<tcp>", tcp))
 			}
 		}
 		var stdout, stderr string
@@ -323,7 +336,7 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 		// <dir> in an argument is the directory of the server's socket.
 		args := slices.Clone(cc.args)
 		for i := range args {
-			args[i] = strings.ReplaceAll(args[i], "<dir>", dir)
+			args[i] = strings.ReplaceAll(strings.ReplaceAll(args[i], "<dir>", dir), "<tcp>", tcp)
 		}
 		if cc.interrupted || cc.during != nil {
 			stdout, stderr, err = whileCLI(t, bin, sock, env, c, cc.during, cc.interrupted, cc.until, args...)
@@ -333,11 +346,15 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 		// Each CLI's server has a socket of its own, in a directory of
 		// its own, and each case a home, when it gives one, of its own.
 		pairs := []string{sock, "<socket>", filepath.Dir(sock), "<dir>"}
+		if tcp != "" {
+			pairs = append(pairs, tcp, "<tcp>")
+		}
 		for _, kv := range env {
 			if home, ok := strings.CutPrefix(kv, "HOME="); ok {
 				pairs = append(pairs, home, "<home>")
 			}
 		}
+
 		ours := strings.NewReplacer(pairs...)
 		o := cc.compared(m, ours.Replace(stdout), ours.Replace(stderr), err)
 		if cc.check != nil {
@@ -347,6 +364,27 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 		lane.stdout, lane.stderr, lane.env = append(lane.stdout, stdout), append(lane.stderr, stderr), append(lane.env, env)
 	}
 	return lane
+}
+
+// tcpAddress is the loopback address the server c is connected to
+// listens on besides its socket, which a guarded CLI may then be pointed
+// at; empty when it listens on none.
+func tcpAddress(t *testing.T, c *Client) string {
+	t.Helper()
+	if c == nil {
+		return ""
+	}
+	var st statusOut
+	if err := c.Call("server.status", map[string]any{}, &st); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range st.Listeners {
+		if l.Transport == "tcp" && strings.HasPrefix(l.Addresses[0], "127.0.0.1:") {
+			testAddrs.Store(l.Addresses[0], true)
+			return l.Addresses[0]
+		}
+	}
+	return ""
 }
 
 // differCLI runs the cases through each CLI, at once, each against a

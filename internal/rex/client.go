@@ -103,9 +103,9 @@ func DialURL(ctx context.Context, base string) (*Client, error) {
 	return sayHello(ctx, http.DefaultClient, base, cliInfo())
 }
 
-// socketBase is the URL of a server over its socket, whose host goes
+// socketBase is the URL of a server over its socket, as Rex names it,
 // nowhere.
-const socketBase = "http://gorex"
+const socketBase = "http://rex"
 
 func cliInfo() clientInfo {
 	return clientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: Version}

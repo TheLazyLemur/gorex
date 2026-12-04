@@ -156,8 +156,13 @@ func guardedCLI(t *testing.T, bin, sock string, env []string, stdin string, args
 // guardedCmd is guardedCLI's command, not yet started.
 func guardedCmd(t *testing.T, bin, sock string, env []string, args ...string) *exec.Cmd {
 	t.Helper()
-	if slices.ContainsFunc(args, func(a string) bool { return a == "-S" || strings.HasPrefix(a, "--server") }) {
-		t.Fatalf("refusing to run rex %s: the helper names the server", strings.Join(args, " "))
+	for i, a := range args {
+		if a == "-S" && i+1 < len(args) && testServerArg(args[i+1], env) {
+			continue
+		}
+		if a == "-S" || strings.HasPrefix(a, "--server") {
+			t.Fatalf("refusing to run rex %s: the helper names the server", strings.Join(args, " "))
+		}
 	}
 	target, cmdEnv := guardedEnv(t, sock, env, args...)
 	if err := refuseLoginsAt(sock, args); err != nil {
@@ -207,13 +212,18 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 	}
 	for _, kv := range env {
 		name, value, _ := strings.Cut(kv, "=")
-		if _, made := testDirs.Load(value); name == "HOME" && made {
-			continue
+		if resolved, err := filepath.EvalSymlinks(value); name == "HOME" && err == nil {
+			if _, made := testDirs.Load(resolved); made {
+				continue
+			}
 		}
 		if slices.Contains(append([]string{"REX_CONFIG", "XDG_CONFIG_HOME", "PWD"}, agentVariables...), name) && inTestDir(value) {
 			continue
 		}
 		if name == "PATH" && !slices.ContainsFunc(filepath.SplitList(value), func(d string) bool { return !slices.Contains(systemPath, d) && !inTestDir(d) }) {
+			continue
+		}
+		if name == "REX_HOME" && testHomeEndpoint(value) {
 			continue
 		}
 		if !slices.Contains([]string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT", "REX_TERM"}, name) {
@@ -231,6 +241,39 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 	}
 	path := sshDir + string(os.PathListSeparator) + os.Getenv("PATH")
 	return target, append(append(out, "REX_SERVER="+target, "HOME="+testHome(t), "PATH="+path), env...)
+}
+
+// testAddrs holds the loopback TCP addresses of the servers tests
+// started, which a CLI may be pointed at.
+var testAddrs sync.Map
+
+// testServerArg reports whether a -S a case gives itself, past the
+// helper's own, reaches a server the test made: a loopback address a test
+// server listens on, as host:port or a URL of it, or a host's label,
+// which the test's own home resolves, the case giving REX_HOME.
+func testServerArg(v string, env []string) bool {
+	if _, rest, ok := strings.Cut(v, "://"); ok {
+		v = rest
+	}
+	if _, ok := testAddrs.Load(v); ok {
+		return true
+	}
+	return !strings.ContainsAny(v, ":/.") && slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "REX_HOME=") })
+}
+
+// noSuchSocket is a socket no server has, which a home may name, to be
+// away.
+const noSuchSocket = "/tmp/gorex-test-no-such.sock"
+
+// testHomeEndpoint reports whether REX_HOME's value is a test server's:
+// a socket in a directory the test made, or a loopback address one
+// listens on.
+func testHomeEndpoint(v string) bool {
+	if p, ok := strings.CutPrefix(v, "unix://"); ok {
+		return inTestDir(p) || p == noSuchSocket
+	}
+	_, ok := testAddrs.Load(v)
+	return ok
 }
 
 // inTestDir reports whether path, an absolute one, lies in a directory

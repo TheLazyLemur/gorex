@@ -218,24 +218,24 @@ rex forward ssh-agent [flags]  # phase 6
 
 rex help [command] [flags]
 
-rex hosts [command] [flags]  # phase 6
+rex hosts [command] [flags]
 	--json
 
-rex hosts add LABEL ENDPOINT... [flags]  # phase 6
+rex hosts add LABEL ENDPOINT... [flags]
 	--icon NAME
 
-rex hosts check [LABEL...] [flags]  # phase 6
+rex hosts check [LABEL...] [flags]
 	--json
 
-rex hosts edit LABEL [flags]  # phase 6
+rex hosts edit LABEL [flags]
 	--endpoint ENDPOINT
 	--icon NAME
 	--label NEW
 
-rex hosts list [flags]  # phase 6
+rex hosts list [flags]
 	--json
 
-rex hosts remove LABEL [flags]  # phase 6
+rex hosts remove LABEL [flags]
 
 rex keymap [flags]
 	--json

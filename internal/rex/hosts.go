@@ -79,6 +79,10 @@ type hostsRemoveOut struct {
 	Hash    string `json:"hash" jsonschema:"Names the list after the call, as hosts.list does."`
 }
 
+// NewHostID is a new host's ID, as the device that adds the host
+// chooses it.
+func NewHostID() string { return newID("host") }
+
 // hostsChanged tells every client that the host list changed.
 type hostsChanged struct {
 	Hash string `json:"hash"`

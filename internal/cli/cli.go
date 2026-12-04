@@ -10,10 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -103,7 +101,7 @@ func newRoot(g *globals) *cobra.Command {
 	root.AddCommand(newCmd(g), lsCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g), killCmd(g),
 		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"), doCmd(g),
 		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), eventsCmd(g), waitCmd(g), apiCmd(g), actionsCmd(g),
-		serverCmd(g), configCmd(g), keymapCmd(g), whoamiCmd(g), completionCmd(), terminfoCmd(), skillCmd(), versionCmd(), internalCmd())
+		serverCmd(g), configCmd(g), keymapCmd(g), hostsCmd(g), whoamiCmd(g), homeCmd(g), completionCmd(), terminfoCmd(), skillCmd(), versionCmd(), internalCmd())
 	asRex(root)
 	return root
 }
@@ -160,7 +158,7 @@ func (g *globals) register(f *pflag.FlagSet) {
 	f.StringVarP(&g.client, "client", "C", "", "the `CLIENT` to act on, by label or ID; REX_CLIENT when left out")
 	g.color = "auto"
 	f.Var(&g.color, "color", "colour output `WHEN`: auto, always or never")
-	f.StringVarP(&g.server, "server", "S", "", "the `SERVER` to talk to, as an address; REX_SERVER when left out, else GoRex's own")
+	f.StringVarP(&g.server, "server", "S", "", "the `SERVER` to talk to: a host's label or an address, which a value with a port always is; REX_SERVER when left out, else GoRex's own")
 	f.DurationVar(&g.timeout, "timeout", 10*time.Second, "give up connecting, or waiting for an answer that does not stream, after `DURATION`")
 	// shortcut: -v is counted but shows nothing more, as Rex shows nothing more for the commands GoRex has; say what happens once a command has more to tell.
 	f.CountVarP(&g.verbose, "verbose", "v", "say more about what happens; more times, more still")
@@ -193,10 +191,12 @@ func (g *globals) errorLabel() string {
 }
 
 // target is where the server listens: its socket, as a path and as the
-// unix:// endpoint the server reports, and whether it is GoRex's own.
+// unix:// endpoint the server reports, and whether it is GoRex's own; or
+// addr, a TCP address or a host's label, -S or REX_SERVER gave.
 type target struct {
 	sock, endpoint string
 	own            bool
+	addr           string
 }
 
 // target finds the server to talk to: -S, else REX_SERVER, else GoRex's.
@@ -209,7 +209,13 @@ func (g *globals) target() (target, error) {
 	if addr == "" {
 		return target{sock: own, endpoint: rex.Endpoint(own), own: true}, nil
 	}
-	sock, err := socketOf(addr)
+	if err := checkScheme(addr); err != nil {
+		return target{}, err
+	}
+	if !isSocket(addr) {
+		return target{endpoint: addr, addr: addr}, nil
+	}
+	sock, err := socketPath(addr)
 	if err != nil {
 		return target{}, fail(exitUnreachable, "%v", err)
 	}
@@ -218,12 +224,11 @@ func (g *globals) target() (target, error) {
 
 // socketOf is the socket or pipe of a unix:// or npipe:// address.
 func socketOf(addr string) (string, error) {
-	u, err := url.Parse(addr)
-	if err != nil || (u.Scheme != "unix" && u.Scheme != "npipe") || u.Path == "" {
-		// shortcut: only unix:// and npipe:// addresses work; host labels and other transports come with phase 6's hosts.
-		return "", fmt.Errorf("GoRex reaches a server by a unix:// or npipe:// address only, not %q", addr)
+	if !isSocket(addr) {
+		// shortcut: server run's --listen takes a socket alone; Rex's takes a TCP address too. Make it one when a server's primary endpoint needs to be one.
+		return "", fmt.Errorf("GoRex's server listens on a unix:// or npipe:// address only, not %q; add a TCP address with --extra-listen", addr)
 	}
-	return filepath.FromSlash(u.Path), nil
+	return socketPath(addr)
 }
 
 // conn is a connection to the server, and where it is.
@@ -248,8 +253,21 @@ func (g *globals) connect() (*conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	return g.connectTo(t)
+}
+
+// connectTo connects to the server at t, as connect does.
+func (g *globals) connectTo(t target) (*conn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), g.timeout)
 	defer cancel()
+	if t.addr != "" {
+		d, err := g.dialAddress(ctx, t.addr)
+		if err != nil {
+			return nil, err
+		}
+		t.endpoint = d.shown
+		return &conn{Client: d.Client, g: g, target: t}, nil
+	}
 	c, err := rex.DialCLI(ctx, t.sock)
 	if err != nil && ctx.Err() == nil && t.own && g.autostart {
 		if err = rex.Spawn("server", "run"); err != nil {
@@ -265,7 +283,7 @@ func (g *globals) connect() (*conn, error) {
 	case ctx.Err() != nil:
 		return nil, fail(exitUnreachable, "no answer from the server at %s within %s; give it longer with --timeout", t.endpoint, g.timeout)
 	case t.own && !g.autostart:
-		return nil, fail(exitUnreachable, "no server runs at %s, and --autostart is off", t.sock)
+		return nil, fail(exitUnreachable, "no Rex server is running at %s, and autostart is disabled", t.sock)
 	}
 	return nil, fail(exitUnreachable, "no server runs at %s", t.sock)
 }

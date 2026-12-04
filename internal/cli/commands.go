@@ -189,8 +189,9 @@ func (s *conn) serverFacts() (serverFacts, error) {
 // server acts as for whoami.
 func (f serverFacts) print(w io.Writer, endpoint string, account bool) {
 	var p struct {
-		Display   string `json:"display"`
-		Transport string `json:"transport"`
+		Display    string `json:"display"`
+		Transport  string `json:"transport"`
+		RemoteAddr string `json:"remote_addr"`
 	}
 	var ts struct {
 		State string `json:"state"`
@@ -198,16 +199,20 @@ func (f serverFacts) print(w io.Writer, endpoint string, account bool) {
 	json.Unmarshal(f.who.Principal, &p)
 	json.Unmarshal(f.status.Tailscale, &ts)
 	fmt.Fprintf(w, "you: %s over %s", p.Display, p.Transport)
+	if p.RemoteAddr != "" {
+		fmt.Fprintf(w, " from %s", p.RemoteAddr)
+	}
 	if account {
 		fmt.Fprintf(w, ", acting as %s", f.who.Account)
 	}
 	fmt.Fprintf(w, "\nendpoint: %s\n", endpoint)
 	for _, raw := range f.status.Listeners {
 		var l struct {
-			Endpoint  string `json:"endpoint"`
-			Transport string `json:"transport"`
-			Admission string `json:"admission"`
-			Primary   bool   `json:"primary"`
+			Endpoint  string   `json:"endpoint"`
+			Addresses []string `json:"addresses"`
+			Transport string   `json:"transport"`
+			Admission string   `json:"admission"`
+			Primary   bool     `json:"primary"`
 		}
 		json.Unmarshal(raw, &l)
 		how := []string{l.Transport}
@@ -217,7 +222,13 @@ func (f serverFacts) print(w io.Writer, endpoint string, account bool) {
 		if l.Primary {
 			how = append(how, "primary")
 		}
-		fmt.Fprintf(w, "listener: %s (%s)\n", l.Endpoint, strings.Join(how, ", "))
+		at := ""
+		// Where it is bound, when that is not what its endpoint says, as a
+		// TCP address with port 0 is not.
+		if bound := strings.Join(l.Addresses, ", "); bound != "" && bound != strings.TrimPrefix(l.Endpoint, "unix://") {
+			at = " at " + bound
+		}
+		fmt.Fprintf(w, "listener: %s%s (%s)\n", l.Endpoint, at, strings.Join(how, ", "))
 	}
 	st := f.status
 	fmt.Fprintf(w, "pid: %d\ninstance: %s\nhost: %s\nstarted: %s\nversion: %s\n", st.PID, st.InstanceID, st.HostID, st.StartedAt.Format(time.RFC3339), f.version.RexVersion)
