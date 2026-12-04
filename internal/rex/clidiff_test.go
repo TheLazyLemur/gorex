@@ -34,6 +34,11 @@ type cliCase struct {
 	// build; exitOnly compares how the command ended alone, where each
 	// prints its own words, as help does.
 	shape, exitOnly bool
+	// interrupted has the command interrupted once it is connected and
+	// during has run, when there is one, and it has printed until.
+	interrupted bool
+	during      func(t *testing.T, c *Client)
+	until       string
 }
 
 // cliRuns are the cases in runs, each run in order against a server with
@@ -48,6 +53,7 @@ var cliRuns = []struct {
 	{"resources", func() []cliCase { return slices.Concat(keptSessions(bigSession), resourceCases()) }},
 	{"admin", func() []cliCase { return slices.Concat(keptSessions(), adminCases()) }},
 	{"wait", waitCases},
+	{"events", eventsCases},
 }
 
 // keptSessions is a case listing the sessions cliBaseCases keep, made
@@ -153,6 +159,11 @@ var (
 	// bareUUID is a bare UUID: the ID of the host a server runs on, its
 	// own for each server.
 	bareUUID = regexp.MustCompile(`(^|[^:0-9a-f-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+	// eventClock is when rex events heard an event; eventPID and
+	// eventConnected a pid and a time in an event on one line.
+	eventClock     = regexp.MustCompile(`(?m)^\d\d:\d\d:\d\d  `)
+	eventPID       = regexp.MustCompile(`"pid":\d+`)
+	eventConnected = regexp.MustCompile(`"connected_at":"[^"]*"`)
 	// windowLabel is a label the server made from a window's ID.
 	windowLabel = regexp.MustCompile(`\bWindow [0-9a-f]{8}\b`)
 	// shapeValue and shapeLine take the values out of JSON and of lines
@@ -182,6 +193,9 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 	o.Stdout = cliPID.ReplaceAllString(stdout, "${1}<pid>")
 	o.Stdout = cliConnected.ReplaceAllString(o.Stdout, "${1}<time>")
 	o.Stdout = cliVersion.ReplaceAllString(o.Stdout, "${1}<version>")
+	o.Stdout = eventClock.ReplaceAllString(o.Stdout, "<clock>  ")
+	o.Stdout = eventPID.ReplaceAllString(o.Stdout, `"pid":<pid>`)
+	o.Stdout = eventConnected.ReplaceAllString(o.Stdout, `"connected_at":<time>`)
 	o.Stdout = bareUUID.ReplaceAllString(o.Stdout, "${1}<host>")
 	o.Stdout = cliText(m, windowLabel.ReplaceAllString(o.Stdout, "Window <hex>"))
 	if len(stdout) > 64<<10 {
@@ -221,7 +235,7 @@ type cliLane struct {
 
 // runLane runs the cases through cli against the server on sock, which c,
 // when there is one, is connected to.
-func runLane(t *testing.T, sock string, c *Client, cases []cliCase, cli func(*testing.T, string, []string, string, ...string) (string, string, error)) cliLane {
+func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) cliLane {
 	t.Helper()
 	m := newPlaceholders()
 	var lane cliLane
@@ -236,7 +250,13 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, cli func(*te
 		if cc.env != nil {
 			env = cc.env()
 		}
-		stdout, stderr, err := cli(t, sock, env, cc.stdin, cc.args...)
+		var stdout, stderr string
+		var err error
+		if cc.interrupted {
+			stdout, stderr, err = interruptedCLI(t, bin, sock, env, c, cc.during, cc.until, cc.args...)
+		} else {
+			stdout, stderr, err = guardedCLI(t, bin, sock, env, cc.stdin, cc.args...)
+		}
 		// Each CLI's server has a socket of its own, in a directory of
 		// its own.
 		ours := strings.NewReplacer(sock, "<socket>", filepath.Dir(sock), "<dir>")
@@ -256,7 +276,8 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, cli func(*te
 // to it, when there is one.
 func differCLI(t *testing.T, server func(t *testing.T) (string, *Client), cases func() []cliCase) {
 	t.Helper()
-	if _, err := exec.LookPath("rex"); err != nil {
+	rexBin, err := exec.LookPath("rex")
+	if err != nil {
 		t.Skip("no rex on PATH")
 	}
 	var rex, gorex cliLane
@@ -264,12 +285,12 @@ func differCLI(t *testing.T, server func(t *testing.T) (string, *Client), cases 
 		t.Run("rex", func(t *testing.T) {
 			t.Parallel()
 			sock, c := server(t)
-			rex = runLane(t, sock, c, cases(), rexCLIIn)
+			rex = runLane(t, sock, c, cases(), rexBin)
 		})
 		t.Run("gorex", func(t *testing.T) {
 			t.Parallel()
 			sock, c := server(t)
-			gorex = runLane(t, sock, c, cases(), gorexCLI)
+			gorex = runLane(t, sock, c, cases(), gorexCLIBin(t))
 		})
 	})
 	if len(rex.outcomes) != len(gorex.outcomes) {
@@ -366,7 +387,7 @@ func TestCLIDifferential(t *testing.T) {
 		// then
 		// ... each ends the same
 		differCLI(t, func(*testing.T) (string, *Client) { return sock, nil }, func() []cliCase {
-			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases, noServerWaitCases)
+			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases, noServerWaitCases, noServerEventsCases)
 		})
 	})
 }

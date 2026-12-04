@@ -170,7 +170,7 @@ rex do (ACTION | SCRIPT | -e CODE) [KEY=VALUE...] [flags]  # phase 3
 	--origin ORIGIN (default cli)
 	-s, --session SESSION
 
-rex events [flags]  # 2.4
+rex events [flags]
 	--all
 	--json
 	-s, --session SESSION

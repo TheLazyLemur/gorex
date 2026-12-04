@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
@@ -30,12 +31,21 @@ const (
 	exitUsage       = 2
 	exitTarget      = 3
 	exitUnreachable = 4
+	exitInterrupted = 130
 )
 
 // Main runs the command line args, without the program's name, and
 // returns the exit status.
 func Main(args []string) int {
 	g := &globals{}
+	// As Rex's, an interrupted command says so and exits with status 130.
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	go func() {
+		<-interrupts
+		fmt.Fprintf(os.Stderr, "%s interrupted\n", g.errorLabel())
+		os.Exit(exitInterrupted)
+	}()
 	root := newRoot(g)
 	root.SetArgs(args)
 	cmd, err := root.ExecuteC()
@@ -84,7 +94,7 @@ func newRoot(g *globals) *cobra.Command {
 	root.AddCommand(lsCmd(g), killCmd(g), versionCmd(), whoamiCmd(g), serverCmd(g),
 		newCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g),
 		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"),
-		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), apiCmd(g), actionsCmd(g), configCmd(g), keymapCmd(g), waitCmd(g))
+		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), apiCmd(g), actionsCmd(g), configCmd(g), keymapCmd(g), waitCmd(g), eventsCmd(g))
 	return root
 }
 

@@ -143,6 +143,19 @@ var accountHome = os.Getenv("HOME")
 // is not one the test made.
 func guardedCLI(t *testing.T, bin, sock string, env []string, stdin string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
+	cmd := guardedCmd(t, bin, sock, env, args...)
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	err = finish(t, cmd, args, nil)
+	return out.String(), errOut.String(), err
+}
+
+// guardedCmd is guardedCLI's command, not yet started.
+func guardedCmd(t *testing.T, bin, sock string, env []string, args ...string) *exec.Cmd {
+	t.Helper()
 	target, terr := rexTarget(sock)
 	if terr != nil {
 		t.Fatalf("refusing to run rex %s: %v", strings.Join(args, " "), terr)
@@ -162,23 +175,77 @@ func guardedCLI(t *testing.T, bin, sock string, env []string, stdin string, args
 		}
 	}
 	cmd.Env = append(append(cmd.Env, "REX_SERVER="+target, "HOME="+testHome(t)), env...)
-	var out, errOut bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	if stdin != "" {
-		cmd.Stdin = strings.NewReader(stdin)
-	}
+	return cmd
+}
+
+// finish starts cmd, runs while, when there is one, as it runs, and
+// waits for it to end, for 30 seconds at most.
+func finish(t *testing.T, cmd *exec.Cmd, args []string, while func()) error {
+	t.Helper()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	if while != nil {
+		while()
+	}
 	select {
-	case err = <-done:
+	case err := <-done:
+		return err
 	case <-time.After(30 * time.Second):
 		cmd.Process.Kill()
-		err = fmt.Errorf("rex %s timed out: %w", strings.Join(args, " "), <-done)
+		return fmt.Errorf("rex %s timed out: %w", strings.Join(args, " "), <-done)
 	}
+}
+
+// interruptedCLI runs the CLI bin as guardedCLI does, with the client c
+// connected to the same server: once the CLI's own client has connected,
+// and a moment more for it to ask for what it waits on, during runs,
+// then the CLI is interrupted once what it printed holds until.
+func interruptedCLI(t *testing.T, bin, sock string, env []string, c *Client, during func(*testing.T, *Client), until string, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
+	cmd := guardedCmd(t, bin, sock, env, args...)
+	var out, errOut lockedBuffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	var before clientListOut
+	must(t, c, "client.list", map[string]any{"kinds": []string{"cli"}}, &before)
+	err = finish(t, cmd, args, func() {
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			var now clientListOut
+			must(t, c, "client.list", map[string]any{"kinds": []string{"cli"}}, &now)
+			if len(now.Clients) > len(before.Clients) || time.Now().After(deadline) {
+				break
+			}
+		}
+		time.Sleep(300 * time.Millisecond)
+		if during != nil {
+			during(t, c)
+		}
+		for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.String(), until) && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		cmd.Process.Signal(os.Interrupt)
+	})
 	return out.String(), errOut.String(), err
+}
+
+// lockedBuffer is a buffer a command writes while a test reads it.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 // cliStep is a command of Rex's CLI. until makes it run again, for a while,
