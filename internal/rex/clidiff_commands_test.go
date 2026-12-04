@@ -16,9 +16,10 @@ var keptLabels = []string{"a", "abc", "big"}
 
 // catForever is a command that reads what it is given, printing nothing,
 // so that a block shows only the terminal's echo of what was typed, and
-// outlives the keys that end programs, as ctrl+c and ctrl+d.
+// outlives the keys that end programs, as ctrl+c and ctrl+d. noflsh
+// keeps ctrl+c from dropping the echo of keys the server has not yet read.
 // It prints > once it is ready.
-var catForever = []string{"/bin/sh", "-c", "trap '' INT QUIT TSTP; printf '>'; while :; do cat >/dev/null; done"}
+var catForever = []string{"/bin/sh", "-c", "stty noflsh; trap '' INT QUIT TSTP; printf '>'; while :; do cat >/dev/null; done"}
 
 // scratch ends every session but the kept ones, and makes w afresh: a
 // first window with blocks one and two side by side, one focused, and a
