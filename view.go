@@ -245,6 +245,10 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 			if a.focusReq == p && a.tab() == t {
 				tv.Focus()
 				a.focusReq = nil
+				// The view read its focus as it was built, before this: draw
+				// again so that it knows, and blinks its cursor, without
+				// waiting for a key.
+				c.Invalidate()
 			}
 			if tv.Focused() && t.Focus != p {
 				a.focus(p)
