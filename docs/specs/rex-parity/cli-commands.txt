@@ -145,12 +145,12 @@ rex completion powershell [flags]  # 2.5
 
 rex completion zsh [flags]  # 2.5
 
-rex config [command] [flags]  # 2.4
+rex config [command] [flags]
 
-rex config check [PATH] [flags]  # 2.4
+rex config check [PATH] [flags]  # phase 3
 	--json
 
-rex config reload [flags]  # 2.4
+rex config reload [flags]
 	--json
 
 rex cp [-r] SOURCE... DEST [flags]  # phase 6
@@ -237,7 +237,7 @@ rex hosts list [flags]  # phase 6
 
 rex hosts remove LABEL [flags]  # phase 6
 
-rex keymap [flags]  # 2.4
+rex keymap [flags]
 	--json
 	--request FILE
 
@@ -379,7 +379,7 @@ rex server start [flags]  # 2.4
 	--tailscaled-socket PATH
 	--websocket-origin-pattern PATTERN
 
-rex server status [flags]  # 2.4
+rex server status [flags]
 	--json
 
 rex server stop [flags]  # 2.4

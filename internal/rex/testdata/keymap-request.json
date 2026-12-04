@@ -1,0 +1,20 @@
+{
+  "actions": [
+    {"name": "pane.split", "kind": "client", "title": "Split Pane", "args": {"type": "object", "properties": {"direction": {"type": "string"}}}},
+    {"name": "tab.new", "kind": "client"}
+  ],
+  "defaults": [
+    {"name": "default", "bindings": [
+      {"keys": ["cmd+d"], "action": "pane.split", "args": {"direction": "right"}},
+      {"keys": ["cmd+t"], "action": "tab.new"},
+      {"keys": ["ctrl+a", "c"], "action": "tab.new"},
+      {"keys": ["cmd+w"], "action": "pane.split", "mode": "resize"},
+      {"keys": ["cmd+x"], "action": "nosuch.action"}
+    ]}
+  ],
+  "overrides": [
+    {"name": "settings", "bindings": [{"keys": ["cmd+e"], "action": "pane.split"}]}
+  ],
+  "server_actions": "none",
+  "bogus": 1
+}

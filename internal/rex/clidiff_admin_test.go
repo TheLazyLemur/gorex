@@ -4,7 +4,8 @@ package rex
 
 import "testing"
 
-// adminCases are unit 2.4's cases: api and actions.
+// adminCases are unit 2.4's cases: api, actions, server status, config
+// reload and keymap.
 func adminCases() []cliCase {
 	// acts has c take a label and offer actions, which actions -C lists.
 	var me string
@@ -68,6 +69,26 @@ func adminCases() []cliCase {
 		{args: []string{"-C", "actor", "actions", "--json"}},
 		{args: []string{"actions"}, env: func() []string { return []string{"REX_CLIENT=" + me} }},
 		{args: []string{"-C", "nosuch", "actions"}},
+
+		// server status
+		{args: []string{"server", "status"}},
+		{args: []string{"server", "status", "--json"}},
+		{args: []string{"server", "status", "x"}},
+
+		// config reload, keymap
+		{args: []string{"config", "reload"}},
+		{args: []string{"config", "reload", "--json"}},
+		{args: []string{"config", "reload", "x"}},
+		{args: []string{"config"}, exitOnly: true},
+		{args: []string{"keymap"}},
+		{args: []string{"keymap", "--json"}},
+		{args: []string{"keymap", "--request", "testdata/keymap-request.json"}},
+		{args: []string{"keymap", "--request", "testdata/keymap-request.json", "--json"}},
+		{args: []string{"keymap", "--request", "-"}, stdin: `{"defaults": [{"name": "d", "bindings": [{"keys": ["f1"], "action": "x", "args": [1, 2]}]}]}`},
+		{args: []string{"keymap", "--request", "-"}},
+		{args: []string{"keymap", "--request", "/nonexistent"}},
+		{args: []string{"keymap", "--request", "testdata/not-json.txt"}},
+		{args: []string{"keymap", "x"}},
 	}
 }
 
@@ -77,4 +98,8 @@ var noServerAdminCases = []cliCase{
 	{args: []string{"api", "call", "server.version"}},
 	{args: []string{"api", "call", "session.list", "notjson"}},
 	{args: []string{"actions"}},
+	{args: []string{"server", "status"}},
+	{args: []string{"config", "reload"}},
+	{args: []string{"keymap"}},
+	{args: []string{"keymap", "--request", "/nonexistent"}},
 }

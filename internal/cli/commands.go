@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -149,6 +150,84 @@ func versionCmd() *cobra.Command {
 	return cmd
 }
 
+// serverFacts is what server.whoami, server.status and server.version
+// say, which whoami and server status show.
+type serverFacts struct {
+	who struct {
+		Principal json.RawMessage `json:"principal"`
+		Account   string          `json:"account"`
+	}
+	status struct {
+		PID            int               `json:"pid"`
+		InstanceID     string            `json:"instance_id"`
+		HostID         string            `json:"host_id"`
+		StartedAt      time.Time         `json:"started_at"`
+		ExitEmpty      bool              `json:"exit_empty"`
+		SessionCount   int               `json:"session_count"`
+		Tailscale      json.RawMessage   `json:"tailscale"`
+		APIRevision    int               `json:"api_revision"`
+		APIMinRevision int               `json:"api_min_revision"`
+		Listeners      []json.RawMessage `json:"listeners"`
+	}
+	version struct {
+		RexVersion string `json:"rex_version"`
+	}
+}
+
+func (s *conn) serverFacts() (serverFacts, error) {
+	var f serverFacts
+	for method, out := range map[string]any{"server.whoami": &f.who, "server.status": &f.status, "server.version": &f.version} {
+		if err := s.call(method, map[string]any{}, out); err != nil {
+			return f, err
+		}
+	}
+	f.status.StartedAt = f.status.StartedAt.UTC()
+	return f, nil
+}
+
+// print writes the facts as lines, you first: with the account the
+// server acts as for whoami.
+func (f serverFacts) print(w io.Writer, endpoint string, account bool) {
+	var p struct {
+		Display   string `json:"display"`
+		Transport string `json:"transport"`
+	}
+	var ts struct {
+		State string `json:"state"`
+	}
+	json.Unmarshal(f.who.Principal, &p)
+	json.Unmarshal(f.status.Tailscale, &ts)
+	fmt.Fprintf(w, "you: %s over %s", p.Display, p.Transport)
+	if account {
+		fmt.Fprintf(w, ", acting as %s", f.who.Account)
+	}
+	fmt.Fprintf(w, "\nendpoint: %s\n", endpoint)
+	for _, raw := range f.status.Listeners {
+		var l struct {
+			Endpoint  string `json:"endpoint"`
+			Transport string `json:"transport"`
+			Admission string `json:"admission"`
+			Primary   bool   `json:"primary"`
+		}
+		json.Unmarshal(raw, &l)
+		how := []string{l.Transport}
+		if l.Admission != "" {
+			how = append(how, l.Admission)
+		}
+		if l.Primary {
+			how = append(how, "primary")
+		}
+		fmt.Fprintf(w, "listener: %s (%s)\n", l.Endpoint, strings.Join(how, ", "))
+	}
+	st := f.status
+	fmt.Fprintf(w, "pid: %d\ninstance: %s\nhost: %s\nstarted: %s\nversion: %s\n", st.PID, st.InstanceID, st.HostID, st.StartedAt.Format(time.RFC3339), f.version.RexVersion)
+	fmt.Fprintf(w, "api: revision %d (supports %d to %d)\n", st.APIRevision, st.APIMinRevision, st.APIRevision)
+	fmt.Fprintf(w, "exit-empty: %t\nsessions: %d\n", st.ExitEmpty, st.SessionCount)
+	if ts.State != "" {
+		fmt.Fprintf(w, "tailscale: %s\n", ts.State)
+	}
+}
+
 func whoamiCmd(g *globals) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
@@ -161,34 +240,9 @@ func whoamiCmd(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.Close()
-			var who struct {
-				Principal json.RawMessage `json:"principal"`
-				Account   string          `json:"account"`
-			}
-			var status struct {
-				PID            int             `json:"pid"`
-				InstanceID     string          `json:"instance_id"`
-				HostID         string          `json:"host_id"`
-				StartedAt      json.RawMessage `json:"started_at"`
-				ExitEmpty      bool            `json:"exit_empty"`
-				SessionCount   int             `json:"session_count"`
-				Tailscale      json.RawMessage `json:"tailscale"`
-				APIRevision    int             `json:"api_revision"`
-				APIMinRevision int             `json:"api_min_revision"`
-				Listeners      []struct {
-					Endpoint  string `json:"endpoint"`
-					Transport string `json:"transport"`
-					Admission string `json:"admission"`
-					Primary   bool   `json:"primary"`
-				} `json:"listeners"`
-			}
-			var version struct {
-				RexVersion string `json:"rex_version"`
-			}
-			for method, out := range map[string]any{"server.whoami": &who, "server.status": &status, "server.version": &version} {
-				if err := s.call(method, map[string]any{}, out); err != nil {
-					return err
-				}
+			f, err := s.serverFacts()
+			if err != nil {
+				return err
 			}
 			// Where the command runs: the terminal's block, else the
 			// session REX_SESSION names, while there is one.
@@ -201,12 +255,8 @@ func whoamiCmd(g *globals) *cobra.Command {
 					}
 				}
 			}
-			var started time.Time
-			if err := json.Unmarshal(status.StartedAt, &started); err != nil {
-				return fail(exitFailed, "the server's start time %s: %v", status.StartedAt, err)
-			}
-			started = started.UTC()
 			w := cmd.OutOrStdout()
+			st := f.status
 			if asJSON {
 				return printJSON(w, struct {
 					Principal    json.RawMessage `json:"principal"`
@@ -224,37 +274,11 @@ func whoamiCmd(g *globals) *cobra.Command {
 					SessionID    string          `json:"session_id,omitempty"`
 					WindowID     string          `json:"window_id,omitempty"`
 					BlockID      string          `json:"block_id,omitempty"`
-				}{who.Principal, who.Account, s.endpoint, status.PID, status.InstanceID, status.HostID, started,
-					version.RexVersion, status.APIRevision, status.ExitEmpty, status.SessionCount, status.Tailscale,
+				}{f.who.Principal, f.who.Account, s.endpoint, st.PID, st.InstanceID, st.HostID, st.StartedAt,
+					f.version.RexVersion, st.APIRevision, st.ExitEmpty, st.SessionCount, st.Tailscale,
 					here.SessionID, here.WindowID, here.BlockID})
 			}
-			var p struct {
-				Display   string `json:"display"`
-				Transport string `json:"transport"`
-			}
-			var ts struct {
-				State string `json:"state"`
-			}
-			json.Unmarshal(who.Principal, &p)
-			json.Unmarshal(status.Tailscale, &ts)
-			fmt.Fprintf(w, "you: %s over %s, acting as %s\n", p.Display, p.Transport, who.Account)
-			fmt.Fprintf(w, "endpoint: %s\n", s.endpoint)
-			for _, l := range status.Listeners {
-				how := []string{l.Transport}
-				if l.Admission != "" {
-					how = append(how, l.Admission)
-				}
-				if l.Primary {
-					how = append(how, "primary")
-				}
-				fmt.Fprintf(w, "listener: %s (%s)\n", l.Endpoint, strings.Join(how, ", "))
-			}
-			fmt.Fprintf(w, "pid: %d\ninstance: %s\nhost: %s\nstarted: %s\nversion: %s\n", status.PID, status.InstanceID, status.HostID, started.Format(time.RFC3339), version.RexVersion)
-			fmt.Fprintf(w, "api: revision %d (supports %d to %d)\n", status.APIRevision, status.APIMinRevision, status.APIRevision)
-			fmt.Fprintf(w, "exit-empty: %t\nsessions: %d\n", status.ExitEmpty, status.SessionCount)
-			if ts.State != "" {
-				fmt.Fprintf(w, "tailscale: %s\n", ts.State)
-			}
+			f.print(w, s.endpoint, true)
 			for _, l := range [][2]string{{"session", here.SessionID}, {"window", here.WindowID}, {"block", here.BlockID}} {
 				fmt.Fprintf(w, "%s: %s\n", l[0], cmp.Or(l[1], "-"))
 			}
@@ -262,24 +286,5 @@ func whoamiCmd(g *globals) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print it all as JSON")
-	return cmd
-}
-
-func serverCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "server",
-		Short: "Run and look after GoRex's server",
-	}
-	cmd.AddCommand(&cobra.Command{
-		Use:   "run",
-		Short: "Run GoRex's server in the foreground until it stops",
-		Args:  cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			if err := rex.Serve(); err != nil {
-				return fail(exitFailed, "%v", err)
-			}
-			return nil
-		},
-	})
 	return cmd
 }

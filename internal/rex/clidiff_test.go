@@ -236,8 +236,10 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, cli func(*te
 			env = cc.env()
 		}
 		stdout, stderr, err := cli(t, sock, env, cc.stdin, cc.args...)
-		// Each CLI's server has a socket of its own.
-		o := cc.compared(m, strings.ReplaceAll(stdout, sock, "<socket>"), strings.ReplaceAll(stderr, sock, "<socket>"), err)
+		// Each CLI's server has a socket of its own, in a directory of
+		// its own.
+		ours := strings.NewReplacer(sock, "<socket>", filepath.Dir(sock), "<dir>")
+		o := cc.compared(m, ours.Replace(stdout), ours.Replace(stderr), err)
 		if cc.check != nil {
 			o.After = cc.check(t, c)
 		}
