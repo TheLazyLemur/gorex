@@ -100,7 +100,9 @@ type outcome struct {
 //     draws at random.
 //   - A run of client_disconnected events is sorted by client, and of
 //     block_closed events by block: Rex sends those of a destroyed session
-//     in no fixed order.
+//     in no fixed order. A client_left goes after the client_performed of
+//     the request its client left unanswered, which Rex sends before or
+//     after it.
 //   - A block's api, in session.describe_block, is left out: the parity
 //     tests check its schemas.
 //   - block_event events are left out of a step's: they come as the
@@ -692,7 +694,8 @@ func differ(t *testing.T, sc scenario, flags ...string) {
 
 // sortUnordered sorts each run of client_disconnected events by client,
 // and of block_closed events by block: Rex sends those of a destroyed
-// session in no fixed order.
+// session in no fixed order. A client's client_left goes after the
+// client_performed of the request it left unanswered.
 func sortUnordered(events []any) {
 	key := func(e any) (kind, id string) {
 		inner, _ := e.(map[string]any)["payload"].(map[string]any)["event"].(map[string]any)
@@ -723,6 +726,16 @@ func sortUnordered(events []any) {
 			return strings.Compare(x, y)
 		})
 		i = max(j, i+1)
+	}
+	// A client that leaves while asked to perform: Rex sends its
+	// client_left before or after the failed request's client_performed.
+	for i := 1; i < len(events); i++ {
+		prev, _ := events[i-1].(map[string]any)
+		cur, _ := events[i].(map[string]any)
+		if prev["type"] == "client_left" && cur["type"] == "client_performed" &&
+			prev["payload"].(map[string]any)["client_id"] == cur["payload"].(map[string]any)["client_id"] {
+			events[i-1], events[i] = cur, prev
+		}
 	}
 }
 
