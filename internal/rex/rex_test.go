@@ -38,9 +38,16 @@ func serve(t *testing.T, dir string) (*Client, chan error) {
 // directory is dir, and its socket is the one its clients reach.
 func serveAt(t *testing.T, dir string) (*Client, chan error) {
 	t.Helper()
+	return serveWith(t, defaultOptions(dir))
+}
+
+// serveWith is serveAt with the server running as o says.
+func serveWith(t *testing.T, o ServeOptions) (*Client, chan error) {
+	t.Helper()
+	dir := o.Dir
 	done, returned := make(chan error, 1), make(chan struct{})
 	go func() {
-		done <- serveIn(dir)
+		done <- ServeWith(o)
 		close(returned)
 	}()
 	t.Cleanup(func() {

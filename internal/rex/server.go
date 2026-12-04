@@ -85,6 +85,9 @@ type ServeOptions struct {
 	// MaxSessions, MaxBlocks, MaxWindows and MaxPanes are the server's
 	// limits, as Rex's: 0, or less, for none.
 	MaxSessions, MaxBlocks, MaxWindows, MaxPanes int
+	// BinDir is the directory of the rex CLI the server's terminals run:
+	// their REX_BIN_DIR, first on their PATH. None when empty.
+	BinDir string
 }
 
 // defaultOptions are how the app's server runs: in GoRex's directory,
@@ -95,12 +98,14 @@ func defaultOptions(dir string) ServeOptions {
 		MaxSessions: l.sessions, MaxBlocks: l.blocks, MaxWindows: l.windows, MaxPanes: l.panes}
 }
 
-// Serve runs the server until it is shut down: it returns an error at
-// once when another server already runs.
-func Serve() error { return ServeWith(defaultOptions(Dir())) }
-
-// serveIn is Serve with dir as the server's directory.
-func serveIn(dir string) error { return ServeWith(defaultOptions(dir)) }
+// Serve runs the app's server until it is shut down, its terminals
+// running the rex CLI in binDir: it returns an error at once when another
+// server already runs.
+func Serve(binDir string) error {
+	o := defaultOptions(Dir())
+	o.BinDir = binDir
+	return ServeWith(o)
+}
 
 // ServerDir is the directory the server listening on sock keeps its lock
 // and saved sessions in: GoRex's own directory for its own socket, else,

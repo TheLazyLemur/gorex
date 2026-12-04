@@ -7,7 +7,7 @@ import "errors"
 var errUnsupported = errors.New("rex: the session server runs on macOS, Linux and Windows")
 
 // Serve runs the server; not on this platform.
-func Serve() error { return errUnsupported }
+func Serve(string) error { return errUnsupported }
 
 // Spawn starts a server; not on this platform.
 func Spawn(...string) error { return errUnsupported }

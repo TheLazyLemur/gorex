@@ -10,6 +10,7 @@ package main
 import (
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -24,7 +25,7 @@ func main() {
 	// -NSWindowResizeTime, which it reads itself.
 	if hasFlag("server") {
 		log.SetPrefix("[server] ")
-		if err := rex.Serve(); err != nil {
+		if err := rex.Serve(binDir()); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -60,6 +61,20 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// binDir is the directory of the rex CLI the app ships, bin in its
+// resources (tools/mkrex builds it there), which its terminals find first
+// on their PATH; none for an app built without it.
+func binDir() string {
+	res, err := mygo.App.Path(mygo.PathResources)
+	if err != nil {
+		return ""
+	}
+	if st, err := os.Stat(filepath.Join(res, "bin")); err != nil || !st.IsDir() {
+		return ""
+	}
+	return filepath.Join(res, "bin")
 }
 
 // open opens the window, with the tabs the server kept.

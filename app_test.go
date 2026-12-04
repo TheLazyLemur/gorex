@@ -49,7 +49,7 @@ func testDir(t *testing.T) string {
 func newTestApp(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
 	dir := serverDir(t)
-	go rex.Serve()
+	go rex.Serve("")
 	return openApp(t, dir, dial(t))
 }
 

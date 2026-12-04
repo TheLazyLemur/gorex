@@ -95,6 +95,16 @@ eval "$(tools/libghostty.sh x86_64-windows-gnu)" && GOOS=windows GOARCH=amd64 go
 A macOS universal build (`--platform darwin/universal`) would need both
 architectures' libraries at once, which the script does not give.
 
+`go tool mygo build` first builds GoRex's `rex` command (`cmd/rex`, Rex's
+command line for GoRex's server) with `go run ./tools/mkrex`, into
+`resources/<GOOS>-<GOARCH>/bin`, which the app of that platform carries
+(`Contents/Resources/bin` on macOS). Every terminal GoRex opens finds that
+`rex` first on its `PATH`, with `REX_BIN_DIR` naming its folder, as Rex's
+terminals find Rex's; elsewhere `rex` is whichever the `PATH` finds first.
+`mkrex` builds for the machine it runs on: an app for another platform
+(`--platform`) carries a `rex` only once that platform's is built there,
+and `mygo dev`'s app carries the one the last build made, if any.
+
 `go get -tool github.com/egoist/mygo/cmd/mygo@latest` updates MyGo and its
 CLI together.
 
@@ -133,6 +143,7 @@ resizes from its sides and bottom, not its top.
 | `programs.go` | how programs show: names, glyphs, tile colors |
 | `style.go`, `settings.go` | colors, fonts, terminal themes; appearance and text size |
 | `internal/rex` | the session server and its client: PTYs, foreground processes, headless screens, Rex's wire protocol on the socket |
+| `cmd/rex`, `internal/cli` | the `rex` command: Rex's command line, for GoRex's server or any that speaks Rex's API |
 
 Not replicated: Rex's connections to servers on other machines; GoRex's
 server listens on a local socket only.

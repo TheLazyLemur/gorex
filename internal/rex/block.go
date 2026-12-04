@@ -112,7 +112,7 @@ type block struct {
 	reprocess atomic.Bool
 }
 
-func newBlock(id string, o BlockOptions, sock string) (*block, error) {
+func newBlock(id string, o BlockOptions, sock, binDir string) (*block, error) {
 	path, argv, name, err := o.program()
 	if err != nil {
 		return nil, err
@@ -136,7 +136,7 @@ func newBlock(id string, o BlockOptions, sock string) (*block, error) {
 	if o.Shell == "none" || len(o.Args) > 0 || len(o.Command) > 0 {
 		shell = userShell(o.Shell)
 	}
-	env := blockEnv(id, o, shell, dir, sock)
+	env := blockEnv(id, o, shell, dir, sock, binDir)
 	p, err := startPTY(path, argv, dir, env, cols, rows)
 	if err != nil {
 		return nil, err
@@ -324,8 +324,9 @@ func userShell(shell string) string {
 
 // blockEnv returns the environment of a block's program: the server's
 // with the options' changes, without what other terminals set, and what
-// terminal apps set, as Rex sets them.
-func blockEnv(id string, o BlockOptions, shell, dir, sock string) []string {
+// terminal apps set, as Rex sets them, binDir first on PATH when there is
+// one.
+func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir string) []string {
 	vars := map[string]string{}
 	var order []string
 	set := func(k, v string) {
@@ -368,6 +369,10 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock string) []string {
 	set("TERM_PROGRAM_VERSION", Version)
 	set("REX_BLOCK", id)
 	set("REX_SERVER", Endpoint(sock))
+	if binDir != "" {
+		set("REX_BIN_DIR", binDir)
+		set("PATH", binDir+string(os.PathListSeparator)+vars["PATH"])
+	}
 	set("PWD", dir)
 	if runtime.GOOS != "windows" {
 		set("SHELL", shell)

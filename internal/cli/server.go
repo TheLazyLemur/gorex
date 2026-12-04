@@ -9,6 +9,7 @@ import (
 	"log"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -81,6 +82,7 @@ func serverRunCmd() *cobra.Command {
 				Dir: rex.ServerDir(r.stateDir, sock), Socket: sock, Restore: r.restore, Config: r.config,
 				ExitEmpty: exitEmpty, SocketMode: os.FileMode(r.mode),
 				MaxSessions: r.maxSessions, MaxBlocks: r.maxBlocks, MaxWindows: r.maxWindows, MaxPanes: r.maxPanes,
+				BinDir: binDir(),
 			})
 			if err != nil {
 				return fail(exitFailed, "%v", err)
@@ -92,6 +94,16 @@ func serverRunCmd() *cobra.Command {
 	cmd.Flags().StringVar(&listen, "listen", "", "listen on `ENDPOINT`, a unix:// address; GoRex's own socket when left out")
 	cmd.Flags().BoolVar(&exitEmpty, "exit-empty", false, "stop a while after the last session and client are gone")
 	return cmd
+}
+
+// binDir is the directory of this rex, which the terminals of a server it
+// runs find first on their PATH, as Rex's do.
+func binDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Dir(exe)
 }
 
 // logTo sends the server's log to w as the flags ask.

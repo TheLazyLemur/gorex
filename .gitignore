@@ -3,3 +3,4 @@
 mygo_windows_*.syso
 /.claude/pipeline/pipeline.db
 /.serena
+/resources/*-*/bin/

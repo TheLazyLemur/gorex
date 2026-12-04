@@ -73,7 +73,7 @@ func (s *Server) startBlock(id, flavor string, o BlockOptions) (*block, error) {
 	if c != terminal {
 		panic("rex: GoRex cannot start a block of " + c.name)
 	}
-	b, err := newBlock(id, o, s.sock)
+	b, err := newBlock(id, o, s.sock, s.opts.BinDir)
 	if err != nil {
 		return nil, err
 	}
