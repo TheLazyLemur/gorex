@@ -57,7 +57,9 @@ func TestNotificationRules(t *testing.T) {
 	// ... the program works with a sub-agent that blocks, is done while the sub-agent works, is cancelled, then is done twice
 	report(p, "state=working", "state=working:id=task", "state=blocked:id=task", "state=done:msg=ZWFybHk=", "state=clear:id=task",
 		"state=working", "state=idle", "state=working", "state=done:msg=Zmlyc3Q=", "state=done:msg=c2Vjb25k")
-	waitFor(t, tt, "the second Done", func() bool { return len(posted.shown) > 0 && strings.HasSuffix(posted.shown[len(posted.shown)-1], "second") })
+	waitFor(t, tt, "the second Done", func() bool {
+		return len(posted.shown) > 0 && strings.HasSuffix(posted.shown[len(posted.shown)-1], "second")
+	})
 
 	// then
 	// ... only the two last Dones were notified, the second under the first's ID

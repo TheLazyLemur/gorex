@@ -360,7 +360,7 @@ func (a *App) noticeBanner(c *ui.Context, k *colors) {
 		return
 	}
 	ui.Overlay(c, func() {
-		ui.Row(c).Absolute().Top(titleH+6).Left(0).Right(0).Justify(ui.Center).PassThrough().Children(func() {
+		ui.Row(c).Absolute().Top(titleH + 6).Left(0).Right(0).Justify(ui.Center).PassThrough().Children(func() {
 			row := ui.Row(c).Gap(10).Padding(8, 10, 8, 12).Radius(12).Background(k.panel).Border(1, k.panelBorder).
 				Shadow(0, 8, 24, 0, k.shadowFocused).AlignItems(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Notice")
 			row.Children(func() {
