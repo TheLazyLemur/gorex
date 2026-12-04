@@ -104,6 +104,8 @@ type ViewBlock struct {
 	Flavor      string `json:"flavor,omitempty" jsonschema:"The flavor the block was made from."`
 	HostID      string `json:"host_id,omitempty" jsonschema:"The host the block runs on."`
 	Owner       ID     `json:"owner,omitempty" jsonschema:"The client whose size and colours the block uses."`
+	// FontSize is GoRex's, as block.set_font_size is.
+	FontSize float64 `json:"font_size,omitempty" jsonschema:"The size of the block's text in points, left out for the client's setting."`
 }
 
 // Event is one of Rex's events, as "rex events --json" prints it: a

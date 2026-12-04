@@ -66,7 +66,10 @@ type Pane struct {
 	// while it was out of sight; seen clears it.
 	attention bool
 	// bounds is where the pane's card was in the last frame.
-	bounds   ui.Rect
+	bounds ui.Rect
+	// fontSize is the block's text size the server holds, 0 for the
+	// Terminal Font Size setting.
+	fontSize float64
 	closed   bool
 	startDir string
 }
@@ -392,10 +395,10 @@ func (a *App) show(v rex.SessionView) {
 		byWID[t.WID] = t
 	}
 	live := map[string]bool{}
-	creators := map[string]string{}
+	blocks := map[string]rex.ViewBlock{}
 	for _, w := range v.Windows {
 		for _, b := range w.Layers[0].Blocks {
-			creators[string(b.BlockID)] = b.CreatorName
+			blocks[string(b.BlockID)] = b
 		}
 	}
 	var tabs []*Tab
@@ -411,7 +414,7 @@ func (a *App) show(v rex.SessionView) {
 			t.Name = ""
 		}
 		// A window of GoRex's server has one layer, the tiled one.
-		t.Root = a.layoutNode(w.Layers[0].Layout, t, nil, live, creators)
+		t.Root = a.layoutNode(w.Layers[0].Layout, t, nil, live, blocks)
 		focus := a.panes[string(w.FocusedBlockID)]
 		if focus != t.Focus {
 			t.setFocus(focus)
@@ -447,14 +450,20 @@ func (a *App) show(v rex.SessionView) {
 }
 
 // layoutNode makes the node of a layout, its panes those of the blocks the app
-// has, or new ones attached to theirs.
-func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]bool, creators map[string]string) *Node {
+// has, or new ones attached to theirs, at the text size of their block.
+func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]bool, blocks map[string]rex.ViewBlock) *Node {
 	if l.Split == nil {
 		id := string(l.BlockID)
 		p := a.panes[id]
+		if p != nil && p.fontSize != blocks[id].FontSize {
+			p.fontSize = blocks[id].FontSize
+			if p.term != nil {
+				p.term.SetFont(p.font())
+			}
+		}
 		if p == nil {
 			in := a.infos[id]
-			p = &Pane{ID: a.key(id), Block: id, Creator: creators[id], info: in, startDir: in.Dir}
+			p = &Pane{ID: a.key(id), Block: id, Creator: blocks[id].CreatorName, info: in, startDir: in.Dir, fontSize: blocks[id].FontSize}
 			// The view sizes the terminal, and the block, as it draws it.
 			if p.Creator == rex.TerminalCreator {
 				a.attach(p, 80, 24)
@@ -468,7 +477,7 @@ func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]
 	}
 	sp := l.Split
 	n := &Node{ID: a.key(string(sp.SplitID)), Parent: parent, Vertical: sp.Direction == "vertical", Ratio: float32(sp.Ratio)}
-	n.A, n.B = a.layoutNode(sp.Before, t, n, live, creators), a.layoutNode(sp.After, t, n, live, creators)
+	n.A, n.B = a.layoutNode(sp.Before, t, n, live, blocks), a.layoutNode(sp.After, t, n, live, blocks)
 	return n
 }
 
@@ -485,7 +494,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 	p.stream.OnData = func(int) { p.lastData.Store(time.Now().UnixNano()) }
 	term, err := terminal.New(terminal.Options{
 		Conn:        p.stream,
-		Font:        termFont,
+		Font:        p.font(),
 		Theme:       lightTerm,
 		DarkTheme:   darkTerm,
 		Transparent: true,
@@ -502,6 +511,16 @@ func (a *App) attach(p *Pane, cols, rows int) {
 	// attaching changes nothing in the block.
 	term.Resize(cols, rows)
 	p.term = term
+}
+
+// font is the pane's terminal font: the Terminal Font Size setting's, or
+// the size its block was given.
+func (p *Pane) font() terminal.Font {
+	f := termFont
+	if p.fontSize != 0 {
+		f.Size = float32(p.fontSize)
+	}
+	return f
 }
 
 func (a *App) ring(p *Pane) {

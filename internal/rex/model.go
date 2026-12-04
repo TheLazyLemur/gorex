@@ -547,7 +547,7 @@ func (s *Server) viewOf(rs *rsession) SessionView {
 		l := LayerView{LayerID: ID(w.LayerID), Kind: "tiled", Bounds: [4]float64{0, 0, 1, 1}, Layout: viewNode(w.Layout, [4]float64{0, 0, 1, 1}), Blocks: []ViewBlock{}}
 		w.Layout.walk(func(b *LayoutBlock) {
 			creator, flavor := s.kindOf(b.ID)
-			l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Owner: s.ownerOf(b.ID)})
+			l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Owner: s.ownerOf(b.ID), FontSize: s.blocks[b.ID].fontSize})
 		})
 		wv := WindowView{WindowID: ID(w.ID), Label: labelOf(w), FocusedBlockID: ID(w.Focus), TiledZoomedBlockID: ID(w.Zoom), Layers: []LayerView{l}}
 		// zoomed_block_id is the focused block, when it is the zoomed one.
@@ -656,6 +656,8 @@ type savedSession struct {
 	// Flavors are the blocks' flavors; a block saved before blocks kept
 	// theirs is a shell.
 	Flavors map[string]string `json:"flavors"`
+	// FontSizes are the sizes block.set_font_size gave blocks.
+	FontSizes map[string]float64 `json:"font_sizes,omitempty"`
 }
 
 func (s *Server) statePath() string { return filepath.Join(s.dir, "state.json") }
@@ -675,6 +677,12 @@ func (s *Server) save() {
 		ss := savedSession{View: rs.model, Chosen: rs.chosen, History: rs.history, Blocks: map[string]BlockOptions{}, Flavors: map[string]string{}}
 		for _, id := range rs.model.blockIDs() {
 			blocks[id] = s.blocks[id]
+			if b := s.blocks[id]; b != nil && b.fontSize != 0 {
+				if ss.FontSizes == nil {
+					ss.FontSizes = map[string]float64{}
+				}
+				ss.FontSizes[id] = b.fontSize
+			}
 		}
 		st.Sessions = append(st.Sessions, ss)
 	}
@@ -753,6 +761,7 @@ func (s *Server) load() {
 				log.Printf("rex: starting block %s again: %v", id, err)
 				return false
 			}
+			blk.fontSize = ss.FontSizes[id]
 			started = append(started, blk)
 			return true
 		}

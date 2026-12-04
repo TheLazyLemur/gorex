@@ -58,17 +58,19 @@ func (a *App) setAppearance(v string) {
 	saveSettings()
 }
 
-// setFontSize changes the size of the terminals' text, in every pane.
-func (a *App) setFontSize(size float32) {
-	size = min(max(size, 8), 32)
-	prefs.FontSize = size
-	termFont.Size = size
-	for _, t := range a.tabs {
-		for _, p := range t.panes() {
-			if p.term != nil {
-				p.term.SetFont(termFont)
-			}
-		}
+// sizeFont makes the focused block's text a step larger or smaller, or
+// with step 0 returns it to the Terminal Font Size setting: GoRex's
+// client.font.* size a block, which the server holds, where Rex's size
+// the whole client.
+func (a *App) sizeFont(step float32) {
+	t := a.tab()
+	if t == nil || t.Focus == nil {
+		return
 	}
-	saveSettings()
+	size := 0.0
+	if step != 0 {
+		size = float64(min(max(t.Focus.font().Size+step, rex.MinFontSize), rex.MaxFontSize))
+	}
+	a.call("block.set_font_size", map[string]any{"block_id": t.Focus.Block, "size": size}, nil)
+	a.sync()
 }

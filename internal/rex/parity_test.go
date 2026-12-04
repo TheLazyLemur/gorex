@@ -49,6 +49,13 @@ func (h helpSchemas) all() []methodSchemas {
 	return out
 }
 
+// gorexOwn reports whether a difference from Rex is one GoRex makes on
+// purpose: its font size is a block's (block.set_font_size, and a view's
+// blocks' font_size), where Rex's is a client's.
+func gorexOwn(diff string) bool {
+	return strings.HasPrefix(diff, "block.set_font_size: ") || strings.Contains(diff, ".blocks.items.properties.font_size: GoRex has ")
+}
+
 // TestParity checks GoRex's methods and block methods against those of
 // the Rex running on this machine, when one is: each is one of Rex's,
 // with Rex's schemas of arguments and result, descriptions aside, local
@@ -69,11 +76,12 @@ func TestParity(t *testing.T) {
 	ours := help.all()
 
 	// then
-	// ... every method of GoRex's has Rex's name and schemas
+	// ... every method of GoRex's has Rex's name and schemas, but GoRex's own
 	var diffs []string
 	for _, m := range ours {
 		diffs = append(diffs, methodDiff(m, rex)...)
 	}
+	diffs = slices.DeleteFunc(diffs, gorexOwn)
 	if len(help.Methods) == 0 || len(help.BlockTypes) == 0 || len(diffs) > 0 {
 		t.Errorf("%d methods, %d differ from Rex's:\n%s", len(ours), len(diffs), strings.Join(diffs, "\n"))
 	}

@@ -616,7 +616,7 @@ func TestRexKeys(t *testing.T) {
 		t.Skip("Rex's default keys are macOS's")
 	}
 	// given
-	// ... the app showing its shell, its window's closing seen, its text size kept
+	// ... the app showing its shell, its window's closing seen
 	a, tt := newTestApp(t)
 	closed := false
 	a.closeWindow = func() { closed = true }
@@ -625,7 +625,6 @@ func TestRexKeys(t *testing.T) {
 		return first.Focus.term != nil && strings.Contains(first.Focus.term.Text(), testShell.prompt)
 	})
 	size := termFont.Size
-	t.Cleanup(func() { termFont.Size, prefs.FontSize = size, size })
 	press := func(mods ui.Modifiers, key ui.Key) {
 		tt.Key(mods, key)
 		tt.Frame()
@@ -634,7 +633,7 @@ func TestRexKeys(t *testing.T) {
 	// when
 	// ... ⌘D splits the pane right, ⌘[ focuses the previous pane, ⌘T opens a
 	// tab, ⌃Tab shows the next tab, ⌘2 the second, ⌥⌘W closes it, ⇧⌘=
-	// enlarges the text and ⇧⌘W closes the window
+	// enlarges the focused pane's text and ⇧⌘W closes the window
 	press(ui.Super, ui.KeyD)
 	right := first.Focus
 	press(ui.Super, ui.KeyBracketLeft)
@@ -651,9 +650,9 @@ func TestRexKeys(t *testing.T) {
 
 	// then
 	// ... each did
-	if len(first.panes()) != 2 || right == left || left != first.panes()[0] || tabs != 2 || afterCtrlTab != 0 || afterCmd2 != 1 || len(a.tabs) != 1 || termFont.Size != size+1 || !closed {
+	if len(first.panes()) != 2 || right == left || left != first.panes()[0] || tabs != 2 || afterCtrlTab != 0 || afterCmd2 != 1 || len(a.tabs) != 1 || left.font().Size != size+1 || !closed {
 		t.Errorf("%d panes, focus %v then %v, %d tabs then %d, tab %d after ⌃Tab and %d after ⌘2, text size %v from %v, window closed %v",
-			len(first.panes()), right, left, tabs, len(a.tabs), afterCtrlTab, afterCmd2, termFont.Size, size, closed)
+			len(first.panes()), right, left, tabs, len(a.tabs), afterCtrlTab, afterCmd2, left.font().Size, size, closed)
 	}
 }
 
@@ -819,6 +818,43 @@ rex.bind("ctrl+shift+h", "pane.focus", { direction = "left" })
 	// ... the mode is left, the first pane has the focus, and no key reached a terminal
 	if len(a.entered) != 0 || a.tab().Focus != first || strings.Contains(first.term.Text(), "v") {
 		t.Errorf("modes %v, first pane focused %v, screen %q", a.entered, a.tab().Focus == first, first.term.Text())
+	}
+}
+
+// TestFontSizePerBlock checks GoRex's deliberate difference from Rex: the
+// font actions size the focused pane's block alone, a pane split from it
+// starts at its size, and reset returns it to the Terminal Font Size
+// setting.
+func TestFontSizePerBlock(t *testing.T) {
+	// given
+	// ... an app with two panes, the second focused
+	a, tt := newTestApp(t)
+	first := a.tab().Focus
+	a.split(false)
+	second := a.tab().Focus
+	run := func(name string) {
+		actionNamed(name).run(a, nil)
+		tt.Frame()
+	}
+	setting := termFont.Size
+
+	// when
+	// ... the font is increased twice and decreased once, the pane split,
+	// and the first of the two reset
+	run("client.font.increase")
+	run("client.font.increase")
+	run("client.font.decrease")
+	a.split(true)
+	third := a.tab().Focus
+	sized := third.font().Size
+	a.focus(second)
+	run("client.font.reset")
+
+	// then
+	// ... the new pane started at the second's size, the first pane kept
+	// the setting, and the second is back at it
+	if sized != setting+1 || third.font().Size != setting+1 || first.font().Size != setting || second.font().Size != setting || second == third {
+		t.Errorf("setting %v: the split started at %v; first %v, second %v, third %v", setting, sized, first.font().Size, second.font().Size, third.font().Size)
 	}
 }
 

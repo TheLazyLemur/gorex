@@ -199,8 +199,16 @@ without Rex's warnings, until phases 5 and 6 bring them;
 no bound.
 
 Left: `rex.set` and `rex.match` with phase 5; `rex.host` with phase 6.
-Font size per block (the decision below) is not done; the three
-`client.font.*` actions still size every pane, as Rex's do.
+Font size is per block, as the decision below says: the server holds a
+block's size, which `block.set_font_size` sets (from 6 to 72 points, 0
+for the clients' Terminal Font Size setting), `session.view` shows as the
+block's `font_size`, a block split from it starts at, and a restart
+keeps; `client.font.increase`, `client.font.decrease` and
+`client.font.reset` keep Rex's names and keys and size the focused
+block, a point at a time, or return it to the setting, and every app
+attached shows each pane at its block's size. `TestFontSize` and
+`TestFontSizePerBlock` check both halves; `TestParity` lists the method
+and the view's `font_size` as GoRex's own.
 
 ## User Stories
 

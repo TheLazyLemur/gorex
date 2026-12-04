@@ -66,9 +66,9 @@ var actions = []*action{
 	{name: "client.mode.enter", title: "Enter Mode", group: "Keys", args: argsOf(map[string]any{"name": map[string]any{"type": "string"}, "once": map[string]any{"type": "boolean"}}, "name"), run: func(a *App, args map[string]any) { a.enterMode(args) }},
 	{name: "client.mode.exit", title: "Exit Mode", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(false) }},
 	{name: "client.mode.exit_all", title: "Exit All Modes", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(true) }},
-	{name: "client.font.increase", title: "Increase Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.setFontSize(termFont.Size + 1) }},
-	{name: "client.font.decrease", title: "Decrease Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.setFontSize(termFont.Size - 1) }},
-	{name: "client.font.reset", title: "Reset Font Size", group: "View", run: func(a *App, _ map[string]any) { a.setFontSize(defaultFontSize) }},
+	{name: "client.font.increase", title: "Increase Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(1) }},
+	{name: "client.font.decrease", title: "Decrease Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(-1) }},
+	{name: "client.font.reset", title: "Reset Font Size", group: "View", run: func(a *App, _ map[string]any) { a.sizeFont(0) }},
 	{name: "client.config.reload", title: "Reload Config", group: "View", run: func(a *App, _ map[string]any) { a.reloadConfig() }},
 }
 

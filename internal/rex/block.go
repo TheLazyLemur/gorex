@@ -36,6 +36,9 @@ type block struct {
 	p       *pty
 	// opts are the options it started with, to start it again.
 	opts BlockOptions
+	// fontSize is the size of its text, 0 for each client's setting;
+	// the server's lock guards it.
+	fontSize float64
 
 	mu sync.Mutex
 	// vt is the block's screen, kept by libghostty as Rex keeps it: a

@@ -11,7 +11,9 @@
 # Each line is the action's group, name, title and default shortcuts in
 # Rex's spelling, separated by tabs, the shortcuts by spaces. An action
 # GoRex does not have yet ends with "  # " and the unit or phase that
-# brings it; one GoRex leaves out says so.
+# brings it; one GoRex leaves out says so. GoRex's client.font.increase,
+# client.font.decrease and client.font.reset size the focused block, not
+# the whole client as Rex's do, on purpose (3-actions-lua.md).
 
 Window	client.window.new	New Window	shift+cmd+n  # phase 4
 Window	client.window.close	Close Window	shift+cmd+w

@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -147,6 +148,14 @@ type setBlockLabelIn struct {
 	Label   string `json:"label,omitempty" jsonschema:"The new label. Empty or left out, the block's label made from its ID."`
 }
 
+// setFontSizeIn is block.set_font_size's arguments: GoRex's one method
+// Rex has not, as its font size is a block's, not a client's.
+type setFontSizeIn struct {
+	inSession
+	BlockID ID      `json:"block_id" jsonschema:"The block whose text to size."`
+	Size    float64 `json:"size,omitempty" jsonschema:"The text's size in points. Left out or 0, the size each client's Terminal Font Size setting gives."`
+}
+
 type setWindowLabelIn struct {
 	inSession
 	WindowID ID     `json:"window_id" jsonschema:"The window to label."`
@@ -221,6 +230,12 @@ func sessionMethods() []*method {
 		def("session.set_block_label", "Set a block's label.", (*Server).sessionSetBlockLabel).
 			example(setBlockLabelIn{inSession: inSession{exSession}, BlockID: exBlock, Label: "build"}, outRevision{Revision: 13}).
 			note("The label is trimmed of spaces. An empty one restores the label made from the block's ID.",
+				"A block that is not in a window fails with not_found."),
+		def("block.set_font_size", "Set the size of a block's text, which every client shows it at.", (*Server).blockSetFontSize).
+			example(setFontSizeIn{inSession: inSession{exSession}, BlockID: exBlock, Size: 14}, outRevision{Revision: 13}).
+			note("GoRex's own method: Rex sizes the text of a whole client. The size is kept with the block, across a restart of the server, and session.view shows it as the block's font_size.",
+				fmt.Sprintf("A size from %v to %v points sets it; 0 or none returns the block to the client's setting. Another size fails with bad_request.", MinFontSize, MaxFontSize),
+				"A block split from another starts at its size.",
 				"A block that is not in a window fails with not_found."),
 		def("session.set_window_label", "Set a window's label.", (*Server).sessionSetWindowLabel).
 			example(setWindowLabelIn{inSession: inSession{exSession}, WindowID: exWindow, Label: "logs"}, outRevision{Revision: 14}).
@@ -441,6 +456,11 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	// A zoom stays: the new blocks are hidden behind it unless they take
 	// the focus, which ends it.
 	*n = LayoutNode{Split: sp}
+	if from := s.blocks[anchor]; from != nil {
+		for _, b := range started {
+			b.fontSize = from.fontSize
+		}
+	}
 	s.adopt(rs, started, c)
 	blocks := layout.Blocks()
 	if in.Focus {
@@ -669,6 +689,29 @@ func (s *Server) sessionSetBlockLabel(_ *ctrl, in setBlockLabelIn) (outRevision,
 	}
 	if b.Label != label {
 		b.Label = label
+		s.bump(rs)
+	}
+	return outRevision{rs.model.Revision}, nil
+}
+
+// The sizes block.set_font_size takes, in points.
+const MinFontSize, MaxFontSize = 6, 72
+
+func (s *Server) blockSetFontSize(_ *ctrl, in setFontSizeIn) (outRevision, error) {
+	if in.Size != 0 && (in.Size < MinFontSize || in.Size > MaxFontSize) {
+		return outRevision{}, apiErr(CodeBadRequest, "a font size is from %v to %v points, or 0", MinFontSize, MaxFontSize)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rs, err := s.rsession(in.SessionID)
+	if err != nil {
+		return outRevision{}, err
+	}
+	if rs.placedIn(string(in.BlockID)) == nil {
+		return outRevision{}, apiErr(CodeNotFound, "block %s is not in a window of the session", in.BlockID)
+	}
+	if b := s.blocks[string(in.BlockID)]; b.fontSize != in.Size {
+		b.fontSize = in.Size
 		s.bump(rs)
 	}
 	return outRevision{rs.model.Revision}, nil
