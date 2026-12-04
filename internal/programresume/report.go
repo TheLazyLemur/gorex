@@ -146,6 +146,17 @@ func Encode(pid int, t time.Time, argv []string, token string) string {
 	return Prefix + signed + "mac=" + hex.EncodeToString(sum[:]) + "\x1b\\"
 }
 
+// EncodeClear is the report that removes the record of the process pid,
+// at t, signed with token.
+func EncodeClear(pid int, t time.Time, token string) string {
+	signed := fmt.Sprintf("pid=%d:time=%d:clear=1:", pid, t.Unix())
+	sum := sha256.Sum256([]byte(signed + token))
+	return Prefix + signed + "mac=" + hex.EncodeToString(sum[:]) + "\x1b\\"
+}
+
+// IsUUID reports whether s is a UUID, as a rule's uuid match takes it.
+func IsUUID(s string) bool { return matches["uuid"].MatchString(s) }
+
 // number reads a decimal number with no sign or leading zero.
 func number(s string) (int64, bool) {
 	if s == "" || len(s) > 1 && s[0] == '0' || strings.TrimLeft(s, "0123456789") != "" {

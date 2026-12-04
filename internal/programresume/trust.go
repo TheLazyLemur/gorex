@@ -51,6 +51,7 @@ type Flag struct {
 }
 
 // ParseRule reads a rule from its JSON, as rex config check prints it.
+// shortcut: detect, run and refuse are taken but change nothing: no record is made for a program that never reports; until a user's rule needs them.
 func ParseRule(name string, raw json.RawMessage) (Rule, error) {
 	var in struct {
 		Command []json.RawMessage          `json:"command"`
@@ -210,6 +211,10 @@ func (r Rule) names(argv []string) bool {
 	}
 	return true
 }
+
+// Kept are the flags of a launch line's arguments args the rule keeps,
+// with their values, or why it trusts no command of the line.
+func (r Rule) Kept(args []string) ([]string, string) { return r.walk(args) }
 
 // walk goes through the arguments of a launch line, as the rule's flags
 // read them, and gives the flags it keeps, with their values, or why

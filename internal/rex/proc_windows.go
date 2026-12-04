@@ -233,3 +233,10 @@ func peerPrincipal(c net.Conn) principal {
 
 // uidOf is 0 on Windows, which has no Unix user IDs.
 func uidOf(int) int { return 0 }
+
+// noCtty is nothing on Windows, whose consoles are no files.
+const noCtty = 0
+
+// terminalOf is empty on Windows.
+// shortcut: Rex's hook relays to a Windows console too; GoRex's hook reports nothing there until its agents run on Windows.
+func terminalOf(int) string { return "" }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -71,4 +72,27 @@ func uidOf(pid int) int {
 		return int(st.Uid)
 	}
 	return 0
+}
+
+// noCtty keeps a terminal the server or a hook opens from becoming its
+// controlling terminal.
+const noCtty = syscall.O_NOCTTY
+
+// terminalOf is the path of the controlling terminal of the process
+// pid, a pseudo-terminal's, empty when it has none.
+func terminalOf(pid int) string {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return ""
+	}
+	i := strings.LastIndexByte(string(b), ')')
+	f := strings.Fields(string(b[i+1:]))
+	if i < 0 || len(f) < 5 {
+		return ""
+	}
+	dev, _ := strconv.Atoi(f[4])
+	if major := unix.Major(uint64(dev)); major < 136 || major > 143 {
+		return ""
+	}
+	return fmt.Sprintf("/dev/pts/%d", unix.Minor(uint64(dev))+256*(unix.Major(uint64(dev))-136))
 }

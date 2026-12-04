@@ -3,10 +3,12 @@ package rex
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"net"
 	"path/filepath"
 	"strconv"
 	"sync"
+	"syscall"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -135,4 +137,18 @@ func uidOf(pid int) int {
 		return int(k.Eproc.Ucred.Uid)
 	}
 	return 0
+}
+
+// noCtty keeps a terminal the server or a hook opens from becoming its
+// controlling terminal.
+const noCtty = syscall.O_NOCTTY
+
+// terminalOf is the path of the controlling terminal of the process
+// pid, empty when it has none.
+func terminalOf(pid int) string {
+	k, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil || k.Eproc.Tdev == -1 || k.Eproc.Tdev == 0 {
+		return ""
+	}
+	return fmt.Sprintf("/dev/ttys%03d", unix.Minor(uint64(uint32(k.Eproc.Tdev))))
 }

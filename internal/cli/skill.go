@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"gorex/internal/agentskill"
+	"gorex/internal/rex"
 )
 
 // skillCmd is rex skill: GoRex's skill and SessionStart hook in the
@@ -332,6 +333,9 @@ func internalCmd() *cobra.Command {
 		Short: "Print what the SessionStart hook tells an agent",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice == 0 {
+				rex.RelayResume(agent, os.Stdin, os.Getenv)
+			}
 			_, err := io.WriteString(cmd.OutOrStdout(), agentskill.SessionStart(agent, naming, os.Getenv))
 			return err
 		},
