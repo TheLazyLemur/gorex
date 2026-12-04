@@ -142,6 +142,10 @@ func sessions(t *testing.T, c *Client) string {
 			labels := map[ID]string{}
 			for _, bl := range w.Layers[0].Blocks {
 				labels[bl.BlockID] = cmpOr(bl.Label, "-")
+				if strings.HasPrefix(bl.Label, "Block ") {
+					// One the server made from the block's ID.
+					labels[bl.BlockID] = "<made up>"
+				}
 			}
 			active := ""
 			if w.WindowID == v.ActiveWindowID {

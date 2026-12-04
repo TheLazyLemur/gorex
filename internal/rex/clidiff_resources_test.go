@@ -29,8 +29,8 @@ func order(t *testing.T, c *Client) string {
 	return strings.Join(out, " ")
 }
 
-// resourceCases are unit 2.3's cases: session, window and client, each
-// with its subcommands.
+// resourceCases are unit 2.3's cases: session, window, block and client,
+// each with its subcommands.
 func resourceCases() []cliCase {
 	var w struct {
 		session string
@@ -40,6 +40,7 @@ func resourceCases() []cliCase {
 	in := func(block string) func() []string {
 		return func() []string { return []string{"REX_BLOCK=" + w.blocks[block]} }
 	}
+	typed := func(t *testing.T, c *Client) string { return screen(t, c, w.session, w.blocks["one"]) }
 	// held has c own block two, block three leave its window and block
 	// one zoomed, so that listings show an owner, a detached block and a
 	// zoom.
@@ -99,6 +100,27 @@ func resourceCases() []cliCase {
 		{args: []string{"window", "rename", "-s", "w"}},
 		{args: []string{"window", "rename", "-s", "w", "a", "b", "c"}},
 		{args: []string{"window", "close", "-s", "w"}},
+		{args: []string{"block", "ls", "-A", "--json"}},
+		{args: []string{"block", "close", "-s", "w"}},
+		{args: []string{"block", "focus", "a", "b"}},
+		{args: []string{"block", "rename", "-s", "w"}},
+		{args: []string{"block", "rename", "-s", "w", "a", "b", "c"}},
+		{args: []string{"block", "call", "-s", "w"}},
+		{args: []string{"block", "call", "-s", "w", "a", "b", "c"}},
+		{args: []string{"block", "call", "-s", "w", "write", "[1]"}},
+		{args: []string{"block", "call", "-s", "w", "write", "notjson"}},
+		{args: []string{"block", "call", "-s", "w", "size", ""}},
+		{args: []string{"block", "call", "-s", "w", "write", "@/nonexistent"}},
+		{args: []string{"block", "call", "-s", "w", "write", "-"}, stdin: " "},
+		{args: []string{"block", "zoom", "--on", "--off"}},
+		{args: []string{"block", "move", "x"}},
+		{args: []string{"block", "swap", "x"}},
+		{args: []string{"block", "send"}},
+		{args: []string{"block", "capture", "-x"}},
+		{args: []string{"block", "new", "x"}},
+		{args: []string{"block", "new"}},
+		{args: []string{"block", "stream"}},
+		{args: []string{"block", "stream", "x"}},
 		{args: []string{"client", "inspect", "a", "b"}},
 		{args: []string{"client", "inspect", "-q"}},
 		{args: []string{"client", "ls", "extra"}},
@@ -130,6 +152,25 @@ func resourceCases() []cliCase {
 		{args: []string{"window", "inspect"}, env: in("three")},
 		{args: []string{"window", "inspect", "2"}},
 		{args: []string{"window", "inspect", "-s", "w", "nosuch"}},
+		{args: []string{"block", "ls"}},
+		{args: []string{"block", "ls", "-q"}},
+		{args: []string{"block", "ls", "-s", "w"}},
+		{args: []string{"block", "list", "-s", "w", "--json"}},
+		{args: []string{"block", "ls", "-s", "w", "-q"}},
+		{args: []string{"block", "ls", "-s", "w", "--short=false"}},
+		{args: []string{"block", "ls", "-s", "w", "-w", "2"}},
+		{args: []string{"block", "ls", "-s", "w", "-w", "2", "--json"}},
+		{args: []string{"block", "ls", "-w", "second"}},
+		{args: []string{"block", "ls", "-A", "-w", "1"}},
+		{args: []string{"block", "ls", "-A"}},
+		{args: []string{"block", "ls"}, env: in("one")},
+		{args: []string{"block", "inspect", "-s", "w"}},
+		{args: []string{"block", "inspect", "-s", "w", "two", "--json"}},
+		{args: []string{"block", "inspect"}, env: in("three")},
+		{args: []string{"block", "inspect"}},
+		{args: []string{"block", "inspect", "-s", "w", "nosuch"}},
+		{args: []string{"block", "types"}},
+		{args: []string{"block", "types", "--json"}},
 		{args: []string{"client", "ls"}},
 		{args: []string{"client", "list", "--all"}},
 		{args: []string{"client", "ls", "--json"}},
@@ -146,7 +187,11 @@ func resourceCases() []cliCase {
 		{args: []string{"client", "inspect"}, env: func() []string { return []string{"REX_CLIENT=nosuch"} }},
 
 		// Listings of a w with an owned block, a detached one and a zoom.
-		{args: []string{"window", "inspect", "-s", "w"}, setup: held},
+		{args: []string{"block", "ls", "-s", "w"}, setup: held},
+		{args: []string{"block", "ls", "-s", "w", "--json"}},
+		{args: []string{"block", "inspect", "-s", "w", "two"}},
+		{args: []string{"block", "inspect", "-s", "w", "three"}},
+		{args: []string{"window", "inspect", "-s", "w"}},
 		{args: []string{"window", "inspect", "-s", "w", "--json"}},
 		{args: []string{"session", "inspect", "w"}},
 		{args: []string{"client", "ls", "-s", "w"}},
@@ -209,6 +254,37 @@ func resourceCases() []cliCase {
 		{args: []string{"window", "close", "-s", "w", "first", "second"}, before: fresh, check: sessions},
 		{args: []string{"window", "close", "-s", "w", "first", "nosuch"}, before: fresh, check: sessions},
 		{args: []string{"window", "close", "1"}, before: fresh, env: in("three"), check: sessions},
+
+		// block
+		{args: []string{"block", "close", "-s", "w", "two"}, before: fresh, check: sessions},
+		{args: []string{"block", "close", "-s", "w", "one", "three"}, before: fresh, check: sessions},
+		{args: []string{"block", "close", "-s", "w", "one", "nosuch"}, before: fresh, check: sessions},
+		{args: []string{"block", "close", "-s", "w", "-w", "2", "one"}, before: fresh, check: sessions},
+		{args: []string{"block", "focus", "-s", "w", "two"}, before: fresh, check: sessions},
+		{args: []string{"block", "focus", "-s", "w", "three"}, before: fresh, check: sessions},
+		{args: []string{"block", "focus", "-s", "w"}, before: fresh, check: sessions},
+		{args: []string{"block", "focus"}, before: fresh, env: in("two"), check: sessions},
+		{args: []string{"block", "focus", "-s", "w", "-w", "2", "one"}},
+		{args: []string{"block", "rename", "-s", "w", "x"}, before: fresh, check: sessions},
+		{args: []string{"block", "rename", "-s", "w", "two", "y"}, before: fresh, check: sessions},
+		{args: []string{"block", "rename", "z"}, before: fresh, env: in("three"), check: sessions},
+		{args: []string{"block", "rename", "-s", "w", "two", ""}, before: fresh, check: sessions},
+		{args: []string{"block", "rename", "-s", "w", "nosuch", "q"}},
+		{args: []string{"block", "call", "-s", "w", "size"}, before: fresh},
+		{args: []string{"block", "call", "-s", "w", "-b", "two", "size", "{}"}},
+		{args: []string{"block", "call", "-s", "w", "input_mode"}},
+		{args: []string{"block", "call", "-s", "w", "nosuch"}},
+		{args: []string{"block", "call", "-s", "w", "-b", "nosuch", "size"}},
+		{args: []string{"block", "call", "-s", "w", "write", `{"data":1}`}},
+		{args: []string{"block", "call", "-s", "w", "write", `{"data":"hi"}`}, before: fresh, check: typed},
+		{args: []string{"block", "call", "-s", "w", "write", "-"}, stdin: `{"data": "piped"}`, before: fresh, check: typed},
+		{args: []string{"block", "call", "write", `{"data":"<&>"}`}, before: fresh, env: in("one"), check: typed},
+		{args: []string{"block", "send", "-s", "w", "hi"}, before: fresh, check: typed},
+		{args: []string{"block", "send-key", "-s", "w", "x", "enter"}, before: fresh, check: typed},
+		{args: []string{"block", "capture", "-s", "w", "--trim"}},
+		{args: []string{"block", "zoom", "-s", "w"}, before: fresh, check: sessions},
+		{args: []string{"block", "move", "-s", "w", "one", "below", "two"}, before: fresh, check: sessions},
+		{args: []string{"block", "swap", "-s", "w", "one", "three"}, before: fresh, check: sessions},
 	}
 	return cases
 }
@@ -219,6 +295,10 @@ var noServerResourceCases = []cliCase{
 	{args: []string{"session", "move", "--index", "0"}},
 	{args: []string{"window", "ls"}},
 	{args: []string{"window", "ls", "-A", "--json"}},
+	{args: []string{"block", "ls"}},
+	{args: []string{"block", "types"}},
+	{args: []string{"block", "call", "size", "notjson"}},
+	{args: []string{"block", "new", "x"}},
 	{args: []string{"client", "ls"}},
 	{args: []string{"client", "inspect"}},
 }

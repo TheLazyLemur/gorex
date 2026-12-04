@@ -37,14 +37,14 @@ rex api list [flags]  # 2.4
 	--json
 	-q, --quiet
 
-rex block [command] [flags]  # 2.3
+rex block [command] [flags]
 
-rex block call METHOD [ARGS] [flags]  # 2.3
+rex block call METHOD [ARGS] [flags]
 	-b, --block BLOCK
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex block capture [flags]  # 2.3
+rex block capture [flags]
 	-b, --block BLOCK
 	--format FORMAT (default text)
 	-s, --session SESSION
@@ -52,20 +52,20 @@ rex block capture [flags]  # 2.3
 	--unwrap
 	-w, --window WINDOW
 
-rex block close BLOCK... [flags]  # 2.3
+rex block close BLOCK... [flags]
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex block focus [BLOCK] [flags]  # 2.3
+rex block focus [BLOCK] [flags]
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex block inspect [BLOCK] [flags]  # 2.3
+rex block inspect [BLOCK] [flags]
 	--json
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex block ls [flags]  # 2.3
+rex block ls [flags]
 	alias list
 	-A, --all
 	--json
@@ -74,38 +74,38 @@ rex block ls [flags]  # 2.3
 	--short (default true)
 	-w, --window WINDOW
 
-rex block move [BLOCK] DIRECTION ANCHOR [flags]  # 2.3
+rex block move [BLOCK] DIRECTION ANCHOR [flags]
 	--ratio PCT (default 50)
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex block new FLAVOR [flags]  # 2.3
+rex block new FLAVOR [flags]
 
-rex block rename [BLOCK] LABEL [flags]  # 2.3
+rex block rename [BLOCK] LABEL [flags]
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex block send [TEXT] [flags]  # 2.3
+rex block send [TEXT] [flags]
 	-b, --block BLOCK
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex block send-key KEY... [flags]  # 2.3
+rex block send-key KEY... [flags]
 	--action ACTION
 	-b, --block BLOCK
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex block stream BLOCK [DATA_REF] [flags]  # 2.3
+rex block stream BLOCK [DATA_REF] [flags]
 
-rex block swap BLOCK OTHER [flags]  # 2.3
+rex block swap BLOCK OTHER [flags]
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex block types [flags]  # 2.3
+rex block types [flags]
 	--json
 
-rex block zoom [BLOCK] [flags]  # 2.3
+rex block zoom [BLOCK] [flags]
 	-b, --block BLOCK
 	--off
 	--on
