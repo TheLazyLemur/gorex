@@ -41,7 +41,7 @@ func scratch(t *testing.T, c *Client) (string, map[string]string) {
 		}
 	}
 	block := func(label string) *LayoutNode {
-		return &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: label, Options: &BlockOptions{Shell: "none", Command: catForever}}}
+		return &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: label, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: catForever}}}
 	}
 	var out struct {
 		ID      string `json:"session_id"`
@@ -435,7 +435,7 @@ var noServerCommandCases = []cliCase{
 // bigSession makes big, whose one block, bigblock, holds more than one
 // reply carries.
 func bigSession(t *testing.T, c *Client) {
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: "bigblock", Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c", "seq -f %070g 1 20000; exec cat"}}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: "bigblock", Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", "seq -f %070g 1 20000; exec cat"}}}}
 	var out struct {
 		ID      string `json:"session_id"`
 		Windows []struct {

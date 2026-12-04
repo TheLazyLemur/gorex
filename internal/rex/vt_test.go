@@ -29,7 +29,7 @@ func TestMessagesAtGround(t *testing.T) {
 			BlockIDs []string `json:"block_ids"`
 		} `json:"initial_windows"`
 	}
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c", script}, Dir: testWork}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}, Dir: testWork}}}
 	if err := c.Call("session.create", map[string]any{"initial_windows": []map[string]any{{"layout": layout}}}, &sess); err != nil {
 		t.Fatal(err)
 	}

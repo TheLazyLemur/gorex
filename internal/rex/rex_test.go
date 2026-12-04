@@ -153,7 +153,7 @@ func blocksOf(w WindowView) []string {
 }
 
 func shellBlock() *LayoutNode {
-	return &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Command: []string{testShell}, Dir: testWork}}}
+	return &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{testShell}, Dir: testWork}}}
 }
 
 func TestServer(t *testing.T) {

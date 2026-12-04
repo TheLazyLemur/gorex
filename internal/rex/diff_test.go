@@ -74,8 +74,9 @@ var prologue = []call{
 
 // sh is a layout of one block whose program prints nothing and runs
 // longer than any scenario. shell none keeps Rex from starting it through
-// the user's login shell; GoRex always starts a command directly.
-const sh = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}}`
+// the user's login shell, and login false from starting it through
+// /usr/bin/login, which gives it the account's home.
+const sh = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}}`
 
 // outcome is what one step gave: its result or error code, and the
 // observer's events, normalised.

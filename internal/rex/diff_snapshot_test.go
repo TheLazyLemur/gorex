@@ -16,8 +16,8 @@ import (
 
 // snapshotScript prints, once a line is typed, a screen with a title,
 // scrollback, colours, wide characters and a cursor mid-line, then
-// waits.
-const snapshotScript = `stty -echo; read x; printf '\033]2;diff\007'; i=0
+// waits. Its title says when it is ready for the line: echo is off.
+const snapshotScript = `stty -echo; printf '\033]2;ready\007'; read x; printf '\033]2;diff\007'; i=0
 while [ $i -lt 30 ]; do printf 'line %d \033[1;3%dmcolour\033[0m\n' $i $((i % 8)); i=$((i + 1)); done
 printf 'wide: \346\227\245\346\234\254 \303\251\nEND'; sleep 600`
 
@@ -58,7 +58,7 @@ func streamSnapshot(t *testing.T) []byte {
 	var win struct {
 		BlockIDs []string `json:"block_ids"`
 	}
-	layout := `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c",` + jsonString(snapshotScript) + `],"cwd":"/tmp"}}}`
+	layout := `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c",` + jsonString(snapshotScript) + `],"cwd":"/tmp"}}}`
 	steps := []struct {
 		method string
 		args   any
@@ -70,9 +70,6 @@ func streamSnapshot(t *testing.T) []byte {
 		{TerminalCreator + ".resize", func() any {
 			return map[string]any{"session_id": sess.ID, "block_id": win.BlockIDs[0], "args": map[string]int{"columns": 40, "rows": 10}}
 		}, nil},
-		{TerminalCreator + ".write", func() any {
-			return map[string]any{"session_id": sess.ID, "block_id": win.BlockIDs[0], "args": map[string]string{"data": "\n"}}
-		}, nil},
 	}
 	for _, s := range steps {
 		args := s.args
@@ -82,6 +79,25 @@ func streamSnapshot(t *testing.T) []byte {
 		if err := c.Call(s.method, args, s.out); err != nil {
 			t.Fatalf("%s: %v", s.method, err)
 		}
+	}
+	// A line typed before echo is off would show.
+	in := map[string]any{"session_id": sess.ID, "block_id": win.BlockIDs[0]}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var title struct {
+			Title string `json:"title"`
+		}
+		if err := c.Call(TerminalCreator+".title", in, &title); err != nil {
+			t.Fatal(err)
+		}
+		if title.Title == "ready" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the script did not get ready: its title is %q", title.Title)
+		}
+	}
+	if err := c.Call(TerminalCreator+".write", map[string]any{"session_id": sess.ID, "block_id": win.BlockIDs[0], "args": map[string]string{"data": "\n"}}, nil); err != nil {
+		t.Fatal(err)
 	}
 	// The script has printed all it prints once a snapshot shows END.
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {

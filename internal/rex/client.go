@@ -244,6 +244,11 @@ func (c *Client) CallContext(ctx context.Context, method string, params any, out
 			return err
 		}
 	}
+	if checkCall != nil {
+		if err := checkCall(c, method, p); err != nil {
+			return err
+		}
+	}
 	ch := make(chan response, 1)
 	c.mu.Lock()
 	if c.err != nil {
@@ -278,6 +283,11 @@ func (c *Client) CallContext(ctx context.Context, method string, params any, out
 	}
 	return nil
 }
+
+// checkCall, when set, is given each request before it is sent, and a
+// request it fails is not sent. Tests set it, so that nothing they run
+// types into a terminal running the account's own login shell.
+var checkCall func(c *Client, method string, params json.RawMessage) error
 
 // OnEvent sets the function that gets the connection's events, on its
 // reading goroutine.

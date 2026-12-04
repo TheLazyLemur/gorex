@@ -45,7 +45,7 @@ func resourceCases() []cliCase {
 	two := func(t *testing.T, c *Client) {
 		fresh(t, c)
 		must(t, c, "session.create", map[string]any{"label": "w2", "initial_windows": []map[string]any{
-			{"window_label": "third", "layout": &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: "four", Options: &BlockOptions{Shell: "none", Command: catForever}}}},
+			{"window_label": "third", "layout": &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: "four", Options: &BlockOptions{Shell: "none", Login: new(bool), Command: catForever}}}},
 		}}, nil)
 	}
 	// held has c own block two, block three leave its window and block

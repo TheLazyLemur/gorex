@@ -77,13 +77,15 @@ func serve() error {
 // newRexTestApp starts a throwaway Rex and an app on it, as newTestApp
 // does, the session made first with a window whose block runs the test's
 // shell itself: Rex starts the account's own shell, not SHELL's, in a block
-// that names none, and the test must not run the user's.
+// that names none, and the test must not run the user's. Not a login
+// program either: Rex starts one through /usr/bin/login, which gives it
+// the account's home, whose startup files it reads.
 func newRexTestApp(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
 	dir := serverDir(t)
 	startRex(t, dir)
 	c := dial(t)
-	block := map[string]any{"flavor": rex.ShellFlavor, "options": map[string]any{"shell": "none", "command": []string{testShell.path}, "cwd": dir}}
+	block := map[string]any{"flavor": rex.ShellFlavor, "options": map[string]any{"shell": "none", "command": []string{testShell.path}, "cwd": dir, "login": false}}
 	if err := c.Call("session.create", map[string]any{"initial_windows": []any{map[string]any{"layout": map[string]any{"block": block}}}}, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -145,7 +145,11 @@ func (s *Server) terminalProcess(_ *ctrl, b *block, _ struct{}) (processOut, err
 	b.mu.Lock()
 	exited, code, why := b.exited, b.code, b.why
 	b.mu.Unlock()
+	// The home the program inherited: its options' HOME, as in Rex, or the server's.
 	home, _ := os.UserHomeDir()
+	if h := b.opts.Env["HOME"]; h != nil {
+		home = *h
+	}
 	out := processOut{Home: home}
 	if exited {
 		out.LastExit = &lastExit{ExitCode: code, Error: why}

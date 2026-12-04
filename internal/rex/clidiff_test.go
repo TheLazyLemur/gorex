@@ -168,7 +168,7 @@ func catSession(t *testing.T, c *Client, label string) (session, block string) {
 			BlockIDs []string `json:"block_ids"`
 		} `json:"initial_windows"`
 	}
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Command: []string{"/bin/cat"}}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/cat"}}}}
 	if err := c.Call("session.create", map[string]any{"label": label, "initial_windows": []map[string]any{{"layout": layout}}}, &out); err != nil {
 		t.Fatal(err)
 	}

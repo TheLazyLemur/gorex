@@ -160,6 +160,9 @@ func guardedCmd(t *testing.T, bin, sock string, env []string, args ...string) *e
 		t.Fatalf("refusing to run rex %s: the helper names the server", strings.Join(args, " "))
 	}
 	target, cmdEnv := guardedEnv(t, sock, env, args...)
+	if err := refuseLoginsAt(sock, args); err != nil {
+		t.Fatalf("refusing to run rex %s: %v", strings.Join(args, " "), err)
+	}
 	cmd := exec.Command(bin, append([]string{"-S", target, "--autostart=false"}, args...)...)
 	cmd.Env = cmdEnv
 	// PWD, when env gives one, is where it runs; a command that writes
@@ -490,6 +493,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	sshDir = dir
+	checkCall = guardWrite
 	code := m.Run()
 	os.RemoveAll(dir)
 	if cliBuild.dir != "" {
