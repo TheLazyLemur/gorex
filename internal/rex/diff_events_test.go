@@ -21,6 +21,17 @@ const burstScript = `printf '\033]2;A\007\033]2;B\007\033]2;C\007'; sleep 0.3; p
 printf '\033]9;4;1;1\007\033]9;4;1;2\007\033]9;4;1;3\007'; sleep 0.3; printf '\033]52;c;YQ==\007\033]52;c;Yg==\007\033]52;c;Yw==\007'; sleep 0.3
 printf '\007\007\007'; sleep 0.3; printf '\033]2;END\007'; sleep 600`
 
+// notifyScript asks for notifications every way a program may, a
+// quarter of a second apart: OSC 9 bare, empty, with semicolons, with
+// ConEmu's numbered forms and ended by ST; OSC 777 with a title alone, a
+// body alone, semicolons in the body, an action other than notify;
+// OSC 99; then a burst of three, and of three bells; then it waits.
+const notifyScript = `for s in '\033]9;\007' '\033]9;a;b;c\007' '\033]9;1;100\007' '\033]9;2;boxed\007' '\033]9;3;tab\007' '\033]9;12\007' \
+'\033]9;st body\033\\' '\033]9;héllo ✓\007' '\033]777;notify;Title only\007' '\033]777;notify;;Body only\007' '\033]777;notify;T;B;c;d\007' \
+'\033]777;other;x;y\007' '\033]777;notify\007' '\033]99;;kitty body\033\\' '\033]99;i=1:d=0;K title\033\\' '\033]99;i=1:p=body;K body\033\\'; \
+do printf "$s"; sleep 0.25; done; printf '\033]9;one\007\033]9;two\007\033]777;notify;3;three\007'; sleep 0.25; printf '\007\007\007'; sleep 0.25
+printf '\033]2;END\007'; sleep 600`
+
 // eventScenarios are the differential test's scenarios of events: a
 // terminal's, which events.block compares, and the server's.
 var eventScenarios = []scenario{
@@ -31,6 +42,10 @@ var eventScenarios = []scenario{
 	{"terminal events in bursts", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(burstScript, "") + `}`},
 		{observer, "events.block until END", `{}`},
+	}},
+	{"desktop notifications", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(notifyScript, "") + `}`},
+		{observer, "events.block until END", `{"names":["desktop_notification","bell","title_changed","progress_report","pwd_changed"]}`},
 	}},
 	{"a program exits", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`sleep 0.5; exit 3`, "") + `}`},

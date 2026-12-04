@@ -16,14 +16,14 @@ this phase. Story numbers run across all phases.
 74. As a user, I want `rex skill status|setup|remove|show` and Install Rex for Agents (`client.agents.setup`), so that Claude Code, Codex and other agents get Rex's skill and hooks.
 75. As an agent, I want to open tabs, split panes, read a terminal's screen and control connected apps through the CLI, so that I can work as I would in Rex.
 76. As a user, I want the Coding Agents, Agent Behavior, In-App Notifications, Program Activity and System Notifications settings, so that I control how agent activity reaches me.
-77. As a user, I want OSC 9 and OSC 777 desktop notifications and the bell to raise notifications and the Dock badge, so that programs can get my attention.
+77. As a user, I want OSC 9 and OSC 777 desktop notifications and the bell to raise notifications and the Dock badge, so that programs can get my attention. Done on the server: the bell and OSC 9 and OSC 777 notifications reach clients as the terminal's `bell` and `desktop_notification` block events, as Rex's server sends them (the bell at most once a 100 ms throttle; every notification, none for OSC 777 with a title but no body, nor for OSC 99 or OSC 9's numbered forms), checked against a throwaway Rex by the differential test's "desktop notifications" and "terminal events" scenarios. Rex's server has no other notification events: what is shown, the sounds and the Dock badge are the app's. App: lane A.
 
 ### From Rex's changelog (phase 5)
 
 Rex's changelog, audited 4 December 2026 against this plan, lists these as missing from it.
 
 108. As a user, I want programs that take part in Rex's Program Resume Protocol, or that a `resume.trust` rule trusts, to start again in their panes after the server restarts, with Rex's built-in rules (Claude Code, Codex, OpenCode, Pi, Gemini CLI, Copilot CLI, Crush, Mistral Vibe), its rule keys (`dir`, `flags`, `except`, `detect`, `run`, `kept_env`, `refuse`), its `untrusted_reason` values and the hook `rex skill setup` installs, run as real jobs of zsh, bash, fish and nushell, and other panes given a shell in their folder, so that my agents survive a restart as in Rex.
-109. As a user, I want notifications to come from the main program and not its sub-agents, none for a cancelled agent, a paused turn or an exit while sub-agents run, each cleared once I have seen it or the program has moved on, a newer Done replacing an older one, and an "Animate blocked tabs" setting, so that agent alerts stay worth reading.
+109. As a user, I want notifications to come from the main program and not its sub-agents, none for a cancelled agent, a paused turn or an exit while sub-agents run, each cleared once I have seen it or the program has moved on, a newer Done replacing an older one, and an "Animate blocked tabs" setting, so that agent alerts stay worth reading. All in the app: Rex applies these rules in its Mac app (its ProgramActivity, with the notification withdrawal and the Animate Blocked Tabs setting) to the `program_status_changed`, `program_status_removed`, `process_changed`, `desktop_notification` and `bell` events the server sends, which GoRex's server sends as Rex's does (stories 71, 73, 77); Rex's server holds none of them. App: lane A.
 
 ## Implementation Decisions
 
