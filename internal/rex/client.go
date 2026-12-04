@@ -61,7 +61,7 @@ func Connect() (*Client, error) {
 	if c, err := Dial(); err == nil {
 		return c, nil
 	}
-	if err := Spawn("-server"); err != nil {
+	if err := launch("-server"); err != nil {
 		return nil, fmt.Errorf("rex: starting the server: %w", err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
