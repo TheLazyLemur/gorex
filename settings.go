@@ -18,6 +18,12 @@ type settings struct {
 	FontSize   float32 `json:"fontSize,omitempty"`
 	// Shortcuts are those recorded with Change Shortcut….
 	Shortcuts keyLayer `json:"shortcuts,omitzero"`
+	// Muted are the tabs muted, by the server's window IDs, and Unread
+	// the panes marked unread, by their blocks.
+	// shortcut: entries of windows and blocks that closed stay; prune
+	// them if the file grows noticeably.
+	Muted  map[string]bool `json:"mutedTabs,omitempty"`
+	Unread map[string]bool `json:"unreadPanes,omitempty"`
 }
 
 const defaultFontSize = 11.6

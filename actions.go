@@ -76,6 +76,8 @@ func actionList() []*action {
 		{name: "client.tab.move_to_new_window", title: "Move Tab to New Window", group: "Tab", run: func(a *App, _ map[string]any) { a.moveTabToNewWindow() }},
 		{name: "client.tab.move_to_previous_session", title: "Move Tab to Previous Session", group: "Tab", run: func(a *App, _ map[string]any) { a.moveTabToSession(-1) }},
 		{name: "client.tab.move_to_next_session", title: "Move Tab to Next Session", group: "Tab", run: func(a *App, _ map[string]any) { a.moveTabToSession(1) }},
+		{name: "client.tab.mute", title: "Mute Tab", group: "Tab", args: argsOf(map[string]any{"window_id": map[string]any{"type": "string"}, "muted": map[string]any{"type": "boolean"}}), run: func(a *App, args map[string]any) { a.muteTab(args) }},
+		{name: "client.tab.unread", title: "Mark as Unread", group: "Tab", args: argsOf(map[string]any{"window_id": map[string]any{"type": "string"}, "block_id": map[string]any{"type": "string"}, "unread": map[string]any{"type": "boolean"}}), run: func(a *App, args map[string]any) { a.markUnread(args) }},
 		{name: "pane.split", title: "Split Pane", group: "Pane", args: argsOf(map[string]any{"direction": splitDirections}), run: func(a *App, args map[string]any) { a.splitPane(args) }},
 		{name: "pane.split.left", title: "Split Pane Left", group: "Pane", run: func(a *App, _ map[string]any) { a.splitAt(false, true) }},
 		{name: "pane.split.right", title: "Split Pane Right", group: "Pane", run: func(a *App, _ map[string]any) { a.split(false) }},
@@ -118,6 +120,11 @@ func actionList() []*action {
 		{name: "client.font.increase", title: "Increase Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(1) }},
 		{name: "client.font.decrease", title: "Decrease Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(-1) }},
 		{name: "client.font.reset", title: "Reset Font Size", group: "View", run: func(a *App, _ map[string]any) { a.sizeFont(0) }},
+		{name: "client.sidebar.toggle", title: "Toggle Sidebar", group: "View", run: func(a *App, _ map[string]any) { a.toggleSidebar() }},
+		{name: "client.sidebar.activity.toggle", title: "Toggle Activity", group: "View", run: func(a *App, _ map[string]any) { a.toggleActivity() }},
+		{name: "client.sidebar.activity.by_session", title: "Show Activity by Session", group: "View", run: func(a *App, _ map[string]any) { a.showActivity(true) }},
+		{name: "client.sidebar.activity.by_priority", title: "Show Activity by Priority", group: "View", run: func(a *App, _ map[string]any) { a.showActivity(false) }},
+		{name: "client.sidebar.filter.focus", title: "Focus Tab Filter", group: "View", run: func(a *App, _ map[string]any) { a.focusFilter() }},
 		{name: "client.config.reload", title: "Reload Config", group: "View", run: func(a *App, _ map[string]any) { a.reloadConfig() }},
 	}
 }
@@ -161,6 +168,7 @@ var bindings = append([]binding{
 }, append(tabKeys(), []binding{
 	{mac: "ctrl+shift+up", action: "client.tab.move.backward"},
 	{mac: "ctrl+shift+down", action: "client.tab.move.forward"},
+	{mac: "alt+cmd+u", action: "client.tab.unread"},
 	{mac: "shift+cmd+left", action: "pane.split.left"},
 	{mac: "cmd+d", other: "ctrl+shift+d", action: "pane.split.right"},
 	{mac: "shift+cmd+right", action: "pane.split.right"},
@@ -193,6 +201,9 @@ var bindings = append([]binding{
 	{mac: "cmd+=", other: "ctrl+=", action: "client.font.increase"},
 	{mac: "cmd+-", other: "ctrl+-", action: "client.font.decrease"},
 	{mac: "cmd+[Digit0]", other: "ctrl+0", action: "client.font.reset"},
+	{mac: "cmd+/", action: "client.sidebar.toggle"},
+	{mac: "cmd+.", action: "client.sidebar.activity.toggle"},
+	{mac: "alt+cmd+f", action: "client.sidebar.filter.focus"},
 }...)...)
 
 // tabKeys are Go to Tab's: ⌘1 to ⌘9.

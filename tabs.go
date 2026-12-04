@@ -121,10 +121,8 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 			if x.Clicked() {
 				a.later(c, func() { a.closeTab(t) })
 			}
-		} else if t.attention() {
-			ui.Box(c).Size(7, 7).Radius(4).Background(k.attention).Margin(0, 5, 0, 0)
-		} else if a.tabBusy(c, t) {
-			activityDot(c, k.busy, 5.5)
+		} else {
+			a.tabIndicator(c, k, t)
 		}
 	})
 }
@@ -188,7 +186,16 @@ func (a *App) tabMenu(m *ui.Menu, t *Tab) {
 		a.moveTab(t, i+1)
 	}
 	m.Separator()
-	mods, key, _ := uiKeyOf(a.keyOf("client.tab.new", nil))
+	if m.Item(map[bool]string{true: "Unmute Tab", false: "Mute Tab"}[muted(t.WID)]).Chosen() {
+		a.muteTab(map[string]any{"window_id": t.WID})
+	}
+	was := t.unread()
+	mods, key, _ := uiKeyOf(a.keyOf("client.tab.unread", nil))
+	if m.Item(map[bool]string{true: "Mark as Read", false: "Mark as Unread"}[was]).Shortcut(mods, key).Chosen() {
+		a.markUnread(map[string]any{"window_id": t.WID, "unread": !was})
+	}
+	m.Separator()
+	mods, key, _ = uiKeyOf(a.keyOf("client.tab.new", nil))
 	if m.Item("New Tab").Shortcut(mods, key).Chosen() {
 		a.newTab(a.currentDir())
 	}

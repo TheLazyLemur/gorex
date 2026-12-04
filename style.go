@@ -23,6 +23,8 @@ type colors struct {
 	tileRim                               ui.Color
 
 	busy, attention, exited ui.Color
+	// working is a program reporting progress, failed one that failed.
+	working, failed ui.Color
 
 	panel, panelBorder, panelSel, backdrop ui.Color
 }
@@ -57,6 +59,8 @@ var lightColors = colors{
 	busy:      ui.Hex("#34a853"),
 	attention: ui.Hex("#f59e0b"),
 	exited:    ui.Hex("#a1a1a6"),
+	working:   ui.Hex("#2e6fd0"),
+	failed:    ui.Hex("#dc2626"),
 
 	panel:       ui.RGBA(252, 252, 253, 0.97),
 	panelBorder: ui.RGBA(0, 0, 0, 0.08),
@@ -94,6 +98,8 @@ var darkColors = colors{
 	busy:      ui.Hex("#4ade80"),
 	attention: ui.Hex("#fbbf24"),
 	exited:    ui.Hex("#636366"),
+	working:   ui.Hex("#6cb2ff"),
+	failed:    ui.Hex("#f87171"),
 
 	panel:       ui.RGBA(38, 38, 42, 0.97),
 	panelBorder: ui.RGBA(255, 255, 255, 0.1),

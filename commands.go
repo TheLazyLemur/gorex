@@ -115,6 +115,12 @@ func (a *App) menu() *mygo.Menu {
 				item("pane.move_to_new_tab", "", nil), item("pane.move_to_tab", "", nil),
 			}},
 			mygo.Separator(),
+			item("client.sidebar.toggle", "", nil),
+			item("client.sidebar.activity.toggle", "", nil),
+			item("client.sidebar.activity.by_session", "", nil),
+			item("client.sidebar.activity.by_priority", "", nil),
+			item("client.sidebar.filter.focus", "", nil),
+			mygo.Separator(),
 			item("client.font.increase", "", nil),
 			item("client.font.decrease", "", nil),
 			item("client.font.reset", "", nil),
@@ -131,6 +137,7 @@ func (a *App) menu() *mygo.Menu {
 			item("client.tab.move.backward", "", nil), item("client.tab.move.forward", "", nil),
 			item("client.tab.move_to_new_window", "", nil),
 			item("client.tab.move_to_previous_session", "", nil), item("client.tab.move_to_next_session", "", nil),
+			mygo.Separator(), item("client.tab.mute", "", nil), item("client.tab.unread", "", nil),
 			mygo.Separator(), item("client.tab.close_others", "", nil))},
 		{Role: mygo.RoleWindowMenu},
 	})
@@ -245,9 +252,36 @@ func (a *App) closeActiveTab() {
 }
 
 func (a *App) cycleTab(d int) {
+	// With the sidebar showing, the tabs go on into the next session's,
+	// in the sidebar's order, as in Rex.
+	if to := a.active + d; a.sidebar && (to < 0 || to >= len(a.tabs)) && a.stepSessionTab(d) {
+		return
+	}
 	if n := len(a.tabs); n > 1 {
 		a.selectTab(((a.active+d)%n + n) % n)
 	}
+}
+
+// stepSessionTab shows the first tab of the session after the window's,
+// or the last of the one before, reporting whether there was one.
+func (a *App) stepSessionTab(d int) bool {
+	list := a.worldSessions()
+	i := slices.IndexFunc(list, func(s sessionInfo) bool { return s.ID == a.session })
+	n := len(list)
+	if n < 2 || i < 0 {
+		return false
+	}
+	next := list[((i+d)%n+n)%n].ID
+	tabs, _ := a.sessionTabs(next)
+	if len(tabs) == 0 {
+		return false
+	}
+	t := tabs[0]
+	if d < 0 {
+		t = tabs[len(tabs)-1]
+	}
+	a.selectSession(map[string]any{"session_id": next, "window_id": t.WID})
+	return true
 }
 
 func (a *App) startRename() {

@@ -28,6 +28,11 @@ server keeps its terminals in libghostty-vt as Rex's does, linked in with cgo.
   marks a pane whose program finished or rang the bell out of sight. When
   the window is in the background, a long command finishing posts a
   notification.
+- **Sidebar and Activity.** The sidebar (⌘/) lists every session and its
+  tabs, folding and filtering them; Activity (⌘.) lists each program that
+  reports its state with OSC 7501, by priority or by session. Headers,
+  tabs and the sidebar show the state too: blocked, failed, done, or
+  working with its progress.
 - **Tab icons** stack the tiles of a tab's programs, the focused pane's in
   front, as Rex does. Tabs reorder by dragging, rename by double-click, and
   have a context menu.
@@ -59,6 +64,10 @@ unchanged.
 | ⌘P | | Go to a pane (`pane.go_to`) |
 | ⇧⌘= or ⌘=, ⌘−, ⌘0 | Ctrl+=, Ctrl+-, Ctrl+0 | Text size (`client.font.*`) |
 | ⌃⌘F | F11 | Full screen (`client.window.fullscreen.toggle`) |
+| ⌘/ | | Show or hide the sidebar (`client.sidebar.toggle`) |
+| ⌘. | | Activity in the sidebar (`client.sidebar.activity.toggle`) |
+| ⌥⌘F | | Filter the sidebar's tabs (`client.sidebar.filter.focus`) |
+| ⌥⌘U | | Mark a tab unread (`client.tab.unread`) |
 
 Rename Tab (`client.tab.rename`), Balance Splits (`pane.balance`) and
 Resize Pane (`pane.resize`) have no default key, as in Rex.
@@ -148,6 +157,7 @@ resizes from its sides and bottom, not its top.
 | `state.go` | tabs, the tree of splits, panes, saving and restoring the layout |
 | `view.go`, `tabs.go`, `host.go`, `commands.go` | the interface: title bar, tabs, panes, host popover, menus and palette |
 | `programs.go` | how programs show: names, glyphs, tile colors |
+| `activity.go`, `sidebar.go` | every session's tabs and program states; the sidebar and Activity |
 | `style.go`, `settings.go` | colors, fonts, terminal themes; appearance and text size |
 | `internal/rex` | the session server and its client: PTYs, foreground processes, headless screens, Rex's wire protocol on the socket |
 | `cmd/rex`, `internal/cli` | the `rex` command: Rex's command line, for GoRex's server or any that speaks Rex's API |

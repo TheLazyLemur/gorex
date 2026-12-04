@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 	"time"
@@ -42,10 +43,15 @@ func (a *App) view(c *ui.Context) {
 	c.Root().Background(k.bgBottom)
 	ui.Column(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) { paintBackground(p, r, k) }).Children(func() {
 		a.titleBar(c, k)
-		ui.Column(c).Grow(1).MinHeight(0).Padding(0, gap, gap, gap).Children(func() {
-			if t := a.tab(); t != nil {
-				a.tabContent(c, k, t)
+		ui.Row(c).Grow(1).MinHeight(0).Padding(0, gap, gap, gap).Gap(gap).AlignItems(ui.Stretch).Children(func() {
+			if a.sidebar {
+				a.sidebarView(c, k)
 			}
+			ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+				if t := a.tab(); t != nil {
+					a.tabContent(c, k, t)
+				}
+			})
 		})
 	})
 	if a.err != "" {
@@ -83,6 +89,7 @@ func (a *App) titleBar(c *ui.Context, k *colors) {
 		left += 14
 	}
 	ui.Row(c).Height(titleH).Padding(0, max(bar.Right, 10), 0, left).Gap(14).AlignItems(ui.Center).DragWindow().Children(func() {
+		a.sidebarToggle(c, k)
 		a.hostChip(c, k)
 		a.tabStrip(c, k)
 		// The title bar between the tabs and the buttons, which drags the
@@ -330,6 +337,7 @@ func (a *App) paneHeader(c *ui.Context, k *colors, t *Tab, p *Pane, focused, hov
 				ui.Text(c, detail).FontSize(12.5).FontWeight(500).TextColor(k.text.Alpha(0.86)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			}
 			a.activityBadge(c, k, p)
+			a.statusBadge(c, k, p)
 		})
 		show := focused || hovered
 		ui.Row(c).Gap(1).AlignItems(ui.Center).Opacity(map[bool]float32{true: 1, false: 0}[show]).Children(func() {
@@ -392,6 +400,22 @@ func (a *App) activityBadge(c *ui.Context, k *colors, p *Pane) {
 		activityDot(c, k.busy, 6)
 	case statusAttention:
 		ui.Box(c).Size(7, 7).Radius(4).Background(k.attention).Margin(0, 0, 0, 2).Tooltip("Needs attention")
+	}
+}
+
+// statusBadge shows the state the pane's program reports, but idle,
+// what it says and how far along it is.
+func (a *App) statusBadge(c *ui.Context, k *colors, p *Pane) {
+	r, ok := a.world.blockStatus(p.Block)
+	if !ok || r.State == "idle" {
+		return
+	}
+	statusIcon(c, k, r, 13).Margin(0, 0, 0, 2)
+	if r.Progress != nil {
+		ui.Text(c, fmt.Sprintf("%d%%", *r.Progress)).FontSize(11.5).TextColor(k.textFaint).Shrink(0)
+	}
+	if say := r.say(); say != "" {
+		ui.Text(c, say).FontSize(12).TextColor(k.textFaint).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 	}
 }
 

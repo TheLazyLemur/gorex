@@ -73,8 +73,8 @@ Tab	client.tab.move.forward	Move Tab Forward	ctrl+shift+down
 Tab	client.tab.move_to_new_window	Move Tab to New Window
 Tab	client.tab.move_to_previous_session	Move Tab to Previous Session
 Tab	client.tab.move_to_next_session	Move Tab to Next Session
-Tab	client.tab.mute	Mute Tab  # phase 4
-Tab	client.tab.unread	Mark as Unread	alt+cmd+u  # phase 4
+Tab	client.tab.mute	Mute Tab
+Tab	client.tab.unread	Mark as Unread	alt+cmd+u
 Pane	pane.split	Split Pane
 Pane	pane.split.left	Split Pane Left	shift+cmd+left
 Pane	pane.split.right	Split Pane Right	cmd+d shift+cmd+right
@@ -150,11 +150,11 @@ Find	client.find.previous	Find Previous	shift+cmd+g  # phase 4
 View	client.font.increase	Increase Font Size	shift+cmd+= cmd+=
 View	client.font.decrease	Decrease Font Size	cmd+-
 View	client.font.reset	Reset Font Size	cmd+[Digit0]
-View	client.sidebar.toggle	Toggle Sidebar	cmd+/  # phase 4
-View	client.sidebar.activity.toggle	Toggle Activity	cmd+.  # phase 4
-View	client.sidebar.activity.by_session	Show Activity by Session  # phase 4
-View	client.sidebar.activity.by_priority	Show Activity by Priority  # phase 4
-View	client.sidebar.filter.focus	Focus Tab Filter	alt+cmd+f  # phase 4
+View	client.sidebar.toggle	Toggle Sidebar	cmd+/
+View	client.sidebar.activity.toggle	Toggle Activity	cmd+.
+View	client.sidebar.activity.by_session	Show Activity by Session
+View	client.sidebar.activity.by_priority	Show Activity by Priority
+View	client.sidebar.filter.focus	Focus Tab Filter	alt+cmd+f
 View	client.tab_style.toggle	Toggle Toolbar Layout	shift+cmd+s  # phase 7
 View	client.toolbar.reveal	Reveal Toolbar	alt+cmd+t  # phase 7
 View	client.pane_header.reveal	Reveal Pane Header	alt+shift+cmd+t  # phase 7

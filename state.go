@@ -127,12 +127,15 @@ type shared struct {
 	// serverActions are the server's actions the keymap lists: the
 	// configuration file's and the blocks'.
 	serverActions []serverAction
+	// world is what the app knows of every session, for the sidebar.
+	world *world
 }
 
 // App is the state of one of GoRex's windows, which shows a session of
 // the server's.
 type App struct {
 	*shared
+	sidebarState
 	win *mygo.Window
 	// closeWindow closes the window, nil without one; tests set their own.
 	closeWindow func()
@@ -295,6 +298,7 @@ func (t *Tab) setFocus(p *Pane) {
 	}
 	t.Focus = p
 	p.attention = false
+	markRead(p.Block)
 }
 
 // call calls one of the server's methods on the window's session.
@@ -321,8 +325,10 @@ func (s *shared) newWindow(session string) *App {
 	}
 	if !s.listening {
 		s.listening = true
+		s.world = newWorld()
 		s.client.OnEvent(s.onEvent)
 		a.loadKeymap()
+		go s.watch()
 	}
 	if session == "" {
 		session = a.freeSession(nil)
@@ -490,6 +496,7 @@ func (a *App) forget() {
 // perform an action goes to the front window, a notification shows once,
 // and a session's events go to each window.
 func (s *shared) onEvent(e rex.Event) {
+	s.worldEvent(e)
 	switch e.Type {
 	case "client_perform_requested":
 		if w := s.front(); w != nil {
@@ -957,6 +964,7 @@ func (a *App) selectTab(i int) {
 	a.sync()
 	if t := a.tab(); t != nil && t.Focus != nil {
 		t.Focus.attention = false
+		markRead(t.Focus.Block)
 		a.focusReq = t.Focus
 	}
 }
