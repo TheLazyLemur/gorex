@@ -107,7 +107,7 @@ func (a *App) neighbour(dx, dy int) *Pane {
 	var best *Pane
 	bestScore := float32(1e9)
 	for _, p := range t.panes() {
-		if p == t.Focus {
+		if p == t.Focus || p.Float != nil && p.Float.Minimized {
 			continue
 		}
 		r := p.bounds

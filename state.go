@@ -26,11 +26,25 @@ type Tab struct {
 	ID   int
 	WID  string // the server's window
 	Name string // the name the user gave it, "" to follow its panes
-	Root *Node
-	// Focus is the pane with the focus, and Zoom the pane that fills the
-	// tab, when one does.
-	Focus *Pane
-	Zoom  *Pane
+	// Root is the tiled layout, nil once floating its last pane emptied
+	// it; Floats are the floating layers above it, back to front.
+	Root   *Node
+	Floats []*Float
+	// Focus is the pane with the focus, and Zoom the tiled pane that fills
+	// the tab, behind the floating layers, when one does; FloatZoom is the
+	// floating pane that fills it in front of them all.
+	Focus     *Pane
+	Zoom      *Pane
+	FloatZoom *Pane
+}
+
+// Float is a floating layer of a tab: panes in a tree of splits of their
+// own, at Bounds, x, y, width and height as fractions of the tab.
+type Float struct {
+	ID        string
+	Bounds    [4]float64
+	Minimized bool
+	Root      *Node
 }
 
 // Node is a pane, or a split of two nodes.
@@ -53,8 +67,10 @@ type Pane struct {
 	Creator string
 	Tab     *Tab
 	Node    *Node
-	term    *terminal.Terminal
-	stream  *rex.Stream
+	// Float is the floating layer the pane is in, nil for the tiled one.
+	Float  *Float
+	term   *terminal.Terminal
+	stream *rex.Stream
 
 	// info is what the server last said of the block.
 	info rex.BlockInfo
@@ -140,6 +156,9 @@ type App struct {
 	// focusReq asks the view to give the keyboard focus to a pane's
 	// terminal.
 	focusReq *Pane
+	// area is where the selected tab's panes were in the last frame,
+	// which a floating layer's bounds are fractions of.
+	area ui.Rect
 
 	// The command palette, the host's popover and the tab being renamed.
 	paletteOpen  bool
@@ -245,7 +264,24 @@ func (n *Node) panes() []*Pane {
 	return append(n.A.panes(), n.B.panes()...)
 }
 
-func (t *Tab) panes() []*Pane { return t.Root.panes() }
+// panes returns a tab's panes: the tiled ones, then each floating
+// layer's, back to front.
+func (t *Tab) panes() []*Pane {
+	out := t.Root.panes()
+	for _, f := range t.Floats {
+		out = append(out, f.Root.panes()...)
+	}
+	return out
+}
+
+// zoomed returns the zoomed pane of p's layer: the tiled layout's zoom,
+// or the floating layers'.
+func (t *Tab) zoomed(p *Pane) *Pane {
+	if p.Float != nil {
+		return t.FloatZoom
+	}
+	return t.Zoom
+}
 
 // setFocus shows a pane as its tab's focused one; focus asks the server.
 func (t *Tab) setFocus(p *Pane) {
@@ -579,10 +615,12 @@ func (a *App) sync() {
 	}
 	var claim []string
 	for _, w := range v.Windows {
-		for _, b := range w.Layers[0].Blocks {
-			if !a.claimed[string(b.BlockID)] {
-				a.claimed[string(b.BlockID)] = true
-				claim = append(claim, string(b.BlockID))
+		for _, l := range w.Layers {
+			for _, b := range l.Blocks {
+				if !a.claimed[string(b.BlockID)] {
+					a.claimed[string(b.BlockID)] = true
+					claim = append(claim, string(b.BlockID))
+				}
 			}
 		}
 	}
@@ -597,9 +635,9 @@ func (a *App) show(v rex.SessionView) {
 	if a.panes == nil {
 		a.panes = map[string]*Pane{}
 	}
-	var focusBefore, zoomBefore *Pane
+	var focusBefore, zoomBefore, floatZoomBefore *Pane
 	if t := a.tab(); t != nil {
-		focusBefore, zoomBefore = t.Focus, t.Zoom
+		focusBefore, zoomBefore, floatZoomBefore = t.Focus, t.Zoom, t.FloatZoom
 	}
 	hadTabs := len(a.tabs) > 0
 	byWID := map[string]*Tab{}
@@ -609,8 +647,10 @@ func (a *App) show(v rex.SessionView) {
 	live := map[string]bool{}
 	blocks := map[string]rex.ViewBlock{}
 	for _, w := range v.Windows {
-		for _, b := range w.Layers[0].Blocks {
-			blocks[string(b.BlockID)] = b
+		for _, l := range w.Layers {
+			for _, b := range l.Blocks {
+				blocks[string(b.BlockID)] = b
+			}
 		}
 	}
 	var tabs []*Tab
@@ -625,13 +665,29 @@ func (a *App) show(v rex.SessionView) {
 		if t.Name == rex.DefaultWindowLabel(wid) {
 			t.Name = ""
 		}
-		// A window of GoRex's server has one layer, the tiled one.
+		// The first layer is the tiled one; any others float above it.
 		t.Root = a.layoutNode(w.Layers[0].Layout, t, nil, live, blocks)
+		for _, p := range t.Root.panes() {
+			p.Float = nil
+		}
+		t.Floats = nil
+		for _, l := range w.Layers[1:] {
+			f := &Float{ID: string(l.LayerID), Bounds: l.Bounds, Minimized: l.State == "minimized"}
+			f.Root = a.layoutNode(l.Layout, t, nil, live, blocks)
+			for _, p := range f.Root.panes() {
+				p.Float = f
+			}
+			t.Floats = append(t.Floats, f)
+		}
 		focus := a.panes[string(w.FocusedBlockID)]
 		if focus != t.Focus {
 			t.setFocus(focus)
 		}
 		t.Zoom = a.panes[string(w.TiledZoomedBlockID)]
+		t.FloatZoom = nil
+		if z := w.ZoomedBlockID; z != "" && z != w.TiledZoomedBlockID {
+			t.FloatZoom = a.panes[string(z)]
+		}
 		tabs = append(tabs, t)
 		if w.WindowID == v.ActiveWindowID {
 			active = i
@@ -651,7 +707,7 @@ func (a *App) show(v rex.SessionView) {
 		a.renaming = nil
 	}
 	// A zoom draws the focused pane anew, which loses the keyboard focus.
-	if t := a.tab(); t != nil && (t.Focus != focusBefore || t.Zoom != zoomBefore) {
+	if t := a.tab(); t != nil && (t.Focus != focusBefore || t.Zoom != zoomBefore || t.FloatZoom != floatZoomBefore) {
 		a.focusReq = t.Focus
 	}
 	// The last tab closing closes the window; a session that had none, as
@@ -664,6 +720,9 @@ func (a *App) show(v rex.SessionView) {
 // layoutNode makes the node of a layout, its panes those of the blocks the app
 // has, or new ones attached to theirs, at the text size of their block.
 func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]bool, blocks map[string]rex.ViewBlock) *Node {
+	if l == nil {
+		return nil
+	}
 	if l.Split == nil {
 		id := string(l.BlockID)
 		p := a.panes[id]
@@ -881,26 +940,22 @@ func (a *App) focus(p *Pane) {
 	}
 	p.Tab.setFocus(p)
 	a.call("session.focus_block", map[string]any{"block_id": p.Block}, nil)
+	// A floating pane comes in front of the others, as a window clicked does.
+	if fs := p.Tab.Floats; p.Float != nil && fs[len(fs)-1] != p.Float {
+		a.call("session.raise_layer", map[string]any{"layer_id": p.Float.ID}, nil)
+	}
 }
 
-// focusPane focuses the pane in the direction pane.focus names.
+// focusPane focuses the pane in the direction pane.focus names, from the
+// tab's other edge when none is that way, unless its wrap is false.
 func (a *App) focusPane(args map[string]any) {
 	dir, _ := args["direction"].(string)
-	d, ok := steps[dir]
-	if !ok {
+	if _, ok := steps[dir]; !ok {
 		log.Printf("pane.focus: no direction %q", dir)
 		return
 	}
-	a.moveFocus(d[0], d[1])
-}
-
-// moveFocus gives the focus to the pane next to the focused one, toward
-// dx, dy.
-func (a *App) moveFocus(dx, dy int) {
-	if best := a.neighbour(dx, dy); best != nil {
-		a.focus(best)
-		a.focusReq = best
-	}
+	wrap, ok := args["wrap"].(bool)
+	a.focusNext("session.focus_direction", map[string]any{"direction": dir, "wrap": wrap || !ok})
 }
 
 func abs(v float32) float32 {
@@ -942,12 +997,16 @@ func (a *App) resizeFocused(dx, dy int, step float32) {
 	}
 }
 
-// equalize gives every split of the tab equal shares, by the panes on
-// either side.
+// equalize gives every split of the focused pane's layer equal shares,
+// by the panes on either side.
 func (a *App) equalize() {
 	t := a.tab()
-	if t == nil {
+	if t == nil || t.Focus == nil {
 		return
+	}
+	root := t.Root
+	if f := t.Focus.Float; f != nil {
+		root = f.Root
 	}
 	var walk func(n *Node) (cols, rows int)
 	walk = func(n *Node) (int, int) {
@@ -963,7 +1022,7 @@ func (a *App) equalize() {
 		a.setRatio(n, float32(ac)/float32(ac+bc))
 		return ac + bc, max(ar, br)
 	}
-	walk(t.Root)
+	walk(root)
 	a.sync()
 }
 
@@ -972,7 +1031,7 @@ func (a *App) toggleZoom() {
 	if t == nil || t.Focus == nil {
 		return
 	}
-	zoom := t.Zoom == nil
+	zoom := t.zoomed(t.Focus) == nil
 	if zoom && len(t.panes()) < 2 {
 		return
 	}

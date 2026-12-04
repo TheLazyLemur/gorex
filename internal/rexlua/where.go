@@ -87,8 +87,8 @@ var bodies = map[string]func(*run, *lua.LState) int{}
 var members = map[string][]string{
 	"session": {"view", "list_blocks", "list_clients", "describe_block", "new_window", "new_split", "new_block", "new_layer",
 		"close_window", "close_layer", "move_block", "swap_blocks", "detach_block", "float_block", "zoom_block", "resize_pane",
-		"resize_layer", "raise_layer", "lower_layer", "move_window", "focus_block", "focus_window", "focus_direction",
-		"focus_next_pane", "focus_previous_pane", "focus_next_window", "focus_previous_window", "set_label",
+		"resize_layer", "set_layer_state", "raise_layer", "lower_layer", "own_block", "disown_block", "move_window",
+		"focus_block", "focus_window", "focus_direction", "focus_next_pane", "focus_previous_pane", "focus_next_window", "focus_previous_window", "set_label",
 		"set_window_label", "set_block_label", "attach", "detach", "help"},
 	"json": {"encode", "decode"},
 }

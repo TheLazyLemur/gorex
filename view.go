@@ -166,13 +166,29 @@ func iconButton(c *ui.Context, k *colors, name, label string, size, iconSize flo
 	return b
 }
 
-// tabContent lays out the panes of a tab, or the one zoomed.
+// tabContent lays out the tiled panes of a tab, or the one zoomed, and
+// its floating layers above them, or the floating pane zoomed in front.
 func (a *App) tabContent(c *ui.Context, k *colors, t *Tab) {
-	if t.Zoom != nil {
-		a.paneCard(c, k, t, t.Zoom).Grow(1)
-		return
-	}
-	a.node(c, k, t, t.Root).Grow(1)
+	area := ui.Column(c).Grow(1).MinHeight(0)
+	a.area = area.Bounds()
+	area.Children(func() {
+		switch {
+		case t.Zoom != nil:
+			a.paneCard(c, k, t, t.Zoom).Grow(1)
+		case t.Root != nil:
+			a.node(c, k, t, t.Root).Grow(1)
+		}
+		if t.FloatZoom != nil {
+			a.paneCard(c, k, t, t.FloatZoom).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+			return
+		}
+		for _, f := range t.Floats {
+			if !f.Minimized {
+				a.floatLayer(c, k, t, f)
+			}
+		}
+		a.minimizedFloats(c, k, t)
+	})
 }
 
 // node lays out a node of the tree of splits.
@@ -284,6 +300,10 @@ func (a *App) paneHeader(c *ui.Context, k *colors, t *Tab, p *Pane, focused, hov
 		prog = programOf(p.info.Shell)
 	}
 	h := ui.Row(c).Height(headerH).Padding(0, 8, 0, 12).Gap(7).AlignItems(ui.Center).MinWidth(0)
+	// A floating pane's header moves its layer.
+	if dx, dy, ok := h.Dragged(); ok && p.Float != nil {
+		a.moveFloat(p.Float, dx, dy, 0, 0)
+	}
 	if h.DoubleClicked() {
 		a.focus(p)
 		a.toggleZoom()
@@ -315,7 +335,7 @@ func (a *App) paneHeader(c *ui.Context, k *colors, t *Tab, p *Pane, focused, hov
 				a.split(true)
 			}
 			zoom, label := "maximize-2", "Zoom"
-			if t.Zoom == p {
+			if t.zoomed(p) == p {
 				zoom, label = "minimize-2", "Unzoom"
 			}
 			if iconButton(c, k, zoom, "Zoom", 26, 16).Tooltip(a.tip(label, "pane.zoom")).Clicked() {

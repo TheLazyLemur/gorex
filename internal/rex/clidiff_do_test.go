@@ -96,6 +96,7 @@ func doCases() []cliCase {
 		// phase 6, and Rex's Custom UI, rex.ui, is not GoRex's.
 		e("local t = {} for k in pairs(rex) do if k ~= 'match' and k ~= 'server' and k ~= 'servers' and k ~= 'ui' then t[#t+1]=k end end table.sort(t) return t", "--json"),
 		e("local t = {} for k in pairs(rex.layout) do t[#t+1]=k end table.sort(t) return t"),
+		e("local t = {} for _, k in ipairs{'view', 'list_blocks', 'describe_block', 'new_block', 'detach_block', 'list_clients', 'own_block', 'disown_block', 'set_label', 'set_window_label', 'set_block_label', 'new_window', 'new_layer', 'float_block', 'resize_layer', 'set_layer_state', 'raise_layer', 'lower_layer', 'close_layer', 'close_window', 'move_window', 'new_split', 'focus_block', 'zoom_block', 'move_block', 'swap_blocks', 'focus_direction', 'focus_next_pane', 'focus_previous_pane', 'focus_next_window', 'focus_previous_window', 'focus_window', 'resize_pane', 'attach', 'detach', 'help', 'destroy', 'move', 'bootstrap', 'transfer_window', 'create', 'list', 'bogus'} do t[#t+1] = k .. ' ' .. type(rex.session[k]) end return t", "--json"),
 		{args: []string{"ls"}, setup: func(t *testing.T, c *Client) { w.session, w.block = catSession(t, c, "w") }},
 		at(e("return {s=rex.session_id, b=rex.block_id}"), inBlock),
 		at(e("return {s=rex.session_id, b=rex.block_id}"), inSession),

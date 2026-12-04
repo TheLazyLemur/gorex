@@ -95,10 +95,10 @@ Pane	pane.move.left	Move Pane Left	alt+shift+cmd+left
 Pane	pane.move.right	Move Pane Right	alt+shift+cmd+right
 Pane	pane.move.up	Move Pane Up	alt+shift+cmd+up
 Pane	pane.move.down	Move Pane Down	alt+shift+cmd+down
-Pane	pane.float	Float Pane	alt+cmd+enter  # phase 4
-Pane	pane.new_floating	New Floating Pane  # phase 4
-Pane	pane.minimize_floating	Minimize Floating Window	alt+cmd+m  # phase 4
-Pane	pane.minimize_all_floating	Minimize All Floating Windows	alt+shift+cmd+enter  # phase 4
+Pane	pane.float	Float Pane	alt+cmd+enter
+Pane	pane.new_floating	New Floating Pane
+Pane	pane.minimize_floating	Minimize Floating Window	alt+cmd+m
+Pane	pane.minimize_all_floating	Minimize All Floating Windows	alt+shift+cmd+enter
 Pane	pane.zoom	Zoom Pane	shift+cmd+enter
 Pane	pane.close	Close Pane	cmd+w
 Pane	pane.close_others	Close Other Panes

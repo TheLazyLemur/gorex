@@ -191,8 +191,8 @@ func (a *App) gotoTab(args map[string]any) {
 
 // focusNext moves the focus with the server's session.focus_next_pane or
 // session.focus_previous_pane.
-func (a *App) focusNext(method string) {
-	if a.call(method, map[string]any{}, nil) != nil {
+func (a *App) focusNext(method string, params map[string]any) {
+	if a.call(method, params, nil) != nil {
 		return
 	}
 	a.sync()

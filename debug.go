@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"log"
 	"os"
 	"path/filepath"
@@ -10,7 +11,9 @@ import (
 
 // debugHook lets a script drive the app while GOREX_DEBUG names a
 // directory: each line of its file "do" is run in the front window, and
-// "shot" captures that window into shot.png.
+// "shot" captures that window into shot.png. "key" presses a key, spelt as
+// a binding spells it, through the keymap; "view" writes the session's
+// view into view.json.
 func (a *App) debugHook() {
 	dir := os.Getenv("GOREX_DEBUG")
 	if dir == "" {
@@ -60,6 +63,17 @@ func (a *App) debug(dir, line string) {
 				t.Focus.term.Send([]byte(arg))
 			}
 		})
+	case "key":
+		win.Update(func() {
+			if mods, key, ok := uiKeyOf(arg); ok {
+				a.press(combo{mods, key})
+			}
+		})
+	case "view":
+		var v json.RawMessage
+		if a.client.Call("session.view", map[string]any{"session_id": a.session}, &v) == nil {
+			os.WriteFile(filepath.Join(dir, "view.json"), v, 0o644)
+		}
 	case "size":
 		var w, h int
 		if _, err := fmtSscan(arg, &w, &h); err == nil {

@@ -239,11 +239,11 @@ func TestPanesAndTabs(t *testing.T) {
 	// that lays them out anew knows where.
 	tt.Frame()
 	tt.Frame()
-	a.moveFocus(-1, 0)
+	a.focusPane(map[string]any{"direction": "left"})
 	if tab.Focus != p {
 		t.Errorf("focus left went to pane %d, not %d", tab.Focus.ID, p.ID)
 	}
-	a.moveFocus(1, 0)
+	a.focusPane(map[string]any{"direction": "right"})
 	if tab.Focus == p {
 		t.Error("focus right stayed")
 	}
