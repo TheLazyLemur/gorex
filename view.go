@@ -22,6 +22,14 @@ const (
 
 func (a *App) view(c *ui.Context) {
 	a.services = c.Services()
+	// What is posted, as an announcement, asks whether the window has
+	// the keyboard now.
+	a.focusedWin = appFocused(a)
+	if a.focusedWin && a.win != nil {
+		a.winMu.Lock()
+		a.focused = a
+		a.winMu.Unlock()
+	}
 	a.runPosted()
 	k := colorsOf(c)
 	if dark := c.Theme().Dark; !a.themed || dark != a.dark {
@@ -34,12 +42,8 @@ func (a *App) view(c *ui.Context) {
 			}
 		}
 	}
-	a.focusedWin = a.win == nil || a.win.IsFocused()
-	if a.focusedWin && a.win != nil {
-		a.winMu.Lock()
-		a.focused = a
-		a.winMu.Unlock()
-	}
+	a.seeFocused()
+	a.badge()
 	c.Root().Background(k.bgBottom)
 	ui.Column(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) { paintBackground(p, r, k) }).Children(func() {
 		a.titleBar(c, k)
@@ -57,6 +61,7 @@ func (a *App) view(c *ui.Context) {
 	if a.err != "" {
 		a.errorBanner(c, k)
 	}
+	a.noticeBanner(c, k)
 	if a.recording == nil {
 		a.shortcuts(c)
 		a.catchKeys(c)

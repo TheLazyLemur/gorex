@@ -78,6 +78,8 @@ func (a *App) menu() *mygo.Menu {
 			item("client.close", "", nil),
 			item("client.tab.close", "", nil),
 			item("client.window.close", "", nil),
+			mygo.Separator(),
+			item("client.agents.setup", "", nil),
 		}},
 		{Label: "Session", Submenu: []*mygo.MenuItem{
 			item("session.new", "", nil),
@@ -120,6 +122,7 @@ func (a *App) menu() *mygo.Menu {
 			item("client.sidebar.activity.by_session", "", nil),
 			item("client.sidebar.activity.by_priority", "", nil),
 			item("client.sidebar.filter.focus", "", nil),
+			item("client.notice.dismiss", "", nil),
 			mygo.Separator(),
 			item("client.font.increase", "", nil),
 			item("client.font.decrease", "", nil),

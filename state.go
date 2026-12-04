@@ -179,6 +179,12 @@ type App struct {
 	quitting     bool
 	focusedWin   bool
 	title        string
+	// notice is the banner the window shows, badged the count the Dock
+	// badge was last given, and seenNow the pane the user looked at in
+	// the last frame.
+	notice  *notice
+	badged  int
+	seenNow map[string]bool
 	// paletteFor is what the palette lists and its choice does; in Change
 	// Shortcut…'s, recording is the action chosen to record a key for.
 	// paletteSessions are Change Session…'s sessions.
@@ -525,11 +531,11 @@ func (s *shared) onEvent(e rex.Event) {
 				Body  string `json:"body"`
 			} `json:"payload"`
 		}
-		if json.Unmarshal(se.Event.Payload, &be) == nil && be.Name == "desktop_notification" {
-			if be.Payload.Title == "" {
-				be.Payload.Title = "GoRex"
-			}
-			mygo.NewNotification(mygo.NotificationOptions{Title: be.Payload.Title, Body: be.Payload.Body}).Show()
+		var block struct {
+			BlockID string `json:"block_id"`
+		}
+		if json.Unmarshal(se.Event.Payload, &be) == nil && be.Name == "desktop_notification" && json.Unmarshal(se.Event.Payload, &block) == nil {
+			s.desktopNotification(block.BlockID, be.Payload.Title, be.Payload.Body)
 			return
 		}
 	}
@@ -1248,8 +1254,11 @@ func (a *App) applyOne(in rex.BlockInfo) {
 			was := p.info
 			p.info = in
 			// A program that ran a while and finished out of sight
-			// asks for attention.
-			if !was.Idle && was.Program != "" && in.Idle && was.Program != in.Program {
+			// asks for attention, unless it reported its work, whose
+			// records tell the user instead (Rex's rules: none for a
+			// cancelled agent, nor for one that exits while its
+			// sub-agents run).
+			if !was.Idle && was.Program != "" && in.Idle && was.Program != in.Program && !a.world.reportedWork(in.ID) {
 				seen := ti == a.active && t.Focus == p && a.focusedWin
 				if !seen {
 					p.attention = true

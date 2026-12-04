@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -24,6 +25,13 @@ type settings struct {
 	// them if the file grows noticeably.
 	Muted  map[string]bool `json:"mutedTabs,omitempty"`
 	Unread map[string]bool `json:"unreadPanes,omitempty"`
+	// Seen is, by block, when the latest done or error record the user
+	// saw was reported, so that a record seen stays seen after a restart,
+	// as Rex's app keeps its receipts. The same shortcut as Muted's holds.
+	Seen map[string]time.Time `json:"seenRecords,omitempty"`
+	// StillBlockedTabs turns off Rex's Animate Blocked Tabs: blocked tabs'
+	// icons pulse unless it is set.
+	StillBlockedTabs bool `json:"stopAnimatingBlockedTabs,omitempty"`
 }
 
 const defaultFontSize = 11.6

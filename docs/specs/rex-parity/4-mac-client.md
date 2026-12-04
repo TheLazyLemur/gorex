@@ -23,7 +23,7 @@ this phase. Story numbers run across all phases.
 65. As a user, I want Jump to Previous/Next Prompt (`⌘↑`/`⌘↓`) using OSC 133, so that I can move between commands.
 66. As a user, I want Go to Anything (`⌘P`), Go to Directory (`⇧⌘G`), Insert Path (`⌃⌘I`) and View Activity, so that I can navigate quickly.
 67. As a user, I want Quick Look (`⌘Y`), so that I can preview a file named on screen.
-68. As a user, I want the notice banner and Dismiss Notice (`⇧⌘.`), so that in-app notifications behave as in Rex.
+68. As a user, I want the notice banner and Dismiss Notice (`⇧⌘.`), so that in-app notifications behave as in Rex. Done (unit 4.4b): while the app is in front, what a program asks of the user (story 109) and a desktop notification (story 77) from a pane out of sight show as a notice at the top of the front window, with the state's icon or a bell, the tab's name and the message; it goes after 6 seconds, stays while the pointer is on it, goes to its pane on a click (unchecked in a built app), and goes once the pane is seen. Checked in a built scratch app: a program notification's notice, Install Rex for Agents' notice, Dismiss Notice through `client.perform`, the Dock badge's count and a blocked tab's pulse. Dismiss Notice (`⇧⌘.`, View menu) puts it away, else the error banner. Install Rex for Agents says what it did in one. Rex's notice position (the In-App Notifications setting, phase 7), its timing and look are unpublished; these are GoRex's own.
 69. As a user, I want Rex Diagnostics (`⇧⌘,`), Copy Version Info, Copy Debug Info and Restart Server…, so that I can troubleshoot.
 70. As a user, I want Toggle Visibility as a global hotkey, so that I can summon GoRex from any app.
 
@@ -57,7 +57,7 @@ for ordering.
 - 4.2 Tabs and panes: stories 59, 60, 61, 63.
 - 4.3 Floating panes: story 62.
 - 4.4 Sidebar and Activity: story 58, story 72's app side. Done.
-- 4.4b Notices and notifications: stories 68, 77, 109 and 73's clearing once seen, on the program states 4.4 keeps (`applyStatus` in activity.go).
+- 4.4b Notices and notifications: stories 68, 77, 109 and 73's clearing once seen, on the program states 4.4 keeps (`applyStatus` in activity.go). Done.
 - 4.5 Find, copy mode, prompts and scrolling: stories 64, 65 and the
   `client.scroll.*` actions.
 - 4.6 Navigation and the rest: stories 66, 67, 69, 70, and Toggle Quick

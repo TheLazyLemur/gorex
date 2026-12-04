@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -461,7 +462,11 @@ func (a *App) activityItem(c *ui.Context, k *colors, r activityRow) {
 func (a *App) tabIndicator(c *ui.Context, k *colors, t *Tab) {
 	switch r, ok := a.world.tabStatus(t); {
 	case ok && r.State != "idle":
-		statusIcon(c, k, r, 13).Margin(0, 3, 0, 0)
+		e := statusIcon(c, k, r, 13).Margin(0, 3, 0, 0)
+		// Animate Blocked Tabs: a blocked tab's hand pulses.
+		if r.State == "blocked" && !prefs.StillBlockedTabs {
+			e.Opacity(0.4 + 0.6*e.Loop("blocked", 1200*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+		}
 	case t.attention() || t.unread():
 		ui.Box(c).Size(7, 7).Radius(4).Background(k.attention).Margin(0, 5, 0, 0).Tooltip(map[bool]string{true: "Unread", false: "Needs attention"}[t.unread()])
 	case a.tabBusy(c, t):

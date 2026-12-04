@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"log"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -23,9 +24,16 @@ type world struct {
 	titles   map[string]string
 	// status are the program status records (OSC 7501) of each block, by
 	// their ids, as program_status_changed and program_status_removed
-	// keep them. Notices and notifications (unit 4.4b) hang off
-	// applyStatus, where every change passes.
+	// keep them; applyStatus, where every change passes, tells the user
+	// what they ask (notify.go).
 	status map[string]map[string]statusRecord
+	// seen is, for each block, when the latest of its done and error
+	// records the user saw was reported; announced the record of each
+	// block a notification is out for; workEnded when a working or
+	// blocked record of each last went.
+	seen      map[string]time.Time
+	announced map[string]string
+	workEnded map[string]time.Time
 	// shortcut: the infos, titles and records of blocks that closed stay
 	// until the app restarts; drop them as views lose their blocks if a
 	// long-running app's memory shows it.
@@ -84,16 +92,21 @@ func (r statusRecord) say() string {
 }
 
 func newWorld() *world {
-	return &world{views: map[string]rex.SessionView{}, infos: map[string]rex.BlockInfo{}, titles: map[string]string{}, status: map[string]map[string]statusRecord{}}
+	return &world{views: map[string]rex.SessionView{}, infos: map[string]rex.BlockInfo{}, titles: map[string]string{}, status: map[string]map[string]statusRecord{},
+		seen: maps.Collect(maps.All(prefs.Seen)), announced: map[string]string{}, workEnded: map[string]time.Time{}}
 }
 
-// blockStatus is the record of a block that needs the user most.
+// blockStatus is the record of a block that needs the user most. A done
+// or error record the user saw counts as idle.
 func (w *world) blockStatus(id string) (statusRecord, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var best statusRecord
 	found := false
 	for _, r := range w.status[id] {
+		if (r.State == "done" || r.State == "error") && !r.UpdatedAt.After(w.seen[id]) {
+			r.State = "idle"
+		}
 		if !found || r.urgent(best) {
 			best, found = r, true
 		}
@@ -297,16 +310,16 @@ func (s *shared) applyBlockEvent(id, name string, payload json.RawMessage) bool 
 }
 
 // applyStatus sets and removes a block's records: every change of a
-// program's state passes here.
+// program's state passes here, and on to what the user hears of it.
 func (s *shared) applyStatus(block string, set []statusRecord, removed []string) {
 	w := s.world
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	recs := w.status[block]
 	if recs == nil {
 		recs = map[string]statusRecord{}
 		w.status[block] = recs
 	}
+	before := maps.Clone(recs)
 	for _, r := range set {
 		recs[r.ID] = r
 	}
@@ -315,6 +328,11 @@ func (s *shared) applyStatus(block string, set []statusRecord, removed []string)
 	}
 	if len(recs) == 0 {
 		delete(w.status, block)
+	}
+	news, withdraw := w.statusNews(block, recs, before, set, removed)
+	w.mu.Unlock()
+	if news != nil || withdraw {
+		s.tellStatus(block, news, withdraw)
 	}
 }
 
