@@ -47,7 +47,7 @@ func Guide(naming bool) string {
 // from its terminal's variables: nothing outside a GoRex terminal, or
 // when a variable holds a control character.
 // shortcut: it always knows the agent's pane, where Rex tells apart an agent's background process that serves several panes; find which agents run hooks so, and say so then.
-// shortcut: it never says the agent's setup is out of date, as Rex's does: GoRex's skill is in its own words, so each app would call the other's install outdated, and an agent told so in every session would keep asking the user to run setup.
+// shortcut: it never says the agent's setup is out of date, as Rex's does; say it once an agent should hear it (the apps now call each other's installs current).
 func SessionStart(id string, naming bool, getenv func(string) string) string {
 	server, block := getenv("REX_SERVER"), getenv("REX_BLOCK")
 	if block == "" || strings.ContainsFunc(server+block, func(r rune) bool { return r < ' ' || r == 0x7f }) {

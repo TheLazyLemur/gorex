@@ -20,7 +20,9 @@ const noNaming = " --feature-session-naming=false"
 
 // stub is the SKILL.md setup installs: frontmatter agents read to find
 // the skill, Rex's marker, and the command that prints the guide, so that
-// the guide is always the installed CLI's.
+// the guide is always the installed CLI's. It is Rex's own, byte for byte,
+// as README's decisions say: each app's status calls a skill whose text is
+// not its own outdated, and Rex's hook then tells the agent to run setup.
 func stub(naming bool) string {
 	flag := ""
 	if !naming {
@@ -28,17 +30,17 @@ func stub(naming bool) string {
 	}
 	return `---
 name: rex
-description: Drive the terminal app you run in with its rex command - make sessions, tabs and panes, run programs, read what a pane shows and act on the connected apps.
+description: Use the rex CLI to manage Rex sessions, open tabs, arrange panes, run commands, inspect terminal output, and control connected Rex apps.
 metadata:
   rex-stub: "2"
 ---
 ` + marker + `
 
-For the guide, run ` + "`rex __internal skill" + flag + "`" + ` and do as it says. The rex command
-prints it, so it always matches the version installed here.
+Run ` + "`rex __internal skill" + flag + "`" + ` and follow the guide it prints. The guide comes from
+the installed Rex CLI, so it describes the commands available in that version.
 
-Should that command fail, this rex is older than the guide: begin with
-` + "`rex whoami --json`" + `, then read ` + "`rex --help`" + ` and ` + "`rex COMMAND --help`" + `.
+If the command fails, the installed Rex version predates the guide. Start with
+` + "`rex whoami --json`" + `, then use ` + "`rex --help`" + ` and ` + "`rex COMMAND --help`" + `.
 `
 }
 

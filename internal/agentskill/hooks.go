@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 
 	"github.com/tailscale/hujson"
@@ -114,15 +113,18 @@ func (d *hookDoc) state(a *agent, naming bool) string {
 	return Outdated
 }
 
-// holds reports whether the first handler setup installed is h.
+// holds reports whether the first handler setup installed is h, as Rex
+// judges one: by its type, command and timeout alone, so that the words
+// each app's agents show as the hook runs keep either app's setup current.
 func (d *hookDoc) holds(h handler) bool {
-	var have, want any
 	v := d.v.Find(d.owned[0]).Clone()
 	v.Standardize()
-	json.Unmarshal(v.Pack(), &have)
-	b, _ := marshal(h)
-	json.Unmarshal(b, &want)
-	return reflect.DeepEqual(have, want)
+	var have handler
+	if json.Unmarshal(v.Pack(), &have) != nil {
+		return false
+	}
+	have.StatusMessage, h.StatusMessage = "", ""
+	return have == h
 }
 
 // install puts a's handler in place of the first one setup installed, or

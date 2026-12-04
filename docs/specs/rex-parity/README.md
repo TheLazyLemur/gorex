@@ -113,6 +113,14 @@ phase's spec.
   ending every session is `server.stop` (`rex server stop`, or Restart
   Server… in the app). `block.set_font_size` gets no CLI command of its own;
   `rex api call block.set_font_size` reaches it.
+- **Rex's skill file, byte for byte.** GoRex's help, guide and notes are in
+  its own words, never Rex's. The one exception is the `SKILL.md`
+  `rex skill setup` installs: it is Rex's, byte for byte, because it is an
+  interface both apps read. Each app's `rex skill status` calls a skill
+  whose text is not its own outdated, and Rex's SessionStart hook then tells
+  the agent to run setup, so a skill in GoRex's words had agents asking for
+  setup in every session. The hook entry setup installs needs no such
+  exception: both apps judge it by its type, command and timeout alone.
 - **Following Rex.** GoRex speaks one API revision at a time. Moving to a newer
   Rex is deliberate: install it, compare its `help.all` with GoRex's, ticket
   the differences, then raise GoRex's revision. Rex released new API notes

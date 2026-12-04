@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -272,8 +273,6 @@ var (
 	skillRowParts = regexp.MustCompile(`^(  \S+ +(\S+) *)(.*)$`)
 	// skillWordsJSON is a reason or error in rex skill's JSON.
 	skillWordsJSON = regexp.MustCompile(`("(?:reason|error)": )"(?:[^"\\]|\\.)*"`)
-	// skillCommand is the command a skill runs for its guide.
-	skillCommand = regexp.MustCompile("`rex __internal skill[^`]*`")
 	// hookVariable is a terminal variable the hook gives as data.
 	hookVariable = regexp.MustCompile(`^REX_[A-Z_]+=`)
 	// statusMessage is what an agent shows as the hook runs.
@@ -350,23 +349,61 @@ func agentFiles(home string) string {
 	return b.String()
 }
 
-// agentFileText is a file as agentFiles compares it.
+// agentFileText is a file as agentFiles compares it: whole, a skill
+// setup installed too, which both apps read, but for the words of a hook
+// file's status message.
 func agentFileText(name, text string) string {
-	marker := `<!-- Installed by "rex skill setup". Remove it with "rex skill remove". -->`
-	switch {
-	case name == "SKILL.md" && strings.Contains(text, marker):
-		var kept []string
-		for _, l := range strings.Split(text, "\n") {
-			switch {
-			case strings.HasPrefix(l, "description: "):
-				kept = append(kept, "description: <words>")
-			case l == "---" || l == "name: rex" || l == "metadata:" || strings.HasPrefix(l, "  rex-stub: ") || l == marker:
-				kept = append(kept, l)
-			}
-		}
-		return strings.Join(append(kept, skillCommand.FindAllString(text, -1)...), "\n")
-	case strings.HasSuffix(name, ".json"):
+	if strings.HasSuffix(name, ".json") {
 		return statusMessage.ReplaceAllString(text, `${1}"<words>"`)
 	}
 	return text
+}
+
+// TestSkillInstallsAgree checks that each CLI's rex skill status calls
+// what the other's setup installed current, the session named or not, so
+// that neither app, nor an agent the hook tells, runs setup again.
+func TestSkillInstallsAgree(t *testing.T) {
+	// given
+	// ... homes with every agent, each set up by one CLI
+	rexBin, err := exec.LookPath("rex")
+	if err != nil {
+		t.Skip("no rex on PATH")
+	}
+	bins := map[string]string{"Rex's": rexBin, "GoRex's": gorexCLIBin(t)}
+	sock := filepath.Join(testDir(t), "server.sock")
+	envs := map[string][]string{}
+	for name, bin := range bins {
+		for _, naming := range []string{"--session-naming", "--session-naming=false"} {
+			home, err := filepath.EvalSymlinks(testDir(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range skillAgents {
+				writeMode(t, filepath.Join(home, "bin", p), "#!/bin/sh\nexit 1\n", 0o755)
+			}
+			env := []string{"HOME=" + home, "PATH=" + filepath.Join(home, "bin") + ":/usr/bin:/bin:/usr/sbin:/sbin"}
+			if _, stderr, err := guardedCLI(t, bin, sock, env, "", "skill", "setup", naming); err != nil {
+				t.Fatalf("%s rex skill setup %s: %v\n%s", name, naming, err, stderr)
+			}
+			envs[name+" setup "+naming] = env
+		}
+	}
+
+	// when
+	// ... each CLI tells each home's status
+	statuses := map[string]string{}
+	for setup, env := range envs {
+		for name, bin := range bins {
+			out, stderr, err := guardedCLI(t, bin, sock, env, "", "skill", "status")
+			statuses[setup+", "+name+" status"] = fmt.Sprint(out, stderr, err)
+		}
+	}
+
+	// then
+	// ... none calls a skill or hook outdated or missing
+	for which, status := range statuses {
+		if strings.Contains(status, "outdated") || strings.Contains(status, "missing") || !strings.HasSuffix(status, "<nil>") {
+			t.Errorf("%s:\n%s", which, status)
+		}
+	}
 }
