@@ -4,7 +4,7 @@ Part of [Rex parity](README.md). Its problem statement, shared decisions,
 testing seams and scope apply here; this page holds what is particular to
 this phase. Story numbers run across all phases.
 
-**Delivers:** Agents: OSC 7501, `rex skill`, the Coding Agents and Program Activity settings.
+**Delivers:** Agents: OSC 7501, `rex skill`, the Coding Agents and Program Activity settings, Program Resume, Rex's rules for agent notifications.
 
 ## User Stories
 
@@ -17,6 +17,13 @@ this phase. Story numbers run across all phases.
 75. As an agent, I want to open tabs, split panes, read a terminal's screen and control connected apps through the CLI, so that I can work as I would in Rex.
 76. As a user, I want the Coding Agents, Agent Behavior, In-App Notifications, Program Activity and System Notifications settings, so that I control how agent activity reaches me.
 77. As a user, I want OSC 9 and OSC 777 desktop notifications and the bell to raise notifications and the Dock badge, so that programs can get my attention.
+
+### From Rex's changelog (phase 5)
+
+Rex's changelog, audited 4 December 2026 against this plan, lists these as missing from it.
+
+108. As a user, I want programs that take part in Rex's Program Resume Protocol, or that a `resume.trust` rule trusts, to start again in their panes after the server restarts, with Rex's built-in rules (Claude Code, Codex, OpenCode, Pi, Gemini CLI, Copilot CLI, Crush, Mistral Vibe), its rule keys (`dir`, `flags`, `except`, `detect`, `run`, `kept_env`, `refuse`), its `untrusted_reason` values and the hook `rex skill setup` installs, run as real jobs of zsh, bash, fish and nushell, and other panes given a shell in their folder, so that my agents survive a restart as in Rex.
+109. As a user, I want notifications to come from the main program and not its sub-agents, none for a cancelled agent, a paused turn or an exit while sub-agents run, each cleared once I have seen it or the program has moved on, a newer Done replacing an older one, and an "Animate blocked tabs" setting, so that agent alerts stay worth reading.
 
 ## Implementation Decisions
 

@@ -40,7 +40,7 @@ App	client.notice.dismiss	Dismiss Notice	shift+cmd+.  # phase 4
 App	client.shortcuts.edit	Change Shortcut…
 App	client.agents.setup	Install Rex for Agents  # phase 5
 App	client.server.restart	Restart Server…  # phase 4
-App	client.url.open	Open URL  # phase 4
+App	client.url.open	Open URL  # 4.6a
 Session	session.new	New Session	cmd+n
 Session	session.new.on_host	New Session on Host…	alt+cmd+n  # phase 6
 Session	session.switch	Change Session…	cmd+k
@@ -110,8 +110,8 @@ Pane	pane.go_to_directory	Go to Directory…	shift+cmd+g  # phase 4
 Pane	pane.go_to	Go to Anything…	cmd+p
 Pane	pane.view_activity	View Activity…  # phase 4
 Pane	pane.insert_path	Insert Path…	ctrl+cmd+i  # phase 4
-Pane	pane.insert_photo	Insert Photo…  # phase 4
-Pane	pane.insert_file	Insert File…  # phase 4
+Pane	pane.insert_photo	Insert Photo…  # 4.6c
+Pane	pane.insert_file	Insert File…  # 4.6c
 Pane	pane.copy_id	Copy Block ID  # phase 4
 Pane	pane.rename	Rename Pane  # phase 4
 Pane	pane.paste	Paste into Pane  # phase 4

@@ -4,7 +4,7 @@ Part of [Rex parity](README.md). Its problem statement, shared decisions,
 testing seams and scope apply here; this page holds what is particular to
 this phase. Story numbers run across all phases.
 
-**Delivers:** Look and settings: themes, imports, typography, cursor, padding, toolbar layouts, onboarding.
+**Delivers:** Look and settings: themes, imports and the theme editor, typography, cursor, padding, toolbar layouts and tab placement, the Shortcuts page, settings search, onboarding.
 
 ## User Stories
 
@@ -17,3 +17,26 @@ this phase. Story numbers run across all phases.
 90. As a user, I want both toolbar layouts (`⇧⌘S`), Reveal Toolbar (`⌥⌘T`) and Reveal Pane Header (`⌥⇧⌘T`), so that I can choose a compact or full layout.
 91. As a new user, I want Open Onboarding Session…, which imports keybindings and themes from tmux, Zellij and Ghostty and sets up agents, so that I can start quickly.
 92. As a user, I want Copy Config File Path, so that I can find `init.lua`.
+
+### From Rex's changelog (phase 7)
+
+Rex's changelog, audited 4 December 2026 against this plan, lists these as missing from it.
+
+115. As a user, I want to create, duplicate and edit themes with a colour picker, the 256-colour extended palette generated or set colour by colour, separately for light and dark, Display P3 colours marked, so that I can tune colours as in Rex.
+116. As a user, I want the tabs above, below, left or right of the panes, so that the window is laid out as I like.
+117. As a user, I want a Shortcuts settings page listing every action with its key and where the key comes from, to record, remove and reset keys with a warning when one is taken (and a question before a reset takes one), to copy them as Lua, its filter focused with `⌥⌘F`, and changes to the shortcuts file on disk taken up at once, so that I can manage keys without editing `init.lua`.
+118. As a user, I want to search Settings with `⌘F`, and a General page, so that I can find a setting by name.
+
+## Checks
+
+Questions Rex's changelog leaves open, settled against Rex's Mac Settings
+page and the installed Rex app when this phase starts:
+
+- The quick terminal: what settings Rex has for it (its own global
+  shortcut, its startup command, where it appears), none of which a story
+  names; story 88 or 89 takes what Rex has. Toggle Quick Terminal itself
+  is phase 4's (unit 4.6).
+- Pane material: whether "Glass" and "Regular" are values of Pane Style
+  (`client.setting.interface.panes.density`) or a setting of their own,
+  and how inactive pane opacity and the experimental advanced appearance
+  sit with it; story 89 takes what Rex has.

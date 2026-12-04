@@ -76,8 +76,12 @@ Known differences from Rex:
   required.
 - `rex config check` shows Rex's built-in Program Resume rules alone, and
   no settings: `rex.set` comes with phase 5.
-- Rex's `rex.ui` (its Custom UI page) and `rex.servers`/`rex.server`
-  (phase 6) are not in the rex table.
+- Rex's `rex.ui` (its Custom UI page; story 105, phase 4) and
+  `rex.servers`/`rex.server` (phase 6) are not in the rex table.
+- Rex's changelog shows that Rex's fork of gopher-lua fixes some 45 of
+  stock gopher-lua's departures from Lua 5.1 (Rex Server 1.0.0-preview.2,
+  .3 and 1.0.1), which the tests above predate, and that `os.exit` ends a
+  `rex do` script; stories 94 and 95, phase 4's unit 4.8.
 
 Unit 3.3 is done. Its server half: keys spelt and read as Rex reads them
 (`internal/keys`: Rex's modifiers and their other names, its key names,
@@ -130,10 +134,11 @@ Each Function Works" table lets it once the file has loaded, and
 `rex.session.*` and the other calls come with unit 3.4. In the app, a
 key named by its place, as `cmd+[KeyA]`, is the key a US layout has
 there, and a key a mode sends to the block types what a US layout
-types; keys mygo does not have (F13 to F25, the numeric keypad, Pause,
-Caps Lock) cannot be bound in the app. What Rex's app does with a key
-that does not go on from a waiting sequence is not documented: GoRex's
-ends the sequence and drops the key.
+types (story 96 brings Rex's handling of other layouts); keys mygo does
+not have (F13 to F25, the numeric keypad, Pause, Caps Lock) cannot be
+bound in the app. What Rex's app does with a key that does not go on
+from a waiting sequence is not documented: GoRex's ends the sequence
+and drops the key.
 
 Unit 3.4 is done. `rex do` runs an action or a script as
 Rex's does: a name ending in `.lua`, with a slash, or `-` is a script,
@@ -249,6 +254,14 @@ and the view's `font_size` as GoRex's own.
 52. As a script author, I want each Lua function to work, warn, fail or be missing in exactly the contexts Rex's "Where Each Function Works" table says, so that shared config files behave the same. Done: every row but `rex.set`, `rex.match` (phase 5) and `rex.host` (phase 6) is checked against a throwaway Rex in seven places: the configuration file as it loads, in an action and in a function bound to a key; a script at its top level and in a timer; a client's scripts as they load and in a key they bind. `testdata/config/whereprobe.lua` calls each function with good arguments and reports its type, how the call ended and what it returned; the differential test's "where each function works" scenario and `TestCLIDifferential`'s `wherescript.lua` compare them, with the warnings. The check found two differences, now Rex's: a client's scripts, as they load, warn of a call that fails, and a script's `rex.bind` and `rex.unbind` work on keys of the script's own, which reach no keymap, `rex.unbind` returning how many it took off.
 53. As a user, I want `rex config check` to report errors in `init.lua` without applying it, so that a bad config doesn't break my keys. Done: the account's file or a file named, its counts, Rex's built-in Program Resume rules and its diagnostics, as text and `--json`, exiting with 1 on an error; the counts of bindings, removals and modes as Rex counts them, those of actions and settings at 0 until the units that bring them.
 54. As a user, I want Change Shortcut… (`client.shortcuts.edit`), so that I can rebind a key from the app. Done: it opens the palette to choose an action, and the next key pressed becomes its one shortcut outside the modes (Escape gives up, Backspace leaves it none), kept in the app's settings and sent to `client.keymap` as the `settings` override, above the configuration file, as Rex's keyboard shortcuts page layers it. Rex documents no more of its flow, so the palette and the prompt are GoRex's own; keys the Edit menu takes (⌘C, ⌘V, ⌘X, ⌘A, ⌘Z, ⇧⌘Z) cannot be recorded. `TestChangeShortcut` records one and presses it.
+
+### From Rex's changelog (phase 3, brought by unit 4.8)
+
+Rex's changelog, audited 4 December 2026 against this plan, lists these as missing from it.
+
+94. As a script author, I want GoRex's Lua to compute, print and fail as Rex 1.0.1's does, so that a script gives the same answer on both: numeric strings in arithmetic, `for` and library arguments; `tonumber`'s forms and bases; hex float literals; `math.huge` as infinity, and infinity, NaN and -0 printed as Rex prints them; integers past 64 bits printed as floats; "malformed number" errors; the string, table and `unpack` functions; coroutines; `pcall` and closures; generic `for`; a stack overflow that `pcall` catches; `math.randomseed` the same in every script; `io` and file functions with optional arguments; and iterators that can be stored. `rex.json.encode`, `rex.set` and API calls refuse `math.huge`, and timers take it as no limit.
+95. As a script author, I want `os.exit` to end a `rex do` script as `rex.stop` does and to fail in `init.lua`, and reading stdin (`io.read`, `io.lines`, `dofile` and `loadfile` with no file) to fail only in `init.lua`, so that a script ends and reads as it does in Rex.
+96. As a user of a keyboard layout other than US English, I want GoRex's shortcuts to match keys as Rex's do on my layout (Russian, Greek, Dvorak with QWERTY under `⌘`, Czech, French, German with Option), the keypad's digits and a separate plus key included, so that `⌘`-shortcuts, digits and brackets work wherever my layout puts them.
 
 ## Implementation Decisions
 

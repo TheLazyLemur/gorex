@@ -4,7 +4,7 @@ Part of [Rex parity](README.md). Its problem statement, shared decisions,
 testing seams and scope apply here; this page holds what is particular to
 this phase. Story numbers run across all phases.
 
-**Delivers:** Remote: listeners, hosts, Tailscale, `rex server install` over SSH, Linux and FreeBSD servers.
+**Delivers:** Remote: listeners, hosts, Tailscale, `rex server install` over SSH, `ssh://` hosts and their logins in the app, links and files between machines, port forwarding from links, Linux and FreeBSD servers.
 
 ## User Stories
 
@@ -18,3 +18,13 @@ this phase. Story numbers run across all phases.
 83. As a user, I want Tailscale built into the server (`rex server tailscale on|off|login|logout|rename|pair`, and the `server.tailscale.*` methods), so that devices on my tailnet can connect.
 84. As a user, I want `rex server install ssh://…` and `rex server uninstall`, so that I can set up a remote server from my Mac.
 85. As a user, I want a client whose connection drops to show it and reconnect (`client_connection_changed`), so that a flaky network doesn't lose my place.
+
+### From Rex's changelog (phase 6)
+
+Rex's changelog, audited 4 December 2026 against this plan, lists these as missing from it.
+
+110. As a user, I want `ssh://[user@]host` hosts that start a server there when none runs, ask me the login's questions (passphrase, password, PIN, host key, second factor) in the app, share one login between commands and report a refused key or a jump host's error once, so that I can reach any machine I can ssh to as Rex does.
+111. As a user on a remote host, I want new terminals to get `BROWSER=rex-open`, unless `REX_BROWSER=off`, and `client.url.open` to work from a remote host, so that programs there open links in my local browser.
+112. As a user, I want `⌘`-click on a remote file's path to download it without overwriting my edits, asking first for risky types, `⌘Y` and `⇧⌘`-click to preview it, and files I drop or paste into a remote terminal uploaded with progress, up to 2 GB, their paths typed in, so that files move as they do in Rex (`download_begin`, `upload_begin`, story 11).
+113. As a user of a Linux server, I want terminals to get `/etc/environment`, each run in a cgroup of its own, start in my home folder when the one asked for cannot be entered, and the server's state on a shared NFS home kept per machine, so that a GoRex server on Linux behaves as Rex's.
+114. As a user, I want `⌘`-click on a `localhost` link printed on a remote host to forward its port and open it here, and `rex forward open`, so that a remote development server opens in one click.

@@ -4,7 +4,7 @@ Part of [Rex parity](README.md). Its problem statement, shared decisions,
 testing seams and scope apply here; this page holds what is particular to
 this phase. Story numbers run across all phases.
 
-**Delivers:** The rest of the Mac client: multiple sessions and windows, sidebar and Activity, floating panes, remaining pane and tab actions, find, prompts, Go to Anything, Quick Look.
+**Delivers:** The rest of the Mac client: multiple sessions and windows, sidebar and Activity, floating panes, remaining pane and tab actions, find, prompts, Go to Anything, Quick Look; links and paths, dragging, files into terminals, workspace restore, close confirmation, macOS integration, hover cards, Kitty graphics, `rex.ui`, paste and typing conveniences; and the gaps Rex's changelog found in phases 1 and 3.
 
 ## User Stories
 
@@ -26,6 +26,61 @@ this phase. Story numbers run across all phases.
 68. As a user, I want the notice banner and Dismiss Notice (`⇧⌘.`), so that in-app notifications behave as in Rex.
 69. As a user, I want Rex Diagnostics (`⇧⌘,`), Copy Version Info, Copy Debug Info and Restart Server…, so that I can troubleshoot.
 70. As a user, I want Toggle Visibility as a global hotkey, so that I can summon GoRex from any app.
+
+### From Rex's changelog (phase 4)
+
+Rex's changelog, audited 4 December 2026 against this plan, lists these as missing from it.
+
+97. As a user, I want `⌘`-click on a web address or a file path a program printed to open it, paths relative to the pane's directory, with a line number, quoted or with spaces included, with Copy Link and Show in Finder on its menu, a question before a link opens another app, and container and remote-login commands not taken for links, so that links in the terminal work as in Rex (`client.url.open`).
+98. As a user, I want to drag a pane onto a tab or between tabs, tear a tab off into a window of its own that its old window still lists, `⌘`-drag panes and `⌃⌘`-drag floating panes, drag a tab onto panes to merge it, a floating pane onto the tab bar to make it a tab, tabs between sessions and sessions to reorder them, shift-click to select several tabs, and Escape to cancel a drag, so that I can rearrange by hand as in Rex.
+99. As a user, I want a file I drop or paste into a terminal, or choose with Insert File… or Insert Photo…, typed in as a shell-quoted path the program can read, an image pasted for an agent saved to a file first, and a folder dropped on the Dock icon opened, so that files reach programs as in Rex.
+100. As a user, I want quitting and reopening GoRex to bring back each window with its place, size, full-screen state and session, the sidebar's width and fold, collapsed sessions and minimised floating panes, so that I pick up where I left off.
+101. As a user, I want closing a pane, tab or window whose programs are busy, blocked, unread or just finished to ask first, naming them, and a close shortcut pressed while that question shows not to close anything, so that I do not lose work by accident.
+102. As a Mac user, I want a Dock menu (New Window, activity by session), Finder services to open a tab or session at a folder, AppleScript and Shortcuts actions, `rex://` links to settings, window titles in the Dock and Window menu, and a status menu with the versions, so that GoRex fits into macOS as Rex does. macOS only.
+103. As a user, I want hovering a tab to show a card of its panes, each with its program, directory, status message and progress, clicking one to focus it, and tooltips to show shortcuts, so that I can see into a tab without opening it.
+104. As a user, I want images programs draw with the Kitty graphics protocol, placeholders and animation included, shown in the pane and kept across a reconnect, so that image viewers work as in Rex.
+105. As a script author, I want `rex.ui` to ask the user, in the app's palette, for text, one choice from a list with icons, or several choices, so that `rex do` scripts can ask questions as in Rex (`client_prompt_requested`, story 22).
+106. As a user, I want a paste that could run commands to warn first, and only then, a middle click to paste the same way, shift-click to extend a selection, a click in a program that takes the mouse to clear a selection left behind, wide characters selected whole, and Shift with a copy mode movement to extend its selection, so that copying and pasting behave as in Rex.
+107. As a user, I want the pointer hidden while I type, Writing Tools and AutoFill kept out of terminals, Look Up and input method windows at the cursor, dead keys and input methods such as Zhuyin working, and each terminal keeping its own input source, so that typing feels as it does in Rex.
+
+## Units
+
+Each unit ends at the done bar of the phase's brief; sizes are rough,
+for ordering.
+
+- 4.1 Sessions and windows: stories 55-57 and the inherited environment
+  below. Done.
+- 4.1b Rex's changelog folded into these specs (stories 93-118, and the
+  checks phase 7 lists), and what a terminal gets matched with a
+  throwaway Rex: `TERM_PROGRAM`, the login shell, and closing programs
+  that ignore the hangup (1-server.md, Status). Done.
+- 4.2 Tabs and panes: stories 59, 60, 61, 63.
+- 4.3 Floating panes: story 62.
+- 4.4 Sidebar, Activity and notices: stories 58, 68.
+- 4.5 Find, copy mode, prompts and scrolling: stories 64, 65 and the
+  `client.scroll.*` actions.
+- 4.6 Navigation and the rest: stories 66, 67, 69, 70, and Toggle Quick
+  Terminal.
+- 4.6a Links and paths: story 97. Medium: finding links and paths on
+  the screen, and the menu.
+- 4.6b Dragging: story 98. Large: every drag needs the server's moves of
+  4.2 and 4.3 and the sidebar of 4.4.
+- 4.6c Files into terminals: story 99. Small.
+- 4.6d Workspace restore: story 100. Medium.
+- 4.6e Close confirmation: story 101. Small, on the program states phase
+  5 reports; busy and unread until then.
+- 4.6f macOS integration: story 102. Large: several system surfaces,
+  each tested in a scratch app under its own bundle ID.
+- 4.6g Hover cards: story 103. Small.
+- 4.6h Kitty graphics: story 104. Large: the app draws text alone today.
+- 4.6i `rex.ui`: story 105. Medium: Lua, the palette and
+  `client_prompt_requested`.
+- 4.6j Paste, selection and typing: stories 106, 107. Medium.
+- 4.7 Every key of the user's `init.lua` in a built app,
+  [mac-actions.txt](mac-actions.txt) with no phase-4 marks left, Linux
+  runs, status.
+- 4.8 Finished phases' gaps from Rex's changelog: story 93 and
+  compressed terminal data (phase 1), stories 94-96 (phase 3).
 
 ## Found while using
 
