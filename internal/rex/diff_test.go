@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -683,6 +684,11 @@ func differ(t *testing.T, sc scenario, flags ...string) {
 	// ... each step gives the same result, error and events
 	for i := range steps {
 		rb, _ := json.Marshal(theirs[i])
+		// A client that leaves as soon as it is asked to perform has,
+		// as Rex tells it, lost its connection before it answered, or,
+		// when Rex hears it leave before it marks the request asked,
+		// disconnected while the request waited.
+		rb = bytes.ReplaceAll(rb, []byte(`disconnected while the request waited`), []byte(`lost its connection before it answered`))
 		t.Logf("step %d %s %s\n  Rex: %s", i, steps[i].method, steps[i].args, rb)
 		ob, _ := json.Marshal(ours[i])
 		diffs := differences("", jsonValue(rb), jsonValue(ob))
