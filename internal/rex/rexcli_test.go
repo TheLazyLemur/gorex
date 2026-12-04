@@ -282,13 +282,15 @@ func whileCLI(t *testing.T, bin, sock string, env []string, c *Client, during fu
 	cmd := guardedCmd(t, bin, sock, env, args...)
 	var out, errOut lockedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
-	var before clientListOut
-	must(t, c, "client.list", map[string]any{"kinds": []string{"cli"}}, &before)
 	err = finish(t, cmd, args, func() {
+		// Its own client, by its pid: others come and go, as the
+		// guard's, which the server may still list as it leaves.
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 			var now clientListOut
 			must(t, c, "client.list", map[string]any{"kinds": []string{"cli"}}, &now)
-			if len(now.Clients) > len(before.Clients) || time.Now().After(deadline) {
+			if slices.ContainsFunc(now.Clients, func(l listedClient) bool {
+				return l.Principal.PID != nil && *l.Principal.PID == cmd.Process.Pid
+			}) || time.Now().After(deadline) {
 				break
 			}
 		}
