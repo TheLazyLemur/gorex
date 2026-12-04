@@ -188,7 +188,7 @@ func (a *App) tabMenu(m *ui.Menu, t *Tab) {
 		a.moveTab(t, i+1)
 	}
 	m.Separator()
-	mods, key, _ := uiKey(keysOf("client.tab.new")[0].key())
+	mods, key, _ := uiKeyOf(a.keyOf("client.tab.new", nil))
 	if m.Item("New Tab").Shortcut(mods, key).Chosen() {
 		a.newTab(a.currentDir())
 	}

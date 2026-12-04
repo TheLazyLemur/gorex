@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -49,6 +50,18 @@ func testDir(t *testing.T) string {
 func newTestApp(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
 	dir := serverDir(t)
+	go rex.Serve("")
+	return openApp(t, dir, dial(t))
+}
+
+// newConfiguredApp is newTestApp with a configuration file, the Lua that
+// lua gives for the server's directory.
+func newConfiguredApp(t *testing.T, lua func(dir string) string) (*App, *ui.Tester) {
+	t.Helper()
+	dir := serverDir(t)
+	if err := os.WriteFile(os.Getenv("REX_CONFIG"), []byte(lua(dir)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	go rex.Serve("")
 	return openApp(t, dir, dial(t))
 }
@@ -641,6 +654,77 @@ func TestRexKeys(t *testing.T) {
 	if len(first.panes()) != 2 || right == left || left != first.panes()[0] || tabs != 2 || afterCtrlTab != 0 || afterCmd2 != 1 || len(a.tabs) != 1 || termFont.Size != size+1 || !closed {
 		t.Errorf("%d panes, focus %v then %v, %d tabs then %d, tab %d after ⌃Tab and %d after ⌘2, text size %v from %v, window closed %v",
 			len(first.panes()), right, left, tabs, len(a.tabs), afterCtrlTab, afterCmd2, termFont.Size, size, closed)
+	}
+}
+
+// TestConfigKeys presses keys the configuration file binds: a mode that
+// takes every key until Escape leaves it, a key bound to a function, which
+// the server runs, a sequence, and a default key the file takes off.
+func TestConfigKeys(t *testing.T) {
+	// given
+	// ... an app whose configuration file binds keys, its shell ready in the
+	// second of two panes, and the server's keymap taken
+	forwarded := ""
+	a, tt := newConfiguredApp(t, func(dir string) string {
+		forwarded = filepath.Join(dir, "forwarded")
+		return `rex.mode("panes", { exclusive = true })
+rex.bind("ctrl+g", "client.mode.enter", { name = "panes" })
+rex.bind("panes/z", "pane.zoom")
+rex.bind("ctrl+o", "client.mode.enter", { name = "loose", once = true })
+rex.bind("loose/z", "pane.zoom")
+rex.bind("ctrl+y", function(ctx, ev)
+  local f = io.open(` + strconv.Quote(forwarded) + `, "w")
+  f:write(ev.keybinding)
+  f:close()
+  return true
+end)
+rex.bind("ctrl+b>c", "client.tab.new")
+rex.unbind("cmd+t")
+rex.unbind("ctrl+shift+t")
+`
+	})
+	a.split(false)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell and the keymap", func() bool {
+		return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) && a.bound != nil
+	})
+	press := func(mods ui.Modifiers, key ui.Key, text string) {
+		tt.TypeKey(mods, key, text)
+		tt.Frame()
+	}
+
+	// when
+	// ... ⌃G enters the exclusive mode, where X does nothing and Z zooms,
+	// then Escape leaves it, and Q and Z type; ⌃O enters the other mode once,
+	// where W types and Z zooms back out and leaves it, then E types; ⌃Y
+	// runs the function, ⌃B then C opens a tab and ⌘T and ⌃⇧T do nothing
+	press(ui.Ctrl, ui.KeyG, "")
+	press(0, ui.KeyX, "x")
+	press(0, ui.KeyZ, "z")
+	waitFor(t, tt, "the zoom", func() bool { return a.tab().Zoom == p })
+	press(0, ui.KeyEscape, "")
+	press(0, ui.KeyQ, "q")
+	press(0, ui.KeyZ, "z")
+	waitFor(t, tt, "the typed keys", func() bool { return strings.Contains(p.term.Text(), "qz") })
+	press(ui.Ctrl, ui.KeyO, "")
+	press(0, ui.KeyW, "w")
+	waitFor(t, tt, "the key typed in the mode", func() bool { return strings.Contains(p.term.Text(), "qzw") })
+	press(0, ui.KeyZ, "z")
+	waitFor(t, tt, "the zoom out", func() bool { return a.tab().Zoom == nil })
+	press(0, ui.KeyE, "e")
+	waitFor(t, tt, "the key typed after the mode", func() bool { return strings.Contains(p.term.Text(), "qzwe") })
+	press(ui.Ctrl, ui.KeyY, "")
+	waitFor(t, tt, "the function", func() bool { b, _ := os.ReadFile(forwarded); return string(b) == "ctrl+y" })
+	press(ui.Ctrl, ui.KeyB, "")
+	press(0, ui.KeyC, "c")
+	tabs := len(a.tabs)
+	press(ui.Super, ui.KeyT, "")
+	press(ui.Ctrl|ui.Shift, ui.KeyT, "")
+
+	// then
+	// ... the exclusive mode took X, and each key did what the file says
+	if strings.Contains(p.term.Text(), "x") || tabs != 2 || len(a.tabs) != 2 {
+		t.Errorf("screen %q, %d tabs after the sequence, %d at the end", p.term.Text(), tabs, len(a.tabs))
 	}
 }
 

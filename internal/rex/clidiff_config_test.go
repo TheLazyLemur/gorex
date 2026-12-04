@@ -110,7 +110,9 @@ func keyCases() []cliCase {
 			cliCase{args: slices.Concat([]string{"keymap", "--json"}, request), words: true},
 			cliCase{args: slices.Concat([]string{"keymap"}, request), words: true})
 	}
-	for _, name := range keptFiles {
+	// A file that never ends stops after 5 seconds, as one that raises an
+	// error does.
+	for _, name := range append(slices.Clone(keptFiles), "forever.lua") {
 		text, err := os.ReadFile(fixture(name))
 		if err != nil {
 			panic(err)

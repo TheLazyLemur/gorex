@@ -37,6 +37,7 @@ func (a *App) view(c *ui.Context) {
 		a.errorBanner(c, k)
 	}
 	a.shortcuts(c)
+	a.catchKeys(c)
 	a.palette(c, k)
 	// The window's title, which the Window menu and Mission Control show,
 	// is the active tab's.
@@ -70,10 +71,10 @@ func (a *App) titleBar(c *ui.Context, k *colors) {
 		// window, and a double click on which zooms it.
 		ui.Spacer(c).MinWidth(titleFree - 14)
 		ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-			if iconButton(c, k, "command", "Command Palette", 30, 17).Tooltip(tip("Command Palette", "client.palette.toggle")).Clicked() {
+			if iconButton(c, k, "command", "Command Palette", 30, 17).Tooltip(a.tip("Command Palette", "client.palette.toggle")).Clicked() {
 				a.togglePalette(false)
 			}
-			if iconButton(c, k, "plus", "New Tab", 30, 19).Tooltip(tip("New Tab", "client.tab.new")).Clicked() {
+			if iconButton(c, k, "plus", "New Tab", 30, 19).Tooltip(a.tip("New Tab", "client.tab.new")).Clicked() {
 				a.newTab(a.currentDir())
 			}
 		})
@@ -130,8 +131,8 @@ var closeRed = ui.Hex("#c42b1c")
 
 // tip is the tooltip of a button that runs an action: its label and its
 // first key.
-func tip(label, name string) string {
-	if k := firstKey(name); k != "" {
+func (a *App) tip(label, name string) string {
+	if k := a.firstKey(name); k != "" {
 		return label + "  " + k
 	}
 	return label
@@ -297,11 +298,11 @@ func (a *App) paneHeader(c *ui.Context, k *colors, t *Tab, p *Pane, focused, hov
 			if !show {
 				return
 			}
-			if iconButton(c, k, "columns-2", "Split Right", 26, 16).Tooltip(tip("Split Right", "pane.split.right")).Clicked() {
+			if iconButton(c, k, "columns-2", "Split Right", 26, 16).Tooltip(a.tip("Split Right", "pane.split.right")).Clicked() {
 				a.focus(p)
 				a.split(false)
 			}
-			if iconButton(c, k, "rows-2", "Split Down", 26, 16).Tooltip(tip("Split Down", "pane.split.down")).Clicked() {
+			if iconButton(c, k, "rows-2", "Split Down", 26, 16).Tooltip(a.tip("Split Down", "pane.split.down")).Clicked() {
 				a.focus(p)
 				a.split(true)
 			}
@@ -309,11 +310,11 @@ func (a *App) paneHeader(c *ui.Context, k *colors, t *Tab, p *Pane, focused, hov
 			if t.Zoom == p {
 				zoom, label = "minimize-2", "Unzoom"
 			}
-			if iconButton(c, k, zoom, "Zoom", 26, 16).Tooltip(tip(label, "pane.zoom")).Clicked() {
+			if iconButton(c, k, zoom, "Zoom", 26, 16).Tooltip(a.tip(label, "pane.zoom")).Clicked() {
 				a.focus(p)
 				a.toggleZoom()
 			}
-			if iconButton(c, k, "x", "Close Pane", 26, 17).Tooltip(tip("Close Pane", "pane.close")).Clicked() {
+			if iconButton(c, k, "x", "Close Pane", 26, 17).Tooltip(a.tip("Close Pane", "pane.close")).Clicked() {
 				a.later(c, func() { a.closePane(p) })
 			}
 		})

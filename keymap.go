@@ -1,0 +1,459 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+
+	"gorex/internal/keys"
+	"gorex/internal/rexlua"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// keyBinding is a binding of the keymap the server resolves for the app:
+// its keys, the mode it is in, empty outside every mode, and the action
+// it runs, with its arguments.
+type keyBinding struct {
+	Keys   []string       `json:"keys"`
+	Action string         `json:"action"`
+	Args   map[string]any `json:"args,omitempty"`
+	Mode   string         `json:"mode,omitempty"`
+}
+
+// keyMode is a mode of the keymap: whether keys it does not bind are
+// ignored while it is active, and the keys it keeps from the bindings
+// outside it.
+type keyMode struct {
+	Name      string     `json:"name"`
+	Exclusive bool       `json:"exclusive"`
+	Blocked   [][]string `json:"blocked"`
+}
+
+// activeMode is a mode the app entered, and whether it leaves it once
+// one of its own keys performs.
+type activeMode struct {
+	name string
+	once bool
+}
+
+// loadKeymap declares the app's actions to the server with its default
+// keys, and takes the keymap the server resolves from them, the
+// configuration file and the app's overrides, which client.keymap lists
+// in the order to try them. It runs off the main thread.
+func (a *App) loadKeymap() {
+	declared := make([]map[string]any, len(actions))
+	for i, act := range actions {
+		declared[i] = map[string]any{"name": act.name, "kind": "client", "title": act.title, "category": act.group, "repeats": act.repeats}
+		if act.args != nil {
+			declared[i]["args"] = act.args
+		}
+	}
+	// A later binding sits above an earlier one on the same key, and the
+	// first of Rex's list is the one a key runs.
+	var defaults []map[string]any
+	for _, b := range slices.Backward(bindings) {
+		if k := b.key(); k != "" {
+			d := map[string]any{"keys": []string{k}, "action": b.action}
+			if b.args != nil {
+				d["args"] = b.args
+			}
+			defaults = append(defaults, d)
+		}
+	}
+	var km struct {
+		Bindings []keyBinding `json:"bindings"`
+		Modes    []keyMode    `json:"modes"`
+	}
+	err := a.client.Call("client.keymap", map[string]any{"actions": declared, "server_actions": "none",
+		"defaults": []any{map[string]any{"name": "default", "bindings": defaults}}}, &km)
+	if err != nil {
+		log.Printf("client.keymap: %v", err)
+		return
+	}
+	a.update(func() {
+		a.bound, a.keyModes = km.Bindings, map[string]keyMode{}
+		for _, m := range km.Modes {
+			a.keyModes[m.Name] = m
+		}
+		a.pending = nil
+		a.entered = slices.DeleteFunc(a.entered, func(m activeMode) bool { _, ok := a.keyModes[m.name]; return !ok })
+		a.keysChanged()
+	})
+}
+
+// candidates are the bindings the next key may run, in the order to try
+// them: those of the modes entered, the latest first, that go on from the
+// keys pressed so far, then, unless a mode is exclusive, those outside
+// every mode but what a mode blocks; and the keys the modes block.
+func (a *App) candidates() (out []keyBinding, blocked [][]string, exclusive bool) {
+	goesOn := func(b keyBinding) bool {
+		return len(b.Keys) > len(a.pending) && slices.Equal(b.Keys[:len(a.pending)], a.pending)
+	}
+	for _, m := range slices.Backward(a.entered) {
+		for _, b := range a.bound {
+			if b.Mode == m.name && goesOn(b) {
+				out = append(out, b)
+			}
+		}
+		blocked = append(blocked, a.keyModes[m.name].Blocked...)
+		if a.keyModes[m.name].Exclusive {
+			return out, blocked, true
+		}
+	}
+	for _, b := range a.bound {
+		if b.Mode == "" && goesOn(b) && !slices.ContainsFunc(blocked, func(k []string) bool { return len(k) <= len(b.Keys) && slices.Equal(b.Keys[:len(k)], k) }) {
+			out = append(out, b)
+		}
+	}
+	return out, blocked, false
+}
+
+// combo is a key as the window's shortcuts take it.
+type combo struct {
+	mods ui.Modifiers
+	key  ui.Key
+}
+
+// shortcuts takes the keys the keymap gives the next key pressed, but
+// those the menus run, before the terminal does: a key that ends a
+// binding runs it, and one that goes on to a sequence waits for the next.
+// While a sequence waits, or a mode is entered, the keymap takes every
+// key, with the keyboard away from the terminal (catchKeys); Escape ends
+// the sequence, or else leaves the mode entered last, unless a binding
+// takes it.
+func (a *App) shortcuts(c *ui.Context) {
+	cands, blocked, _ := a.candidates()
+	taken := map[combo]bool{}
+	take := func(k combo) {
+		if !taken[k] && c.Shortcut(k.mods, k.key) {
+			a.held = a.caught
+			a.later(c, func() { a.press(k) })
+		}
+		taken[k] = true
+	}
+	for _, b := range cands {
+		next := b.Keys[len(a.pending)]
+		if mods, key, ok := uiKeyOf(next); ok && (len(a.pending) > 0 || len(a.entered) > 0 || !a.menuKeys[next]) {
+			take(combo{mods, key})
+		}
+	}
+	for _, k := range blocked {
+		if mods, key, ok := uiKeyOf(k[0]); ok && len(a.pending) == 0 {
+			take(combo{mods, key})
+		}
+	}
+	if len(a.pending) > 0 || len(a.entered) > 0 {
+		take(combo{0, ui.KeyEscape})
+		for _, m := range []ui.Modifiers{0, ui.Shift, ui.Ctrl, ui.Alt, ui.Super, ui.Ctrl | ui.Shift, ui.Alt | ui.Shift, ui.Super | ui.Shift} {
+			for k := ui.KeyEnter; k <= ui.KeyZ; k++ {
+				take(combo{m, k})
+			}
+		}
+	}
+}
+
+// press runs what the keymap gives a key pressed: the first binding on
+// it whose action the app can perform, waiting for the next key when that
+// one is a sequence. A key that runs nothing ends a sequence; Escape
+// that no binding takes ends it, or leaves the mode entered last; in a
+// mode that is not exclusive, another key goes to the focused block.
+func (a *App) press(k combo) {
+	cands, blocked, exclusive := a.candidates()
+	for _, b := range cands {
+		next := b.Keys[len(a.pending)]
+		if mods, key, ok := uiKeyOf(next); !ok || (combo{mods, key}) != k || !a.performs(b.Action) {
+			continue
+		}
+		if len(b.Keys) > len(a.pending)+1 {
+			a.pending = append(slices.Clone(a.pending), next)
+			return
+		}
+		prefix := a.pending
+		a.pending = nil
+		if top := len(a.entered) - 1; top >= 0 && a.entered[top].once && b.Mode == a.entered[top].name {
+			a.entered = a.entered[:top]
+		}
+		if b.Action == rexlua.Forward {
+			a.forward(k, prefix)
+			return
+		}
+		actionNamed(b.Action).run(a, b.Args)
+		return
+	}
+	isBlocked := slices.ContainsFunc(blocked, func(b []string) bool {
+		mods, key, ok := uiKeyOf(b[0])
+		return ok && (combo{mods, key}) == k
+	})
+	switch {
+	case len(a.pending) > 0:
+		a.pending = nil
+	case k == combo{0, ui.KeyEscape} && len(a.entered) > 0:
+		a.entered = a.entered[:len(a.entered)-1]
+	case len(a.entered) > 0 && !exclusive && !isBlocked:
+		a.forward(k, nil)
+	}
+}
+
+// catchKeys keeps the keyboard, while a sequence waits or a mode is
+// entered, and until the key that ended them is let go, on an element
+// that takes every key and its text, so that keys reach the keymap alone;
+// the focused pane has it back after.
+// shortcut: a key the keymap gives to the block then goes through
+// client.key with the text a US layout types; mygo gives a key's text to
+// the focus even when a shortcut takes the key, so the terminal cannot
+// keep the keyboard.
+func (a *App) catchKeys(c *ui.Context) {
+	if !a.focusedWin {
+		a.held = false
+	}
+	if a.paletteOpen || a.renaming != nil {
+		a.caught, a.held = false, false // the palette or the field has the keyboard
+		return
+	}
+	if len(a.pending) == 0 && len(a.entered) == 0 && !a.held {
+		if a.caught {
+			a.caught, a.held = false, false
+			if t := a.tab(); t != nil {
+				a.focusReq = t.Focus
+			}
+		}
+		return
+	}
+	box := ui.Box(c.Key("gorex.keys")).Size(0, 0).Focusable().HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputKeyUp {
+			a.held = false
+			c.Invalidate()
+		}
+		return true
+	})
+	if !box.Focused() {
+		box.Focus()
+	}
+	a.caught = true
+}
+
+// performs reports whether the app can run an action: one of its own, or
+// a key the configuration file binds to a function, which goes to the
+// server.
+func (a *App) performs(name string) bool {
+	return name == rexlua.Forward || actionNamed(name) != nil
+}
+
+// enterMode enters a mode the keymap has, as client.mode.enter does.
+func (a *App) enterMode(args map[string]any) {
+	name, _ := args["name"].(string)
+	if _, ok := a.keyModes[name]; !ok {
+		return
+	}
+	once, _ := args["once"].(bool)
+	a.entered = append(a.entered, activeMode{name: name, once: once})
+}
+
+// exitMode leaves the mode entered last, or with all, every mode.
+func (a *App) exitMode(all bool) {
+	if all || len(a.entered) <= 1 {
+		a.entered = nil
+		return
+	}
+	a.entered = a.entered[:len(a.entered)-1]
+}
+
+// forward sends a key bound to a Lua function to the server, after the
+// keys of its sequence before it, for the session's focused block.
+func (a *App) forward(k combo, prefix []string) {
+	name, unshifted := clientKeyName(k.key)
+	var mods []string
+	for _, m := range []struct {
+		mod  ui.Modifiers
+		name string
+	}{{ui.Shift, "shift"}, {ui.Ctrl, "ctrl"}, {ui.Alt, "alt"}, {ui.Super, "super"}} {
+		if k.mods&m.mod != 0 {
+			mods = append(mods, m.name)
+		}
+	}
+	text, consumed := typedText(k, unshifted)
+	ev := map[string]any{"key": name, "mods": strings.Join(mods, "+"), "consumed_mods": consumed, "text": text,
+		"unshifted_codepoint": unshifted, "composing": false, "action": "press"}
+	args := map[string]any{"session_id": a.session, "key": ev}
+	if len(prefix) > 0 {
+		args["prefix"] = prefix
+	}
+	go func() {
+		if err := a.client.Call("client.key", args, nil); err != nil {
+			log.Printf("client.key: %v", err)
+		}
+	}()
+}
+
+// typedText is the text a key types on a US layout with shift or none
+// held, and the modifiers it used to, "" for none.
+func typedText(k combo, unshifted int) (text, consumed string) {
+	switch {
+	case unshifted == 0 || k.mods&^ui.Shift != 0:
+		return "", ""
+	case k.mods == 0:
+		return string(rune(unshifted)), ""
+	case 'a' <= unshifted && unshifted <= 'z':
+		return string(rune(unshifted - 'a' + 'A')), "shift"
+	}
+	if i := strings.IndexRune("`1234567890-=[]\\;',./ ", rune(unshifted)); i >= 0 {
+		return string([]rune("~!@#$%^&*()_+{}|:\"<>? ")[i]), "shift"
+	}
+	return "", ""
+}
+
+// keysOf are the keys the keymap gives an action with args, or with any
+// when args is nil, outside every mode, as Rex spells them: each single key
+// whose first binding the app can perform is the action's, in the
+// keymap's order; until the server has resolved it, the default keys.
+func (a *App) keysOf(name string, args map[string]any) []string {
+	var out []string
+	if a.bound == nil {
+		for _, b := range keysOf(name) {
+			if b.owns() && (args == nil || reflect.DeepEqual(b.args, args)) {
+				out = append(out, b.key())
+			}
+		}
+		return out
+	}
+	seen := map[string]bool{}
+	for _, b := range a.bound {
+		if b.Mode != "" || len(b.Keys) == 0 || seen[b.Keys[0]] || !a.performs(b.Action) {
+			continue
+		}
+		seen[b.Keys[0]] = true
+		if len(b.Keys) == 1 && b.Action == name && (args == nil || sameArgs(b.Args, args)) {
+			out = append(out, b.Keys[0])
+		}
+	}
+	return out
+}
+
+// sameArgs reports whether a binding's arguments, as JSON gave them, are
+// args.
+func sameArgs(got, args map[string]any) bool {
+	a, _ := json.Marshal(got)
+	b, _ := json.Marshal(args)
+	return string(a) == string(b)
+}
+
+// keyOf is the first of the keys the keymap gives an action with args,
+// "" when it has none.
+func (a *App) keyOf(name string, args map[string]any) string {
+	if ks := a.keysOf(name, args); len(ks) > 0 {
+		return ks[0]
+	}
+	return ""
+}
+
+// firstKey is how the palette and tooltips show the action's key, ""
+// when it has none.
+func (a *App) firstKey(name string) string {
+	if k := a.keyOf(name, nil); k != "" {
+		return keyLabel(k)
+	}
+	return ""
+}
+
+// uiKeyOf is a key Rex spells, as shift+cmd+d or cmd+[Digit1], as the
+// window's shortcuts take it; it reports false for a key the window
+// cannot tell apart, or has not.
+// shortcut: the window's letters and digits follow the layout, but its
+// other keys do not, and a key named by its place is read as the key a US
+// layout has there; read places apart when mygo reports them.
+func uiKeyOf(spelt string) (ui.Modifiers, ui.Key, bool) {
+	s, err := keys.Parse(spelt)
+	if err != nil {
+		return 0, 0, false
+	}
+	parts := strings.Split(s, "+")
+	name := parts[len(parts)-1]
+	if name == "" { // the + key
+		name, parts = "+", parts[:len(parts)-1]
+	}
+	var mods ui.Modifiers
+	for _, m := range parts[:len(parts)-1] {
+		mods |= map[string]ui.Modifiers{"shift": ui.Shift, "ctrl": ui.Ctrl, "alt": ui.Alt, "cmd": ui.Super}[m]
+	}
+	if code, ok := strings.CutPrefix(name, "["); ok && name != "[" {
+		name = codeNames[strings.TrimSuffix(code, "]")]
+	}
+	k, ok := uiKeys[name]
+	return mods, k, ok
+}
+
+// uiKeys are the window's keys by the name of a binding's key.
+var uiKeys = func() map[string]ui.Key {
+	m := map[string]ui.Key{
+		"enter": ui.KeyEnter, "tab": ui.KeyTab, "space": ui.KeySpace, "backspace": ui.KeyBackspace, "delete": ui.KeyDelete,
+		"insert": ui.KeyInsert, "home": ui.KeyHome, "end": ui.KeyEnd, "pageup": ui.KeyPageUp, "pagedown": ui.KeyPageDown,
+		"left": ui.KeyLeft, "right": ui.KeyRight, "up": ui.KeyUp, "down": ui.KeyDown, "esc": ui.KeyEscape,
+		"-": ui.KeyMinus, "=": ui.KeyEqual, ",": ui.KeyComma, ".": ui.KeyPeriod, "/": ui.KeySlash, ";": ui.KeySemicolon,
+		"'": ui.KeyQuote, "[": ui.KeyBracketLeft, "]": ui.KeyBracketRight, "\\": ui.KeyBackslash, "`": ui.KeyBackquote,
+	}
+	for i := range 26 {
+		m[string(rune('a'+i))] = ui.KeyA + ui.Key(i)
+	}
+	for i := range 10 {
+		m[string(rune('0'+i))] = ui.Key0 + ui.Key(i)
+	}
+	for i := range 12 {
+		m["f"+strconv.Itoa(i+1)] = ui.KeyF1 + ui.Key(i)
+	}
+	return m
+}()
+
+// codeNames are the names of the keys a binding names by their place, by
+// their W3C codes, for those the window has.
+var codeNames = func() map[string]string {
+	m := map[string]string{
+		"Backquote": "`", "Backslash": "\\", "BracketLeft": "[", "BracketRight": "]", "Comma": ",", "Equal": "=",
+		"Minus": "-", "Period": ".", "Quote": "'", "Semicolon": ";", "Slash": "/", "Backspace": "backspace",
+		"Enter": "enter", "Space": "space", "Tab": "tab", "Delete": "delete", "End": "end", "Home": "home",
+		"Insert": "insert", "PageDown": "pagedown", "PageUp": "pageup", "ArrowDown": "down", "ArrowLeft": "left",
+		"ArrowRight": "right", "ArrowUp": "up", "Escape": "esc",
+	}
+	for i := range 26 {
+		m["Key"+string(rune('A'+i))] = string(rune('a' + i))
+	}
+	for i := range 10 {
+		m["Digit"+string(rune('0'+i))] = string(rune('0' + i))
+	}
+	for i := 1; i <= 12; i++ {
+		m["F"+strconv.Itoa(i)] = "f" + strconv.Itoa(i)
+	}
+	return m
+}()
+
+// clientKeyName is a window's key as client.key names it, and the code
+// point it types without shift, 0 for none.
+func clientKeyName(k ui.Key) (string, int) {
+	for name, uk := range uiKeys {
+		if uk != k {
+			continue
+		}
+		if len(name) == 1 && ('a' <= name[0] && name[0] <= 'z') {
+			return "key_" + name, int(name[0])
+		}
+		if len(name) == 1 && ('0' <= name[0] && name[0] <= '9') {
+			return "digit_" + name, int(name[0])
+		}
+		if n, ok := map[string]string{"-": "minus", "=": "equal", ",": "comma", ".": "period", "/": "slash", ";": "semicolon",
+			"'": "quote", "[": "bracket_left", "]": "bracket_right", "\\": "backslash", "`": "backquote"}[name]; ok {
+			return n, int(name[0])
+		}
+		if n, ok := map[string]string{"esc": "escape", "pageup": "page_up", "pagedown": "page_down", "left": "arrow_left",
+			"right": "arrow_right", "up": "arrow_up", "down": "arrow_down"}[name]; ok {
+			return n, 0
+		}
+		if name == "space" {
+			return name, ' '
+		}
+		return name, 0
+	}
+	return "unidentified", 0
+}

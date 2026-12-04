@@ -122,6 +122,16 @@ type App struct {
 	paletteGoTo bool
 	// menuKeys are the keys the menu bar runs, which shortcuts leaves.
 	menuKeys map[string]bool
+	// bound and keyModes are the keymap the server resolved for the app,
+	// nil until it has; pending are the keys of a sequence pressed so far,
+	// and entered the modes entered, the latest last.
+	bound    []keyBinding
+	keyModes map[string]keyMode
+	pending  []string
+	entered  []activeMode
+	// caught is whether catchKeys keeps the keyboard, and held whether a
+	// key it took is still down.
+	caught, held bool
 
 	// posted are changes to make in the next frame, from terminals of a
 	// view without a window, as in tests.
@@ -249,7 +259,7 @@ func (a *App) start() {
 		a.session = s.ID
 	}
 	a.client.OnEvent(a.onEvent)
-	a.declareActions()
+	a.loadKeymap()
 	if a.call("session.attach", map[string]any{}, nil) != nil {
 		return
 	}
@@ -266,8 +276,12 @@ func (a *App) start() {
 // events reach its pane there, and a request to perform an action is
 // answered.
 func (a *App) onEvent(e rex.Event) {
-	if e.Type == "client_perform_requested" {
+	switch e.Type {
+	case "client_perform_requested":
 		a.perform(e.Payload)
+		return
+	case "keymap_changed":
+		go a.loadKeymap()
 		return
 	}
 	var se rex.SessionEvent

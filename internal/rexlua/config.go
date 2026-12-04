@@ -6,6 +6,7 @@ package rexlua
 
 import (
 	"bytes"
+	gocontext "context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	lua "github.com/yuin/gopher-lua"
 	"github.com/yuin/gopher-lua/parse"
@@ -115,8 +117,13 @@ func LoadConfig(path string) *Config {
 	L := r.state()
 	fn, err := L.Load(bytes.NewReader(src), path)
 	if err == nil {
+		// As Rex's, a file that runs for more than 5 seconds is stopped.
+		ctx, cancel := gocontext.WithTimeout(gocontext.Background(), 5*time.Second)
+		L.SetContext(ctx)
 		L.Push(fn)
 		err = L.PCall(0, 0, nil)
+		L.RemoveContext()
+		cancel()
 	}
 	if err != nil {
 		c.Failed = true

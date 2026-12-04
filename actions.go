@@ -7,8 +7,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // action is one of Rex's app actions that GoRex has, by Rex's name, title
@@ -17,12 +15,21 @@ import (
 // not yet.
 type action struct {
 	name, title, group string
-	// args names the arguments it takes, as rex actions lists them: a "?"
-	// after one it can go without.
-	args    string
+	// args is a JSON Schema of the arguments it takes, with Rex's types,
+	// nil when it takes none.
+	args    map[string]any
 	repeats bool
 	run     func(a *App, args map[string]any)
 }
+
+// argsOf is a JSON Schema of an object of properties, those named in
+// required required.
+func argsOf(props map[string]any, required ...string) map[string]any {
+	return map[string]any{"type": "object", "properties": props, "required": required}
+}
+
+// directions are where a pane goes.
+var directions = map[string]any{"type": "string", "enum": []string{"left", "right", "up", "down"}}
 
 // actions are in the order of Rex's list, so its groups follow one
 // another as Rex's palette shows them.
@@ -36,7 +43,7 @@ var actions = []*action{
 	{name: "client.tab.rename", title: "Rename Tab", group: "Tab", run: func(a *App, _ map[string]any) { a.startRename() }},
 	{name: "client.tab.next", title: "Show Next Tab", group: "Tab", repeats: true, run: func(a *App, _ map[string]any) { a.cycleTab(1) }},
 	{name: "client.tab.previous", title: "Show Previous Tab", group: "Tab", repeats: true, run: func(a *App, _ map[string]any) { a.cycleTab(-1) }},
-	{name: "client.tab.goto", title: "Go to Tab", group: "Tab", args: "index", run: func(a *App, args map[string]any) { a.gotoTab(args) }},
+	{name: "client.tab.goto", title: "Go to Tab", group: "Tab", args: argsOf(map[string]any{"index": map[string]any{"type": "integer"}}, "index"), run: func(a *App, args map[string]any) { a.gotoTab(args) }},
 	{name: "pane.split.right", title: "Split Pane Right", group: "Pane", run: func(a *App, _ map[string]any) { a.split(false) }},
 	{name: "pane.split.down", title: "Split Pane Down", group: "Pane", run: func(a *App, _ map[string]any) { a.split(true) }},
 	{name: "pane.focus.left", title: "Focus Pane Left", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(-1, 0) }},
@@ -48,8 +55,11 @@ var actions = []*action{
 	{name: "pane.zoom", title: "Zoom Pane", group: "Pane", run: func(a *App, _ map[string]any) { a.toggleZoom() }},
 	{name: "pane.close", title: "Close Pane", group: "Pane", run: func(a *App, _ map[string]any) { a.closeFocused() }},
 	{name: "pane.balance", title: "Balance Splits", group: "Pane", run: func(a *App, _ map[string]any) { a.equalize() }},
-	{name: "pane.resize", title: "Resize Pane", group: "Pane", args: "direction, amount?", repeats: true, run: func(a *App, args map[string]any) { a.resizePane(args) }},
+	{name: "pane.resize", title: "Resize Pane", group: "Pane", args: argsOf(map[string]any{"direction": directions, "amount": map[string]any{"type": "number", "exclusiveMinimum": 0}}, "direction"), repeats: true, run: func(a *App, args map[string]any) { a.resizePane(args) }},
 	{name: "pane.go_to", title: "Go to Anything…", group: "Pane", run: func(a *App, _ map[string]any) { a.togglePalette(true) }},
+	{name: "client.mode.enter", title: "Enter Mode", group: "Keys", args: argsOf(map[string]any{"name": map[string]any{"type": "string"}, "once": map[string]any{"type": "boolean"}}, "name"), run: func(a *App, args map[string]any) { a.enterMode(args) }},
+	{name: "client.mode.exit", title: "Exit Mode", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(false) }},
+	{name: "client.mode.exit_all", title: "Exit All Modes", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(true) }},
 	{name: "client.font.increase", title: "Increase Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.setFontSize(termFont.Size + 1) }},
 	{name: "client.font.decrease", title: "Decrease Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.setFontSize(termFont.Size - 1) }},
 	{name: "client.font.reset", title: "Reset Font Size", group: "View", run: func(a *App, _ map[string]any) { a.setFontSize(defaultFontSize) }},
@@ -143,52 +153,27 @@ func (b binding) owns() bool {
 	return k != "" && bindings[slices.IndexFunc(bindings, func(o binding) bool { return o.key() == k })].action == b.action
 }
 
-// uiKey reads a key spelt as Rex spells it, such as shift+cmd+d or
-// cmd+[Digit1], for the window's shortcuts.
-// shortcut: reads only the keys GoRex's bindings use; unit 3.3 brings
-// rex.bind and every key Rex reads.
-func uiKey(s string) (ui.Modifiers, ui.Key, bool) {
-	parts := strings.Split(s, "+")
-	var mods ui.Modifiers
-	for _, m := range parts[:len(parts)-1] {
-		mod, ok := map[string]ui.Modifiers{"shift": ui.Shift, "ctrl": ui.Ctrl, "alt": ui.Alt, "cmd": ui.Super}[m]
-		if !ok {
-			return 0, 0, false
-		}
-		mods |= mod
-	}
-	name := parts[len(parts)-1]
-	if d, ok := strings.CutPrefix(name, "[Digit"); ok {
-		name = strings.TrimSuffix(d, "]")
-	}
-	switch {
-	case len(name) == 1 && name[0] >= 'a' && name[0] <= 'z':
-		return mods, ui.KeyA + ui.Key(name[0]-'a'), true
-	case len(name) == 1 && name[0] >= '0' && name[0] <= '9':
-		return mods, ui.Key0 + ui.Key(name[0]-'0'), true
-	}
-	k, ok := map[string]ui.Key{
-		"enter": ui.KeyEnter, "tab": ui.KeyTab, "left": ui.KeyLeft, "right": ui.KeyRight, "up": ui.KeyUp, "down": ui.KeyDown,
-		"pageup": ui.KeyPageUp, "pagedown": ui.KeyPageDown, "f11": ui.KeyF11,
-		"=": ui.KeyEqual, "-": ui.KeyMinus, "[": ui.KeyBracketLeft, "]": ui.KeyBracketRight,
-	}[name]
-	return mods, k, ok
-}
-
-// accelerator is the key as a menu takes it.
+// accelerator is the key as a menu takes it: a key named by its place as
+// the key a US layout has there.
 func accelerator(key string) string {
-	head, digit, ok := strings.Cut(key, "[Digit")
-	if !ok {
-		return key
+	i := strings.LastIndexByte(key, '+') + 1
+	if name := key[i:]; len(name) > 2 && name[0] == '[' {
+		return key[:i] + codeNames[strings.Trim(name, "[]")]
 	}
-	return head + strings.TrimSuffix(digit, "]")
+	return key
 }
 
 // keyLabel is the key as the palette and tooltips show it: ⇧⌘D on macOS,
 // Ctrl+Shift+D elsewhere.
 func keyLabel(key string) string {
-	parts := strings.Split(accelerator(key), "+")
-	name := parts[len(parts)-1]
+	// The modifiers, then the key, which may be the + key.
+	k := accelerator(key)
+	var parts []string
+	if i := strings.LastIndexByte(k[:len(k)-1], '+'); i >= 0 {
+		parts, k = strings.Split(k[:i], "+"), k[i+1:]
+	}
+	parts = append(parts, k)
+	name := k
 	if runtime.GOOS != "darwin" {
 		for i, p := range parts {
 			parts[i] = strings.ToUpper(p[:1]) + p[1:]
@@ -206,46 +191,6 @@ func keyLabel(key string) string {
 	}
 	b.WriteString(strings.ToUpper(name))
 	return b.String()
-}
-
-// firstKey is how the palette and tooltips show the action's first key
-// here, "" when it has none.
-func firstKey(name string) string {
-	if ks := keysOf(name); len(ks) > 0 {
-		return keyLabel(ks[0].key())
-	}
-	return ""
-}
-
-// declareActions tells the server the actions the app performs, which
-// client.inspect lists and client.perform checks.
-func (a *App) declareActions() {
-	declared := make([]map[string]any, len(actions))
-	for i, act := range actions {
-		declared[i] = map[string]any{"name": act.name, "kind": "client", "title": act.title, "category": act.group, "repeats": act.repeats}
-		if act.args != "" {
-			declared[i]["args"] = argsSchema(act.args)
-		}
-	}
-	if err := a.client.Call("client.keymap", map[string]any{"actions": declared}, nil); err != nil {
-		log.Printf("client.keymap: %v", err)
-	}
-}
-
-// argsSchema is a JSON Schema of the arguments args names, which rex
-// actions lists as it lists Rex's.
-// shortcut: each argument takes any value; unit 3.3, which checks a
-// binding's arguments, gives them their types.
-func argsSchema(args string) map[string]any {
-	props, required := map[string]any{}, []string{}
-	for _, arg := range strings.Split(args, ", ") {
-		name, optional := strings.CutSuffix(arg, "?")
-		props[name] = map[string]any{}
-		if !optional {
-			required = append(required, name)
-		}
-	}
-	return map[string]any{"type": "object", "properties": props, "required": required}
 }
 
 // perform answers a client_perform_requested, on the client's goroutine:

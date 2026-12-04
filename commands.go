@@ -23,19 +23,19 @@ func (a *App) menu() *mygo.Menu {
 		if label == "" {
 			label = act.title
 		}
+		var args map[string]any
+		if b != nil {
+			args = b.args
+		}
 		var accel string
-		for _, k := range keysOf(name) {
-			if (b == nil || k.key() == b.key()) && k.owns() && (runtime.GOOS != "darwin" || strings.Contains(k.key(), "cmd")) {
-				accel = k.key()
+		for _, k := range a.keysOf(name, args) {
+			if runtime.GOOS != "darwin" || strings.Contains(k, "cmd") {
+				accel = k
 				break
 			}
 		}
 		if accel != "" && runtime.GOOS != "windows" {
 			a.menuKeys[accel] = true
-		}
-		var args map[string]any
-		if b != nil {
-			args = b.args
 		}
 		return &mygo.MenuItem{Label: label, Accelerator: accelerator(accel), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.run(act, args)
@@ -223,6 +223,13 @@ func (a *App) startRename() {
 	}
 }
 
+// keysChanged shows the keymap's keys on the menus.
+func (a *App) keysChanged() {
+	if a.win != nil {
+		mygo.App.SetMenu(a.menu())
+	}
+}
+
 // togglePalette opens the command palette, or Go to Anything with goTo,
 // or closes it when that one is open.
 func (a *App) togglePalette(goTo bool) {
@@ -235,19 +242,6 @@ func (a *App) togglePalette(goTo bool) {
 	}
 	a.paletteOpen, a.paletteGoTo, a.paletteQuery, a.paletteSel = true, goTo, "", 0
 	a.focusReq = nil // the palette takes the focus
-}
-
-// shortcuts runs the actions of the keys the menus do not run. The
-// window's shortcuts come before the terminal's keys.
-func (a *App) shortcuts(c *ui.Context) {
-	for _, b := range bindings {
-		if !b.owns() || a.menuKeys[b.key()] {
-			continue
-		}
-		if mods, key, ok := uiKey(b.key()); ok && c.Shortcut(mods, key) {
-			a.later(c, func() { actionNamed(b.action).run(a, b.args) })
-		}
-	}
 }
 
 // paletteItem is a row of the palette: an action under its group, or a
@@ -271,7 +265,7 @@ func (a *App) paletteItems() []paletteItem {
 			if needsArgs(act) || !(match(act.title) || match(act.name)) {
 				continue
 			}
-			items = append(items, paletteItem{title: act.title, keys: firstKey(act.name), group: act.group, glyph: "command", run: func() { act.run(a, nil) }})
+			items = append(items, paletteItem{title: act.title, keys: a.firstKey(act.name), group: act.group, glyph: "command", run: func() { act.run(a, nil) }})
 		}
 		return items
 	}
@@ -298,12 +292,8 @@ func (a *App) paletteItems() []paletteItem {
 // needsArgs reports whether the action takes an argument it cannot go
 // without.
 func needsArgs(act *action) bool {
-	for _, arg := range strings.Split(act.args, ", ") {
-		if arg != "" && !strings.HasSuffix(arg, "?") {
-			return true
-		}
-	}
-	return false
+	required, _ := act.args["required"].([]string)
+	return len(required) > 0
 }
 
 // fuzzy reports whether the letters of q appear in s, in order.
