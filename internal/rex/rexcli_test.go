@@ -167,8 +167,10 @@ func guardedCmd(t *testing.T, bin, sock string, env []string, args ...string) *e
 
 // guardedEnv is the environment guardedCmd runs a CLI in, for args, and
 // the target's URL: REX_SERVER the target, no other Rex variable of this
-// terminal's but env's REX_BLOCK, REX_SESSION or REX_CLIENT, and a home of
-// the test's own. The test fails when the target is not one the test made.
+// terminal's but env's REX_BLOCK, REX_SESSION, REX_CLIENT or REX_TERM, a
+// home of the test's own and no XDG or terminfo directories, so that what
+// it writes goes there, and testSSH first on PATH, so that what ssh reads
+// is there too. The test fails when the target is not one the test made.
 func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string, []string) {
 	t.Helper()
 	target, terr := rexTarget(sock)
@@ -176,17 +178,22 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 		t.Fatalf("refusing to run rex %s: %v", strings.Join(args, " "), terr)
 	}
 	for _, kv := range env {
-		if name, _, _ := strings.Cut(kv, "="); !slices.Contains([]string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT"}, name) {
-			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session and client may be set", strings.Join(args, " "), kv)
+		name, value, _ := strings.Cut(kv, "=")
+		if _, made := testDirs.Load(value); name == "HOME" && made {
+			continue
+		}
+		if !slices.Contains([]string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT", "REX_TERM"}, name) {
+			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session, client and TERM, and a home the test made, may be set", strings.Join(args, " "), kv)
 		}
 	}
 	var out []string
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "REX_") && !strings.HasPrefix(kv, "HOME=") {
+		if !slices.ContainsFunc([]string{"REX_", "HOME=", "XDG_", "TERMINFO", "PATH="}, func(p string) bool { return strings.HasPrefix(kv, p) }) {
 			out = append(out, kv)
 		}
 	}
-	return target, append(append(out, "REX_SERVER="+target, "HOME="+testHome(t)), env...)
+	path := sshDir + string(os.PathListSeparator) + os.Getenv("PATH")
+	return target, append(append(out, "REX_SERVER="+target, "HOME="+testHome(t), "PATH="+path), env...)
 }
 
 // finish starts cmd, runs while, when there is one, as it runs, and
@@ -410,14 +417,40 @@ func serveProcess(t *testing.T, dir string) chan error {
 	return nil
 }
 
-// TestMain removes the GoRex CLI gorexCLI built.
+// TestMain makes the ssh testSSH is, and removes it and the GoRex CLI
+// gorexCLI built.
 func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "gorex-ssh")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(testSSH), 0o755); err != nil {
+		panic(err)
+	}
+	sshDir = dir
 	code := m.Run()
+	os.RemoveAll(dir)
 	if cliBuild.dir != "" {
 		os.RemoveAll(cliBuild.dir)
 	}
 	os.Exit(code)
 }
+
+// testSSH is the ssh a CLI the tests run finds first on its PATH, in
+// sshDir: the account's, but reading the configuration in HOME, the
+// test's, alone, as ssh reads the account's own home's otherwise. An ssh
+// told which file to read, or asked its version, is the account's as it
+// is.
+const testSSH = `#!/bin/sh
+for a; do
+	case $a in -F|-V) exec /usr/bin/ssh "$@";; esac
+done
+config=$HOME/.ssh/config
+[ -f "$config" ] || config=/dev/null
+exec /usr/bin/ssh -F "$config" "$@"
+`
+
+var sshDir string
 
 // TestServeProcess is the server serveProcess runs.
 func TestServeProcess(t *testing.T) {

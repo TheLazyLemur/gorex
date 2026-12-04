@@ -1,0 +1,333 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"runtime"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"gorex/internal/terminfo"
+)
+
+// terminfoCmd is rex terminfo: the xterm-rex entry, and the ssh guard
+// that keeps its name from hosts without it.
+// shortcut: rex terminfo host (install, ls, forget) comes with phase 6, with the other commands that reach other machines; setup and status read the hosts it records already.
+func terminfoCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "terminfo",
+		Short: "Install and report xterm-rex, the terminal type GoRex's terminals claim once ssh is kept from passing it on",
+	}
+	cmd.AddCommand(terminfoStatusCmd(), terminfoSetupCmd(), terminfoRemoveCmd(), &cobra.Command{
+		Use:   "show",
+		Short: "Print the terminfo source of xterm-rex",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := io.WriteString(cmd.OutOrStdout(), terminfo.Source)
+			return err
+		},
+	})
+	return cmd
+}
+
+// account is this account's terminfo files.
+func account() (terminfo.Account, error) {
+	a, err := terminfo.ThisAccount()
+	if err != nil {
+		return a, fail(exitFailed, "%v", err)
+	}
+	return a, nil
+}
+
+func terminfoStatusCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "status",
+		Short: "Show the TERM a server started here would give its terminals, and why",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			a, err := account()
+			if err != nil {
+				return err
+			}
+			s := a.Check()
+			w := cmd.OutOrStdout()
+			if asJSON {
+				return printJSON(w, s)
+			}
+			printStatus(w, a, s)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the report as JSON")
+	return cmd
+}
+
+// printStatus writes the report as lines, as Rex's does.
+func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
+	fmt.Fprintf(w, "term: %s (%s)\n", s.AutoTerm, s.AutoReason)
+	if s.Entry == "" {
+		fmt.Fprintf(w, "entry: %s is not installed here\n", terminfo.Name)
+		for _, d := range s.Searched {
+			fmt.Fprintf(w, "searched: %s\n", d)
+		}
+	} else {
+		fmt.Fprintf(w, "entry: %s\n", s.Entry)
+	}
+	fmt.Fprintf(w, "ssh: %s (%s)\n", s.SSHClient, s.SSHVersion)
+	fmt.Fprintf(w, "guard: %s is %s\n", s.GuardFile, s.GuardFileState)
+	if s.IncludeLine == "already first" {
+		fmt.Fprintf(w, "include: first in %s\n", a.SSHConfig())
+	} else {
+		fmt.Fprintf(w, "include: missing from %s\n", a.SSHConfig())
+	}
+	fmt.Fprintf(w, "system guard: %s is %s\n", s.SystemGuardFile, s.SystemGuardState)
+	if len(s.Hosts) == 0 {
+		fmt.Fprintf(w, "hosts: none recorded in %s\n", s.HostsFile)
+	} else {
+		fmt.Fprintf(w, "hosts: %d recorded in %s\n", len(s.Hosts), s.HostsFile)
+	}
+	switch {
+	case s.DowngradeInEffect && s.HostLetThrough != "":
+		fmt.Fprintf(w, "downgrade: in effect, from Rex's guard, and %s is let through as recorded\n", s.HostLetThrough)
+	case s.DowngradeInEffect:
+		fmt.Fprint(w, "downgrade: in effect, from Rex's guard\n")
+	case s.GuardWorksAlone && s.GuardFileState == "current" && s.IncludeLine == "already first":
+		fmt.Fprint(w, "downgrade: not in effect, although Rex's guard works when read on its own, so something parsed before it is winning\n")
+	default:
+		fmt.Fprint(w, "downgrade: not in effect: ssh would forward the name to hosts that may not have the entry\n")
+	}
+	if len(s.Hosts) > 0 && !s.DowngradeInEffect {
+		fmt.Fprint(w, "warning: only this account's own guard lets recorded hosts through, and it is not in effect. Run \"rex terminfo setup\" to give this account a current guard of its own\n")
+	}
+	if s.Mode != "" && s.Mode != "auto" {
+		// shortcut: REX_TERM=auto prints no line, unchecked against Rex's text.
+		fmt.Fprintf(w, "REX_TERM: %s (given to every terminal started here, whatever the other lines say)\n", s.Mode)
+	}
+	fmt.Fprintf(w, "\n%s\n", s.Conclusion)
+	if s.Fix != "" {
+		fmt.Fprintf(w, "Fix it with: %s\n", s.Fix)
+	}
+	fmt.Fprint(w, "\nThis is what a server started with this environment would decide. A running server\ndecides from its own environment, which can differ.\n")
+	if s.ShellTerm != "" {
+		fmt.Fprintf(w, "This shell was started by a Rex server, and it was given TERM=%s.\n", s.ShellTerm)
+	}
+}
+
+// fileStep is what setup or remove did to one file, as --json reports it.
+type fileStep struct {
+	Directory   string `json:"directory,omitempty"`
+	Path        string `json:"path,omitempty"`
+	ConfigFile  string `json:"config_file,omitempty"`
+	Status      string `json:"status"`
+	CommentLine string `json:"comment_line,omitempty"`
+	IncludeLine string `json:"include_line,omitempty"`
+}
+
+// verification is what ssh said after setup.
+type verification struct {
+	DowngradeInEffect bool   `json:"downgrade_in_effect"`
+	SSHVersion        string `json:"ssh_version"`
+	SSHSupportsSetenv bool   `json:"ssh_supports_setenv"`
+	Message           string `json:"message"`
+}
+
+// dryRunLine starts what setup and remove print when they change nothing.
+const dryRunLine = "dry run: nothing below is written"
+
+func terminfoSetupCmd() *cobra.Command {
+	var entryOnly, dryRun, system, asJSON bool
+	cmd := &cobra.Command{
+		Use:   "setup",
+		Short: "Install xterm-rex for this account, and the ssh guard that keeps the name from hosts without it",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			w := cmd.OutOrStdout()
+			if dryRun && !asJSON {
+				fmt.Fprintln(w, dryRunLine)
+			}
+			if system {
+				return setupSystem()
+			}
+			a, err := account()
+			if err != nil {
+				return err
+			}
+			out := struct {
+				DryRun       bool          `json:"dry_run"`
+				Entry        fileStep      `json:"entry"`
+				Guard        *fileStep     `json:"guard,omitempty"`
+				Include      *fileStep     `json:"include,omitempty"`
+				Verification *verification `json:"verification,omitempty"`
+			}{DryRun: dryRun}
+			var lines []string
+			// write does change unless this is a dry run.
+			write := func(change func() error) error {
+				if dryRun {
+					return nil
+				}
+				if err := change(); err != nil {
+					return fail(exitFailed, "%v", err)
+				}
+				return nil
+			}
+
+			out.Entry = fileStep{Directory: a.EntryDir(), Status: "already installed"}
+			if a.EntryInstalled() {
+				lines = append(lines, fmt.Sprintf("%s is already installed in %s", terminfo.Name, a.EntryDir()))
+			} else {
+				out.Entry.Status = map[bool]string{true: "would install", false: "installed"}[dryRun]
+				lines = append(lines, fmt.Sprintf("installed %s in %s", terminfo.Name, a.EntryDir()))
+				if err := write(a.InstallEntry); err != nil {
+					return err
+				}
+			}
+			if !entryOnly {
+				out.Guard = &fileStep{Path: a.Guard(), Status: "already current"}
+				if a.GuardState() == "current" {
+					lines = append(lines, "the ssh guard is already current: "+a.Guard())
+				} else {
+					out.Guard.Status = "written"
+					lines = append(lines, "wrote the ssh guard "+a.Guard())
+					if err := write(a.WriteGuard); err != nil {
+						return err
+					}
+				}
+				out.Include = &fileStep{ConfigFile: a.SSHConfig(), Status: "already first", CommentLine: terminfo.CommentLine, IncludeLine: a.IncludeLine()}
+				if a.IncludeFirst() {
+					lines = append(lines, "the Include line is already first in "+a.SSHConfig())
+				} else {
+					out.Include.Status = "added"
+					lines = append(lines, "added the Include line to "+a.SSHConfig())
+					if err := write(a.AddInclude); err != nil {
+						return err
+					}
+				}
+			}
+			var failed error
+			if !entryOnly && !dryRun {
+				// shortcut: an ssh before OpenSSH 7.8, which refuses SetEnv, is not told apart, as Rex does; check it where one runs.
+				ssh := terminfo.FindSSH()
+				v := &verification{DowngradeInEffect: ssh.Downgrades(terminfo.Name, "rex-guard-probe.invalid", ""), SSHVersion: ssh.Version, SSHSupportsSetenv: ssh.SupportsSetenv}
+				v.Message = "verified: ssh sends TERM=xterm-256color to hosts without the entry"
+				if !v.DowngradeInEffect {
+					v.Message = "ssh does not send TERM=xterm-256color to hosts without the entry. The usual cause is a SetEnv of your own parsed before the Include line, because ssh keeps the first one it sees"
+					failed = fail(exitFailed, "%s", v.Message)
+				} else {
+					lines = append(lines, v.Message)
+				}
+				out.Verification = v
+			}
+			if asJSON {
+				if err := printJSON(w, out); err != nil {
+					return err
+				}
+			} else {
+				fmt.Fprintln(w, strings.Join(lines, "\n"))
+			}
+			return failed
+		},
+	}
+	f := cmd.Flags()
+	f.BoolVar(&entryOnly, "entry-only", false, "install the entry alone, leaving ssh's configuration as it is; terminals claim the name only once the guard is there too")
+	f.BoolVar(&dryRun, "dry-run", false, "say what would change, changing nothing")
+	f.BoolVar(&system, "system", false, "install for every account of this machine")
+	f.BoolVar(&asJSON, "json", false, "print what was done as JSON")
+	return cmd
+}
+
+// setupSystem is setup --system.
+func setupSystem() error {
+	if runtime.GOOS == "darwin" {
+		return fail(exitFailed, "macOS has no system terminfo directory to write to, so each account installs its own: run \"rex terminfo setup\" alone, which sudo, keeping HOME, does for the same account")
+	}
+	// shortcut: --system writes nothing where it could, as Rex's /usr/share/terminfo and /etc/ssh install is unchecked here; settle it on a Linux or FreeBSD server (phase 6).
+	return fail(exitFailed, "GoRex cannot install for every account yet: run \"rex terminfo setup\" in each")
+}
+
+func terminfoRemoveCmd() *cobra.Command {
+	var dryRun, system, asJSON bool
+	cmd := &cobra.Command{
+		Use:   "remove",
+		Short: "Remove the ssh guard and its Include line, leaving the entry for the shells that use it",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			w := cmd.OutOrStdout()
+			var lines []string
+			if dryRun {
+				lines = append(lines, dryRunLine)
+			}
+			if system {
+				out := struct {
+					DryRun      bool     `json:"dry_run"`
+					SystemGuard fileStep `json:"system_guard"`
+				}{DryRun: dryRun, SystemGuard: fileStep{Path: terminfo.SystemGuard, Status: "absent"}}
+				if _, err := os.Stat(terminfo.SystemGuard); err == nil {
+					// shortcut: Rex's words for a system guard it removes are unchecked, as removing one needs root; these follow its other lines.
+					out.SystemGuard.Status = "removed"
+					lines = append(lines, "removed the system ssh guard "+terminfo.SystemGuard)
+					if !dryRun {
+						if err := os.Remove(terminfo.SystemGuard); err != nil {
+							return fail(exitFailed, "%v", err)
+						}
+					}
+				} else {
+					lines = append(lines, "there is no system ssh guard at "+terminfo.SystemGuard)
+				}
+				lines = append(lines, "left the terminfo entry in /usr/share/terminfo alone, so running shells keep working")
+				return printSteps(w, asJSON, out, lines)
+			}
+			a, err := account()
+			if err != nil {
+				return err
+			}
+			out := struct {
+				DryRun  bool     `json:"dry_run"`
+				Guard   fileStep `json:"guard"`
+				Include fileStep `json:"include"`
+			}{DryRun: dryRun, Guard: fileStep{Path: a.Guard(), Status: "absent"},
+				Include: fileStep{ConfigFile: a.SSHConfig(), Status: "absent", CommentLine: terminfo.CommentLine, IncludeLine: a.IncludeLine()}}
+			if a.IncludePresent() {
+				out.Include.Status = "removed"
+				lines = append(lines, "removed the Include line from "+a.SSHConfig())
+				if !dryRun {
+					if err := a.RemoveInclude(); err != nil {
+						return fail(exitFailed, "%v", err)
+					}
+				}
+			} else {
+				lines = append(lines, "there is no Include line in "+a.SSHConfig())
+			}
+			if _, err := os.Stat(a.Guard()); err == nil {
+				out.Guard.Status = "removed"
+				lines = append(lines, "removed the ssh guard "+a.Guard())
+				if !dryRun {
+					if err := os.Remove(a.Guard()); err != nil && !errors.Is(err, os.ErrNotExist) {
+						return fail(exitFailed, "%v", err)
+					}
+				}
+			} else {
+				lines = append(lines, "there is no ssh guard at "+a.Guard())
+			}
+			lines = append(lines, "left the terminfo entry alone, so running shells keep working")
+			return printSteps(w, asJSON, out, lines)
+		},
+	}
+	f := cmd.Flags()
+	f.BoolVar(&dryRun, "dry-run", false, "say what would change, changing nothing")
+	f.BoolVar(&system, "system", false, "remove the guard every account of this machine reads")
+	f.BoolVar(&asJSON, "json", false, "print what was done as JSON")
+	return cmd
+}
+
+// printSteps writes what remove did: out as JSON, else the lines.
+func printSteps(w io.Writer, asJSON bool, out any, lines []string) error {
+	if asJSON {
+		return printJSON(w, out)
+	}
+	_, err := fmt.Fprintln(w, strings.Join(lines, "\n"))
+	return err
+}

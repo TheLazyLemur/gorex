@@ -1,0 +1,435 @@
+// Package terminfo is xterm-rex, the terminfo entry GoRex's terminals
+// claim as Rex's do, and the ssh guard that keeps the name from hosts
+// without the entry: what rex terminfo installs and reports, and what a
+// server gives its terminals as TERM. Its files are Rex's, so that one
+// setup serves both apps.
+package terminfo
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+//go:generate sh -c "tic -x -o compiled.tmp xterm-rex.terminfo && cp compiled.tmp/*/xterm-rex xterm-rex.compiled && rm -r compiled.tmp"
+
+// Source is the entry's terminfo source, which rex terminfo show prints
+// and rex terminfo host would compile on another machine.
+//
+//go:embed xterm-rex.terminfo
+var Source string
+
+// compiled is Source as tic compiles it.
+//
+//go:embed xterm-rex.compiled
+var compiled []byte
+
+const (
+	// Name is the entry's name, and Fallback the TERM a terminal gets
+	// where the entry is not ready.
+	Name     = "xterm-rex"
+	Fallback = "xterm-256color"
+	// probeHost is the host ssh -G is asked about: one that has not the
+	// entry.
+	probeHost = "rex-guard-probe.invalid"
+	// SystemGuard is the guard rex terminfo setup --system would write.
+	SystemGuard = "/etc/ssh/ssh_config.d/50-rex.conf"
+	// CommentLine marks the Include line, as Rex marks it, so that either
+	// app's rex terminfo remove finds the other's.
+	CommentLine = `# Added by "rex terminfo setup". Remove it with "rex terminfo remove".`
+)
+
+// installed are the files the entry is installed as below a terminfo
+// directory: under both its names, in the letter and the hexadecimal
+// directories, which readers on different systems look in.
+var installed = []string{"x/xterm-rex", "78/xterm-rex", "r/rex", "72/rex"}
+
+// Account is where the account's files are: its home, Rex's configuration
+// directory, and the environment that decides what a server gives.
+type Account struct {
+	Home, ConfigDir string
+	Getenv          func(string) string
+}
+
+// ThisAccount is the account of this process, as its environment gives
+// it.
+func ThisAccount() (Account, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Account{}, err
+	}
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		dir = filepath.Join(home, ".config")
+	}
+	return Account{Home: home, ConfigDir: filepath.Join(dir, "rex"), Getenv: os.Getenv}, nil
+}
+
+// EntryDir is the account's terminfo directory, Guard the ssh guard,
+// HostsFile the hosts recorded as having the entry, and SSHConfig the ssh
+// configuration that includes the guard.
+func (a Account) EntryDir() string  { return filepath.Join(a.Home, ".terminfo") }
+func (a Account) Guard() string     { return filepath.Join(a.ConfigDir, "ssh_config") }
+func (a Account) HostsFile() string { return filepath.Join(a.ConfigDir, "terminfo-hosts") }
+func (a Account) SSHConfig() string { return filepath.Join(a.Home, ".ssh", "config") }
+
+// IncludeLine is the line of the ssh configuration that reads the guard.
+func (a Account) IncludeLine() string { return fmt.Sprintf("Include %q", a.Guard()) }
+
+// searchDirs are where readers find terminfo entries, the account's first.
+// shortcut: TERMINFO and TERMINFO_DIRS are not followed, as nothing tells how Rex follows them; follow them once that is settled.
+func (a Account) searchDirs() []string {
+	return []string{a.EntryDir(), "/etc/terminfo", "/lib/terminfo", "/usr/share/terminfo", "/usr/lib/terminfo", "/usr/local/share/terminfo"}
+}
+
+// FindEntry is the file the entry is found in, or "", and the directories
+// looked in until then.
+func (a Account) FindEntry() (string, []string) {
+	var searched []string
+	for _, dir := range a.searchDirs() {
+		searched = append(searched, dir)
+		for _, sub := range installed[:2] {
+			if st, err := os.Stat(filepath.Join(dir, sub)); err == nil && !st.IsDir() {
+				return filepath.Join(dir, sub), searched
+			}
+		}
+	}
+	return "", searched
+}
+
+// EntryInstalled tells whether the account's terminfo directory holds the
+// entry as tic compiles it, under each of its files.
+func (a Account) EntryInstalled() bool {
+	for _, f := range installed {
+		if b, err := os.ReadFile(filepath.Join(a.EntryDir(), f)); err != nil || !bytes.Equal(b, compiled) {
+			return false
+		}
+	}
+	return true
+}
+
+// InstallEntry writes the entry into the account's terminfo directory.
+func (a Account) InstallEntry() error {
+	for _, f := range installed {
+		p := filepath.Join(a.EntryDir(), f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(p, compiled, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Hosts are the hosts recorded as having the entry, a line each.
+func (a Account) Hosts() []string {
+	b, err := os.ReadFile(a.HostsFile())
+	if err != nil {
+		return nil
+	}
+	var hosts []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+			hosts = append(hosts, l)
+		}
+	}
+	return hosts
+}
+
+// guardHeader is the guard's comment, in GoRex's words; a guard is
+// current when what follows its comments is what GuardText writes.
+const guardHeader = `# The ssh guard of "rex terminfo setup", GoRex's or Rex's; the next setup
+# writes it again, so edit %[2]s instead, then run setup.
+# "rex terminfo remove" removes it.
+#
+# A terminal may say it is %[1]s, which a host without that terminfo entry
+# does not know, so ssh tells every host but those %[2]s records that it is
+# %[3]s instead. It does nothing outside such a terminal.
+`
+
+// GuardText is the guard, letting the recorded hosts through.
+func (a Account) GuardText() string {
+	match := "Match "
+	if hosts := a.Hosts(); len(hosts) > 0 {
+		var not []string
+		for _, h := range hosts {
+			not = append(not, "!"+h)
+		}
+		match += "host " + strings.Join(not, ",") + ",* "
+	}
+	return fmt.Sprintf(guardHeader, Name, a.HostsFile(), Fallback) + "\n" + guardRules(match)
+}
+
+// guardRules are the lines of the guard that ssh reads.
+func guardRules(match string) string {
+	return fmt.Sprintf("%sexec \"/bin/sh -c '[ x$TERM = x%s ]'\"\n    SetEnv TERM=%s\n", match, Name, Fallback)
+}
+
+// GuardState is "missing", "current" when the guard's rules are those
+// GuardText writes, whatever its comments say, so that Rex's guard is
+// current too, or "stale".
+func (a Account) GuardState() string {
+	b, err := os.ReadFile(a.Guard())
+	if err != nil {
+		return "missing"
+	}
+	if rules(string(b)) == rules(a.GuardText()) {
+		return "current"
+	}
+	// Rex's word for a guard that differs, as it calls GoRex's, whose
+	// comments are GoRex's own.
+	return "stale"
+}
+
+// rules are a file's lines but comments and blank ones.
+func rules(s string) string {
+	var out []string
+	for _, l := range strings.Split(s, "\n") {
+		if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "#") {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// WriteGuard writes the guard.
+func (a Account) WriteGuard() error {
+	if err := os.MkdirAll(a.ConfigDir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(a.Guard(), []byte(a.GuardText()), 0o644)
+}
+
+// IncludeFirst tells whether the ssh configuration starts with the
+// Include line, after comments, and IncludePresent whether it has it.
+func (a Account) IncludeFirst() bool {
+	for _, l := range a.sshConfigLines() {
+		if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "#") {
+			return t == a.IncludeLine()
+		}
+	}
+	return false
+}
+
+func (a Account) IncludePresent() bool {
+	return slices.ContainsFunc(a.sshConfigLines(), func(l string) bool { return strings.TrimSpace(l) == a.IncludeLine() })
+}
+
+func (a Account) sshConfigLines() []string {
+	b, err := os.ReadFile(a.SSHConfig())
+	if err != nil {
+		return nil
+	}
+	return strings.Split(string(b), "\n")
+}
+
+// AddInclude puts the Include line, and its comment, at the top of the
+// ssh configuration, taking it from anywhere else.
+// shortcut: an Include line present but not first is moved to the top, and reported as added; what Rex says of one is unchecked.
+func (a Account) AddInclude() error {
+	rest := a.withoutInclude()
+	if err := os.MkdirAll(filepath.Dir(a.SSHConfig()), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(a.SSHConfig(), []byte(CommentLine+"\n"+a.IncludeLine()+"\n"+rest), 0o600)
+}
+
+// RemoveInclude takes the Include line and its comment out of the ssh
+// configuration.
+func (a Account) RemoveInclude() error {
+	return os.WriteFile(a.SSHConfig(), []byte(a.withoutInclude()), 0o600)
+}
+
+func (a Account) withoutInclude() string {
+	b, _ := os.ReadFile(a.SSHConfig())
+	var out []string
+	for _, l := range strings.SplitAfter(string(b), "\n") {
+		if t := strings.TrimSpace(l); t != CommentLine && t != a.IncludeLine() {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "")
+}
+
+// SSH is what ssh says of itself and of the guard.
+type SSH struct {
+	Client, Version string
+	SupportsSetenv  bool
+}
+
+// FindSSH finds the ssh on PATH and its version.
+func FindSSH() SSH {
+	client, err := exec.LookPath("ssh")
+	if err != nil {
+		// shortcut: what Rex reports without ssh is unchecked; nothing here lacks one.
+		return SSH{}
+	}
+	var out bytes.Buffer
+	cmd := exec.Command(client, "-V")
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.Run()
+	version, _, _ := strings.Cut(strings.TrimSpace(out.String()), "\n")
+	s := SSH{Client: client, Version: version}
+	if m := openSSH.FindStringSubmatch(version); m != nil {
+		major, _ := strconv.Atoi(m[1])
+		minor, _ := strconv.Atoi(m[2])
+		// SetEnv came with OpenSSH 7.8.
+		s.SupportsSetenv = major > 7 || major == 7 && minor >= 8
+	}
+	return s
+}
+
+var openSSH = regexp.MustCompile(`^OpenSSH_(\d+)\.(\d+)`)
+
+// Downgrades tells whether ssh, run from a terminal whose TERM is term,
+// would tell host that it is Fallback: with the configuration the account
+// reads, or, with config, that file alone.
+func (s SSH) Downgrades(term, host, config string) bool {
+	if s.Client == "" {
+		return false
+	}
+	args := []string{"-G"}
+	if config != "" {
+		args = append(args, "-F", config)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, s.Client, append(args, "--", host)...)
+	cmd.Env = append(os.Environ(), "TERM="+term)
+	out, err := cmd.Output()
+	return err == nil && slices.Contains(strings.Split(string(out), "\n"), "setenv TERM="+Fallback)
+}
+
+// GuardWorksAlone tells whether the guard GuardText writes downgrades a
+// terminal of the entry, read on its own.
+func (a Account) GuardWorksAlone(s SSH) bool {
+	f, err := os.CreateTemp("", "rex-guard-*.conf")
+	if err != nil {
+		return false
+	}
+	defer os.Remove(f.Name())
+	_, err = f.WriteString(a.GuardText())
+	f.Close()
+	return err == nil && s.Downgrades(Name, probeHost, f.Name())
+}
+
+// Status is what rex terminfo status reports, in Rex's order: the TERM a
+// server started with this account's environment would give, and why.
+type Status struct {
+	Term                   string   `json:"term"`
+	Reason                 string   `json:"reason"`
+	Entry                  string   `json:"entry"`
+	Searched               []string `json:"searched"`
+	Guard                  string   `json:"guard,omitempty"`
+	GuardDetail            string   `json:"guard_detail,omitempty"`
+	SSHClient              string   `json:"ssh_client"`
+	SSHVersion             string   `json:"ssh_version"`
+	SSHSupportsSetenv      bool     `json:"ssh_supports_setenv"`
+	GuardFile              string   `json:"guard_file"`
+	GuardFileState         string   `json:"guard_file_state"`
+	IncludeLine            string   `json:"include_line"`
+	SystemGuardFile        string   `json:"system_guard_file"`
+	SystemGuardState       string   `json:"system_guard_state"`
+	HostsFile              string   `json:"hosts_file"`
+	Hosts                  []string `json:"hosts"`
+	SystemGuardDefersTo    string   `json:"system_guard_defers_to"`
+	DowngradeInEffect      bool     `json:"downgrade_in_effect"`
+	DowngradeUnconditional bool     `json:"downgrade_unconditional"`
+	GuardWorksAlone        bool     `json:"guard_works_alone"`
+	ExternalGuardInEffect  bool     `json:"external_guard_in_effect"`
+	EntryHomeOnly          bool     `json:"entry_home_only"`
+	AutoTerm               string   `json:"auto_term"`
+	AutoReason             string   `json:"auto_reason"`
+	Mode                   string   `json:"mode"`
+	ShellTerm              string   `json:"shell_term,omitempty"`
+	Conclusion             string   `json:"conclusion"`
+	Fix                    string   `json:"fix,omitempty"`
+	// HostLetThrough is the first recorded host, when ssh lets it through.
+	HostLetThrough string `json:"-"`
+}
+
+// Reasons for a TERM.
+const (
+	reasonNoEntry = "the xterm-rex entry is not installed on this host"
+	reasonNoGuard = "ssh would carry the name to hosts that lack the entry"
+	reasonReady   = "the entry is installed and the ssh guard is active"
+	reasonMode    = "REX_TERM names this entry"
+)
+
+// shortcut: external_guard_in_effect and entry_home_only stay false, and the system guard is reported missing or present alone: what makes Rex set them (a guard of home-manager's, a system install) is not made here; check them against Rex where one is.
+
+// Check reports what a server started with the account's environment
+// would give its terminals.
+func (a Account) Check() Status {
+	s := Status{
+		GuardFile: a.Guard(), GuardFileState: a.GuardState(), IncludeLine: "added",
+		SystemGuardFile: SystemGuard, SystemGuardState: "missing", HostsFile: a.HostsFile(), Hosts: a.Hosts(),
+		SystemGuardDefersTo: a.Guard(), Mode: a.Getenv("REX_TERM"),
+	}
+	if _, err := os.Stat(SystemGuard); err == nil {
+		s.SystemGuardState = "present"
+	}
+	if a.IncludeFirst() {
+		s.IncludeLine = "already first"
+	}
+	s.Entry, s.Searched = a.FindEntry()
+	ssh := FindSSH()
+	s.SSHClient, s.SSHVersion, s.SSHSupportsSetenv = ssh.Client, ssh.Version, ssh.SupportsSetenv
+	s.DowngradeInEffect = ssh.Downgrades(Name, probeHost, "")
+	s.DowngradeUnconditional = ssh.Downgrades(Fallback, probeHost, "")
+	s.GuardWorksAlone = a.GuardWorksAlone(ssh)
+	if len(s.Hosts) > 0 && !ssh.Downgrades(Name, s.Hosts[0], "") {
+		s.HostLetThrough = s.Hosts[0]
+	}
+	switch {
+	case s.Entry == "":
+		s.AutoTerm, s.AutoReason = Fallback, reasonNoEntry
+		s.Conclusion, s.Fix = "Not ready: the xterm-rex entry is not installed for this account.", "rex terminfo setup"
+	case !s.DowngradeInEffect:
+		s.AutoTerm, s.AutoReason = Fallback, reasonNoGuard
+		s.Guard, s.GuardDetail = "absent", "ssh -G would forward TERM unchanged"
+		s.Conclusion, s.Fix = "Not ready: ssh would forward Rex's terminal type to hosts that may not have the entry.", "rex terminfo setup"
+	default:
+		s.AutoTerm, s.AutoReason, s.Guard = Name, reasonReady, "active"
+		s.Conclusion = "Ready: a terminal started here is given TERM=xterm-rex."
+		if s.named() {
+			s.Conclusion = fmt.Sprintf("Ready, but REX_TERM names %s, so that is what a terminal started here is given. Remove the variable to use what this account is set up for.", s.Mode)
+		}
+	}
+	s.Term, s.Reason = s.AutoTerm, s.AutoReason
+	if s.named() {
+		// shortcut: REX_TERM naming an entry no directory has is given as it is; Rex's JSON for one is unchecked.
+		s.Term, s.Reason = s.Mode, reasonMode
+	}
+	if p := a.Getenv("TERM_PROGRAM"); p == "rex" || p == "GoRex" {
+		s.ShellTerm = a.Getenv("TERM")
+	}
+	return s
+}
+
+// named tells whether REX_TERM names the entry to give.
+func (s Status) named() bool { return s.Mode != "" && s.Mode != "auto" }
+
+// Term is the TERM a server started with the account's environment gives
+// its terminals: REX_TERM's entry, else the entry once it is installed and
+// ssh keeps its name from hosts without it, else Fallback. It asks ssh
+// only once the entry is found.
+func (a Account) Term() string {
+	if m := a.Getenv("REX_TERM"); m != "" && m != "auto" {
+		return m
+	}
+	if entry, _ := a.FindEntry(); entry == "" || !FindSSH().Downgrades(Name, probeHost, "") {
+		return Fallback
+	}
+	return Name
+}

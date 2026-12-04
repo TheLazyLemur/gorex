@@ -16,10 +16,15 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"gorex/internal/terminfo"
 )
 
 // Server owns the sessions, and the blocks of their windows.
 type Server struct {
+	// term is the TERM the server's terminals are given, decided as it
+	// starts, as Rex's is.
+	term      string
 	mu        sync.Mutex
 	rsessions []*rsession
 	// blocks are the blocks by ID, and blockOrder their IDs as they were
@@ -96,6 +101,16 @@ func defaultOptions(dir string) ServeOptions {
 	l := defaultLimits
 	return ServeOptions{Dir: dir, Socket: socketIn(dir), Restore: true, ExitEmpty: true,
 		MaxSessions: l.sessions, MaxBlocks: l.blocks, MaxWindows: l.windows, MaxPanes: l.panes}
+}
+
+// terminalType is the TERM a server started now gives its terminals:
+// xterm-rex where rex terminfo setup made it safe, as Rex decides.
+func terminalType() string {
+	a, err := terminfo.ThisAccount()
+	if err != nil {
+		return terminfo.Fallback
+	}
+	return a.Term()
 }
 
 // Serve runs the app's server until it is shut down, its terminals
@@ -187,7 +202,7 @@ func ServeWith(o ServeOptions) error {
 		blocks: map[string]*block{}, ctrls: map[*ctrl]struct{}{}, tickets: map[string]*ticket{}, started: time.Now(),
 		idleFrom: time.Now(), configGen: 1, quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock, hostID: hostID(dir),
 		limits: serverLimits{unlimited(o.MaxSessions), unlimited(o.MaxBlocks), unlimited(o.MaxWindows), unlimited(o.MaxPanes)},
-		opts:   o,
+		opts:   o, term: terminalType(),
 	}
 	// The app's layout of before the server kept sessions.
 	os.Remove(filepath.Join(dir, "layout.json"))

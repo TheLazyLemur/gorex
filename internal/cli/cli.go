@@ -97,7 +97,7 @@ func newRoot(g *globals) *cobra.Command {
 	root.AddCommand(newCmd(g), lsCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g), killCmd(g),
 		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"),
 		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), eventsCmd(g), waitCmd(g), apiCmd(g), actionsCmd(g),
-		serverCmd(g), configCmd(g), keymapCmd(g), whoamiCmd(g), completionCmd(), versionCmd())
+		serverCmd(g), configCmd(g), keymapCmd(g), whoamiCmd(g), completionCmd(), terminfoCmd(), versionCmd())
 	asRex(root)
 	return root
 }

@@ -144,6 +144,7 @@ resizes from its sides and bottom, not its top.
 | `style.go`, `settings.go` | colors, fonts, terminal themes; appearance and text size |
 | `internal/rex` | the session server and its client: PTYs, foreground processes, headless screens, Rex's wire protocol on the socket |
 | `cmd/rex`, `internal/cli` | the `rex` command: Rex's command line, for GoRex's server or any that speaks Rex's API |
+| `internal/terminfo` | xterm-rex, the terminal type GoRex's terminals claim as Rex's do, and its ssh guard |
 
 Not replicated: Rex's connections to servers on other machines; GoRex's
 server listens on a local socket only.

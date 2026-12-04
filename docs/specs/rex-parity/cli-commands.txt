@@ -488,32 +488,32 @@ rex swap BLOCK OTHER [flags]
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex terminfo [command] [flags]  # 2.5
+rex terminfo [command] [flags]
 
-rex terminfo host [command] [flags]  # 2.5
+rex terminfo host [command] [flags]  # phase 6
 
-rex terminfo host forget HOST [flags]  # 2.5
+rex terminfo host forget HOST [flags]  # phase 6
 
-rex terminfo host install DESTINATION [-- SSH_OPTIONS...] [flags]  # 2.5
+rex terminfo host install DESTINATION [-- SSH_OPTIONS...] [flags]  # phase 6
 
-rex terminfo host ls [flags]  # 2.5
+rex terminfo host ls [flags]  # phase 6
 	alias list
 	--json
 
-rex terminfo remove [flags]  # 2.5
+rex terminfo remove [flags]
 	--dry-run
 	--json
 	--system
 
-rex terminfo setup [flags]  # 2.5
+rex terminfo setup [flags]
 	--dry-run
 	--entry-only
 	--json
 	--system
 
-rex terminfo show [flags]  # 2.5
+rex terminfo show [flags]
 
-rex terminfo status [flags]  # 2.5
+rex terminfo status [flags]
 	--json
 
 rex version [flags]

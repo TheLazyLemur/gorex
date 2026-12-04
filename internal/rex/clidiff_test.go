@@ -66,6 +66,7 @@ var cliRuns = []struct {
 	{"events", eventsCases},
 	{"completion", completionCases},
 	{"flags", flagOrderCases},
+	{"terminfo", terminfoCases},
 }
 
 // keptSessions is a case listing the sessions cliBaseCases keep, made
@@ -290,8 +291,14 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 			stdout, stderr, err = guardedCLI(t, bin, sock, env, cc.stdin, args...)
 		}
 		// Each CLI's server has a socket of its own, in a directory of
-		// its own.
-		ours := strings.NewReplacer(sock, "<socket>", filepath.Dir(sock), "<dir>")
+		// its own, and each case a home, when it gives one, of its own.
+		pairs := []string{sock, "<socket>", filepath.Dir(sock), "<dir>"}
+		for _, kv := range env {
+			if home, ok := strings.CutPrefix(kv, "HOME="); ok {
+				pairs = append(pairs, home, "<home>")
+			}
+		}
+		ours := strings.NewReplacer(pairs...)
 		o := cc.compared(m, ours.Replace(stdout), ours.Replace(stderr), err)
 		if cc.check != nil {
 			o.After = cc.check(t, c)
