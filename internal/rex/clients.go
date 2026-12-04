@@ -193,7 +193,7 @@ type undoCloseOut struct {
 }
 
 // laterClientMethods are the client methods whose work comes in later
-// phases: Lua in phase 3, closes that can be undone in phase 4. Until
+// phases: Lua in unit 3.4, closes that can be undone in phase 4. Until
 // then they take Rex's arguments and refuse what Rex refuses.
 func laterClientMethods() []*method {
 	return []*method{
@@ -203,13 +203,13 @@ func laterClientMethods() []*method {
 			note("The scripts are the client's own and apply in every session it attaches to: a request with session_id or client_id fails with bad_request, as does one without scripts or with a script without source.",
 				"A script that does not parse, raises an error, or runs for more than 5 seconds as it loads fails the call with bad_request, and the scripts loaded before stay.",
 				"Loading scripts changes the client's keymap without keymap_changed: call client.keymap again.",
-				"GoRex runs no Lua until phase 3: it takes an empty list, or scripts with nothing in them, and refuses any other with bad_request."),
+				"GoRex runs no client scripts until unit 3.4: it takes an empty list, or scripts with nothing in them, and refuses any other with bad_request."),
 		undoClose(),
 	}
 }
 
-// shortcut: GoRex runs no Lua until phase 3, so it loads only scripts
-// with nothing in them.
+// shortcut: GoRex runs no client scripts until unit 3.4, so it loads
+// only scripts with nothing in them.
 func (s *Server) clientSetScript(_ *ctrl, in setScriptIn) (setScriptOut, error) {
 	var fields map[string]json.RawMessage
 	json.Unmarshal(in.raw, &fields)

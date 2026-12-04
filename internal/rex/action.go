@@ -11,8 +11,8 @@ import (
 
 // client.action performs an action as the calling client: a block's
 // action or method, named after its creator, or one the configuration
-// file defines, which GoRex has none of until phase 3. client.key gives a
-// key to the Lua functions bound to it, none until phase 3, then to a
+// file defines, which GoRex has none of until unit 3.4. client.key gives a
+// key to the Lua functions bound to it, none until unit 3.3, then to a
 // block.
 
 type actionIn struct {
@@ -149,7 +149,7 @@ func (s *Server) clientAction(c *ctrl, in actionIn) (actionOut, error) {
 	dot := strings.LastIndexByte(in.Action, '.')
 	switch {
 	case dot < 0:
-		// shortcut: no configuration file defines actions until phase 3.
+		// shortcut: no configuration file defines actions until unit 3.4.
 		return actionOut{}, apiErr(CodeNotFound, "the configuration file defines no action %q", in.Action)
 	case in.Server != "":
 		return actionOut{}, apiErr(CodeBadRequest, "block action %q runs on the server of its block, not for a session on server %q", in.Action, in.Server)
@@ -215,7 +215,7 @@ func (c *blockCreator) action(name string) (clientAction, bool) {
 	return clientAction{}, false
 }
 
-// shortcut: no Lua function is bound to a key until phase 3, so every
+// shortcut: no Lua function is bound to a key until unit 3.3, so every
 // key goes to its block.
 func (s *Server) clientKey(c *ctrl, in clientKeyIn) (clientKeyOut, error) {
 	for i, k := range in.Prefix {

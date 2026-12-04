@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gorex/internal/rexlua"
 )
 
 type versionOut struct {
@@ -139,7 +141,8 @@ func serverMethods() []*method {
 		def("server.status", "Return who the server is, how many sessions it has, and where it listens.", (*Server).serverStatus).readsOnly().
 			example(struct{}{}, statusOut{PID: 1234, InstanceID: "7d7e9aca-9a92-41b1-b849-418e76d8f84b", SessionCount: 1, Config: configStatus{Generation: 1}}).
 			note("instance_id changes with each run of the server, even when the pid is the same.",
-				"GoRex has no configuration file yet: config's generation counts the server's start and each server.config_reload, and its hash is empty. It has no built-in Tailscale or pairing, so tailscale and pairing are left out."),
+				"config's generation counts the server's load of its configuration file as it started and each server.config_reload since, and its hash is the SHA-256 of the file and the modules it required, empty when there is no file.",
+				"GoRex has no built-in Tailscale or pairing, so tailscale and pairing are left out."),
 		def("server.whoami", "Return who the server found the caller to be, and the account it runs as.", (*Server).serverWhoami).readsOnly().
 			example(struct{}{}, whoamiOut{Principal: examplePrincipal(), Account: "alice"}).
 			note("The principal's fields depend on its kind: a peer has uid, gid and usually pid.",
@@ -148,7 +151,8 @@ func serverMethods() []*method {
 			example(struct{}{}, configReloadOut{Generation: 2, Diagnostics: []diagnostic{}}).
 			note("generation counts every load, this one included, and server.status reports it in config.",
 				"Every connected client then hears keymap_changed with the new generation and hash.",
-				"GoRex has no configuration file yet: a reload finds none, its hash is empty and it reports nothing wrong.",
+				"The file is the one the server read as it started: --config's, REX_CONFIG's in the server's environment, or rex/init.lua in the account's configuration directory.",
+				"A mistake that stops the file, as a Lua syntax error, does not fail the call: diagnostics reports it, as client.keymap does until the next load.",
 				"Only a client on the server's own machine, over its Unix socket or named pipe, may call it; any other fails with status 403."),
 		def("server.stop", "Stop the server, or with if_idle, only when nothing uses it.", (*Server).serverStop).readsOnly().localOnly().
 			example(stopIn{IfIdle: true}, struct{}{}).
@@ -186,7 +190,7 @@ func (s *Server) serverStatus(*ctrl, struct{}) (statusOut, error) {
 	sock := s.sock
 	return statusOut{
 		PID: os.Getpid(), InstanceID: s.instance, HostID: s.hostID, StartedAt: s.started, ExitEmpty: s.opts.ExitEmpty, SessionCount: len(s.rsessions),
-		APIRevision: apiRevision, Config: configStatus{Generation: s.configGen},
+		APIRevision: apiRevision, Config: configStatus{Generation: s.configGen, Hash: s.config.Hash},
 		Listeners: []listener{{Endpoint: Endpoint(sock), Addresses: []string{sock},
 			Transport: localTransport, Admission: "peer_credentials", Primary: true}},
 	}, nil
@@ -200,15 +204,35 @@ func (s *Server) serverWhoami(c *ctrl, _ struct{}) (whoamiOut, error) {
 	return out, nil
 }
 
-// shortcut: a reload reads no configuration file, it only counts and
-// tells the clients; read init.lua once phase 3 brings it.
 func (s *Server) serverConfigReload(*ctrl, struct{}) (configReloadOut, error) {
+	gen, c := s.loadConfig()
+	return configReloadOut{Generation: gen, Diagnostics: configDiagnostics(c)}, nil
+}
+
+// loadConfig loads the configuration file, outside the server's lock, as
+// Lua takes its time, keeps what it found and tells every client, whatever
+// it attached to, that its keymap may have changed. It returns the load's
+// generation and what it found, which the server reports until the next
+// load, whether or not the file ran to its end.
+func (s *Server) loadConfig() (uint64, *rexlua.Config) {
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
+	c := rexlua.LoadConfig(s.opts.Config)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.configGen++
-	// Every connected client hears it, whatever it attached to.
-	s.serverEvent("keymap_changed", keymapChanged{Generation: s.configGen}, "", "session", "all")
-	return configReloadOut{Generation: s.configGen, Diagnostics: []diagnostic{}}, nil
+	s.config = c
+	s.serverEvent("keymap_changed", keymapChanged{Generation: s.configGen, Hash: c.Hash}, "", "session", "all")
+	return s.configGen, c
+}
+
+// configDiagnostics are what the last load found wrong in the file.
+func configDiagnostics(c *rexlua.Config) []diagnostic {
+	out := []diagnostic{}
+	for _, d := range c.Diagnostics {
+		out = append(out, diagnostic{Severity: d.Severity, Source: d.Source, Message: d.Message})
+	}
+	return out
 }
 
 func (s *Server) serverStop(c *ctrl, in stopIn) (struct{}, error) {

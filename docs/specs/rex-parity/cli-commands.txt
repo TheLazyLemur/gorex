@@ -147,7 +147,7 @@ rex completion zsh [flags]
 
 rex config [command] [flags]
 
-rex config check [PATH] [flags]  # phase 3
+rex config check [PATH] [flags]
 	--json
 
 rex config reload [flags]

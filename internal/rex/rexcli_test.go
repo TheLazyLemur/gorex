@@ -168,7 +168,8 @@ func guardedCmd(t *testing.T, bin, sock string, env []string, args ...string) *e
 // guardedEnv is the environment guardedCmd runs a CLI in, for args, and
 // the target's URL: REX_SERVER the target, no other Rex variable of this
 // terminal's but env's REX_BLOCK, REX_SESSION, REX_CLIENT or REX_TERM, a
-// home of the test's own and no XDG or terminfo directories, so that what
+// home of the test's own, no XDG or terminfo directories but env's
+// REX_CONFIG and XDG_CONFIG_HOME in a directory the test made, so that what
 // it writes goes there, and testSSH first on PATH, so that what ssh reads
 // is there too. The test fails when the target is not one the test made.
 func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string, []string) {
@@ -182,8 +183,11 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 		if _, made := testDirs.Load(value); name == "HOME" && made {
 			continue
 		}
+		if slices.Contains([]string{"REX_CONFIG", "XDG_CONFIG_HOME"}, name) && inTestDir(value) {
+			continue
+		}
 		if !slices.Contains([]string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT", "REX_TERM"}, name) {
-			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session, client and TERM, and a home the test made, may be set", strings.Join(args, " "), kv)
+			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session, client and TERM, and a home, configuration directory or file in a directory the test made, may be set", strings.Join(args, " "), kv)
 		}
 	}
 	var out []string
@@ -194,6 +198,27 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 	}
 	path := sshDir + string(os.PathListSeparator) + os.Getenv("PATH")
 	return target, append(append(out, "REX_SERVER="+target, "HOME="+testHome(t), "PATH="+path), env...)
+}
+
+// inTestDir reports whether path, an absolute one, lies in a directory
+// testDir made, so that a CLI's configuration never is the account's.
+func inTestDir(path string) bool {
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	// The nearest directory that exists decides, its symlinks resolved.
+	dir := filepath.Clean(path)
+	resolved, err := filepath.EvalSymlinks(dir)
+	for err != nil && dir != filepath.Dir(dir) {
+		dir = filepath.Dir(dir)
+		resolved, err = filepath.EvalSymlinks(dir)
+	}
+	for d := resolved; err == nil && d != filepath.Dir(d); d = filepath.Dir(d) {
+		if _, ok := testDirs.Load(d); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // finish starts cmd, runs while, when there is one, as it runs, and

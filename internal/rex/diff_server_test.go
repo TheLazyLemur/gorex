@@ -2,7 +2,13 @@
 
 package rex
 
-import "slices"
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
 
 // serverScenarios are the differential test's scenarios of the server's
 // own methods.
@@ -17,6 +23,38 @@ var serverScenarios = []scenario{
 	{"target.resolve corners", targetSteps2},
 	{"target.resolve reasons", targetSteps3},
 	{"target.complete", targetSteps4},
+	{"configuration file", configSteps},
+}
+
+// configSteps load the configuration file at each server.config_reload:
+// none, then files that stop with an error, one that runs to its end,
+// and none again, each server's file init.lua in its directory. None
+// requires a module: Rex's hash covers a module's text in a way of its
+// own, which GoRex does not match.
+var configSteps = []call{
+	{actor, "client.keymap", `{"server_actions":"none"}`},
+	{actor, "server.status config", `{}`},
+	{actor, "config.use", `{"init.lua":"runtime.lua"}`},
+	{actor, "server.config_reload", `{}`},
+	{actor, "client.keymap", `{"server_actions":"none"}`},
+	{actor, "server.status config", `{}`},
+	{actor, "config.use", `{"init.lua":"syntax.lua"}`},
+	{actor, "server.config_reload", `{}`},
+	{actor, "config.use", `{"init.lua":"syntaxline.lua"}`},
+	{actor, "server.config_reload", `{}`},
+	{actor, "config.use", `{"init.lua":"nested.lua"}`},
+	{actor, "server.config_reload", `{}`},
+	{actor, "config.use", `{"init.lua":"level0.lua"}`},
+	{actor, "server.config_reload", `{}`},
+	{actor, "client.keymap", `{"server_actions":"none"}`},
+	{actor, "config.use", `{"init.lua":"ok.lua"}`},
+	{stranger, "server.config_reload", `{}`},
+	{actor, "client.keymap", `{"server_actions":"none"}`},
+	{actor, "server.status config", `{}`},
+	{actor, "config.use", `{"init.lua":null}`},
+	{actor, "server.config_reload", `{}`},
+	{actor, "client.keymap", `{"server_actions":"none"}`},
+	{actor, "server.status config", `{}`},
 }
 
 // three is a layout of three blocks, more than a window of the limits
@@ -184,3 +222,39 @@ var targetSteps4 = append(slices.Clone(targetSetup), []call{
 	{actor, "target.complete", tc(`["window"]`, ``, `,"scope":{"window":"1"}`)},
 	{actor, "target.complete", tc(`["session"]`, `block#1~6`, ``)},
 }...)
+
+// TestConfigAtStart checks that a server loads its configuration file as
+// it starts, as Rex's does: its first load, with what it found wrong.
+func TestConfigAtStart(t *testing.T) {
+	// given
+	// ... a configuration file that stops with an error, and a throwaway
+	// Rex and a GoRex server each started with it
+	testHome(t)
+	path := filepath.Join(testDir(t), "init.lua")
+	writeFile(t, path, "print(\"started\")\nerror(\"at start\")\n")
+	theirs, err := dialSocket(filepath.Join(startRex(t, "--config", path), "server.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer theirs.Close()
+	o := defaultOptions(testDir(t))
+	o.Config = path
+	ours, _ := serveWith(t, o)
+	defer ours.Shutdown()
+
+	// when
+	// ... each is asked for its keymap and status
+	loaded := func(c *Client) any {
+		var km, st map[string]any
+		must(t, c, "client.keymap", map[string]any{"server_actions": "none"}, &km)
+		must(t, c, "server.status", map[string]any{}, &st)
+		return []any{normaliseKeymap(km), st["config"]}
+	}
+	rex, gorex := loaded(theirs), loaded(ours)
+
+	// then
+	// ... each loaded the file once and reports the same
+	if d := differences("", rex, gorex); len(d) > 0 || !strings.Contains(fmt.Sprint(rex), "at start") {
+		t.Errorf("Rex %v\nGoRex %v\n%s", rex, gorex, strings.Join(d, "\n"))
+	}
+}

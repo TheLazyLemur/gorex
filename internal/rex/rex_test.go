@@ -41,10 +41,14 @@ func serveAt(t *testing.T, dir string) (*Client, chan error) {
 	return serveWith(t, defaultOptions(dir))
 }
 
-// serveWith is serveAt with the server running as o says.
+// serveWith is serveAt with the server running as o says, its
+// configuration file init.lua in its directory unless o names one.
 func serveWith(t *testing.T, o ServeOptions) (*Client, chan error) {
 	t.Helper()
 	dir := o.Dir
+	if o.Config == "" {
+		o.Config = filepath.Join(dir, "init.lua")
+	}
 	done, returned := make(chan error, 1), make(chan struct{})
 	go func() {
 		done <- ServeWith(o)
@@ -119,7 +123,8 @@ func TestServeLeavesNoDirectory(t *testing.T) {
 
 // testHome gives the test a home directory of its own, in HOME, so that
 // the servers and Rex CLI it runs keep their runtime files there and not
-// in the user's; a test already given one keeps it.
+// in the user's, and read no configuration file of the user's; a test
+// already given one keeps it.
 func testHome(t *testing.T) string {
 	t.Helper()
 	if home := os.Getenv("HOME"); home != "" {
@@ -132,6 +137,9 @@ func testHome(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	// Nor does the configuration file come from elsewhere.
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("REX_CONFIG", "")
 	return home
 }
 

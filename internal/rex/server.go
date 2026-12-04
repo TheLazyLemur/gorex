@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"gorex/internal/rexlua"
 	"gorex/internal/terminfo"
 )
 
@@ -58,9 +59,12 @@ type Server struct {
 	tickets  map[string]*ticket
 	// focusSeq numbers the sessions' focus changes, to order them.
 	focusSeq uint64
-	// configGen counts the loads of the configuration, the first as the
-	// server starts.
+	// configGen counts the loads of the configuration file, the first as
+	// the server starts, and config is what the last one found; configMu
+	// keeps loads in turn.
 	configGen uint64
+	config    *rexlua.Config
+	configMu  sync.Mutex
 	limits    serverLimits
 	idleFrom  time.Time
 	opts      ServeOptions
@@ -80,7 +84,8 @@ type ServeOptions struct {
 	// Restore starts the saved sessions again and saves them; without it
 	// the server starts with none and saves nothing.
 	Restore bool
-	// Config is the configuration file's path; init.lua in Dir when empty.
+	// Config is the configuration file's path; Rex's, which
+	// rexlua.ConfigPath gives, when empty.
 	Config string
 	// ExitEmpty stops the server a while after its last block and client
 	// are gone.
@@ -200,10 +205,14 @@ func ServeWith(o ServeOptions) error {
 	}
 	s := &Server{
 		blocks: map[string]*block{}, ctrls: map[*ctrl]struct{}{}, tickets: map[string]*ticket{}, started: time.Now(),
-		idleFrom: time.Now(), configGen: 1, quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock, hostID: hostID(dir),
+		idleFrom: time.Now(), quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock, hostID: hostID(dir),
 		limits: serverLimits{unlimited(o.MaxSessions), unlimited(o.MaxBlocks), unlimited(o.MaxWindows), unlimited(o.MaxPanes)},
 		opts:   o, term: terminalType(),
 	}
+	if s.opts.Config == "" {
+		s.opts.Config = rexlua.ConfigPath()
+	}
+	s.loadConfig()
 	// The app's layout of before the server kept sessions.
 	os.Remove(filepath.Join(dir, "layout.json"))
 	if o.Restore {

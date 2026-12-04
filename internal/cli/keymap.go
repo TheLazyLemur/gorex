@@ -105,7 +105,7 @@ func configCmd(g *globals) *cobra.Command {
 		},
 	}
 	reload.Flags().BoolVar(&asJSON, "json", false, "print the server's answer as JSON")
-	cmd.AddCommand(reload)
+	cmd.AddCommand(configCheckCmd(), reload)
 	return cmd
 }
 
@@ -121,13 +121,12 @@ type diagnostic struct {
 
 // printDiagnostics writes each diagnostic on a line.
 func printDiagnostics(w io.Writer, ds []diagnostic) {
-	// shortcut: neither Rex's server nor GoRex's reports a diagnostic without a configuration file, so how Rex's CLI shows one is unchecked; check it once phase 3 loads init.lua.
 	for _, d := range ds {
-		where := ""
+		where := d.Severity
 		if d.Source != "" {
-			where = d.Source + ": "
+			where += " " + d.Source
 		}
-		fmt.Fprintf(w, "%s: %s%s\n", d.Severity, where, d.Message)
+		fmt.Fprintf(w, "%s: %s\n", where, d.Message)
 	}
 }
 
@@ -236,7 +235,7 @@ func keymapCmd(g *globals) *cobra.Command {
 			if len(out.Modes) > 0 {
 				rows = [][]string{{"MODE", "EXCLUSIVE", "BLOCKED"}}
 				for _, m := range out.Modes {
-					// shortcut: a mode's blocked keys are shown as Rex's keys are, unchecked against Rex's CLI, as none can be set without a configuration file; check them once phase 3 loads init.lua.
+					// shortcut: a mode's blocked keys are shown as Rex's keys are, unchecked against Rex's CLI, as none can be set without a configuration file; check them once unit 3.3 brings modes.
 					var blocked []string
 					for _, keys := range m.Blocked {
 						blocked = append(blocked, strings.Join(keys, " "))

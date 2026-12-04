@@ -27,9 +27,18 @@ type cliCase struct {
 	// against a server of its own.
 	setup, before func(t *testing.T, c *Client)
 	// env gives the terminal's Rex variables, after before; stdin is
-	// piped to the command.
+	// piped to the command. <dir> in a value is the directory of the
+	// server's socket.
 	env   func() []string
 	stdin string
+	// files are written in the directory of the server's socket, by their
+	// paths from it, before the command runs; one whose text is gone is
+	// removed. The server's configuration file is init.lua there.
+	files map[string]string
+	// notes compares the notes rex config check writes under its counts
+	// by place alone, and words the messages of diagnostics too, where
+	// each CLI says them in its own words.
+	notes, words bool
 	// check tells what the command left behind, after each runs.
 	check func(t *testing.T, c *Client) string
 	// shape compares stdout's keys alone, where each CLI reports its own
@@ -67,6 +76,7 @@ var cliRuns = []struct {
 	{"completion", completionCases},
 	{"flags", flagOrderCases},
 	{"terminfo", terminfoCases},
+	{"config", configCases},
 }
 
 // keptSessions is a case listing the sessions cliBaseCases keep, made
@@ -189,6 +199,11 @@ var (
 	shapeLine  = regexp.MustCompile(`(?m)^([a-z][a-z-]*:?) .*$`)
 	// errorLine starts a line saying what failed, red or not.
 	errorLine = regexp.MustCompile(`^(\x1b\[[0-9;]*m)?Error:(\x1b\[[0-9;]*m)? `)
+	// checkNote is a note of rex config check's, and diagnosticLine and
+	// diagnosticMessage a diagnostic as text and its message in JSON.
+	checkNote         = regexp.MustCompile(`(?m)^  [A-Z].*$`)
+	diagnosticLine    = regexp.MustCompile(`(?m)^(error|warning)( \S+:\d+)?: .*$`)
+	diagnosticMessage = regexp.MustCompile(`("message": )"(?:[^"\\]|\\.)*"`)
 )
 
 // compared is how a case ended and what it printed, as compared: IDs,
@@ -239,6 +254,12 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 	if cc.shape {
 		o.Stdout = shapeLine.ReplaceAllString(shapeValue.ReplaceAllString(o.Stdout, "${1}<value>${2}"), "${1}")
 	}
+	if cc.notes || cc.words {
+		o.Stdout = checkNote.ReplaceAllString(o.Stdout, "  <note>")
+	}
+	if cc.words {
+		o.Stdout = diagnosticLine.ReplaceAllString(diagnosticMessage.ReplaceAllString(o.Stdout, `${1}"<words>"`), "${1}${2}: <words>")
+	}
 	var lines []string
 	for _, l := range strings.Split(cliText(m, stderr), "\n") {
 		switch {
@@ -274,16 +295,22 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 		if cc.before != nil {
 			cc.before(t, c)
 		}
+		dir := filepath.Dir(sock)
+		for name, text := range cc.files {
+			writeFile(t, filepath.Join(dir, name), text)
+		}
 		var env []string
 		if cc.env != nil {
-			env = cc.env()
+			for _, kv := range cc.env() {
+				env = append(env, strings.ReplaceAll(kv, "<dir>", dir))
+			}
 		}
 		var stdout, stderr string
 		var err error
 		// <dir> in an argument is the directory of the server's socket.
 		args := slices.Clone(cc.args)
 		for i := range args {
-			args[i] = strings.ReplaceAll(args[i], "<dir>", filepath.Dir(sock))
+			args[i] = strings.ReplaceAll(args[i], "<dir>", dir)
 		}
 		if cc.interrupted || cc.during != nil {
 			stdout, stderr, err = whileCLI(t, bin, sock, env, c, cc.during, cc.interrupted, cc.until, args...)
@@ -339,6 +366,27 @@ func differCLI(t *testing.T, server func(t *testing.T) (string, *Client), cases 
 		if rex.outcomes[i] != gorex.outcomes[i] {
 			t.Errorf("rex %s %q differs:\nRex's CLI:   %+v\nGoRex's CLI: %+v\nstderr: %q\nand %q%s", strings.Join(rex.env[i], " "), cc.args, rex.outcomes[i], gorex.outcomes[i], rex.stderr[i], gorex.stderr[i], firstDifference(rex.stdout[i], gorex.stdout[i]))
 		}
+	}
+}
+
+// gone is the text of a file a case removes.
+const gone = "\x00gone"
+
+// writeFile writes text to path, its directories made, or removes it
+// when text is gone.
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if text == gone {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -458,7 +506,7 @@ func TestCLIDifferential(t *testing.T) {
 		// then
 		// ... each ends the same
 		differCLI(t, func(*testing.T) (string, *Client) { return sock, nil }, func() []cliCase {
-			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases, noServerWaitCases, noServerEventsCases, noServerCompletionCases)
+			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases, noServerWaitCases, noServerEventsCases, noServerCompletionCases, checkCases())
 		})
 	})
 }

@@ -10,6 +10,7 @@ require (
 	github.com/google/jsonschema-go v0.4.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
+	github.com/yuin/gopher-lua v1.1.2
 	go.mitchellh.com/libghostty v0.0.0-20261123035439-5bbe1d0d0990
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.48.0

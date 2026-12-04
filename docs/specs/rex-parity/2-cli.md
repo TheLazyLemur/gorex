@@ -52,7 +52,7 @@ GoRex has no block plugins, which no phase brings. A server started with
 state directory in `servers/<SHA-256 of its endpoint>/snapshot`, and
 `server start` logs to `servers/<SHA-256 of its endpoint>.log` there;
 GoRex's own server, on its own socket, keeps them in GoRex's directory as
-before. `rex config check` moves to phase 3 (story 53). An interrupted
+before. `rex config check` moved to phase 3 (story 53), which has it. An interrupted
 command says so and exits with 130. `TestCLIDifferential` runs its cases in
 runs at once, each CLI against a server of its own, and can interrupt a
 command once it has seen what was done while it ran; each CLI starts and
@@ -76,7 +76,7 @@ with status 2, as Rex's do; before, GoRex printed its help.
 
 Left, with the phase that brings it:
 
-- `rex do` (phase 3, story 26) and `rex config check` (phase 3, story 53).
+- `rex do` (phase 3, story 26).
 - `window move --to` and `--focus` (phase 4, story 59).
 - `rex skill` (phase 5).
 - `rex open`, `cp`, `forward`, `hosts`, `server install`, `uninstall` and
@@ -108,9 +108,9 @@ Known differences from Rex:
 - `server run --exit-empty` stops the server ten minutes after the last
   session and client are gone, as GoRex's app's server does; Rex's waits
   longer than the second and a half a probe watched, by how much unchecked.
-- How `keymap` and `config reload` show a diagnostic, and `keymap` a mode's
-  blocked keys, is unchecked: without a configuration file neither server
-  reports any. Phase 3 checks them.
+- How `keymap` shows a mode's blocked keys is unchecked: no configuration
+  file sets any until unit 3.3. How it and `config reload` show a
+  diagnostic is checked since unit 3.2.
 - `events` shows `client_connection_changed`, `event_dropped` and
   `creator_changed` as Rex's CLI shows `client_performed`, by the name of
   its type, unchecked, as no case makes them.
@@ -151,7 +151,7 @@ Known differences from Rex:
 27. As a user, I want the layout commands (`rex focus`, `zoom`, `move`, `swap`, `resize`), so that I can rearrange panes from a script. Done: all of them, `resize` failing as Rex's does, since Rex has not made it yet.
 28. As a user, I want the resource commands (`rex session …`, `rex window …`, `rex block …`, `rex client …`) with Rex's subcommands and flags, so that every object can be managed from the CLI. Done: all of them, but `window move --to` and `--focus`, which need `session.transfer_window` (phase 4); `block new` and `block stream` fail as Rex's do, since Rex has not made them yet.
 29. As a user, I want `rex events`, `rex wait`, `rex api list|describe|call` and `rex actions`, so that I can automate and explore the API. Done: all of them; `api list` and `describe` read the server's `GET /api/help`, which now carries Rex's `http` paths, `/llms.html` among them.
-30. As a user, I want `rex server run|start|status|logs|stop`, `rex config check|reload`, `rex keymap`, `rex whoami` and `rex version`, so that I can administer the server. Done: all of them but `rex config check`, which comes with phase 3 (story 53): it loads `init.lua` itself, and even with no file reports Rex's built-in Program Resume rules, which GoRex has not.
+30. As a user, I want `rex server run|start|status|logs|stop`, `rex config check|reload`, `rex keymap`, `rex whoami` and `rex version`, so that I can administer the server. Done: all of them, `rex config check` with phase 3 (story 53).
 31. As a user, I want `rex completion` for bash, zsh, fish, PowerShell and nu, so that the CLI completes targets and commands. Done: Bash's, zsh's, fish's and PowerShell's scripts are Cobra's, as Rex's are, and the same byte for byte; Nushell's, which Cobra has not, is GoRex's own and completes what Rex's does, as `TestNuCompletion` checks by running both in `nu`. Each asks `rex __complete`, which completes commands, flags and, as in Rex, `-C`'s clients through `target.complete`, each with where it is; Rex completes no other target, nor any positional argument. Commands are listed in Rex's order and a command's flags in the order Rex defines them, which `TestCLIDifferential` checks for every command GoRex has, and, as in Rex, a command of commands refuses one it does not have, with status 2.
 32. As a user, I want `rex terminfo status|setup|remove|show` and `rex terminfo host …`, so that remote shells know the terminal's capabilities. Done: `status`, `setup` and `remove`, with all their flags, and `show`, as Rex's: xterm-rex installed in `~/.terminfo` as Rex installs it, the ssh guard in Rex's configuration directory, the Include line at the top of `~/.ssh/config`, checked with `ssh -G`, and a server started where both are in place gives its terminals `TERM=xterm-rex`, or `REX_TERM`'s, as Rex's does; one setup serves both apps. `rex terminfo host …` comes with phase 6, as Status says.
 33. As a user, I want targets matched as Rex does (full ID, then case-insensitive label, then position from one, then an ID suffix of at least four characters), so that `-s`, `-w`, `-b` and `-C` mean the same thing. Done so far: every target goes through `target.resolve`, the terminal's `REX_BLOCK` and `REX_SESSION` as its context, each left out when it is not an ID of its kind, as Rex leaves it; `rex kill` resolves its sessions so. `-s`, `-w` and `-b` scope what a command looks in, as written, as Rex sends them; `-C` and `REX_CLIENT` name the client `rex client inspect` shows.

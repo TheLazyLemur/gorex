@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,7 +17,7 @@ import (
 
 // client.keymap stacks a client's layers of key bindings, lowest first:
 // its defaults, then the configuration file and its scripts, which GoRex
-// has not until phase 3, then its overrides. A client also declares there
+// has not until unit 3.3, then its overrides. A client also declares there
 // the actions it performs, which client.inspect lists and client.perform
 // checks.
 
@@ -108,7 +107,7 @@ var modeName = regexp.MustCompile(`^[a-z0-9_-]+$`)
 // shortcut: the configuration file and a client's scripts add no layers,
 // the bindings' arguments are not checked against their actions, and a
 // key that both runs a binding and starts a sequence gets no warning,
-// until phase 3 brings init.lua and its checks.
+// until unit 3.3 brings bindings and their checks.
 func (s *Server) clientKeymap(c *ctrl, in keymapIn) (keymapOut, error) {
 	var fields map[string]json.RawMessage
 	json.Unmarshal(in.raw, &fields)
@@ -135,12 +134,9 @@ func (s *Server) clientKeymap(c *ctrl, in keymapIn) (keymapOut, error) {
 		}
 	}
 	server := serverActions()
-	out := keymapOut{Diagnostics: []diagnostic{}, Config: keymapConfig{
-		Path: s.opts.Config, Generation: s.configGen, InstanceID: s.instance,
+	out := keymapOut{Diagnostics: configDiagnostics(s.config), Config: keymapConfig{
+		Path: s.config.Path, Exists: s.config.Exists, Generation: s.configGen, InstanceID: s.instance, Hash: s.config.Hash,
 	}}
-	if out.Config.Path == "" {
-		out.Config.Path = filepath.Join(s.dir, "init.lua")
-	}
 	var known map[string]bool
 	if len(in.Actions) > 0 {
 		known = map[string]bool{}
@@ -290,7 +286,7 @@ var modifiers = []string{"shift", "ctrl", "control", "alt", "opt", "option", "su
 // kept as written.
 //
 // shortcut: modifiers keep the order and the names they were written
-// with, and keys have no other names, as left for arrow_left; phase 3
+// with, and keys have no other names, as left for arrow_left; unit 3.3
 // reads keys as init.lua writes them.
 func spellKey(key string) (string, bool) {
 	parts := strings.Split(key, "+")

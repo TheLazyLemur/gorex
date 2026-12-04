@@ -36,7 +36,10 @@ import (
 // answers each client_perform_requested with the reply its arguments
 // give, call_id added, says nothing when they are empty, and closes its
 // connection when they are {"leave":true}; app.heard gives the requests
-// it heard since the last app.heard.
+// it heard since the last app.heard. config.use writes the server's
+// configuration file and its modules, each named from the server's
+// directory, from a file of testdata/config, or removes it for null;
+// server.status config gives server.status's config alone.
 type call struct {
 	conn   int
 	method string
@@ -284,7 +287,7 @@ func (r *recorder) take() []any {
 // run runs a scenario's steps on three connections to one server,
 // returning what each step gave. With want, it waits after each step
 // until the observer has heard as many events as want gives for it.
-func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
+func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) []outcome {
 	t.Helper()
 	conns := append(three[:], nil)
 	m := newPlaceholders()
@@ -358,6 +361,31 @@ func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
 				}
 				return nil
 			}
+		case method == "config.use":
+			// It writes the server's configuration file, and the modules
+			// it requires, from testdata/config, or removes those named
+			// null.
+			call = func() error {
+				for name, from := range args.(map[string]any) {
+					text := gone
+					if from != nil {
+						b, err := os.ReadFile(filepath.Join("testdata", "config", from.(string)))
+						if err != nil {
+							return err
+						}
+						text = string(b)
+					}
+					writeFile(t, filepath.Join(dir, name), text)
+				}
+				return nil
+			}
+		case method == "server.status config":
+			call = func() error {
+				var st map[string]any
+				err := conns[s.conn].Call("server.status", m.resolve(args), &st)
+				res = st["config"]
+				return err
+			}
 		case method == "conn.close":
 			// It waits until the server has let the client go.
 			call = func() error {
@@ -375,6 +403,10 @@ func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
 		err := call()
 		if method == "client.keymap" && err == nil {
 			res = normaliseKeymap(res)
+		}
+		// Each server's directory is its own: a diagnostic names files in it.
+		if b, _ := json.Marshal(res); bytes.Contains(b, []byte(dir)) {
+			json.Unmarshal(bytes.ReplaceAll(b, []byte(dir), []byte("<dir>")), &res)
 		}
 		for deadline := time.Now().Add(10 * time.Second); err == nil && until != "" && !strings.Contains(fmt.Sprint(res), until) && time.Now().Before(deadline); {
 			time.Sleep(20 * time.Millisecond)
@@ -528,7 +560,8 @@ func dialThree(t *testing.T, sock string) [3]*Client {
 }
 
 // startRex runs a throwaway Rex server in a directory of the test's own,
-// with no config file, as GoRex has none, no saved sessions, none of this
+// with init.lua there its configuration file, none until a test writes
+// it, as a GoRex server a test serves has, no saved sessions, none of this
 // terminal's Rex variables, the test's own home, which a GoRex server the
 // test serves shares, and the flags given, and stops it as the test ends.
 // The test is skipped when no rex is installed.
@@ -541,7 +574,7 @@ func startRex(t *testing.T, flags ...string) string {
 	testHome(t)
 	dir := testDir(t)
 	cmd := exec.Command(bin, append([]string{"server", "run", "--listen", "unix://" + filepath.Join(dir, "server.sock"),
-		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "none.lua"), "--no-fs"}, flags...)...)
+		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "init.lua"), "--no-fs"}, flags...)...)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "REX_") {
 			cmd.Env = append(cmd.Env, kv)
@@ -673,12 +706,12 @@ func differ(t *testing.T, sc scenario, flags ...string) {
 
 	// when
 	// ... the scenario runs against GoRex, then against Rex
-	ours := run(t, ourConns, steps, nil)
+	ours := run(t, ourConns, ourDir, steps, nil)
 	want := make([]int, len(ours))
 	for i, o := range ours {
 		want[i] = len(o.Events)
 	}
-	theirs := run(t, rexConns, steps, want)
+	theirs := run(t, rexConns, rexDir, steps, want)
 
 	// then
 	// ... each step gives the same result, error and events
