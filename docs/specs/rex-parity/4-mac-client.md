@@ -38,7 +38,7 @@ as they come up.
   other variables. Rex's server runs as a launchd job and starts clean
   however the app was opened. Start GoRex's server as Rex does, or give
   blocks the login environment rather than the server's own.
-  Fixed: a throwaway Rex shows that Rex's server hands its own
+  Fixed (e0ebe9b): a throwaway Rex shows that Rex's server hands its own
   environment to its blocks, and launchd is what keeps it clean. On macOS
   the app now starts its server as a launchd agent, as Rex's app does,
   named after its socket (`dev.gorex.server.<sha256 of the endpoint>`),
