@@ -165,6 +165,25 @@ func (c *Client) Restart(pid int) (*Client, error) {
 	return Connect()
 }
 
+// Help fetches the server's API help document, as GET /api/help serves
+// it.
+func (c *Client) Help(ctx context.Context) (json.RawMessage, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://rex/api/help", nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	if err == nil && res.StatusCode != http.StatusOK {
+		err = fmt.Errorf("rex: GET /api/help: %s", res.Status)
+	}
+	return b, err
+}
+
 // Closed is closed once the connection to the server is lost.
 func (c *Client) Closed() <-chan struct{} { return c.closed }
 
@@ -217,9 +236,13 @@ func (c *Client) Call(method string, params any, out any) error {
 
 // CallContext is Call, giving up when ctx ends.
 func (c *Client) CallContext(ctx context.Context, method string, params any, out any) error {
-	p, err := json.Marshal(params)
-	if err != nil {
-		return err
+	// No params sends no payload.
+	var p json.RawMessage
+	if params != nil {
+		var err error
+		if p, err = json.Marshal(params); err != nil {
+			return err
+		}
 	}
 	ch := make(chan response, 1)
 	c.mu.Lock()

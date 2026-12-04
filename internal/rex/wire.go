@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"log"
 	"net"
 	"net/http"
@@ -31,13 +32,33 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/data", s.serveData)
 	mux.HandleFunc("GET /api/help", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(helpAll())
+		json.NewEncoder(w).Encode(apiHelp{HTTP: endpoints{"/api/help", "/api/control", "/api/data", "/llms.txt", "/llms.html"}, HelpAll: helpAll()})
 	})
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		w.Write([]byte(llmsText()))
 	})
+	mux.HandleFunc("GET /llms.html", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// shortcut: the guide is shown as its Markdown, preformatted, where Rex renders it; render it if anyone reads it in a browser.
+		fmt.Fprintf(w, "<!doctype html>\n<meta charset=\"utf-8\">\n<title>GoRex API</title>\n<pre>%s</pre>\n", html.EscapeString(llmsText()))
+	})
 	return mux
+}
+
+// apiHelp is what GET /api/help serves: help.all's answer, after where
+// the server serves its endpoints.
+type apiHelp struct {
+	HTTP endpoints `json:"http"`
+	HelpAll
+}
+
+type endpoints struct {
+	HelpPath     string `json:"help_path"`
+	ControlPath  string `json:"control_path"`
+	DataPath     string `json:"data_path"`
+	LLMSTxtPath  string `json:"llms_txt_path"`
+	LLMSHTMLPath string `json:"llms_html_path"`
 }
 
 // peer is who is at the other end of a request's connection.

@@ -46,6 +46,7 @@ var cliRuns = []struct {
 	{"base", cliBaseCases},
 	{"commands", func() []cliCase { return slices.Concat(keptSessions(), commandCases()) }},
 	{"resources", func() []cliCase { return slices.Concat(keptSessions(bigSession), resourceCases()) }},
+	{"admin", func() []cliCase { return slices.Concat(keptSessions(), adminCases()) }},
 }
 
 // keptSessions is a case listing the sessions cliBaseCases keep, made
@@ -360,7 +361,7 @@ func TestCLIDifferential(t *testing.T) {
 		// then
 		// ... each ends the same
 		differCLI(t, func(*testing.T) (string, *Client) { return sock, nil }, func() []cliCase {
-			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases)
+			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases)
 		})
 	})
 }

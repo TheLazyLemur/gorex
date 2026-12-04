@@ -72,7 +72,7 @@ Left, and known differences from Rex:
 26. As a user, I want the common commands (`rex new`, `ls`, `run`, `split`, `do`, `send`, `send-key`, `capture`, `kill`), so that everyday automation works. Done so far: all but `do`, which runs Lua and comes with phase 3.
 27. As a user, I want the layout commands (`rex focus`, `zoom`, `move`, `swap`, `resize`), so that I can rearrange panes from a script. Done: all of them, `resize` failing as Rex's does, since Rex has not made it yet.
 28. As a user, I want the resource commands (`rex session …`, `rex window …`, `rex block …`, `rex client …`) with Rex's subcommands and flags, so that every object can be managed from the CLI. Done: all of them, but `window move --to` and `--focus`, which need `session.transfer_window` (phase 4); `block new` and `block stream` fail as Rex's do, since Rex has not made them yet.
-29. As a user, I want `rex events`, `rex wait`, `rex api list|describe|call` and `rex actions`, so that I can automate and explore the API.
+29. As a user, I want `rex events`, `rex wait`, `rex api list|describe|call` and `rex actions`, so that I can automate and explore the API. Done so far: `rex api list|describe|call` and `rex actions`; `api list` and `describe` read the server's `GET /api/help`, which now carries Rex's `http` paths, `/llms.html` among them.
 30. As a user, I want `rex server run|start|status|logs|stop`, `rex config check|reload`, `rex keymap`, `rex whoami` and `rex version`, so that I can administer the server.
 31. As a user, I want `rex completion` for bash, zsh, fish, PowerShell and nu, so that the CLI completes targets and commands.
 32. As a user, I want `rex terminfo status|setup|remove|show` and `rex terminfo host …`, so that remote shells know the terminal's capabilities.
@@ -81,7 +81,7 @@ Left, and known differences from Rex:
 35. As a user, I want `--json` on listing commands with full IDs, so that output is stable to parse. Done so far: `rex ls`, `version`, `whoami`, `new`, `run` and `split`, and the `--json` of `session`, `window`, `block` and `client`, indented as Rex indents them; `window ls --json` and `block ls --json` need one session, as Rex's do.
 36. As a user, I want Rex's exit statuses (0, 1, 2, 3, 4, 130, and the program's own status for `rex wait` and `rex run --wait`), so that shell scripts can branch on them. Done so far: 0; 1 for a failed command; 2 for a bad command line, with its usage; 3 for a target not found or ambiguous, or a call whose error has status 404, as in Rex; 4 when the server cannot be reached or does not answer within `--timeout`. An interrupted command ends by SIGINT, which shells report as 130. `rex run --wait` and `split --wait` exit with the program's own status, or 1 with the signal that ended it; `rex wait` comes with unit 2.4.
 37. As a user, I want the global options (`--autostart`, `-C`, `--color`, `-S`, `--timeout`, `-v`), so that every command takes them. Done so far: all of them, with the limits Status lists; `--color` colours the error label as Rex does.
-38. As a user, I want `rex api call` results indented on a terminal and on one line when piped, so that they feed `jq`. Done so far: `rex block call`'s, which print so too.
+38. As a user, I want `rex api call` results indented on a terminal and on one line when piped, so that they feed `jq`. Done: `rex api call`'s, and `rex block call`'s, `api list --json`'s and `api describe --json`'s, which print so too; the tests check them piped alone.
 
 ## Implementation Decisions
 

@@ -21,18 +21,18 @@ rex [command] [flags]
 	--timeout DURATION (default 10s)
 	-v, --verbose count
 
-rex actions [flags]  # 2.4
+rex actions [flags]
 	--json
 
-rex api [command] [flags]  # 2.4
+rex api [command] [flags]
 
-rex api call METHOD [ARGS] [flags]  # 2.4
+rex api call METHOD [ARGS] [flags]
 	-s, --session SESSION
 
-rex api describe METHOD [flags]  # 2.4
+rex api describe METHOD [flags]
 	--json
 
-rex api list [flags]  # 2.4
+rex api list [flags]
 	alias ls
 	--json
 	-q, --quiet
