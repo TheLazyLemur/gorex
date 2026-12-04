@@ -110,7 +110,10 @@ phase's spec.
   twice in November 2026, so expect a revision every week or two; the
   maintainer decides when to move.
 - **Platforms.** The server runs on macOS, Linux, FreeBSD and Windows. The app
-  runs on macOS and, as today, on Windows.
+  is built for macOS first, with every Rex Mac feature, and must also build
+  and run on Linux and Windows. A feature that rests on macOS alone, such as
+  Quick Look, exists only on macOS; elsewhere it is left out, not imitated,
+  and the rest of the app works without it.
 
 ## Testing Decisions
 
