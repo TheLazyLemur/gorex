@@ -145,8 +145,11 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 		return o
 	}
 	o.Stdout = cliText(m, cliPID.ReplaceAllString(stdout, "${1}<pid>"))
-	if out := o.Stdout; len(out) > 64<<10 {
-		o.Stdout = fmt.Sprintf("%d bytes, SHA-256 %x, from %q to %q", len(out), sha256.Sum256([]byte(out)), out[:80], out[len(out)-160:])
+	if len(stdout) > 64<<10 {
+		// A long output is compared as it is, by its digest: in a long
+		// run of digits, a placeholder could take the place of the end of
+		// an ID one side has seen.
+		o.Stdout = fmt.Sprintf("%d bytes, SHA-256 %x, from %q to %q", len(stdout), sha256.Sum256([]byte(stdout)), stdout[:80], stdout[len(stdout)-160:])
 	}
 	if cc.shape {
 		o.Stdout = shapeLine.ReplaceAllString(shapeValue.ReplaceAllString(o.Stdout, "${1}<value>${2}"), "${1}")
@@ -176,7 +179,7 @@ func differCLI(t *testing.T, sock string, c *Client, cases []cliCase) {
 			cc.setup(t, c)
 		}
 		var env []string
-		run := func(m *placeholders, cli func(*testing.T, string, []string, string, ...string) (string, string, error)) (cliOutcome, string) {
+		run := func(m *placeholders, cli func(*testing.T, string, []string, string, ...string) (string, string, error)) (cliOutcome, string, string) {
 			if cc.before != nil {
 				cc.before(t, c)
 			}
@@ -188,14 +191,27 @@ func differCLI(t *testing.T, sock string, c *Client, cases []cliCase) {
 			if cc.check != nil {
 				o.After = cc.check(t, c)
 			}
-			return o, stderr
+			return o, stdout, stderr
 		}
-		rex, rexErr := run(theirs, rexCLIIn)
-		gorex, gorexErr := run(ours, gorexCLI)
+		rex, rexOut, rexErr := run(theirs, rexCLIIn)
+		gorex, gorexOut, gorexErr := run(ours, gorexCLI)
 		if rex != gorex {
-			t.Errorf("rex %s %q differs:\nRex's CLI:   %+v\nGoRex's CLI: %+v\nstderr: %q\nand %q", strings.Join(env, " "), cc.args, rex, gorex, rexErr, gorexErr)
+			t.Errorf("rex %s %q differs:\nRex's CLI:   %+v\nGoRex's CLI: %+v\nstderr: %q\nand %q%s", strings.Join(env, " "), cc.args, rex, gorex, rexErr, gorexErr, firstDifference(rexOut, gorexOut))
 		}
 	}
+}
+
+// firstDifference says where two long outputs, whose comparison shows
+// only their ends, first differ.
+func firstDifference(a, b string) string {
+	if len(a) <= 64<<10 && len(b) <= 64<<10 {
+		return ""
+	}
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	return fmt.Sprintf("\nstdout first differs at byte %d: %q\nand %q", i, a[max(0, i-150):min(len(a), i+150)], b[max(0, i-150):min(len(b), i+150)])
 }
 
 // TestCLIDifferential runs each command line through Rex's CLI and
