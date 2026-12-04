@@ -166,23 +166,35 @@ func (s *Server) attach(c *ctrl, rs *rsession) {
 	s.emit(rs, "client_connected", clientEvent{ClientID: c.id, Principal: c.principal, ConnectedAt: &at})
 }
 
-// detach takes a client out of a session, its blocks passing on.
-func (s *Server) detach(c *ctrl, rs *rsession) {
+// detach takes a client out of a session, its blocks passing on, and
+// lets go of the closes it could undo there, returning their blocks to
+// end.
+func (s *Server) detach(c *ctrl, rs *rsession) []*block {
 	if _, ok := c.sessions[rs.model.ID]; !ok {
-		return
+		return nil
 	}
+	changed := s.releaseAll(c, rs)
+	delete(c.sessions, rs.model.ID)
+	// As Rex: the view changes, then the held blocks close, before the
+	// client is gone.
+	if changed {
+		s.bump(rs)
+	}
+	closed := s.free(c, func(h *closeHold) bool { return h.rs == rs && !h.destroyed })
+	s.emit(rs, "client_disconnected", clientEvent{ClientID: c.id, Principal: c.principal})
+	return closed
+}
+
+// releaseAll gives up the client's claims on the session's blocks,
+// reporting whether a block in a window changed owner.
+func (s *Server) releaseAll(c *ctrl, rs *rsession) bool {
 	changed := false
 	for _, id := range rs.model.blockIDs() {
 		if b := s.blocks[id]; b != nil {
 			changed = s.release(rs, b, c, "disconnect") && rs.placedIn(id) != nil || changed
 		}
 	}
-	delete(c.sessions, rs.model.ID)
-	// As Rex: the view changes before the client is gone.
-	if changed {
-		s.bump(rs)
-	}
-	s.emit(rs, "client_disconnected", clientEvent{ClientID: c.id, Principal: c.principal})
+	return changed
 }
 
 // connectionLost tells a client's sessions its connection dropped, its
@@ -312,10 +324,12 @@ func (s *Server) sessionBootstrap(c *ctrl, in bootstrapIn) (bootstrapOut, error)
 
 func (s *Server) sessionDetach(c *ctrl, in inSession) (struct{}, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var closed []*block
 	if rs, err := s.rsession(in.SessionID); err == nil {
-		s.detach(c, rs)
+		closed = s.detach(c, rs)
 	}
+	s.mu.Unlock()
+	kill(closed)
 	return struct{}{}, nil
 }
 

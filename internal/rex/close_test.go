@@ -146,3 +146,38 @@ func TestDataProviderUnavailable(t *testing.T) {
 		t.Errorf("closed with %v", ce)
 	}
 }
+
+// TestUndoLapses checks that a close kept to undo ends once the server
+// stops keeping it: block_closed comes then, and nothing is left to undo.
+func TestUndoLapses(t *testing.T) {
+	// given
+	// ... a server that keeps an undoable close for 50 ms, and a client attached to a session of two blocks
+	saved := holdFor
+	holdFor = 50 * time.Millisecond
+	t.Cleanup(func() { holdFor = saved })
+	c, _ := serve(t, testDir(t))
+	defer c.Shutdown()
+	sid, blocks := newSession(t, c, shellBlock())
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	var split newSplitOut
+	must(t, c, "session.new_split", map[string]any{"session_id": sid, "anchor_id": blocks[0], "direction": "horizontal", "side": "after", "layout": shellBlock()}, &split)
+	events := listen(c)
+
+	// when
+	// ... the client closes the new block so that it can be undone, and waits past the hold
+	must(t, c, "block.close", map[string]any{"session_id": sid, "block_id": split.BlockIDs[0], "undoable": true}, nil)
+	var closed struct {
+		BlockID string `json:"block_id"`
+	}
+	events.next(t, "block_closed", &closed)
+
+	// then
+	// ... the block closed, and undo finds nothing
+	if closed.BlockID != string(split.BlockIDs[0]) {
+		t.Errorf("block_closed for %s, want %s", closed.BlockID, split.BlockIDs[0])
+	}
+	var ae *APIError
+	if err := c.Call("client.undo_close", map[string]any{}, nil); !errors.As(err, &ae) || ae.Code != CodeNotFound {
+		t.Errorf("client.undo_close gave %v, want not_found", err)
+	}
+}

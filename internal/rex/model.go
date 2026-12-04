@@ -97,6 +97,9 @@ type ctrl struct {
 	// and scriptEvents the events their handlers have still to run.
 	scripts      *rexlua.Config
 	scriptEvents eventQueue
+	// undo are the closes it can undo with client.undo_close, the newest
+	// last.
+	undo []*closeHold
 }
 
 // attached reports whether the client may use a session.
@@ -215,6 +218,12 @@ func (s *Server) watch(b *block) {
 				return
 			}
 		}
+	}
+	if held := s.freeExited(b.id); len(held) > 0 {
+		s.mu.Unlock()
+		b.end()
+		kill(held)
+		return
 	}
 	for _, rs := range s.rsessions {
 		if w := rs.placedIn(b.id); w != nil {

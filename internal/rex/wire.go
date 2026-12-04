@@ -516,8 +516,9 @@ func (s *Server) leave(c *ctrl, conn *wsConn, dropped bool) {
 // the data streams it opened.
 func (s *Server) endClient(c *ctrl) {
 	for _, rs := range s.rsessions {
-		s.detach(c, rs)
+		kill(s.detach(c, rs))
 	}
+	kill(s.free(c, func(*closeHold) bool { return true }))
 	delete(s.ctrls, c)
 	if c.scripts != nil {
 		go c.scripts.Close()

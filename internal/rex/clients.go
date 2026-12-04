@@ -194,8 +194,7 @@ type undoCloseOut struct {
 }
 
 // laterClientMethods are client.set_script, a client's Lua scripts, and
-// client.undo_close, whose closes that can be undone come with phase 4:
-// until then it takes Rex's arguments and refuses what Rex refuses.
+// client.undo_close.
 func laterClientMethods() []*method {
 	return []*method{
 		def("client.set_script", "Load this client's Lua scripts, in place of those it loaded before.", (*Server).clientSetScript).readsOnly().
@@ -261,18 +260,13 @@ func (s *Server) clientSetScript(c *ctrl, in setScriptIn) (setScriptOut, error) 
 
 // undoClose is client.undo_close, which takes no arguments and refuses
 // a client_id.
-//
-// shortcut: no close can be undone until phase 4 keeps what an undoable
-// close takes away.
 func undoClose() *method {
-	m := def("client.undo_close", "Reopen the pane, window or session this client closed last, when it can still be undone.",
-		func(*Server, *ctrl, struct{}) (undoCloseOut, error) {
-			return undoCloseOut{}, apiErr(CodeNotFound, "nothing to undo")
-		}).
+	m := def("client.undo_close", "Reopen the pane, window or session this client closed last, when it can still be undone.", (*Server).clientUndoClose).
 		example(struct{}{}, undoCloseOut{SessionID: exSession, WindowID: exWindow, BlockID: exBlock}).
-		note("Each call reopens the caller's newest close that can still be undone, in any session; there is no redo. Only a close that asked with undoable can be.",
-			"With nothing left to reopen the call fails with not_found; a request with client_id with bad_request.",
-			"GoRex keeps no close to undo until phase 4, so the call always fails with not_found.")
+		note("Each call reopens the caller's newest close that can still be undone, in any session; there is no redo. Only a close that asked with undoable can be, for about a minute after it.",
+			"Blocks and windows come back where they were, with their IDs, owned by the caller and focused; a destroyed session comes back at its place in the list, with no client attached and its blocks without an owner.",
+			"Leaving a session lets go of the caller's closes there, whose blocks then close.",
+			"With nothing left to reopen the call fails with not_found; a request with client_id with bad_request.")
 	run := m.run
 	m.run = func(s *Server, c *ctrl, params json.RawMessage) (any, error) {
 		var fields map[string]json.RawMessage

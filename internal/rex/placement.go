@@ -397,7 +397,7 @@ func (s *Server) sessionDescribeBlock(_ *ctrl, in blockIn) (describeOut, error) 
 	return describeOut{Block: blocks[i], API: s.blocks[string(in.BlockID)].creator.api()}, nil
 }
 
-func (s *Server) sessionDestroy(_ *ctrl, in destroyIn) (struct{}, error) {
+func (s *Server) sessionDestroy(c *ctrl, in destroyIn) (struct{}, error) {
 	s.mu.Lock()
 	rs, err := s.rsession(in.SessionID)
 	if err != nil {
@@ -417,6 +417,28 @@ func (s *Server) sessionDestroy(_ *ctrl, in destroyIn) (struct{}, error) {
 		}
 	}
 	slices.SortFunc(attached, func(a, b *ctrl) int { return a.sessions[rs.model.ID].Compare(b.sessions[rs.model.ID]) })
+	p, _ := json.Marshal(map[string]string{"session_id": rs.model.ID})
+	if s.undoable(c, rs, in.Undoable) && len(rs.model.Windows) > 0 {
+		// As Rex: each client leaves as from session.detach, its blocks
+		// passing on, all of them hearing it, and the session hides with
+		// its blocks running.
+		closed := s.holdSession(c, rs)
+		for _, a := range attached {
+			if s.releaseAll(a, rs) {
+				s.bump(rs)
+			}
+			s.emit(rs, "client_disconnected", clientEvent{ClientID: a.id, Principal: a.principal})
+		}
+		for _, a := range attached {
+			delete(a.sessions, rs.model.ID)
+		}
+		for _, h := range hearing {
+			h.conn.event(Event{Type: "session_destroyed", Payload: p}, dropped{EventType: "session_destroyed", SessionID: rs.model.ID})
+		}
+		s.mu.Unlock()
+		kill(closed)
+		return struct{}{}, nil
+	}
 	for _, c := range attached {
 		s.emit(rs, "client_disconnected", clientEvent{ClientID: c.id, Principal: c.principal})
 	}
@@ -437,7 +459,6 @@ func (s *Server) sessionDestroy(_ *ctrl, in destroyIn) (struct{}, error) {
 		delete(c.sessions, rs.model.ID)
 	}
 	s.rsessions = slices.DeleteFunc(s.rsessions, func(o *rsession) bool { return o == rs })
-	p, _ := json.Marshal(map[string]string{"session_id": rs.model.ID})
 	for _, c := range hearing {
 		c.conn.event(Event{Type: "session_destroyed", Payload: p}, dropped{EventType: "session_destroyed", SessionID: rs.model.ID})
 	}

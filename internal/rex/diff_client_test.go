@@ -30,6 +30,80 @@ var clientScenarios = []scenario{
 		{actor, "block.close", `{` + in1 + `}`},
 		{actor, "client.undo_close", `{}`},
 	}},
+	{"client.undo_close of blocks", undoBlockSteps},
+	{"client.undo_close of windows", undoWindowSteps},
+	{"client.undo_close of sessions", undoSessionSteps},
+}
+
+// s1 is a request's session_id of session#1.
+const s1 = `"session_id":"session#1"`
+
+// undoBlockSteps close blocks of splits so that they can be undone, and
+// undo them after the layout changed around them.
+var undoBlockSteps = []call{
+	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
+	{actor, "session.new_split", `{` + s1 + `,"anchor_id":"block#1","direction":"horizontal","side":"after","ratio":0.3,"layout":` + sh + `,"focus":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable":true}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.view", `{` + s1 + `}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#1","undoable":true}`},
+	{actor, "session.new_split", `{` + s1 + `,"anchor_id":"block#2","direction":"vertical","side":"after","layout":` + sh + `,"focus":true}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.view", `{` + s1 + `}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable":true}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.view", `{` + s1 + `}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.view", `{` + s1 + `}`},
+	{actor, "client.undo_close", `{}`},
+	{stranger, "client.undo_close", `{}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable":true}`},
+	{actor, "session.detach", `{` + s1 + `}`},
+	{actor, "client.undo_close", `{}`},
+}
+
+// undoWindowSteps close windows so that they can be undone, one zoomed,
+// one by closing its only block, and undo them in turn.
+var undoWindowSteps = []call{
+	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
+	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
+	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
+	{actor, "session.zoom_block", `{` + s1 + `,"block_id":"block#2"}`},
+	{actor, "session.close_window", `{` + s1 + `,"window_id":"window#2","undoable":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable":true}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.view", `{` + s1 + `}`},
+	{stranger, "session.close_window", `{` + s1 + `,"window_id":"window#1","undoable":true}`},
+	{observer, "session.close_window", `{` + s1 + `,"window_id":"window#2","undoable":true}`},
+	{actor, "client.undo_close", `{}`},
+	{observer, "session.detach", `{` + s1 + `}`},
+	{observer, "client.undo_close", `{}`},
+}
+
+// undoSessionSteps destroy sessions so that they can be undone, one with
+// a close of its own to undo after it came back, one with no window.
+var undoSessionSteps = []call{
+	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
+	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable":true}`},
+	{actor, "session.create", `{"label":"second"}`},
+	{actor, "session.destroy", `{` + s1 + `,"undoable":true}`},
+	{actor, "session.list", `{}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.list", `{}`},
+	{observer, "session.attach", `{` + s1 + `}`},
+	{actor, "session.attach", `{` + s1 + `}`},
+	{actor, "session.view", `{` + s1 + `}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.view", `{` + s1 + `}`},
+	{actor, "session.create", `{"label":"empty"}`},
+	{actor, "session.attach", `{"session_id":"session#3"}`},
+	{actor, "session.destroy", `{"session_id":"session#3","undoable":true}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.detach", `{` + s1 + `}`},
+	{actor, "client.undo_close", `{}`},
 }
 
 // in1 is a request's session_id and block_id of block#1 in session#1.

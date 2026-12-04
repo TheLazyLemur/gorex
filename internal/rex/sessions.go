@@ -18,10 +18,9 @@ type outRevision struct {
 	Revision uint64 `json:"revision" jsonschema:"The session's revision after the call, the same as before when the call changed nothing session.view shows."`
 }
 
-// A shortcut, the arguments idempotency_key and undoable are taken and
-// ignored: a key matters once a client can send a call again after
-// reconnecting, which Rex's wire brings, and an undoable close is undone
-// only by client.undo_close, which GoRex does not have yet.
+// A shortcut, the argument idempotency_key is taken and ignored: a key
+// matters once a client can send a call again after reconnecting, which
+// Rex's wire brings.
 
 type createIn struct {
 	Label          string          `json:"label,omitempty" jsonschema:"The session's label. Left out or empty, the server picks one no other session has."`
@@ -471,7 +470,7 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	return newSplitOut{AnchorID: ID(anchor), BlockIDs: ids(blocks), SplitIDs: ids(append([]string{sp.ID}, layout.splits()...)), Revision: rs.model.Revision}, nil
 }
 
-func (s *Server) sessionCloseWindow(_ *ctrl, in closeWindowIn) (outRevision, error) {
+func (s *Server) sessionCloseWindow(c *ctrl, in closeWindowIn) (outRevision, error) {
 	s.mu.Lock()
 	rs, err := s.rsession(in.SessionID)
 	if err != nil {
@@ -483,7 +482,12 @@ func (s *Server) sessionCloseWindow(_ *ctrl, in closeWindowIn) (outRevision, err
 		s.mu.Unlock()
 		return outRevision{}, err
 	}
-	closed := s.removeWindow(rs, w)
+	var closed []*block
+	if s.undoable(c, rs, in.Undoable) {
+		s.holdWindow(c, rs, w)
+	} else {
+		closed = s.removeWindow(rs, w)
+	}
 	s.bump(rs)
 	out := outRevision{rs.model.Revision}
 	s.mu.Unlock()
@@ -491,7 +495,7 @@ func (s *Server) sessionCloseWindow(_ *ctrl, in closeWindowIn) (outRevision, err
 	return out, nil
 }
 
-func (s *Server) blockClose(_ *ctrl, in blockCloseIn) (blockCloseOut, error) {
+func (s *Server) blockClose(c *ctrl, in blockCloseIn) (blockCloseOut, error) {
 	if (in.BlockID == "") == (in.WindowID == "") {
 		return blockCloseOut{}, apiErr(CodeBadRequest, "send exactly one of block_id and window_id")
 	}
@@ -528,12 +532,24 @@ func (s *Server) blockClose(_ *ctrl, in blockCloseIn) (blockCloseOut, error) {
 		s.mu.Unlock()
 		return blockCloseOut{}, apiErr(CodeBadRequest, "block %s is the only one left in its window", id)
 	}
-	b := s.removeBlock(rs, w, id)
+	var b *block
+	if s.undoable(c, rs, in.Undoable) {
+		s.holdBlock(c, rs, w, id)
+	} else {
+		b = s.removeBlock(rs, w, id)
+	}
 	s.bump(rs)
 	out := blockCloseOut{BlockID: id, Revision: rs.model.Revision}
 	s.mu.Unlock()
 	kill([]*block{b})
 	return out, nil
+}
+
+// undoable reports whether a close the client asked to be undoable can
+// be: only one by a client attached to the session.
+func (s *Server) undoable(c *ctrl, rs *rsession, asked bool) bool {
+	_, in := c.sessions[rs.model.ID]
+	return asked && in
 }
 
 func (s *Server) sessionFocusBlock(_ *ctrl, in focusBlockIn) (outRevision, error) {
@@ -588,8 +604,11 @@ func (s *Server) sessionZoomBlock(_ *ctrl, in zoomBlockIn) (zoomBlockOut, error)
 		if w = rs.windowOf(id); w == nil {
 			return zoomBlockOut{}, apiErr(CodeNotFound, "block %s is not in a window", id)
 		}
-		changed = s.activate(rs, w)
-		changed = rs.focus(w, id) || changed
+		// As Rex: focusing the block is a change of its own, before the
+		// zoom's.
+		if focused := s.activate(rs, w); rs.focus(w, id) || focused {
+			s.bump(rs)
+		}
 	} else {
 		if w, err = rs.windowOrActive(string(in.WindowID)); err != nil {
 			return zoomBlockOut{}, err
