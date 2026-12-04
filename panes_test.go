@@ -398,3 +398,26 @@ func TestResizeAmount(t *testing.T) {
 		t.Errorf("ratio %v, want 0.65", r)
 	}
 }
+
+// TestFocusPaneWraps checks that Focus Pane goes on from the tab's other
+// edge when no pane is that way, unless its wrap is false.
+func TestFocusPaneWraps(t *testing.T) {
+	// given
+	// ... a tab of two panes side by side, the right one focused
+	a, _ := newTestApp(t)
+	left := a.tab().Focus
+	a.split(false)
+	right := a.tab().Focus
+
+	// when
+	// ... the focus moves right without wrapping, then right
+	run(a, "pane.focus", map[string]any{"direction": "right", "wrap": false})
+	stayed := a.tab().Focus
+	run(a, "pane.focus", map[string]any{"direction": "right"})
+
+	// then
+	// ... it stays on the right pane, then comes round to the left one
+	if stayed != right || a.tab().Focus != left {
+		t.Errorf("focus %d then %d; want %d then %d", stayed.ID, a.tab().Focus.ID, right.ID, left.ID)
+	}
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -191,4 +192,26 @@ func TestSessionClosedElsewhere(t *testing.T) {
 	// then
 	// ... the window shows a new session, with a tab
 	waitFor(t, tt, "the window to leave the destroyed session", func() bool { return a.session != first && a.session != "" && len(a.tabs) == 1 })
+}
+
+// TestSelectSessionWindow checks that Go to Session with a window_id
+// shows that tab of the session.
+func TestSelectSessionWindow(t *testing.T) {
+	// given
+	// ... a session of two tabs, the second shown, and another session shown
+	a, _ := newTestApp(t)
+	first := a.session
+	a.newTab(os.TempDir())
+	tab := a.tabs[0].WID
+	actionNamed("session.new").run(a, nil)
+
+	// when
+	// ... Go to Session names the first session and its first tab
+	actionNamed("session.select").run(a, map[string]any{"session_id": first, "window_id": tab})
+
+	// then
+	// ... the window shows the first session at its first tab
+	if a.session != first || a.tab().WID != tab {
+		t.Errorf("showing %s at %s, want %s at %s", a.session, a.tab().WID, first, tab)
+	}
 }

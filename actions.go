@@ -55,10 +55,9 @@ func actionList() []*action {
 		{name: "client.shortcuts.edit", title: "Change Shortcut…", group: "App", run: func(a *App, _ map[string]any) { a.editShortcut() }},
 		{name: "session.new", title: "New Session", group: "Session", run: func(a *App, _ map[string]any) { a.newSession() }},
 		{name: "session.switch", title: "Change Session…", group: "Session", run: func(a *App, _ map[string]any) { a.togglePalette(paletteSessions) }},
-		// shortcut: Rex publishes no arguments for Go to Session, nor does its
-		// binary name them; session_id is the API's name for one, which its
-		// "identifier id" keywords suggest. Take Rex's once known.
-		{name: "session.select", title: "Go to Session", group: "Session", args: argsOf(map[string]any{"session_id": map[string]any{"type": "string"}}, "session_id"), run: func(a *App, args map[string]any) { a.selectSession(args) }},
+		// Go to Session takes session_id and, to show one of its tabs,
+		// window_id, as Rex's app does.
+		{name: "session.select", title: "Go to Session", group: "Session", args: argsOf(map[string]any{"session_id": map[string]any{"type": "string"}, "window_id": map[string]any{"type": "string"}}, "session_id"), run: func(a *App, args map[string]any) { a.selectSession(args) }},
 		{name: "session.next", title: "Next Session", group: "Session", repeats: true, run: func(a *App, _ map[string]any) { a.stepSession(1) }},
 		{name: "session.previous", title: "Previous Session", group: "Session", repeats: true, run: func(a *App, _ map[string]any) { a.stepSession(-1) }},
 		{name: "session.rename", title: "Rename Session", group: "Session", run: func(a *App, _ map[string]any) { a.togglePalette(paletteRename) }},

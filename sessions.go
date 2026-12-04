@@ -25,14 +25,29 @@ func (a *App) stepSession(d int) {
 	}
 }
 
-// selectSession shows the session session.select names.
+// selectSession shows the session session.select names, and the tab of
+// its window_id when it names one.
 func (a *App) selectSession(args map[string]any) {
 	id, _ := args["session_id"].(string)
-	if slices.ContainsFunc(a.sessions(), func(s sessionInfo) bool { return s.ID == id }) {
-		a.goToSession(id)
-	} else {
+	wid, _ := args["window_id"].(string)
+	if !slices.ContainsFunc(a.sessions(), func(s sessionInfo) bool { return s.ID == id }) {
 		log.Printf("session.select: no session %q", id)
+		return
 	}
+	a.goToSession(id)
+	if wid == "" {
+		return
+	}
+	show := func(w *App) {
+		if w.call("session.focus_window", map[string]any{"window_id": wid}, nil) == nil {
+			w.sync()
+		}
+	}
+	if w := a.shownIn(id); w != nil {
+		w.update(func() { show(w) })
+		return
+	}
+	show(a)
 }
 
 // renameSession names the window's session; an empty name gives it back
