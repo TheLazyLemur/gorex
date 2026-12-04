@@ -685,7 +685,7 @@ func differences(path string, rex, ours any) []string {
 // step that differs.
 func TestDifferential(t *testing.T) {
 	testHome(t)
-	for _, sc := range slices.Concat(scenarios, eventScenarios, statusScenarios, serverScenarios, clientScenarios, layerScenarios) {
+	for _, sc := range slices.Concat(scenarios, eventScenarios, statusScenarios, serverScenarios, clientScenarios, layerScenarios, queryScenarios) {
 		t.Run(sc.name, func(t *testing.T) {
 			t.Parallel()
 			differ(t, sc)

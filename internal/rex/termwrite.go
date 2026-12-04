@@ -120,6 +120,18 @@ func (b *block) setTheme(t Theme) {
 }
 
 // applyTheme sets the terminal's default colours to its theme's.
+// light reports whether programs asking hear the theme is light: as its
+// scheme says, or else by its background's brightness, no background
+// counting as dark.
+func (t Theme) light() bool {
+	if t.Scheme != "" || t.Background == "" {
+		return t.Scheme == "light"
+	}
+	n, _ := strconv.ParseUint(strings.TrimPrefix(t.Background, "#"), 16, 32)
+	r, g, b := float64(n>>16&0xff), float64(n>>8&0xff), float64(n&0xff)
+	return 0.299*r+0.587*g+0.114*b > 127.5
+}
+
 func (b *block) applyTheme() {
 	rgb := func(v string) *libghostty.ColorRGB {
 		if v == "" {

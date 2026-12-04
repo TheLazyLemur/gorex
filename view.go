@@ -23,6 +23,16 @@ func (a *App) view(c *ui.Context) {
 	a.services = c.Services()
 	a.runPosted()
 	k := colorsOf(c)
+	if dark := c.Theme().Dark; !a.themed || dark != a.dark {
+		a.themed, a.dark = true, dark
+		for _, t := range a.tabs {
+			for _, p := range t.panes() {
+				if p.term != nil {
+					a.setTheme(p, dark)
+				}
+			}
+		}
+	}
 	a.focusedWin = a.win == nil || a.win.IsFocused()
 	if a.focusedWin && a.win != nil {
 		a.winMu.Lock()

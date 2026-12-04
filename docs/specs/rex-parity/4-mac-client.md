@@ -101,3 +101,15 @@ as they come up.
   (`TestLaunchedEnvironment`). `rex server start` and the CLI's autostart
   still start a server with the shell's environment, and Linux and Windows
   apps keep theirs (shortcut in `internal/rex/launch_other.go`).
+- The app's terminals answered programs' queries (device attributes,
+  status, cursor position and the rest) while the server answered only
+  OSC 7501's; Rex's server answers them all and its app none.
+  Fixed (unit 4.3): the server answers every query as a throwaway Rex
+  does (TestDifferential's terminal queries; XTVERSION names rex with
+  GoRex's version, `TestTerminalVersion`), and the app drops what its own
+  terminal answers (`TestQueriesAnsweredOnce`). It gives each block its
+  colours with `set_theme`, light or dark as the window is, as Rex's app
+  does, so that colour queries are answered (`TestColourQueries`).
+  Shortcut: with the legacy key encoding, F3 with Ctrl, Alt or Shift
+  (CSI 1;m R) reads as a cursor position report and is dropped too
+  (`answer` in state.go), until mygo's terminal can be told not to answer.

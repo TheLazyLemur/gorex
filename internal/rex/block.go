@@ -206,15 +206,40 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 		return libghostty.ClipboardWriteReply{Result: libghostty.ClipboardWriteSuccess}
 	})
 	vt.SetEffectProgramStatus(func(_ *libghostty.Terminal, r libghostty.ProgramStatus) { s.reportStatus(r) })
-	// The server answers OSC 7501's query, as Rex's does.
-	// shortcut: Rex's server answers every query (device attributes and
-	// the rest) while GoRex's app answers the others; move them all here
-	// once the app stops answering them.
-	vt.SetEffectWritePty(func(_ *libghostty.Terminal, data []byte) {
-		// Not under s.mu: a program that does not read would hold it.
-		if bytes.HasPrefix(data, []byte("\x1b]7501;")) {
-			go p.write(bytes.Clone(data))
+	// The server answers the programs' queries, as Rex's does, so that no
+	// client's terminal needs to: in order, and not under s.mu, as a
+	// program that does not read would hold it. One that leaves a queue
+	// of answers unread loses the later ones.
+	replies := make(chan []byte, 64)
+	go func() {
+		for {
+			select {
+			case data := <-replies:
+				p.write(data)
+			case <-s.done:
+				return
+			}
 		}
+	}()
+	vt.SetEffectWritePty(func(_ *libghostty.Terminal, data []byte) {
+		select {
+		case replies <- bytes.Clone(data):
+		default:
+		}
+	})
+	// As Rex's, the terminal names itself rex, and has 8 by 16 pixel cells
+	// until a client tells their size.
+	vt.SetEffectXtversion(func(*libghostty.Terminal) string { return "rex " + Version })
+	vt.SetEffectSize(func(t *libghostty.Terminal) (libghostty.SizeReportSize, bool) {
+		cols, _ := t.Cols()
+		rows, _ := t.Rows()
+		return libghostty.SizeReportSize{Rows: rows, Columns: cols, CellWidth: uint32(s.cellW), CellHeight: uint32(s.cellH)}, true
+	})
+	vt.SetEffectColorScheme(func(*libghostty.Terminal) (libghostty.ColorScheme, bool) {
+		if s.theme.light() {
+			return libghostty.ColorSchemeLight, true
+		}
+		return libghostty.ColorSchemeDark, true
 	})
 	vt.SetEffectSemanticPrompt(func(_ *libghostty.Terminal, e libghostty.TerminalSemanticPrompt) {
 		if e.Kind == libghostty.SemanticPromptStart && e.PromptKind == libghostty.PromptPrimary {
@@ -330,13 +355,13 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 	return path, argv, name, err
 }
 
-// newVT makes a terminal of the server's: what it would answer programs
-// is dropped, as the clients' terminals answer them.
+// newVT makes a terminal of the server's.
 func newVT(cols, rows int) (*libghostty.Terminal, error) {
 	return libghostty.NewTerminal(libghostty.WithSize(uint16(cols), uint16(rows)),
 		libghostty.WithMaxScrollbackBytes(scrollback), libghostty.WithContinuationMaxBytes(maxContinuation),
-		// Rex's terminals cluster graphemes from the start.
-		libghostty.WithModeDefault(libghostty.NewMode(2027, false), true))
+		// Rex's terminals cluster graphemes from the start, and answer
+		// XTGETTCAP's TN with xterm-256color.
+		libghostty.WithModeDefault(libghostty.NewMode(2027, false), true), libghostty.WithTerminfoName("xterm-256color"))
 }
 
 // foregroundRef names the process in the terminal's foreground.

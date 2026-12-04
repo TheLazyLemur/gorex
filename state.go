@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -156,6 +158,9 @@ type App struct {
 	// focusReq asks the view to give the keyboard focus to a pane's
 	// terminal.
 	focusReq *Pane
+	// dark is whether the window was dark in the last frame, themed
+	// whether its terminals' blocks have its colours.
+	dark, themed bool
 	// area is where the selected tab's panes were in the last frame,
 	// which a floating layer's bounds are fractions of.
 	area ui.Rect
@@ -753,6 +758,46 @@ func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]
 	return n
 }
 
+// setTheme gives a pane's block the colours its terminal shows, light or
+// dark, as Rex's app does, so that the server answers the programs that
+// ask for them.
+func (a *App) setTheme(p *Pane, dark bool) {
+	th, scheme := lightTerm, "light"
+	if dark {
+		th, scheme = darkTerm, "dark"
+	}
+	hex := func(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+	var palette []string
+	for i, c := range th.Palette {
+		palette = append(palette, fmt.Sprintf("%d=%s", i, hex(c)))
+	}
+	args := map[string]any{"foreground": hex(th.Foreground), "background": hex(th.Background), "cursor": hex(th.Cursor), "palette": palette, "scheme": scheme}
+	if err := a.client.Call(rex.TerminalCreator+".set_theme", map[string]any{"session_id": a.session, "block_id": p.Block, "args": args}, nil); err != nil {
+		log.Printf("set_theme: %v", err)
+	}
+}
+
+// answerless is a pane's stream as its terminal's connection, but for
+// what the terminal answers programs' queries with: the server answers
+// them, as Rex's does. The terminal writes each answer, and each key, in
+// a write of its own.
+type answerless struct{ *rex.Stream }
+
+// answer matches the answers of a terminal: device attributes and status,
+// cursor position, mode, kitty keyboard and window reports, and the
+// strings of OSC, DCS and APC.
+// shortcut: Ctrl, Alt or Shift and F3 in the legacy encoding, CSI 1;m R,
+// reads as a cursor position report and is dropped too; upgrade when
+// mygo's terminal can be told not to answer.
+var answer = regexp.MustCompile(`(?s)^\x1b(?:\[[?>=]?[0-9;]*c|\[\??[0-9;]*n|\[\??[0-9;]+R|\[\??[0-9;]+\$y|\[[0-9;]+t|\[\?[0-9]*u|[]P_].+(?:\x07|\x1b\\))$`)
+
+func (s answerless) Write(p []byte) (int, error) {
+	if answer.Match(p) {
+		return len(p), nil
+	}
+	return s.Stream.Write(p)
+}
+
 // attach makes the pane's terminal, attached to its block, and takes
 // the title the block has; title_changed tells the next.
 func (a *App) attach(p *Pane, cols, rows int) {
@@ -763,9 +808,12 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		p.title = title.Title
 	}
 	p.stream = a.client.Stream(a.session, p.Block, cols, rows)
+	if a.themed {
+		a.setTheme(p, a.dark)
+	}
 	p.stream.OnData = func(int) { p.lastData.Store(time.Now().UnixNano()) }
 	term, err := terminal.New(terminal.Options{
-		Conn:        p.stream,
+		Conn:        answerless{p.stream},
 		Font:        p.font(),
 		Theme:       lightTerm,
 		DarkTheme:   darkTerm,
