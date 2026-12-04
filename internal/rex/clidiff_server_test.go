@@ -36,6 +36,13 @@ var startedCases = []cliCase{
 	{args: []string{"server", "run", "--socket-mode", "0777"}},
 	{args: []string{"server", "run", "--log-max-size", "bad"}},
 	{args: []string{"server", "run", "--max-panes", "x"}},
+	// Extra listeners: TCP ones only with --allow-anonymous (phase 6).
+	{args: []string{"server", "run", "--extra-listen", "127.0.0.1:0"}},
+	{args: []string{"server", "run", "--extra-listen", "bogus", "--allow-anonymous"}},
+	{args: []string{"server", "run", "--extra-listen", "127.0.0.1", "--allow-anonymous"}},
+	{args: []string{"server", "run", "--extra-listen", "ssh://x"}},
+	{args: []string{"server", "run", "--extra-listen", "tcp://127.0.0.1:0", "--allow-anonymous"}},
+	{args: []string{"server", "start", "--extra-listen", "http://127.0.0.1:0"}},
 
 	// A server each CLI starts.
 	{args: []string{"server", "start", "--state-dir", "<dir>/st", "--socket-mode", "0660", "--log-max-size", "1MiB"}},

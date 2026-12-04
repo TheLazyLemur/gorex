@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,7 +35,8 @@ func serverCmd(g *globals) *cobra.Command {
 // runFlags are the flags rex server run and server start share.
 type runFlags struct {
 	listen, stateDir, config                     string
-	restore, exitEmpty                           bool
+	restore, exitEmpty, allowAnonymous           bool
+	extra                                        []string
 	format                                       logFormat
 	level                                        logLevel
 	maxSize                                      byteSize
@@ -44,7 +46,7 @@ type runFlags struct {
 
 // passed are the flags server start passes on to the server run it
 // launches.
-var passed = []string{"state-dir", "config", "restore", "log-format", "log-level", "log-max-size", "socket-mode", "max-sessions", "max-blocks", "max-windows", "max-panes"}
+var passed = []string{"allow-anonymous", "state-dir", "config", "restore", "log-format", "log-level", "log-max-size", "socket-mode", "max-sessions", "max-blocks", "max-windows", "max-panes"}
 
 // register defines the flags, in Rex's order, with server run's own,
 // --listen and --exit-empty, for run.
@@ -52,7 +54,9 @@ func (r *runFlags) register(f *pflag.FlagSet, run bool) {
 	if run {
 		f.StringVar(&r.listen, "listen", "", "listen on `ENDPOINT`, a unix:// address; GoRex's own socket when left out")
 	}
+	f.StringArrayVar(&r.extra, "extra-listen", nil, "listen on `ENDPOINT` too: a unix:// socket, or host:port or http://host:port with --allow-anonymous; give it again for more")
 	f.Var(&r.mode, "socket-mode", "give the socket the permissions `MODE`, of its owner and group alone; 0600 when left out")
+	f.BoolVar(&r.allowAnonymous, "allow-anonymous", false, "let anyone who reaches a TCP endpoint in, unnamed, with full access")
 	if run {
 		f.BoolVar(&r.exitEmpty, "exit-empty", false, "stop a while after the last session and client are gone")
 	}
@@ -83,12 +87,16 @@ func serverRunCmd() *cobra.Command {
 					return fail(exitFailed, "%v", err)
 				}
 			}
+			extra, err := r.extraListens()
+			if err != nil {
+				return err
+			}
 			r.logTo(os.Stderr)
-			err := rex.ServeWith(rex.ServeOptions{
+			err = rex.ServeWith(rex.ServeOptions{
 				Dir: rex.ServerDir(r.stateDir, sock), Socket: sock, Restore: r.restore, Config: r.config,
 				ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode),
 				MaxSessions: r.maxSessions, MaxBlocks: r.maxBlocks, MaxWindows: r.maxWindows, MaxPanes: r.maxPanes,
-				BinDir: binDir(),
+				BinDir: binDir(), Extra: extra, StateDir: cmp.Or(r.stateDir, rex.Dir()),
 			})
 			if err != nil {
 				return fail(exitFailed, "%v", err)
@@ -98,6 +106,20 @@ func serverRunCmd() *cobra.Command {
 	}
 	r.register(cmd.Flags(), true)
 	return cmd
+}
+
+// extraListens are the --extra-listen endpoints, checked; a mistake in
+// one is a mistake in the command line, as in Rex.
+func (r runFlags) extraListens() ([]rex.Listen, error) {
+	var out []rex.Listen
+	for _, e := range r.extra {
+		l, err := rex.ParseListen("extra-listen", e, r.allowAnonymous)
+		if err != nil {
+			return nil, usageError{err.Error()}
+		}
+		out = append(out, l)
+	}
+	return out, nil
 }
 
 // binDir is the directory of this rex, which the terminals of a server it
@@ -162,6 +184,13 @@ func serverStartCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if _, err := r.extraListens(); err != nil {
+				// As Rex's, the server it would start stops at once, and
+				// says why as server run does.
+				e := fail(exitFailed, "starting the server: the server stopped before it was ready: exit status %d", exitUsage)
+				e.lines = []string{g.errorLabel() + " " + err.Error(), "", "Usage:", "  rex server run [flags]", "", `See "rex server run --help" for the details.`, ""}
+				return e
+			}
 			logPath := rex.DetachedLog(r.stateDir, t.sock)
 			if s, err := g.running(); err == nil {
 				defer s.Close()
@@ -182,6 +211,9 @@ func serverStartCmd(g *globals) *cobra.Command {
 				}
 			})
 			args = append(args, "--log-max-size="+r.maxSize.String())
+			for _, e := range r.extra {
+				args = append(args, "--extra-listen="+e)
+			}
 			var vars []string
 			for _, kv := range env {
 				if _, _, ok := strings.Cut(kv, "="); ok {

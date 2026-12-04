@@ -187,12 +187,10 @@ func (s *Server) serverVersion(*ctrl, struct{}) (versionOut, error) {
 func (s *Server) serverStatus(*ctrl, struct{}) (statusOut, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sock := s.sock
 	return statusOut{
 		PID: os.Getpid(), InstanceID: s.instance, HostID: s.hostID, StartedAt: s.started, ExitEmpty: s.opts.ExitEmpty, SessionCount: len(s.rsessions),
 		APIRevision: apiRevision, Config: configStatus{Generation: s.configGen, Hash: s.config.Hash},
-		Listeners: []listener{{Endpoint: Endpoint(sock), Addresses: []string{sock},
-			Transport: localTransport, Admission: "peer_credentials", Primary: true}},
+		Listeners: s.listeners,
 	}, nil
 }
 
@@ -229,6 +227,10 @@ func (s *Server) loadConfig() (uint64, *rexlua.Config) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.configGen++
+	hosts := ""
+	if s.config != nil {
+		hosts = s.currentHostsHash()
+	}
 	s.config = c
 	s.setResumeRules(c)
 	// A load that stops with an error leaves the keymap of the last one
@@ -240,6 +242,9 @@ func (s *Server) loadConfig() (uint64, *rexlua.Config) {
 		old = c
 	}
 	s.serverEvent("keymap_changed", keymapChanged{Generation: s.configGen, Hash: c.Hash}, "", "session", "all")
+	if hosts != "" {
+		s.hostsReloaded(hosts)
+	}
 	return s.configGen, c
 }
 

@@ -90,6 +90,8 @@ type Config struct {
 	RemovedSettings []Change
 	ResumeRules     []ResumeRule
 	ResumeOmitted   []OmittedRule
+	// Hosts are those the file declares, in order.
+	Hosts []DeclaredHost
 	// Lua runs the functions the file bound to keys and its actions, nil
 	// when it has none; Close lets it go.
 	Lua *Runtime
@@ -140,6 +142,7 @@ func LoadConfig(path string) *Config {
 	for _, a := range r.actions {
 		c.Actions = append(c.Actions, *a)
 	}
+	c.Hosts = r.hosts
 	if len(r.actions) == 0 && !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
 		L.Close()
 		return c

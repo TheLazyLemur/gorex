@@ -25,9 +25,11 @@ import (
 // Client is a control connection to the server, as Rex's clients make.
 type Client struct {
 	ws *websocket.Conn
-	// hc reaches the server the connection reached, for its data
-	// connections.
-	hc *http.Client
+	// hc reaches the server the connection reached, at base, for its
+	// data connections: http://gorex over a socket, a TCP endpoint's URL
+	// otherwise.
+	hc   *http.Client
+	base string
 	// ID is the client's ID, from the welcome.
 	ID string
 
@@ -85,19 +87,33 @@ func Dial() (*Client, error) { return dialApp(httpClient) }
 func dialApp(hc *http.Client) (*Client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
 	defer cancel()
-	return sayHello(ctx, hc, clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version})
+	return sayHello(ctx, hc, socketBase, clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version})
 }
 
 // DialCLI connects to the server listening on the socket or pipe sock,
 // without starting one, as the rex command line: a client of kind cli,
 // which Rex's client lists leave out unless asked.
 func DialCLI(ctx context.Context, sock string) (*Client, error) {
-	return sayHello(ctx, socketClient(sock), clientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: Version})
+	return sayHello(ctx, socketClient(sock), socketBase, cliInfo())
+}
+
+// DialURL connects, as DialCLI does, to the server whose TCP endpoint is
+// base, an http:// or https:// URL with no path.
+func DialURL(ctx context.Context, base string) (*Client, error) {
+	return sayHello(ctx, http.DefaultClient, base, cliInfo())
+}
+
+// socketBase is the URL of a server over its socket, whose host goes
+// nowhere.
+const socketBase = "http://gorex"
+
+func cliInfo() clientInfo {
+	return clientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: Version}
 }
 
 // sayHello connects through hc, says hello as info and reads the welcome.
-func sayHello(ctx context.Context, hc *http.Client, info clientInfo) (*Client, error) {
-	ws, _, err := websocket.Dial(ctx, "ws://gorex/api/control", &websocket.DialOptions{
+func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo) (*Client, error) {
+	ws, _, err := websocket.Dial(ctx, base+"/api/control", &websocket.DialOptions{
 		HTTPClient: hc, Subprotocols: []string{controlProtocol}, CompressionMode: websocket.CompressionDisabled,
 	})
 	if err != nil {
@@ -119,7 +135,7 @@ func sayHello(ctx context.Context, hc *http.Client, info clientInfo) (*Client, e
 		ws.CloseNow()
 		return nil, fmt.Errorf("rex: the server's welcome %.200s", b)
 	}
-	c := &Client{ws: ws, hc: hc, ID: w.Client.ID, pending: map[string]chan response{}, closed: make(chan struct{})}
+	c := &Client{ws: ws, hc: hc, base: base, ID: w.Client.ID, pending: map[string]chan response{}, closed: make(chan struct{})}
 	go c.read()
 	return c, nil
 }
@@ -168,7 +184,7 @@ func (c *Client) Restart(pid int) (*Client, error) {
 // Help fetches the server's API help document, as GET /api/help serves
 // it.
 func (c *Client) Help(ctx context.Context) (json.RawMessage, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://rex/api/help", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/api/help", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -427,7 +443,7 @@ func (e *rejectError) Error() string {
 func (c *Client) dialData(handshake []byte) (*websocket.Conn, []byte, uint64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, "ws://gorex/api/data", &websocket.DialOptions{
+	ws, _, err := websocket.Dial(ctx, c.base+"/api/data", &websocket.DialOptions{
 		HTTPClient: c.hc, Subprotocols: []string{terminalProtocol}, CompressionMode: websocket.CompressionDisabled,
 	})
 	if err != nil {

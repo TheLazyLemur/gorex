@@ -100,6 +100,8 @@ type outcome struct {
 //   - Timestamps become "<time>": each server reads its own clock.
 //   - host_id becomes "<host>": each server keeps its own host ID.
 //   - pid becomes "<pid>": each server starts its own processes.
+//   - A host list's hash becomes a placeholder, as an ID: it covers
+//     updated_at, which each server sets from its own clock.
 //   - server_status, in session.bootstrap, is left out: it describes the
 //     server process (its pid, socket and instance) and Rex's Tailscale
 //     and pairing, which GoRex has not.
@@ -144,6 +146,13 @@ func (m *placeholders) name(id, as string) {
 func (m *placeholders) collect(v any) {
 	switch v := v.(type) {
 	case map[string]any:
+		// A host list's hash covers updated_at, which each server sets
+		// from its own clock: it becomes a placeholder as an ID does,
+		// which a keymap's hash, beside its generation, does not.
+		if h, ok := v["hash"].(string); ok && v["generation"] == nil && len(h) == 64 && m.toName[h] == "" {
+			m.count["hash"]++
+			m.name(h, fmt.Sprintf("hash#%d", m.count["hash"]))
+		}
 		for _, k := range sortedKeys(v) {
 			m.collect(v[k])
 		}

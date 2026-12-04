@@ -322,12 +322,12 @@ rex server logs [flags]
 	--state-dir DIR
 
 rex server run [flags]
-	--allow-anonymous  # phase 6
+	--allow-anonymous
 	--block-dir DIR  # out of scope
 	--block-plugin-reload  # out of scope
 	--config PATH
 	--exit-empty
-	--extra-listen ENDPOINT  # phase 6
+	--extra-listen ENDPOINT
 	--listen ENDPOINT
 	--log-format FORMAT (default text)
 	--log-level LEVEL
@@ -351,13 +351,13 @@ rex server run [flags]
 	--websocket-origin-pattern PATTERN  # phase 6
 
 rex server start [flags]
-	--allow-anonymous  # phase 6
+	--allow-anonymous
 	--block-dir DIR  # out of scope
 	--block-plugin-reload  # out of scope
 	--config PATH
 	--elevated
 	--env NAME
-	--extra-listen ENDPOINT  # phase 6
+	--extra-listen ENDPOINT
 	--json
 	--log-format FORMAT (default text)
 	--log-level LEVEL

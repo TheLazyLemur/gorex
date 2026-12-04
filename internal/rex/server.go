@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log"
 	"math"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -46,6 +48,9 @@ type Server struct {
 	// dir and sock are the server's directory and socket, fixed as it
 	// starts.
 	dir, sock string
+	// listeners are where the server takes connections, as server.status
+	// lists them, its socket first.
+	listeners []listener
 	// hostID names the machine and account, kept in dir as Rex keeps its
 	// own: servers that share files share it.
 	hostID   string
@@ -110,13 +115,19 @@ type ServeOptions struct {
 	// Shell is the shell a terminal whose options name none starts; the
 	// account's login shell, as Rex's, when empty.
 	Shell string
+	// Extra are the endpoints it listens on besides Socket, as
+	// ParseListen checked them.
+	Extra []Listen
+	// StateDir holds what the server keeps for every endpoint, as Rex's
+	// state directory does: its hosts.
+	StateDir string
 }
 
 // DefaultOptions are how the app's server runs: in GoRex's directory,
 // with Rex's default limits, stopping once nothing uses it.
 func DefaultOptions(dir string) ServeOptions {
 	l := defaultLimits
-	return ServeOptions{Dir: dir, Socket: socketIn(dir), Restore: true, ExitEmpty: true,
+	return ServeOptions{Dir: dir, StateDir: dir, Socket: socketIn(dir), Restore: true, ExitEmpty: true,
 		MaxSessions: l.sessions, MaxBlocks: l.blocks, MaxWindows: l.windows, MaxPanes: l.panes}
 }
 
@@ -209,6 +220,20 @@ func ServeWith(o ServeOptions) error {
 			return err
 		}
 	}
+	lns := []net.Listener{ln}
+	listeners := []listener{{Endpoint: Endpoint(sock), Addresses: []string{sock}, Transport: localTransport, Admission: "peer_credentials", Primary: true}}
+	defer func() {
+		for _, ln := range lns {
+			ln.Close()
+		}
+	}()
+	for _, l := range o.Extra {
+		eln, info, err := listenExtra(l)
+		if err != nil {
+			return fmt.Errorf("listening on %s: %w", l.Endpoint, err)
+		}
+		lns, listeners = append(lns, eln), append(listeners, info)
+	}
 	unlimited := func(n int) int {
 		if n <= 0 {
 			return math.MaxInt
@@ -219,7 +244,7 @@ func ServeWith(o ServeOptions) error {
 		blocks: map[string]*block{}, ctrls: map[*ctrl]struct{}{}, tickets: map[string]*ticket{}, started: time.Now(),
 		idleFrom: time.Now(), quit: make(chan struct{}), instance: newUUID(), dir: dir, sock: sock, hostID: hostID(dir),
 		limits: serverLimits{unlimited(o.MaxSessions), unlimited(o.MaxBlocks), unlimited(o.MaxWindows), unlimited(o.MaxPanes)},
-		opts:   o, term: terminalType(),
+		opts:   o, term: terminalType(), listeners: listeners,
 	}
 	if s.opts.Config == "" {
 		s.opts.Config = rexlua.ConfigPath()
@@ -248,7 +273,7 @@ func ServeWith(o ServeOptions) error {
 		}
 	}()
 	log.Printf("rex: serving on %s (pid %d)", sock, os.Getpid())
-	s.serve(ln)
+	s.serve(lns)
 	s.save()
 	s.saveMu.Lock()
 	s.saved = true
@@ -264,6 +289,11 @@ func ServeWith(o ServeOptions) error {
 		b.kill()
 	}
 	os.Remove(sock)
+	for _, l := range o.Extra {
+		if l.Network == "unix" {
+			os.Remove(l.Address)
+		}
+	}
 	return nil
 }
 

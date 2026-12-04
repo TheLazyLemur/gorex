@@ -67,6 +67,9 @@ func peer(r *http.Request) principal {
 	if !ok {
 		panic("rex: a request without its connection")
 	}
+	if _, ok := c.(*net.TCPConn); ok {
+		return anonymous(c)
+	}
 	return peerPrincipal(c)
 }
 
@@ -548,14 +551,16 @@ func (s *Server) endClient(c *ctrl) {
 	}
 }
 
-// serve serves Rex's endpoints on the listener until the server quits.
-func (s *Server) serve(ln net.Listener) {
+// serve serves Rex's endpoints on the listeners until the server quits.
+func (s *Server) serve(lns []net.Listener) {
 	srv := &http.Server{
 		Handler:     s.handler(),
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) },
 		ErrorLog:    log.New(log.Writer(), "rex: http: ", 0),
 	}
-	go srv.Serve(ln)
+	for _, ln := range lns {
+		go srv.Serve(ln)
+	}
 	<-s.quit
 	srv.Close()
 	s.mu.Lock()

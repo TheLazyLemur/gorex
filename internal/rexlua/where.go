@@ -79,8 +79,8 @@ var where = []struct {
 }
 
 // bodies are the functions that do each one's work, by name. A function
-// without one is left out where it works: host comes with phase 6's
-// hosts. rex.match is a table of values, made apart.
+// without one is left out where it works. rex.match is a table of
+// values, made apart.
 var bodies = map[string]func(*run, *lua.LState) int{}
 
 // members are the names a table of the rex table whose members where
@@ -112,6 +112,8 @@ type run struct {
 	actions actions
 	// settings are the file's calls of rex.set, in order.
 	settings []setting
+	// hosts are the hosts rex.host declared, in order.
+	hosts []DeclaredHost
 	// named keeps the names of files as given in the places it reports,
 	// as a script's are, rather than from dir.
 	named bool
