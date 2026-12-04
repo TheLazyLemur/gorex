@@ -118,6 +118,7 @@ func (a *App) menu() *mygo.Menu {
 			}},
 			mygo.Separator(),
 			item("client.sidebar.toggle", "", nil),
+			item("client.tab_style.toggle", "", nil),
 			item("client.sidebar.activity.toggle", "", nil),
 			item("client.sidebar.activity.by_session", "", nil),
 			item("client.sidebar.activity.by_priority", "", nil),
@@ -257,7 +258,7 @@ func (a *App) closeActiveTab() {
 func (a *App) cycleTab(d int) {
 	// With the sidebar showing, the tabs go on into the next session's,
 	// in the sidebar's order, as in Rex.
-	if to := a.active + d; a.sidebar && (to < 0 || to >= len(a.tabs)) && a.stepSessionTab(d) {
+	if to := a.active + d; !a.noSidebar && (to < 0 || to >= len(a.tabs)) && a.stepSessionTab(d) {
 		return
 	}
 	if n := len(a.tabs); n > 1 {
@@ -291,6 +292,8 @@ func (a *App) startRename() {
 	if t := a.tab(); t != nil {
 		a.renaming, a.renameText, a.renameFocus = t, t.Name, false
 		a.focusReq = nil // the field takes the focus
+		// The sidebar layout names the tab in the sidebar.
+		a.noSidebar = a.noSidebar && tabsOnTop()
 	}
 }
 

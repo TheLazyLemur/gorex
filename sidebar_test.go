@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -27,8 +28,7 @@ func TestSidebar(t *testing.T) {
 	second := labels(a)[1]
 
 	// when
-	// ... Toggle Sidebar shows it, then the first session's header is clicked, then it is clicked again and the filter takes "bui"
-	actionNamed("client.sidebar.toggle").run(a, nil)
+	// ... the sidebar shows them, then the first session's header is clicked, then it is clicked again and the filter takes "bui"
 	waitFor(t, tt, "both sessions' tabs in the sidebar", func() bool { return shows(tt, second) && shows(tt, "logs") && shows(tt, "build") })
 	if err := tt.Click(first); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,6 @@ func TestNextTabAcrossSessions(t *testing.T) {
 	actionNamed("session.new").run(a, nil)
 	second := a.session
 	actionNamed("session.select").run(a, map[string]any{"session_id": first})
-	actionNamed("client.sidebar.toggle").run(a, nil)
 	waitFor(t, tt, "both sessions in the sidebar", func() bool { return len(a.worldSessions()) == 2 })
 	waitFor(t, tt, "the second session's tab", func() bool { tabs, _ := a.sessionTabs(second); return len(tabs) == 1 })
 
@@ -126,5 +125,38 @@ func TestNextTabAcrossSessions(t *testing.T) {
 	// ... the window shows the second session
 	if a.session != second {
 		t.Errorf("the window shows %s, want %s", a.session, second)
+	}
+}
+
+// TestToolbarLayouts checks that a window starts in the sidebar layout,
+// its tabs in the sidebar and no tab bar, that Toggle Toolbar Layout puts
+// the tabs on top and keeps that in settings.json, and that Toggle
+// Sidebar hides the sidebar there too.
+func TestToolbarLayouts(t *testing.T) {
+	// given
+	// ... a new window, with no layout chosen
+	a, tt := newTestApp(t)
+	t.Cleanup(func() { prefs.TabStyle = "" })
+	tt.Frame()
+	_, sidebarFirst := tt.Find("Sidebar")
+	_, barFirst := tt.Find("Tabs")
+
+	// when
+	// ... Toggle Toolbar Layout runs, then Toggle Sidebar
+	actionNamed("client.tab_style.toggle").run(a, nil)
+	tt.Frame()
+	_, sidebarOnTop := tt.Find("Sidebar")
+	_, barOnTop := tt.Find("Tabs")
+	saved, err := os.ReadFile(settingsPath())
+	actionNamed("client.sidebar.toggle").run(a, nil)
+	tt.Frame()
+	_, sidebarHidden := tt.Find("Sidebar")
+	_, barHidden := tt.Find("Tabs")
+
+	// then
+	// ... the sidebar showed without a tab bar, then both showed, the layout saved, then the tab bar alone
+	if !sidebarFirst || barFirst || !sidebarOnTop || !barOnTop || err != nil || !strings.Contains(string(saved), `"tabStyle": "horizontal"`) || sidebarHidden || !barHidden {
+		t.Errorf("first: sidebar %v, bar %v; on top: sidebar %v, bar %v, settings %q %v; hidden: sidebar %v, bar %v",
+			sidebarFirst, barFirst, sidebarOnTop, barOnTop, saved, err, sidebarHidden, barHidden)
 	}
 }

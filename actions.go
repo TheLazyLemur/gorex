@@ -127,6 +127,7 @@ func actionList() []*action {
 		{name: "client.sidebar.activity.by_session", title: "Show Activity by Session", group: "View", run: func(a *App, _ map[string]any) { a.showActivity(true) }},
 		{name: "client.sidebar.activity.by_priority", title: "Show Activity by Priority", group: "View", run: func(a *App, _ map[string]any) { a.showActivity(false) }},
 		{name: "client.sidebar.filter.focus", title: "Focus Tab Filter", group: "View", run: func(a *App, _ map[string]any) { a.focusFilter() }},
+		{name: "client.tab_style.toggle", title: "Toggle Toolbar Layout", group: "View", run: func(a *App, _ map[string]any) { a.toggleTabStyle() }},
 		{name: "client.config.reload", title: "Reload Config", group: "View", run: func(a *App, _ map[string]any) { a.reloadConfig() }},
 	}
 }
@@ -205,6 +206,7 @@ var bindings = append([]binding{
 	{mac: "cmd+-", other: "ctrl+-", action: "client.font.decrease"},
 	{mac: "cmd+[Digit0]", other: "ctrl+0", action: "client.font.reset"},
 	{mac: "cmd+/", action: "client.sidebar.toggle"},
+	{mac: "shift+cmd+s", action: "client.tab_style.toggle"},
 	{mac: "cmd+.", action: "client.sidebar.activity.toggle"},
 	{mac: "alt+cmd+f", action: "client.sidebar.filter.focus"},
 }...)...)

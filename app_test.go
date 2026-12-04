@@ -401,6 +401,8 @@ func TestLabels(t *testing.T) {
 // must not hide it.
 func TestCloseButtons(t *testing.T) {
 	a, tt := newTestApp(t)
+	prefs.TabStyle = "horizontal"
+	t.Cleanup(func() { prefs.TabStyle = "" })
 	first := a.tabs[0]
 	second := a.newTab(os.TempDir())
 	// The tabs' labels, and so where the close button is, change as their

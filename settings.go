@@ -32,6 +32,10 @@ type settings struct {
 	// StillBlockedTabs turns off Rex's Animate Blocked Tabs: blocked tabs'
 	// icons pulse unless it is set.
 	StillBlockedTabs bool `json:"stopAnimatingBlockedTabs,omitempty"`
+	// TabStyle is the toolbar layout, by the names of Rex's: "horizontal"
+	// puts the tabs on top, and "sidebar", or none, lists them in the
+	// sidebar, Rex's default.
+	TabStyle string `json:"tabStyle,omitempty"`
 }
 
 const defaultFontSize = 11.6
@@ -66,6 +70,17 @@ func applyAppearance() {
 	default:
 		mygo.Theme.SetSource(mygo.ThemeSystem)
 	}
+}
+
+// tabsOnTop reports whether the toolbar layout puts the tabs on top.
+func tabsOnTop() bool { return prefs.TabStyle == "horizontal" }
+
+// toggleTabStyle switches every window between the two toolbar layouts,
+// as client.tab_style.toggle does.
+func (a *App) toggleTabStyle() {
+	prefs.TabStyle = map[bool]string{true: "sidebar", false: "horizontal"}[tabsOnTop()]
+	saveSettings()
+	a.redraw()
 }
 
 func (a *App) setAppearance(v string) {

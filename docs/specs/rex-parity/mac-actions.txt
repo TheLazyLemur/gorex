@@ -155,7 +155,7 @@ View	client.sidebar.activity.toggle	Toggle Activity	cmd+.
 View	client.sidebar.activity.by_session	Show Activity by Session
 View	client.sidebar.activity.by_priority	Show Activity by Priority
 View	client.sidebar.filter.focus	Focus Tab Filter	alt+cmd+f
-View	client.tab_style.toggle	Toggle Toolbar Layout	shift+cmd+s  # phase 7
+View	client.tab_style.toggle	Toggle Toolbar Layout	shift+cmd+s
 View	client.toolbar.reveal	Reveal Toolbar	alt+cmd+t  # phase 7
 View	client.pane_header.reveal	Reveal Pane Header	alt+shift+cmd+t  # phase 7
 View	client.theme.change	Change Theme…  # phase 7

@@ -15,20 +15,21 @@ const (
 	rowH     = 30
 )
 
-// sidebarState is a window's sidebar: whether it shows, Activity in place
-// of the tabs and how Activity groups, the tab filter, and the sessions
-// folded.
+// sidebarState is a window's sidebar: whether it is hidden, Activity in
+// place of the tabs and how Activity groups, the tab filter, and the
+// sessions folded. A window's sidebar shows until it is hidden, in either
+// toolbar layout, as Rex's does.
 type sidebarState struct {
-	sidebar, activity, bySession bool
-	filter                       string
-	filterFocus                  bool
-	collapsed                    map[string]bool
+	noSidebar, activity, bySession bool
+	filter                         string
+	filterFocus                    bool
+	collapsed                      map[string]bool
 }
 
 // toggleSidebar shows or hides the sidebar, as client.sidebar.toggle does.
 func (a *App) toggleSidebar() {
-	a.sidebar = !a.sidebar
-	if !a.sidebar {
+	a.noSidebar = !a.noSidebar
+	if a.noSidebar {
 		a.refocus()
 	}
 }
@@ -36,18 +37,18 @@ func (a *App) toggleSidebar() {
 // toggleActivity shows Activity in the sidebar, showing the sidebar
 // first, or goes back to the tabs, as client.sidebar.activity.toggle does.
 func (a *App) toggleActivity() {
-	a.activity = !a.sidebar || !a.activity
-	a.sidebar = true
+	a.activity = a.noSidebar || !a.activity
+	a.noSidebar = false
 }
 
 // showActivity shows Activity grouped by session or by priority.
 func (a *App) showActivity(bySession bool) {
-	a.sidebar, a.activity, a.bySession = true, true, bySession
+	a.noSidebar, a.activity, a.bySession = false, true, bySession
 }
 
 // focusFilter puts the keyboard in the tab filter, as
 // client.sidebar.filter.focus does.
-func (a *App) focusFilter() { a.sidebar, a.filterFocus = true, true }
+func (a *App) focusFilter() { a.noSidebar, a.filterFocus = false, true }
 
 // refocus gives the keyboard back to the focused pane.
 func (a *App) refocus() {
@@ -65,9 +66,9 @@ func (a *App) matches(texts ...string) bool {
 // sidebarToggle is the title bar's button that shows or hides the
 // sidebar, with a dot while it is hidden and a pane needs the user.
 func (a *App) sidebarToggle(c *ui.Context, k *colors) {
-	label := map[bool]string{true: "Hide Sidebar", false: "Show Sidebar"}[a.sidebar]
+	label := map[bool]string{false: "Hide Sidebar", true: "Show Sidebar"}[a.noSidebar]
 	b := iconButton(c, k, "panel-left", label, 30, 17).Tooltip(a.tip(label, "client.sidebar.toggle"))
-	if !a.sidebar && a.wantsAttention() {
+	if a.noSidebar && a.wantsAttention() {
 		b.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Fill(ui.Rect{X: r.X + r.W - 9, Y: r.Y + 5, W: 6, H: 6}, k.attention, 3)
 		})
@@ -95,10 +96,24 @@ func (a *App) wantsAttention() bool {
 }
 
 // sidebarView draws the sidebar: the sessions and their tabs, or
-// Activity, and below them the tab filter and the Activity button.
-func (a *App) sidebarView(c *ui.Context, k *colors) {
-	ui.Column(c).Width(sidebarW).Shrink(0).MinHeight(0).Radius(cardR).Clip().
+// Activity, and below them the tab filter and the Activity button. In
+// place of the title bar (inSidebar), it has the title bar's controls
+// above it and the host at its top.
+func (a *App) sidebarView(c *ui.Context, k *colors, inSidebar bool) {
+	ui.Column(c).Width(sidebarW).Shrink(0).MinHeight(0).Children(func() {
+		if inSidebar {
+			a.sidebarTitleRow(c, k)
+		}
+		a.sidebarCard(c, k, inSidebar)
+	})
+}
+
+func (a *App) sidebarCard(c *ui.Context, k *colors, inSidebar bool) {
+	ui.Column(c).Grow(1).MinHeight(0).Radius(cardR).Clip().
 		Background(k.track).Border(0.5, k.trackBorder).Role(ui.RoleGroup).Label("Sidebar").Children(func() {
+		if inSidebar {
+			ui.Row(c).Padding(6, 6, 0, 6).Children(func() { a.hostChip(c, k) })
+		}
 		ui.Scroll(c).Grow(1).MinHeight(0).Padding(6).Children(func() {
 			if a.activity {
 				a.activityList(c, k)
@@ -275,8 +290,15 @@ func (a *App) tabRow(c *ui.Context, k *colors, session string, t *Tab, selected 
 		a.later(c, func() { a.openTab(session, t.WID, "") })
 	}
 	e.ContextMenu(func(m *ui.Menu) { a.sidebarTabMenu(m, session, t) })
+	hovered := e.Hovered()
 	e.Children(func() {
 		a.tiles(c, k, t)
+		// Rename Tab names the window's own tab here when the tabs are not
+		// on top.
+		if a.renaming == t && !tabsOnTop() {
+			a.renameField(c, t, name)
+			return
+		}
 		nameColor := k.text
 		if !selected {
 			nameColor = k.textMuted
@@ -284,7 +306,13 @@ func (a *App) tabRow(c *ui.Context, k *colors, session string, t *Tab, selected 
 		ui.Box(c).Grow(1).MinWidth(0).Height(18).Draw(func(p *ui.Painter, r ui.Rect) {
 			fadeText(p, r, tabLabel(name, detail, nameColor, k.textFaint))
 		})
-		a.tabIndicator(c, k, t)
+		if hovered {
+			if iconButton(c, k, "x", "Close Tab", 18, 12).Tooltip("Close Tab").Clicked() {
+				a.later(c, func() { a.closeSidebarTab(session, t) })
+			}
+		} else {
+			a.tabIndicator(c, k, t)
+		}
 	})
 }
 
@@ -309,12 +337,15 @@ func (a *App) sidebarTabMenu(m *ui.Menu, session string, t *Tab) {
 	}
 	m.Separator()
 	if m.Item("Close Tab").Chosen() {
-		a.laterService(func() {
-			a.client.Call("session.close_window", map[string]any{"session_id": session, "window_id": t.WID, "undoable": true}, nil)
-			if session == a.session {
-				a.sync()
-			}
-		})
+		a.laterService(func() { a.closeSidebarTab(session, t) })
+	}
+}
+
+// closeSidebarTab closes a session's tab so that it can be undone.
+func (a *App) closeSidebarTab(session string, t *Tab) {
+	a.client.Call("session.close_window", map[string]any{"session_id": session, "window_id": t.WID, "undoable": true}, nil)
+	if session == a.session {
+		a.sync()
 	}
 }
 

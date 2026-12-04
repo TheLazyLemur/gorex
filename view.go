@@ -45,13 +45,23 @@ func (a *App) view(c *ui.Context) {
 	a.seeFocused()
 	a.badge()
 	c.Root().Background(k.bgBottom)
+	// The sidebar layout's sidebar takes the title bar's place, and its top
+	// row the title bar's controls, where the window's own controls leave
+	// the panes room beside it.
+	inSidebar := !tabsOnTop() && !a.noSidebar && c.TitleBar().Right == 0 && !ownControls
 	ui.Column(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) { paintBackground(p, r, k) }).Children(func() {
-		a.titleBar(c, k)
+		if !inSidebar {
+			a.titleBar(c, k)
+		}
 		ui.Row(c).Grow(1).MinHeight(0).Padding(0, gap, gap, gap).Gap(gap).AlignItems(ui.Stretch).Children(func() {
-			if a.sidebar {
-				a.sidebarView(c, k)
+			if !a.noSidebar {
+				a.sidebarView(c, k, inSidebar)
 			}
-			ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+			content := ui.Column(c).Grow(1).MinWidth(0).MinHeight(0)
+			if inSidebar {
+				content.Padding(gap, 0, 0, 0)
+			}
+			content.Children(func() {
 				if t := a.tab(); t != nil {
 					a.tabContent(c, k, t)
 				}
@@ -84,7 +94,8 @@ func (a *App) view(c *ui.Context) {
 var ownControls = runtime.GOOS == "windows"
 
 // titleBar draws the title bar under the window's controls: the host,
-// the tabs, and the buttons of the command palette and a new tab.
+// the tabs when they are on top, and the buttons of the command palette
+// and a new tab.
 func (a *App) titleBar(c *ui.Context, k *colors) {
 	bar := c.TitleBar()
 	left := bar.Left
@@ -96,19 +107,41 @@ func (a *App) titleBar(c *ui.Context, k *colors) {
 	ui.Row(c).Height(titleH).Padding(0, max(bar.Right, 10), 0, left).Gap(14).AlignItems(ui.Center).DragWindow().Children(func() {
 		a.sidebarToggle(c, k)
 		a.hostChip(c, k)
-		a.tabStrip(c, k)
+		if tabsOnTop() {
+			a.tabStrip(c, k)
+		}
 		// The title bar between the tabs and the buttons, which drags the
 		// window, and a double click on which zooms it.
 		ui.Spacer(c).MinWidth(titleFree - 14)
-		ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-			if iconButton(c, k, "command", "Command Palette", 30, 17).Tooltip(a.tip("Command Palette", "client.palette.toggle")).Clicked() {
-				a.togglePalette(paletteActions)
-			}
-			if iconButton(c, k, "plus", "New Tab", 30, 19).Tooltip(a.tip("New Tab", "client.tab.new")).Clicked() {
-				a.newTab(a.currentDir())
-			}
-		})
+		a.toolbarButtons(c, k)
 		a.windowControls(c, k)
+	})
+}
+
+// sidebarTitleRow is the sidebar layout's title bar: the sidebar's top
+// row, beside the window's controls, with the sidebar's button and the
+// buttons of the command palette and a new tab.
+func (a *App) sidebarTitleRow(c *ui.Context, k *colors) {
+	left := float32(4)
+	if bar := c.TitleBar(); bar.Left > 0 {
+		left = bar.Left + 14 - gap
+	}
+	ui.Row(c).Height(titleH).Shrink(0).Padding(0, 0, 0, left).AlignItems(ui.Center).DragWindow().Children(func() {
+		a.sidebarToggle(c, k)
+		ui.Spacer(c)
+		a.toolbarButtons(c, k)
+	})
+}
+
+// toolbarButtons are the buttons of the command palette and a new tab.
+func (a *App) toolbarButtons(c *ui.Context, k *colors) {
+	ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if iconButton(c, k, "command", "Command Palette", 30, 17).Tooltip(a.tip("Command Palette", "client.palette.toggle")).Clicked() {
+			a.togglePalette(paletteActions)
+		}
+		if iconButton(c, k, "plus", "New Tab", 30, 19).Tooltip(a.tip("New Tab", "client.tab.new")).Clicked() {
+			a.newTab(a.currentDir())
+		}
 	})
 }
 
