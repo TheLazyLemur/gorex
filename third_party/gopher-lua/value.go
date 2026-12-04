@@ -3,7 +3,10 @@ package lua
 import (
 	"context"
 	"fmt"
+	"math"
+	"math/rand/v2"
 	"os"
+	"strconv"
 )
 
 type LValueType int
@@ -106,16 +109,35 @@ func (st LString) Format(f fmt.State, c rune) {
 		} else {
 			defaultFormat(string(st), f, 's')
 		}
+	case 'e', 'E', 'f', 'F', 'g', 'G':
+		if nm, err := parseNumber(string(st)); err == nil {
+			nm.Format(f, c)
+		} else {
+			defaultFormat(string(st), f, c)
+		}
 	default:
 		defaultFormat(string(st), f, c)
 	}
 }
 
+// String is nm as Rex's Lua prints it: inf, -inf, nan and -0 spelt so
+// on every CPU, a whole number within int64's range in digits, and any
+// other number as Go writes a float64.
 func (nm LNumber) String() string {
-	if isInteger(nm) {
-		return fmt.Sprint(int64(nm))
+	f := float64(nm)
+	switch {
+	case f != f:
+		return "nan"
+	case math.IsInf(f, 1):
+		return "inf"
+	case math.IsInf(f, -1):
+		return "-inf"
+	case f == 0 && math.Signbit(f):
+		return "-0"
+	case isInteger(nm):
+		return strconv.FormatInt(int64(nm), 10)
 	}
-	return fmt.Sprint(float64(nm))
+	return fmt.Sprint(f)
 }
 
 func (nm LNumber) Type() LValueType { return LTNumber }
@@ -123,14 +145,28 @@ func (nm LNumber) Type() LValueType { return LTNumber }
 // fmt.Formatter interface
 func (nm LNumber) Format(f fmt.State, c rune) {
 	switch c {
-	case 'q', 's':
+	case 'q', 's', 'v':
 		defaultFormat(nm.String(), f, c)
 	case 'b', 'c', 'd', 'o', 'x', 'X', 'U':
-		defaultFormat(int64(nm), f, c)
+		defaultFormat(toInt64(nm), f, c)
 	case 'e', 'E', 'f', 'F', 'g', 'G':
+		if fl := float64(nm); math.IsInf(fl, 0) || fl != fl {
+			// As C's printf: inf, -inf or nan, padded to the width.
+			s := nm.String()
+			if f.Flag('+') && s[0] != '-' {
+				s = "+" + s
+			}
+			w, _ := f.Width()
+			if f.Flag('-') {
+				fmt.Fprintf(f, "%-*s", w, s)
+			} else {
+				fmt.Fprintf(f, "%*s", w, s)
+			}
+			return
+		}
 		defaultFormat(float64(nm), f, c)
 	case 'i':
-		defaultFormat(int64(nm), f, 'd')
+		defaultFormat(toInt64(nm), f, 'd')
 	default:
 		if isInteger(nm) {
 			defaultFormat(int64(nm), f, c)
@@ -174,6 +210,9 @@ type Global struct {
 	builtinMts map[int]LValue
 	tempFiles  []*os.File
 	gccount    int32
+	// random is math.random's generator, the state's own, so that
+	// math.randomseed gives each script the same numbers.
+	random *rand.Rand
 }
 
 type LState struct {
@@ -192,9 +231,12 @@ type LState struct {
 	wrapped      bool
 	uvcache      *Upvalue
 	hasErrorFunc bool
-	mainLoop     func(*LState, *callFrame)
-	ctx          context.Context
-	ctxCancelFn  context.CancelFunc
+	// cCalls counts the Lua a Go function runs on this thread, as pcall,
+	// a metamethod or a sort's comparison does, which cannot yield.
+	cCalls      int
+	mainLoop    func(*LState, *callFrame)
+	ctx         context.Context
+	ctxCancelFn context.CancelFunc
 }
 
 func (ls *LState) String() string   { return fmt.Sprintf("thread: %p", ls) }

@@ -1,5 +1,7 @@
 package lua
 
+import "strings"
+
 func OpenCoroutine(L *LState) int {
 	// TODO: Tie module name to contents of linit.go?
 	mod := L.RegisterModule(CoroutineLibName, coFuncs)
@@ -18,6 +20,9 @@ var coFuncs = map[string]LGFunction{
 
 func coCreate(L *LState) int {
 	fn := L.CheckFunction(1)
+	if fn.IsG {
+		fn = coBuiltin(L, fn)
+	}
 	newthread, _ := L.NewThread()
 	base := 0
 	newthread.stack.Push(callFrame{
@@ -35,7 +40,36 @@ func coCreate(L *LState) int {
 	return 1
 }
 
+// coBuiltinSource makes a Lua function that calls a Go function with its
+// arguments and returns all that returns.
+const coBuiltinSource = `local fn, select, unpack = ...
+local function pack(...) return select("#", ...), {...} end
+return function(...) local n, r = pack(fn(...)) return unpack(r, 1, n) end`
+
+// coBuiltinName names coBuiltinSource's chunk.
+const coBuiltinName = "=(coroutine body)"
+
+// coBuiltin is fn in a Lua function, so that a Go function, even yield,
+// can be a coroutine's body, as in Lua 5.1.
+func coBuiltin(L *LState, fn *LFunction) *LFunction {
+	chunk, err := L.Load(strings.NewReader(coBuiltinSource), coBuiltinName)
+	if err != nil {
+		panic(err)
+	}
+	L.Push(chunk)
+	L.Push(fn)
+	L.Push(L.NewFunction(baseSelect))
+	L.Push(L.NewFunction(baseUnpack))
+	L.Call(3, 1)
+	wrapped := L.ToFunction(-1)
+	L.Pop(1)
+	return wrapped
+}
+
 func coYield(L *LState) int {
+	if L.Parent != nil && L.cCalls > 0 {
+		L.RaiseError("attempt to yield across metamethod/C-call boundary")
+	}
 	return -1
 }
 

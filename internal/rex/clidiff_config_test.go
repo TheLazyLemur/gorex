@@ -19,6 +19,12 @@ func checkWords(args ...string) cliCase {
 	return cc
 }
 
+// withStdin is cc with stdin piped to it.
+func withStdin(cc cliCase, stdin string) cliCase {
+	cc.stdin = stdin
+	return cc
+}
+
 // fixture is a configuration file of testdata/config, by its path from
 // the directory the tests run in, which each CLI shows as it is.
 func fixture(name string) string { return "testdata/config/" + name }
@@ -50,6 +56,7 @@ func checkCases() []cliCase {
 		checkWords(fixture("popen.lua")),
 		checkWords(fixture("execute.lua")),
 		checkWords(fixture("exit.lua")),
+		withStdin(checkWords(fixture("stdin.lua")), "return 'read from stdin'\n"),
 		checkWords(fixture("failsthenerror.lua")),
 		check("a", "b"),
 		check("--bogus"),

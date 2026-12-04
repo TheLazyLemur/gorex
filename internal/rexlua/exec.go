@@ -180,10 +180,10 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (*command, stri
 		switch {
 		case !ok:
 			return nil, fmt.Sprintf("%s: timeout is a number, not %s", fn, t.Type())
-		case n <= 0:
+		case !(n > 0):
 			return nil, fmt.Sprintf("%s: timeout is a number of seconds more than zero, not %v", fn, n)
 		}
-		timeout = time.Duration(float64(n) * float64(time.Second))
+		timeout = duration(n)
 	}
 	if v := opts.RawGetString("text"); v == lua.LFalse {
 		c.text = false

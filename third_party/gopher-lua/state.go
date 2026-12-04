@@ -397,6 +397,11 @@ func (rg *registry) resize(requiredSize int) { // +inline-start
 	rg.forceResize(newSize)
 } // +inline-end
 
+// room is how many more values the registry can take.
+func (rg *registry) room() int {
+	return max(rg.maxSize, cap(rg.array)) - rg.top
+}
+
 func (rg *registry) forceResize(newSize int) {
 	newSlice := make([]LValue, newSize)
 	copy(newSlice, rg.array[:rg.top]) // should we copy the area beyond top? there shouldn't be any valid values there so it shouldn't be necessary.
@@ -741,7 +746,9 @@ func (ls *LState) raiseError(level int, format string, args ...interface{}) {
 		message = fmt.Sprintf(format, args...)
 	}
 	if level > 0 {
-		message = fmt.Sprintf("%v %v", ls.where(level-1, true), message)
+		if where := ls.where(level-1, true); where != "" {
+			message = where + " " + message
+		}
 	}
 	if ls.reg.IsFull() {
 		// if the registry is full then it won't be possible to push a value, in this case, force a larger size
@@ -779,6 +786,9 @@ func (ls *LState) where(level int, skipg bool) string {
 	}
 	cf := dbg.frame
 	proto := cf.Fn.Proto
+	if proto != nil && proto.SourceName == coBuiltinName {
+		return "" // a Go function's error has no place, as in Lua 5.1
+	}
 	sourcename := "[G]"
 	if proto != nil {
 		sourcename = proto.SourceName
@@ -1266,7 +1276,9 @@ func (ls *LState) callR(nargs, nret, rbase int) {
 		ls.G.CurrentThread = ls
 		ls.mainLoop(ls, nil)
 	} else {
+		ls.cCalls++
 		ls.mainLoop(ls, ls.currentFrame)
+		ls.cCalls--
 	}
 	if nret != MultRet {
 		ls.reg.SetTop(rbase + nret)
@@ -2030,6 +2042,7 @@ func (ls *LState) PCall(nargs, nret int, errfunc *LFunction) (err error) {
 	err = nil
 	sp := ls.stack.Sp()
 	base := ls.reg.Top() - nargs - 1
+	cCalls := ls.cCalls
 	oldpanic := ls.Panic
 	ls.Panic = panicWithoutTraceback
 	if errfunc != nil {
@@ -2038,6 +2051,7 @@ func (ls *LState) PCall(nargs, nret int, errfunc *LFunction) (err error) {
 	defer func() {
 		ls.Panic = oldpanic
 		ls.hasErrorFunc = false
+		ls.cCalls = cCalls
 		rcv := recover()
 		if rcv != nil {
 			if _, ok := rcv.(*ApiError); !ok {

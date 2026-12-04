@@ -2,6 +2,7 @@ package lua
 
 import (
 	"sort"
+	"strings"
 )
 
 func OpenTable(L *LState) int {
@@ -34,8 +35,16 @@ func tableGetN(L *LState) int {
 	return 1
 }
 
+// tableMaxN is the table's largest positive numeric key, whatever its
+// keys, as in Lua 5.1.
 func tableMaxN(L *LState) int {
-	L.Push(LNumber(L.CheckTable(1).MaxN()))
+	maxn := LNumber(0)
+	L.CheckTable(1).ForEach(func(k, _ LValue) {
+		if n, ok := k.(LNumber); ok && n > maxn {
+			maxn = n
+		}
+	})
+	L.Push(maxn)
 	return 1
 }
 
@@ -49,36 +58,26 @@ func tableRemove(L *LState) int {
 	return 1
 }
 
+// tableConcat joins t[i] to t[j] as Lua 5.1 does: from i to j whatever
+// the table's length, a value that is no string or number failing.
 func tableConcat(L *LState) int {
 	tbl := L.CheckTable(1)
-	sep := LString(L.OptString(2, ""))
+	sep := L.OptString(2, "")
 	i := L.OptInt(3, 1)
 	j := L.OptInt(4, tbl.Len())
-	if L.GetTop() == 3 {
-		if i > tbl.Len() || i < 1 {
-			L.Push(emptyLString)
-			return 1
-		}
-	}
-	i = intMax(intMin(i, tbl.Len()), 1)
-	j = intMin(intMin(j, tbl.Len()), tbl.Len())
-	if i > j {
-		L.Push(emptyLString)
-		return 1
-	}
-	//TODO should flushing?
-	retbottom := L.GetTop()
-	for ; i <= j; i++ {
-		v := tbl.RawGetInt(i)
+	var b strings.Builder
+	for k := i; k <= j; k++ {
+		v := tbl.RawGetInt(k)
 		if !LVCanConvToString(v) {
-			L.RaiseError("invalid value (%s) at index %d in table for concat", v.Type().String(), i)
+			L.RaiseError("invalid value (%s) at index %d in table for concat", v.Type().String(), k)
 		}
-		L.Push(v)
-		if i != j {
-			L.Push(sep)
+		b.WriteString(LVAsString(v))
+		if k == j {
+			break
 		}
+		b.WriteString(sep)
 	}
-	L.Push(stringConcat(L, L.GetTop()-retbottom, L.reg.Top()-1))
+	L.Push(LString(b.String()))
 	return 1
 }
 

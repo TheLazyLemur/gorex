@@ -279,6 +279,11 @@ func threadRun(L *LState) {
 			}
 			if parent := L.Parent; parent != nil {
 				if L.wrapped {
+					// Dead, as a coroutine that failed is, and its
+					// parent running again.
+					L.G.CurrentThread = parent
+					L.Parent = nil
+					L.kill()
 					L.Push(lv)
 					parent.Panic(L)
 				} else {
@@ -1893,6 +1898,14 @@ func init() {
 			A := int(inst>>18) & 0xff //GETA
 			RA := lbase + A
 			Sbx := int(inst&0x3ffff) - opMaxArgSbx //GETSBX
+			// Numeric strings count as numbers, as in Lua 5.1.
+			for r := RA; r <= RA+2; r++ {
+				if s, ok := reg.Get(r).(LString); ok {
+					if n, err := parseNumber(string(s)); err == nil {
+						reg.Set(r, n)
+					}
+				}
+			}
 			if init, ok1 := reg.Get(RA).(LNumber); ok1 {
 				if step, ok2 := reg.Get(RA + 2).(LNumber); ok2 {
 					// this section is inlined by go-inline

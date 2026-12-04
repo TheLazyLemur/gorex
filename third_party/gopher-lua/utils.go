@@ -2,8 +2,11 @@ package lua
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"github.com/yuin/gopher-lua/parse"
 	"io"
+	"math"
 	"reflect"
 	"strconv"
 	"strings"
@@ -130,10 +133,10 @@ func strftime(t time.Time, cfmt string) string {
 	return sc.String()
 }
 
+// isInteger says whether v is a whole number within int64's range.
 func isInteger(v LNumber) bool {
-	return float64(v) == float64(int64(v))
-	//_, frac := math.Modf(float64(v))
-	//return frac == 0.0
+	f := float64(v)
+	return f >= -9223372036854775808 && f < 9223372036854775808 && f == math.Trunc(f)
 }
 
 func isArrayKey(v LNumber) bool {
@@ -141,18 +144,11 @@ func isArrayKey(v LNumber) bool {
 }
 
 func parseNumber(number string) (LNumber, error) {
-	var value LNumber
-	number = strings.Trim(number, " \t\n")
-	if v, err := strconv.ParseInt(number, 0, LNumberBit); err != nil {
-		if v2, err2 := strconv.ParseFloat(number, LNumberBit); err2 != nil {
-			return LNumber(0), err2
-		} else {
-			value = LNumber(v2)
-		}
-	} else {
-		value = LNumber(v)
+	f, ok := parse.Number(number)
+	if !ok {
+		return 0, errors.New("malformed number")
 	}
-	return value, nil
+	return LNumber(f), nil
 }
 
 func popenArgs(arg string) (string, []string) {
@@ -177,26 +173,12 @@ func isGoroutineSafe(lv LValue) bool {
 	}
 }
 
+// readBufioSize reads up to size bytes, growing its buffer as they come,
+// so that asking for more than the file holds, as f:read(1e12), costs
+// only what is there. It says whether it was at the end of the file.
 func readBufioSize(reader *bufio.Reader, size int64) ([]byte, error, bool) {
-	result := []byte{}
-	read := int64(0)
-	var err error
-	var n int
-	for read != size {
-		buf := make([]byte, size-read)
-		n, err = reader.Read(buf)
-		if err != nil {
-			break
-		}
-		read += int64(n)
-		result = append(result, buf[:n]...)
-	}
-	e := err
-	if e != nil && e == io.EOF {
-		e = nil
-	}
-
-	return result, e, len(result) == 0 && err == io.EOF
+	result, err := io.ReadAll(io.LimitReader(reader, size))
+	return result, err, len(result) == 0 && err == nil && size > 0
 }
 
 func readBufioLine(reader *bufio.Reader) ([]byte, error, bool) {

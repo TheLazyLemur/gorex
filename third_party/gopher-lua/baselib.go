@@ -5,8 +5,8 @@ import (
 	"io"
 	"os"
 	"runtime"
-	"strconv"
 	"strings"
+	"unicode"
 )
 
 /* basic functions {{{ */
@@ -403,32 +403,50 @@ func baseSetMetatable(L *LState) int {
 
 func baseToNumber(L *LState) int {
 	base := L.OptInt(2, 10)
-	noBase := L.Get(2) == LNil
-
-	switch lv := L.CheckAny(1).(type) {
-	case LNumber:
-		L.Push(lv)
-	case LString:
-		str := strings.Trim(string(lv), " \n\t")
-		if strings.Index(str, ".") > -1 {
-			if v, err := strconv.ParseFloat(str, LNumberBit); err != nil {
-				L.Push(LNil)
+	if base == 10 {
+		switch lv := L.CheckAny(1).(type) {
+		case LNumber:
+			L.Push(lv)
+		case LString:
+			if n, err := parseNumber(string(lv)); err == nil {
+				L.Push(n)
 			} else {
-				L.Push(LNumber(v))
-			}
-		} else {
-			if noBase && strings.HasPrefix(strings.ToLower(str), "0x") {
-				base, str = 16, str[2:] // Hex number
-			}
-			if v, err := strconv.ParseInt(str, base, LNumberBit); err != nil {
 				L.Push(LNil)
-			} else {
-				L.Push(LNumber(v))
 			}
+		default:
+			L.Push(LNil)
 		}
-	default:
-		L.Push(LNil)
+		return 1
 	}
+	str := L.CheckString(1)
+	if base < 2 || base > 36 {
+		L.ArgError(2, "base out of range")
+	}
+	// As C's strtoul in that base, with spaces around it.
+	t := strings.TrimLeft(str, " \t\n\v\f\r")
+	neg := strings.HasPrefix(t, "-")
+	if neg || strings.HasPrefix(t, "+") {
+		t = t[1:]
+	}
+	if base == 16 && (strings.HasPrefix(t, "0x") || strings.HasPrefix(t, "0X")) {
+		t = t[2:]
+	}
+	n, digits := 0.0, 0
+	for ; digits < len(t); digits++ {
+		d := strings.IndexRune("0123456789abcdefghijklmnopqrstuvwxyz", unicode.ToLower(rune(t[digits])))
+		if d < 0 || d >= base {
+			break
+		}
+		n = n*float64(base) + float64(d)
+	}
+	if digits == 0 || strings.Trim(t[digits:], " \t\n\v\f\r") != "" {
+		L.Push(LNil)
+		return 1
+	}
+	if neg {
+		n = -n
+	}
+	L.Push(LNumber(n))
 	return 1
 }
 
@@ -447,14 +465,16 @@ func baseUnpack(L *LState) int {
 	tb := L.CheckTable(1)
 	start := L.OptInt(2, 1)
 	end := L.OptInt(3, tb.Len())
+	if start > end {
+		return 0
+	}
+	if end-start >= L.reg.room() || end-start < 0 {
+		L.RaiseError("too many results to unpack")
+	}
 	for i := start; i <= end; i++ {
 		L.Push(tb.RawGetInt(i))
 	}
-	ret := end - start + 1
-	if ret < 0 {
-		return 0
-	}
-	return ret
+	return end - start + 1
 }
 
 func baseXPCall(L *LState) int {

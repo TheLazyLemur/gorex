@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"strconv"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -103,9 +105,23 @@ func toJSON(t *lua.LTable) (json.RawMessage, error) {
 
 // fromJSON is a JSON value as Lua has it.
 func fromJSON(L *lua.LState, raw json.RawMessage) lua.LValue {
-	var v any
-	json.Unmarshal(raw, &v)
+	v, _ := decodeJSON(raw)
 	return luaValue(L, v)
+}
+
+// decodeJSON is one JSON value, its numbers json.Numbers, so that one
+// too big for a float64 becomes an infinity in Lua, as in Rex.
+func decodeJSON(text []byte) (any, error) {
+	d := json.NewDecoder(bytes.NewReader(text))
+	d.UseNumber()
+	var v any
+	if err := d.Decode(&v); err != nil {
+		return nil, err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, errors.New("more than one JSON value")
+	}
+	return v, nil
 }
 
 func luaValue(L *lua.LState, v any) lua.LValue {
@@ -114,8 +130,9 @@ func luaValue(L *lua.LState, v any) lua.LValue {
 		return lua.LBool(v)
 	case string:
 		return lua.LString(v)
-	case float64:
-		return lua.LNumber(v)
+	case json.Number:
+		f, _ := strconv.ParseFloat(string(v), 64) // ±Inf or 0 past a float64's range
+		return lua.LNumber(f)
 	case []any:
 		t := L.NewTable()
 		for _, e := range v {
@@ -140,8 +157,12 @@ func luaValue(L *lua.LState, v any) lua.LValue {
 // not.
 func (r *run) jsonEncode(L *lua.LState) int {
 	indent := false
-	if opts, ok := L.Get(2).(*lua.LTable); ok {
+	switch opts := L.Get(2).(type) {
+	case *lua.LTable:
 		indent = lua.LVAsBool(L.GetField(opts, "indent"))
+	case *lua.LNilType:
+	default:
+		return failed(L, "rex.json.encode: options is a table, not "+opts.Type().String())
 	}
 	b, err := encodeJSON(L.Get(1), indent)
 	if err != nil {
@@ -157,8 +178,8 @@ func (r *run) jsonDecode(L *lua.LState) int {
 	if !ok {
 		return failed(L, fmt.Sprintf("rex.json.decode: text is a string, not %s", L.Get(1).Type()))
 	}
-	var v any
-	if err := json.Unmarshal([]byte(text), &v); err != nil {
+	v, err := decodeJSON([]byte(text))
+	if err != nil {
 		return failed(L, "rex.json.decode: the text is not JSON")
 	}
 	L.Push(luaValue(L, v))

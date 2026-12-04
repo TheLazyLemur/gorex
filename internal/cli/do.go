@@ -90,8 +90,11 @@ func (f *doFlags) run(g *globals, cmd *cobra.Command, args []string) error {
 		name = "-"
 		src, err = io.ReadAll(os.Stdin)
 	case isScript:
-		name = what
-		src, err = os.ReadFile(what)
+		// Its places named by its absolute path, as Rex names them.
+		name, err = filepath.Abs(what)
+		if err == nil {
+			src, err = os.ReadFile(what)
+		}
 	}
 	if err != nil {
 		return usageError{"reading the script: " + err.Error()}

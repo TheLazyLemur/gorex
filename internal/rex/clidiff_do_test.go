@@ -12,6 +12,12 @@ func e(code string, more ...string) cliCase {
 	return cliCase{args: append([]string{"do", "-e", code}, more...)}
 }
 
+// lua is rex do running testdata/scripts/lua/name.lua, whose each line
+// prints what a probe of Lua 5.1 gave.
+func lua(name string) cliCase {
+	return cliCase{args: []string{"do", "testdata/scripts/lua/" + name + ".lua"}}
+}
+
 // doCases are unit 3.4's rex do: scripts run in the CLI, with arguments,
 // results, errors and rex.stop; the script API's calls, layouts, JSON,
 // programs, timers and events; the configuration file's actions run by
@@ -52,6 +58,19 @@ func doCases() []cliCase {
 		e("rex.stop(3)"), e("rex.stop()"), e("rex.stop(300)"), e("rex.stop(-1)"), e("rex.stop(2.5)"),
 		e("pcall(rex.stop, 4) return 'after'"), e("return {pcall(function() rex.stop(3) end)}"),
 		e("print('printed') io.write('w') return 5"),
+		// Lua as Rex's computes, prints and fails (story 94)
+		lua("numbers"), lua("tonumber"), lua("syntax"), lua("strings"), lua("tables"), lua("coroutines"), lua("library"), lua("huge"),
+		// os.exit ends a script as rex.stop does, and a script reads
+		// stdin (story 95)
+		e("os.exit()"), e("os.exit(3)"), e("os.exit(true)"), e("os.exit(false)"), e("os.exit(300)"), e("os.exit(-1)"),
+		e("os.exit(2.5)"), e("os.exit('x')"), e("os.exit(math.huge)"), e("os.exit(0/0)"), e("os.exit(3, true)"),
+		e("print(pcall(os.exit, 4)) print('after')"), e("print('before') io.write('partial') os.exit(5)"),
+		e("rex.after(0.1, function() os.exit(6) end) print('top')"), e("return 1, os.exit(8)"),
+		{args: []string{"do", "-e", "print(io.read()) print(io.read('*n')) for l in io.lines() do print('line', l) end print(io.read())"}, stdin: "first\n42 rest\nl3\n"},
+		{args: []string{"do", "-e", "print(io.read('*a'))"}, stdin: "all\nof it\n"},
+		{args: []string{"do", "-e", "print(io.stdin:read('*l'), io.input() == io.stdin)"}, stdin: "first\n"},
+		{args: []string{"do", "-e", "print(dofile())"}, stdin: "return 'ran', 2\n"},
+		{args: []string{"do", "-e", "local f, e = loadfile() print(type(f), e) print(f())"}, stdin: "return 'loaded'\n"},
 		e("rex.log('hello') rex.log('warn', 'careful') rex.log('debug', 'dbg') rex.log('error', 'bad')"),
 		// arguments
 		e("return rex.args", "a=1", "b=true", "c=x", "d=1.5", "e=", "f=null", "g=[1]", `h={"a":1}`),

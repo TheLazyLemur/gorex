@@ -2,13 +2,13 @@ package lua
 
 import (
 	"math"
-	"math/rand"
+	"math/rand/v2"
 )
 
 func OpenMath(L *LState) int {
 	mod := L.RegisterModule(MathLibName, mathFuncs).(*LTable)
 	mod.RawSetString("pi", LNumber(math.Pi))
-	mod.RawSetString("huge", LNumber(math.MaxFloat64))
+	mod.RawSetString("huge", LNumber(math.Inf(1)))
 	L.Push(mod)
 	return 1
 }
@@ -168,6 +168,9 @@ func mathMod(L *LState) int {
 
 func mathModf(L *LState) int {
 	v1, v2 := math.Modf(float64(L.CheckNumber(1)))
+	if math.IsInf(v1, 0) {
+		v2 = 0 // as C's modf
+	}
 	L.Push(LNumber(v1))
 	L.Push(LNumber(v2))
 	return 2
@@ -183,24 +186,56 @@ func mathRad(L *LState) int {
 	return 1
 }
 
+// mathRandom draws from the state's own generator, as Rex's Lua does.
 func mathRandom(L *LState) int {
+	r := randomOf(L)
 	switch L.GetTop() {
 	case 0:
-		L.Push(LNumber(rand.Float64()))
+		L.Push(LNumber(r.Float64()))
 	case 1:
-		n := L.CheckInt(1)
-		L.Push(LNumber(rand.Intn(n) + 1))
+		n := L.CheckInt64(1)
+		if n < 1 {
+			L.ArgError(1, "interval is empty")
+		}
+		L.Push(LNumber(r.Int64N(n) + 1))
+	case 2:
+		lo, hi := L.CheckInt64(1), L.CheckInt64(2)
+		if lo > hi {
+			L.ArgError(2, "interval is empty")
+		}
+		L.Push(LNumber(r.Int64N(hi-lo+1) + lo))
 	default:
-		min := L.CheckInt(1)
-		max := L.CheckInt(2) + 1
-		L.Push(LNumber(rand.Intn(max-min) + min))
+		L.RaiseError("wrong number of arguments")
 	}
 	return 1
 }
 
+// mathRandomseed seeds the state's generator as Rex's Lua does: a number
+// within int64's range by its integer, any other by its bits, NaN's the
+// same on every CPU.
 func mathRandomseed(L *LState) int {
-	rand.Seed(L.CheckInt64(1))
+	f := float64(L.CheckNumber(1))
+	seed := math.Float64bits(f)
+	switch {
+	case f != f:
+		seed = 0x7ff8000000000000
+	case f >= -9223372036854775808 && f < 9223372036854775808:
+		seed = uint64(int64(f))
+	}
+	L.G.random = newRandom(seed)
 	return 0
+}
+
+// randomOf is L's generator, seeded at random until a script seeds it.
+func randomOf(L *LState) *rand.Rand {
+	if L.G.random == nil {
+		L.G.random = newRandom(rand.Uint64())
+	}
+	return L.G.random
+}
+
+func newRandom(seed uint64) *rand.Rand {
+	return rand.New(rand.NewPCG(seed, 0x9e3779b97f4a7c15))
 }
 
 func mathSin(L *LState) int {

@@ -383,7 +383,16 @@ func seconds(L *lua.LState, fn, name string, n int) time.Duration {
 	case v < 0 || math.IsNaN(float64(v)):
 		L.RaiseError("%s: %s is zero or more, not %v", fn, name, v)
 	}
-	return time.Duration(float64(v) * float64(time.Second))
+	return duration(v)
+}
+
+// duration is a number of seconds, zero or more, as a time.Duration, the
+// longest one for a number past it, math.huge too, which is no limit.
+func duration(seconds lua.LNumber) time.Duration {
+	if float64(seconds) >= float64(math.MaxInt64)/float64(time.Second) {
+		return math.MaxInt64
+	}
+	return time.Duration(float64(seconds) * float64(time.Second))
 }
 
 // sleep is rex.sleep(seconds).
@@ -399,16 +408,33 @@ func (r *run) sleep(L *lua.LState) int {
 // stop is rex.stop([code]): the script ends at once, with code, even in
 // a pcall, as each instruction after it raises an error.
 func (r *run) stop(L *lua.LState) int {
+	if _, ok := L.Get(1).(lua.LBool); ok {
+		L.RaiseError("rex.stop: code is a whole number, not boolean")
+	}
+	return r.exit(L, "rex.stop")
+}
+
+// codes are what exit's functions take as a code.
+var codes = map[string]string{"rex.stop": "a whole number", "os.exit": "a whole number or a boolean"}
+
+// exit is rex.stop and, in a script, os.exit as Rex has it: the script
+// ends with code, a whole number, or true for 0 and false for 1, even
+// in a pcall, as each instruction after it raises an error.
+func (r *run) exit(L *lua.LState, fn string) int {
 	code := 0
 	switch v := L.Get(1).(type) {
 	case *lua.LNilType:
+	case lua.LBool:
+		if !v {
+			code = 1
+		}
 	case lua.LNumber:
-		if float64(v) != math.Trunc(float64(v)) {
-			L.RaiseError("rex.stop: code is a whole number, not %v", v)
+		if float64(v) != math.Trunc(float64(v)) || math.IsInf(float64(v), 0) {
+			L.RaiseError("%s: code is %s, not %v", fn, codes[fn], v)
 		}
 		code = int(v)
 	default:
-		L.RaiseError("rex.stop: code is a whole number, not %s", v.Type())
+		L.RaiseError("%s: code is %s, not %s", fn, codes[fn], v.Type())
 	}
 	s := r.script
 	s.stopped, s.code = true, code&0xff

@@ -156,10 +156,15 @@ func (r *run) state() *lua.LState {
 			return 0
 		}))
 	}
-	L.SetField(L.GetGlobal("os"), "exit", L.NewFunction(func(L *lua.LState) int {
-		L.RaiseError("os.exit: Lua here cannot end the program it runs in; return, or call error(), instead")
-		return 0
-	}))
+	if r.script != nil {
+		L.SetField(L.GetGlobal("os"), "exit", L.NewFunction(func(L *lua.LState) int { return r.exit(L, "os.exit") }))
+	} else {
+		L.SetField(L.GetGlobal("os"), "exit", L.NewFunction(func(L *lua.LState) int {
+			L.RaiseError("os.exit: Lua here cannot end the program it runs in; return, or call error(), instead")
+			return 0
+		}))
+		noStdin(L)
+	}
 	if r.ctx == clientLoad {
 		// A client's scripts run in the server, with none of what reaches
 		// its files, programs or the Lua state itself.
@@ -170,6 +175,46 @@ func (r *run) state() *lua.LState {
 	}
 	L.SetGlobal("rex", r.rexTable(L))
 	return L
+}
+
+// noStdin makes what would read stdin fail, as in Rex's configuration
+// file, where nothing could answer it: io.read and the stdin file's read
+// and lines while stdin is the input, and io.lines, dofile and loadfile
+// given no file.
+func noStdin(L *lua.LState) {
+	io := L.GetGlobal("io").(*lua.LTable)
+	stdin := L.GetField(io, "stdin")
+	wrap := func(t *lua.LTable, name string, refuse func(L *lua.LState) bool, why string) {
+		// The function's own body, in its own frame with its upvalues,
+		// so that its errors name it as before.
+		f := L.GetField(t, name).(*lua.LFunction)
+		ups := make([]lua.LValue, len(f.Upvalues))
+		for i, u := range f.Upvalues {
+			ups[i] = u.Value()
+		}
+		L.SetField(t, name, L.NewClosure(func(L *lua.LState) int {
+			if refuse(L) {
+				L.RaiseError("%s", why)
+			}
+			return f.GFunction(L)
+		}, ups...))
+	}
+	isStdin := func(L *lua.LState) bool { return L.Get(1) == stdin }
+	noArgs := func(L *lua.LState) bool { return L.GetTop() == 0 }
+	inputIsStdin := func(L *lua.LState) bool {
+		L.Push(L.GetField(io, "input"))
+		L.Call(0, 1)
+		in := L.Get(-1)
+		L.Pop(1)
+		return in == stdin
+	}
+	methods := L.GetField(L.GetMetatable(stdin), "__index").(*lua.LTable)
+	wrap(methods, "read", isStdin, "io.stdin:read: GoRex's configuration cannot read stdin")
+	wrap(methods, "lines", isStdin, "io.stdin:lines: GoRex's configuration cannot read stdin")
+	wrap(io, "read", inputIsStdin, "io.read: GoRex's configuration cannot read stdin; open a file with io.open or io.input first")
+	wrap(io, "lines", noArgs, "io.lines: GoRex's configuration cannot read stdin, so name a file")
+	wrap(L.G.Global, "dofile", func(L *lua.LState) bool { return L.Get(1) == lua.LNil }, "dofile: GoRex's configuration cannot read stdin, so name a file")
+	wrap(L.G.Global, "loadfile", noArgs, "loadfile: GoRex's configuration cannot read stdin, so name a file")
 }
 
 // loadModule is require's loader of Lua files: package.path's, as

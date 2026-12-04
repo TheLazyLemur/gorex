@@ -150,36 +150,22 @@ func (sc *Scanner) scanDecimal(ch int, buf *bytes.Buffer) error {
 	return nil
 }
 
+// scanNumber reads a numeral as Lua 5.1 does, with every letter, digit,
+// dot and underscore run into it, and an exponent's sign, and fails with
+// "malformed number" when that is not a number.
 func (sc *Scanner) scanNumber(ch int, buf *bytes.Buffer) error {
-	if ch == '0' { // octal
-		if sc.Peek() == 'x' || sc.Peek() == 'X' {
-			writeChar(buf, ch)
-			writeChar(buf, sc.Next())
-			hasvalue := false
-			for isDigit(sc.Peek()) {
-				writeChar(buf, sc.Next())
-				hasvalue = true
-			}
-			if !hasvalue {
-				return sc.Error(buf.String(), "illegal hexadecimal number")
-			}
-			return nil
-		} else if sc.Peek() != '.' && isDecimal(sc.Peek()) {
-			ch = sc.Next()
-		}
-	}
-	sc.scanDecimal(ch, buf)
-	if sc.Peek() == '.' {
-		sc.scanDecimal(sc.Next(), buf)
-	}
-	if ch = sc.Peek(); ch == 'e' || ch == 'E' {
+	writeChar(buf, ch)
+	hex := ch == '0' && (sc.Peek() == 'x' || sc.Peek() == 'X')
+	for c := sc.Peek(); isIdent(c, 1) || c == '.'; c = sc.Peek() {
 		writeChar(buf, sc.Next())
-		if ch = sc.Peek(); ch == '-' || ch == '+' {
+		exponent := !hex && (c == 'e' || c == 'E') || hex && (c == 'p' || c == 'P')
+		if sign := sc.Peek(); exponent && (sign == '+' || sign == '-') {
 			writeChar(buf, sc.Next())
 		}
-		sc.scanDecimal(sc.Next(), buf)
 	}
-
+	if _, ok := Number(buf.String()); !ok {
+		return sc.Error(buf.String(), "malformed number near '"+buf.String()+"'")
+	}
 	return nil
 }
 

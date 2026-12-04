@@ -258,6 +258,11 @@ errreturn:
 }
 
 func fileCloseAux(L *LState, file *lFile) int {
+	if fp := file.fp; fp != nil && (fp == os.Stdin || fp == os.Stdout || fp == os.Stderr) {
+		L.Push(LNil)
+		L.Push(LString("cannot close standard file"))
+		return 2
+	}
 	file.closed = true
 	var err error
 	if file.writer != nil {
@@ -419,13 +424,11 @@ func fileSeek(L *LState) int {
 		return 2
 	}
 
-	top := L.GetTop()
-	if top == 1 {
-		L.Push(LString("cur"))
-		L.Push(LNumber(0))
-	} else if top == 2 {
-		L.Push(LNumber(0))
+	whence := io.SeekCurrent
+	if L.Get(2) != LNil {
+		whence = L.CheckOption(2, fileSeekOptions)
 	}
+	offset := L.OptInt64(3, 0)
 
 	var pos int64
 	var err error
@@ -435,7 +438,7 @@ func fileSeek(L *LState) int {
 		goto errreturn
 	}
 
-	pos, err = file.fp.Seek(L.CheckInt64(3), L.CheckOption(2, fileSeekOptions))
+	pos, err = file.fp.Seek(offset, whence)
 	if err != nil {
 		goto errreturn
 	}
@@ -606,7 +609,11 @@ func ioLines(L *LState) int {
 	path := L.CheckString(1)
 	ud, err := newFile(L, nil, path, os.O_RDONLY, os.FileMode(0600), false, true)
 	if err != nil {
-		return 0
+		var perr *os.PathError
+		if errors.As(err, &perr) {
+			err = perr.Err
+		}
+		L.ArgError(1, path+": "+err.Error())
 	}
 	L.Push(L.NewClosure(ioLinesIter, L.Get(UpvalueIndex(1)), ud))
 	return 1
