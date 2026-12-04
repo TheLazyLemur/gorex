@@ -47,11 +47,16 @@ Left, and known differences from Rex:
 - Rex's Mac app against GoRex has not been tried: it shares its settings and
   saved hosts with the Rex the user runs (Testing Decisions has the manual
   steps).
-- Rex's changelog showed two more, which phase 4's unit 4.8 brings:
-  `idempotency_key`, which GoRex took and ignored (story 93, done), and
-  terminal data, which GoRex streams uncompressed, where Rex compresses it for a client that
-  asks for compression when it connects (Rex Server 0.1.0-preview.9;
-  story 19's data connection).
+- Rex's changelog showed two more, which phase 4's unit 4.8 brought:
+  `idempotency_key`, which GoRex took and ignored (story 93), and
+  terminal data, which GoRex streamed uncompressed, where Rex compresses
+  it for a client that asks (Rex Server 0.1.0-preview.9; story 19's data
+  connection). A throwaway Rex 1.0.0 takes `permessage-deflate` without
+  context takeover on `/api/data`, as on `/api/control`, though its guide
+  says data connections are never compressed; GoRex's server now does the
+  same (`TestDataCompressed`). GoRex's own client still asks for none:
+  it reaches its server over the local socket, and remote hosts are
+  phase 6's.
 - What a terminal gets was matched with a throwaway Rex in phase 4's unit
   4.1b: `TERM_PROGRAM` is `rex`, as in Rex, not `GoRex`; a terminal that
   names no shell starts the account's login shell as the account

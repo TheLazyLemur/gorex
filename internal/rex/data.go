@@ -217,7 +217,9 @@ func (b *block) endStreams(match func(*stream) bool, code websocket.StatusCode, 
 // serveData serves a data connection: its handshake, then its stream.
 func (s *Server) serveData(w http.ResponseWriter, r *http.Request) {
 	who := peer(r).key()
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalProtocol}, CompressionMode: websocket.CompressionDisabled})
+	// Compressed for a client that asks, as Rex compresses terminal data,
+	// though its guide says data connections never are.
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalProtocol}, CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
 		return
 	}
