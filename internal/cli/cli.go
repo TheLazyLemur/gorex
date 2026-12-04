@@ -70,14 +70,17 @@ func fail(code int, format string, args ...any) *exitError {
 // newRoot is the rex command and every command under it.
 func newRoot(g *globals) *cobra.Command {
 	root := &cobra.Command{
-		Use:               "rex",
-		Short:             "Drive GoRex's sessions, windows and blocks from a shell",
-		SilenceErrors:     true,
-		SilenceUsage:      true,
-		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
+		Use:           "rex",
+		Short:         "Drive GoRex's sessions, windows and blocks from a shell",
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		// Rex suggests no command for one it does not know.
+		DisableSuggestions: true,
+		CompletionOptions:  cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
 	g.register(root.PersistentFlags())
-	root.AddCommand(lsCmd(g), killCmd(g), versionCmd(), whoamiCmd(g), serverCmd())
+	root.AddCommand(lsCmd(g), killCmd(g), versionCmd(), whoamiCmd(g), serverCmd(),
+		newCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g))
 	return root
 }
 

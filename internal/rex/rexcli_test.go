@@ -77,23 +77,23 @@ func rexTarget(sock string) (string, error) {
 // Rex CLI a test runs goes through here.
 func rexCLI(t *testing.T, sock string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
-	return rexCLIIn(t, sock, nil, args...)
+	return rexCLIIn(t, sock, nil, "", args...)
 }
 
-// rexCLIIn is rexCLI in a terminal whose Rex variables are env.
-func rexCLIIn(t *testing.T, sock string, env []string, args ...string) (stdout, stderr string, err error) {
+// rexCLIIn is rexCLI in a terminal whose Rex variables are env, with
+// stdin piped to it.
+func rexCLIIn(t *testing.T, sock string, env []string, stdin string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	bin, lerr := exec.LookPath("rex")
 	if lerr != nil {
 		t.Skip("no rex on PATH")
 	}
-	return guardedCLI(t, bin, sock, env, args...)
+	return guardedCLI(t, bin, sock, env, stdin, args...)
 }
 
 // gorexCLI runs GoRex's own CLI, cmd/rex built once for the test binary,
-// as rexCLI runs Rex's, in a terminal whose Rex variables are env. Every
-// GoRex CLI a test runs goes through here.
-func gorexCLI(t *testing.T, sock string, env []string, args ...string) (stdout, stderr string, err error) {
+// as rexCLIIn runs Rex's. Every GoRex CLI a test runs goes through here.
+func gorexCLI(t *testing.T, sock string, env []string, stdin string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	cliBuild.Do(func() {
 		dir, err := os.MkdirTemp("", "gorex-cli")
@@ -113,7 +113,7 @@ func gorexCLI(t *testing.T, sock string, env []string, args ...string) (stdout, 
 	if cliBuild.err != nil {
 		t.Fatal(cliBuild.err)
 	}
-	return guardedCLI(t, cliBuild.bin, sock, env, args...)
+	return guardedCLI(t, cliBuild.bin, sock, env, stdin, args...)
 }
 
 // cliBuild is GoRex's CLI, built the first time a test runs it, in a
@@ -132,9 +132,10 @@ var accountHome = os.Getenv("HOME")
 // ended. The target is given to it as -S and as REX_SERVER, in its
 // environment alone, with no other Rex variable of this terminal's but
 // env's REX_BLOCK, REX_SESSION or REX_CLIENT, and a home of the test's
-// own, so that nothing falls back to the live Rex. The test fails before
-// anything runs when the target is not one the test made.
-func guardedCLI(t *testing.T, bin, sock string, env []string, args ...string) (stdout, stderr string, err error) {
+// own, so that nothing falls back to the live Rex, and stdin piped to it,
+// when there is any. The test fails before anything runs when the target
+// is not one the test made.
+func guardedCLI(t *testing.T, bin, sock string, env []string, stdin string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	target, terr := rexTarget(sock)
 	if terr != nil {
@@ -157,6 +158,9 @@ func guardedCLI(t *testing.T, bin, sock string, env []string, args ...string) (s
 	cmd.Env = append(append(cmd.Env, "REX_SERVER="+target, "HOME="+testHome(t)), env...)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -238,9 +242,10 @@ func cliText(m *placeholders, s string) string {
 }
 
 // cliOutcome is how a step ended and what it printed, IDs, ID suffixes and
-// ages replaced by placeholders.
+// ages replaced by placeholders, and what it left behind, where a case
+// looks.
 type cliOutcome struct {
-	Status, Stdout, Stderr string
+	Status, Stdout, Stderr, After string
 }
 
 // runCLI runs the steps against the server on sock.

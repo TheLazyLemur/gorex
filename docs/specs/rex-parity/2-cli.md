@@ -26,6 +26,11 @@ lines through Rex's CLI and GoRex's against a throwaway Rex, a GoRex server
 and no server, comparing exit status, stdout and the shape of stderr with
 IDs and ages normalised.
 
+Unit 2.2 is done in part: `rex new`, `run`, `split`, `send`, `send-key` and
+`capture`, with all their flags. `TestCLIDifferential` runs each against a
+fresh session and compares what each CLI left behind too: the sessions'
+windows, layouts, focus and zoom, and the text each terminal shows.
+
 Left, and known differences from Rex:
 
 - `-S` and `REX_SERVER` take a `unix://` or `npipe://` address only; host
@@ -37,6 +42,13 @@ Left, and known differences from Rex:
 - `--autostart` starts GoRex's server only when the server asked for is
   GoRex's own socket, with `rex server run`, which takes none of its flags
   until unit 2.4.
+- `send`, `send-key` and `capture` do not ask the server first, as Rex's CLI
+  does with `session.describe_block`, whether the block is a terminal: a
+  block of another creator gets the server's own error, whose status may
+  differ from Rex's. GoRex has only terminals until phase 4.
+- `run --wait` and `split --wait` exit with status 4 when the connection to
+  the server is lost before the program exits; what Rex does then is
+  unchecked.
 
 ## User Stories
 
@@ -44,17 +56,17 @@ Left, and known differences from Rex:
 
 24. As a user, I want `rex` on the `PATH` of every terminal GoRex opens, with `REX_BIN_DIR` set, so that I can use the CLI anywhere inside GoRex.
 25. As a user, I want `REX_BLOCK`, `REX_SERVER` and `REX_BIN_DIR` set in every terminal, as Rex sets them, so that commands default to the terminal I type them in. `REX_BLOCK` and `REX_SERVER` are done in phase 1.
-26. As a user, I want the common commands (`rex new`, `ls`, `run`, `split`, `do`, `send`, `send-key`, `capture`, `kill`), so that everyday automation works.
+26. As a user, I want the common commands (`rex new`, `ls`, `run`, `split`, `do`, `send`, `send-key`, `capture`, `kill`), so that everyday automation works. Done so far: all but `do`, which runs Lua and comes with phase 3.
 27. As a user, I want the layout commands (`rex focus`, `zoom`, `move`, `swap`, `resize`), so that I can rearrange panes from a script.
 28. As a user, I want the resource commands (`rex session …`, `rex window …`, `rex block …`, `rex client …`) with Rex's subcommands and flags, so that every object can be managed from the CLI.
 29. As a user, I want `rex events`, `rex wait`, `rex api list|describe|call` and `rex actions`, so that I can automate and explore the API.
 30. As a user, I want `rex server run|start|status|logs|stop`, `rex config check|reload`, `rex keymap`, `rex whoami` and `rex version`, so that I can administer the server.
 31. As a user, I want `rex completion` for bash, zsh, fish, PowerShell and nu, so that the CLI completes targets and commands.
 32. As a user, I want `rex terminfo status|setup|remove|show` and `rex terminfo host …`, so that remote shells know the terminal's capabilities.
-33. As a user, I want targets matched as Rex does (full ID, then case-insensitive label, then position from one, then an ID suffix of at least four characters), so that `-s`, `-w`, `-b` and `-C` mean the same thing. Done so far: every target goes through `target.resolve`, the terminal's `REX_BLOCK` and `REX_SESSION` as its context; `rex kill` resolves its sessions so. `-s`, `-w` and `-b` come with the commands that take them; `-C` is taken and not used yet.
+33. As a user, I want targets matched as Rex does (full ID, then case-insensitive label, then position from one, then an ID suffix of at least four characters), so that `-s`, `-w`, `-b` and `-C` mean the same thing. Done so far: every target goes through `target.resolve`, the terminal's `REX_BLOCK` and `REX_SESSION` as its context; `rex kill` resolves its sessions so. `-s`, `-w` and `-b` scope what a command looks in, as written, as Rex sends them; `-C` is taken and not used yet.
 34. As a user, I want an ambiguous target to stop the command, list the matches and exit with status 3, so that a script never acts on the wrong thing. Done so far: all of it, every target resolved before anything changes; the matches list each label, short ID and `where`, and a target not found exits with 3 too, as in Rex.
-35. As a user, I want `--json` on listing commands with full IDs, so that output is stable to parse. Done so far: `rex ls`, `version` and `whoami`, indented as Rex indents them.
-36. As a user, I want Rex's exit statuses (0, 1, 2, 3, 4, 130, and the program's own status for `rex wait` and `rex run --wait`), so that shell scripts can branch on them. Done so far: 0; 1 for a failed command; 2 for a bad command line, with its usage; 3 for a target not found or ambiguous, or a call whose error has status 404, as in Rex; 4 when the server cannot be reached or does not answer within `--timeout`. An interrupted command ends by SIGINT, which shells report as 130. The program's own status comes with `rex run --wait` (unit 2.2) and `rex wait` (unit 2.4).
+35. As a user, I want `--json` on listing commands with full IDs, so that output is stable to parse. Done so far: `rex ls`, `version`, `whoami`, `new`, `run` and `split`, indented as Rex indents them.
+36. As a user, I want Rex's exit statuses (0, 1, 2, 3, 4, 130, and the program's own status for `rex wait` and `rex run --wait`), so that shell scripts can branch on them. Done so far: 0; 1 for a failed command; 2 for a bad command line, with its usage; 3 for a target not found or ambiguous, or a call whose error has status 404, as in Rex; 4 when the server cannot be reached or does not answer within `--timeout`. An interrupted command ends by SIGINT, which shells report as 130. `rex run --wait` and `split --wait` exit with the program's own status, or 1 with the signal that ended it; `rex wait` comes with unit 2.4.
 37. As a user, I want the global options (`--autostart`, `-C`, `--color`, `-S`, `--timeout`, `-v`), so that every command takes them. Done so far: all of them, with the limits Status lists; `--color` colours the error label as Rex does.
 38. As a user, I want `rex api call` results indented on a terminal and on one line when piped, so that they feed `jq`.
 

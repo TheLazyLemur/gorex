@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/spf13/pflag"
 )
 
 // found is what target.resolve says a query names.
@@ -34,11 +36,12 @@ func (s *conn) here() map[string]string {
 	return ctx
 }
 
-// resolve finds what each query names, all of kind, in scope, failing
-// with status 3 at the first that names nothing or more than one thing,
-// whose candidates it lists.
-func (s *conn) resolve(kind string, scope map[string]string, queries ...string) ([]found, error) {
-	in := map[string]any{"kinds": []string{kind}, "queries": queries, "context": s.here()}
+// resolve finds what each query names, of one of kinds, in scope,
+// failing with status 3 at the first that names nothing or more than one
+// thing, whose candidates it lists.
+func (s *conn) resolve(kinds []string, scope map[string]string, queries ...string) ([]found, error) {
+	kind := strings.Join(kinds, " or ")
+	in := map[string]any{"kinds": kinds, "queries": queries, "context": s.here()}
 	if len(scope) > 0 {
 		in["scope"] = scope
 	}
@@ -91,4 +94,60 @@ func (s *conn) resolve(kind string, scope map[string]string, queries ...string) 
 		return nil, e
 	}
 	return targets, nil
+}
+
+// where is the session, window and block a command acts in, as -s, -w
+// and -b name them.
+type where struct{ session, window, block string }
+
+// flags gives a command -s and -w, and -b when it takes a block by flag.
+func (w *where) flags(f *pflag.FlagSet, block bool) {
+	if block {
+		f.StringVarP(&w.block, "block", "b", "", "the `BLOCK` to act on; REX_BLOCK's when it is live, else the focused one")
+	}
+	f.StringVarP(&w.session, "session", "s", "", "look in `SESSION`")
+	f.StringVarP(&w.window, "window", "w", "", "look in `WINDOW`")
+}
+
+// scope is where target.resolve looks: the session and window asked for,
+// as they were written.
+func (w where) scope() map[string]string {
+	scope := map[string]string{}
+	if w.session != "" {
+		scope["session"] = w.session
+	}
+	if w.window != "" {
+		scope["window"] = w.window
+	}
+	return scope
+}
+
+// attach attaches to a session, as every method that acts in one needs.
+func (s *conn) attach(session string) error {
+	return s.call("session.attach", map[string]any{"session_id": session}, nil)
+}
+
+// session resolves -s, or the session the command runs in, and attaches
+// to it.
+func (s *conn) session(w where) (found, error) {
+	t, err := s.resolve([]string{"session"}, nil, w.session)
+	if err != nil {
+		return found{}, err
+	}
+	return t[0], s.attach(t[0].SessionID)
+}
+
+// blocks resolves queries as blocks in w's scope, all in one session,
+// and attaches to it.
+func (s *conn) blocks(w where, queries ...string) ([]found, error) {
+	ts, err := s.resolve([]string{"block"}, w.scope(), queries...)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range ts[1:] {
+		if t.SessionID != ts[0].SessionID {
+			return nil, fail(exitFailed, "the blocks are in different sessions")
+		}
+	}
+	return ts, s.attach(ts[0].SessionID)
 }

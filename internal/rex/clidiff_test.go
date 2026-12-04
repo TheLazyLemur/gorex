@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net"
@@ -21,8 +22,12 @@ type cliCase struct {
 	// before each runs, so that a command that changes the server finds it
 	// the same for each.
 	setup, before func(t *testing.T, c *Client)
-	// env gives the terminal's Rex variables.
-	env func() []string
+	// env gives the terminal's Rex variables, after before; stdin is
+	// piped to the command.
+	env   func() []string
+	stdin string
+	// check tells what the command left behind, after each runs.
+	check func(t *testing.T, c *Client) string
 	// shape compares stdout's keys alone, where each CLI reports its own
 	// build; exitOnly compares how the command ended alone, where each
 	// prints its own words, as help does.
@@ -31,6 +36,11 @@ type cliCase struct {
 
 // cliCases are run in order against a server with no sessions.
 func cliCases() []cliCase {
+	return append(cliBaseCases(), commandCases()...)
+}
+
+// cliBaseCases are unit 2.1's cases: ls, version, whoami and kill.
+func cliBaseCases() []cliCase {
 	var abc struct{ session, block string }
 	var z, zBlock string
 	inBlock := func() []string { return []string{"REX_BLOCK=" + abc.block} }
@@ -135,6 +145,9 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 		return o
 	}
 	o.Stdout = cliText(m, cliPID.ReplaceAllString(stdout, "${1}<pid>"))
+	if len(o.Stdout) > 64<<10 {
+		o.Stdout = fmt.Sprintf("%d bytes, SHA-256 %x", len(o.Stdout), sha256.Sum256([]byte(o.Stdout)))
+	}
 	if cc.shape {
 		o.Stdout = shapeLine.ReplaceAllString(shapeValue.ReplaceAllString(o.Stdout, "${1}<value>${2}"), "${1}")
 	}
@@ -163,20 +176,24 @@ func differCLI(t *testing.T, sock string, c *Client, cases []cliCase) {
 			cc.setup(t, c)
 		}
 		var env []string
-		if cc.env != nil {
-			env = cc.env()
-		}
-		run := func(m *placeholders, cli func(*testing.T, string, []string, ...string) (string, string, error)) (cliOutcome, string) {
+		run := func(m *placeholders, cli func(*testing.T, string, []string, string, ...string) (string, string, error)) (cliOutcome, string) {
 			if cc.before != nil {
 				cc.before(t, c)
 			}
-			stdout, stderr, err := cli(t, sock, env, cc.args...)
-			return cc.compared(m, stdout, stderr, err), stderr
+			if cc.env != nil {
+				env = cc.env()
+			}
+			stdout, stderr, err := cli(t, sock, env, cc.stdin, cc.args...)
+			o := cc.compared(m, stdout, stderr, err)
+			if cc.check != nil {
+				o.After = cc.check(t, c)
+			}
+			return o, stderr
 		}
 		rex, rexErr := run(theirs, rexCLIIn)
 		gorex, gorexErr := run(ours, gorexCLI)
 		if rex != gorex {
-			t.Errorf("rex %s %s differs:\nRex's CLI:   %+v\nGoRex's CLI: %+v\nstderr: %q\nand %q", strings.Join(env, " "), strings.Join(cc.args, " "), rex, gorex, rexErr, gorexErr)
+			t.Errorf("rex %s %q differs:\nRex's CLI:   %+v\nGoRex's CLI: %+v\nstderr: %q\nand %q", strings.Join(env, " "), cc.args, rex, gorex, rexErr, gorexErr)
 		}
 	}
 }
@@ -225,7 +242,7 @@ func TestCLIDifferential(t *testing.T) {
 		// ... each command line runs through each CLI
 		// then
 		// ... each ends the same
-		differCLI(t, sock, nil, noServerCases)
+		differCLI(t, sock, nil, append(noServerCases, noServerCommandCases...))
 	})
 }
 
@@ -244,7 +261,7 @@ func TestCLIAutostart(t *testing.T) {
 
 	// when
 	// ... GoRex's CLI lists the sessions of GoRex's server, with --autostart
-	stdout, stderr, err := gorexCLI(t, SocketPath(), nil, "--autostart", "ls")
+	stdout, stderr, err := gorexCLI(t, SocketPath(), nil, "", "--autostart", "ls")
 
 	// then
 	// ... a server started and listed none

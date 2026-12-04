@@ -79,7 +79,7 @@ func killCmd(g *globals) *cobra.Command {
 			}
 			defer s.Close()
 			// Every target resolves before any session ends.
-			targets, err := s.resolve("session", nil, args...)
+			targets, err := s.resolve([]string{"session"}, nil, args...)
 			if err != nil {
 				return err
 			}
@@ -195,7 +195,7 @@ func whoamiCmd(g *globals) *cobra.Command {
 			var here found
 			for _, k := range [][2]string{{"block", "REX_BLOCK"}, {"session", "REX_SESSION"}} {
 				if q := os.Getenv(k[1]); q != "" {
-					if t, err := s.resolve(k[0], nil, q); err == nil {
+					if t, err := s.resolve([]string{k[0]}, nil, q); err == nil {
 						here = t[0]
 						break
 					}

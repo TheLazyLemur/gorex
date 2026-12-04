@@ -112,7 +112,7 @@ rex block zoom [BLOCK] [flags]  # 2.3
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex capture [flags]  # 2.2
+rex capture [flags]
 	-b, --block BLOCK
 	--format FORMAT (default text)
 	-s, --session SESSION
@@ -265,7 +265,7 @@ rex move [BLOCK] DIRECTION ANCHOR [flags]  # 2.2
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex new [LABEL] [-- COMMAND...] [flags]  # 2.2
+rex new [LABEL] [-- COMMAND...] [flags]
 	-c, --cwd DIR
 	--env NAME
 	--interactive
@@ -278,7 +278,7 @@ rex open URL|FILE... [flags]  # phase 6
 
 rex resize [BLOCK] [flags]  # 2.2
 
-rex run [flags] -- COMMAND...  # 2.2
+rex run [flags] -- COMMAND...
 	-b, --block BLOCK
 	-c, --cwd DIR
 	--env NAME
@@ -294,12 +294,12 @@ rex run [flags] -- COMMAND...  # 2.2
 	--wait
 	-w, --window WINDOW
 
-rex send [TEXT] [flags]  # 2.2
+rex send [TEXT] [flags]
 	-b, --block BLOCK
 	-s, --session SESSION
 	-w, --window WINDOW
 
-rex send-key KEY... [flags]  # 2.2
+rex send-key KEY... [flags]
 	--action ACTION
 	-b, --block BLOCK
 	-s, --session SESSION
@@ -468,7 +468,7 @@ rex skill status [flags]  # phase 5
 	--json
 	--project
 
-rex split [flags] [-- COMMAND...]  # 2.2
+rex split [flags] [-- COMMAND...]
 	-b, --block BLOCK
 	-c, --cwd DIR
 	--env NAME
