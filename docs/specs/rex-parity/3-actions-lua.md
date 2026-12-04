@@ -13,7 +13,15 @@ registry. See [phase 0](0-checklist.md).
 
 ## Status
 
-In progress. Unit 3.1 is done: the action table
+Done but for what later phases bring: `rex.set` and `rex.match` (phase
+5), `rex.host`, `rex.server` and `rex.servers` (phase 6), the actions the
+action table marks for phases 4 to 7, and runs on Linux and Windows,
+which waited for a Docker that was not running. Unit 3.5 brought font
+size per block, Change Shortcut… (story 54), `pane.split` and
+`pane.focus` with a direction, and a check of every row of the "Where
+Each Function Works" table (story 52), each below.
+
+Unit 3.1 is done: the action table
 ([mac-actions.txt](mac-actions.txt): Rex's 232 Mac actions, each GoRex
 lacks marked with the unit or phase that brings it, the out-of-scope ones
 and the one Rex's installed app has not yet marked so), the app's action
@@ -199,6 +207,17 @@ without Rex's warnings, until phases 5 and 6 bring them;
 no bound.
 
 Left: `rex.set` and `rex.match` with phase 5; `rex.host` with phase 6.
+
+Unit 3.5 is done. A configuration file migrated from zellij, whose keys
+enter modes that split and focus panes, found the app lacking
+`pane.split` and `pane.focus` with Rex's `direction` argument: a key
+bound to them went on to the terminal, and an action that queued them
+did nothing. Both are in the registry now (`auto`, or no direction,
+splits along the pane's longer side, a guess until phase 4 probes Rex's
+best fit), and the app logs a client action it is asked to perform and
+lacks. `TestDirectedPaneActions` presses those keys with a terminal
+focused.
+
 Font size is per block, as the decision below says: the server holds a
 block's size, which `block.set_font_size` sets (from 6 to 72 points, 0
 for the clients' Terminal Font Size setting), `session.view` shows as the
