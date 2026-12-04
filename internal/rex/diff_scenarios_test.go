@@ -39,6 +39,14 @@ func program(script string, more string) string {
 		`],"cwd":"/tmp","size":{"columns":40,"rows":10}` + more + `}}}`
 }
 
+// movedBlock starts in /tmp, moves to /usr and reports /sbin as its
+// directory, so that a block taking any of them shows which.
+var movedBlock = program(`cd /usr; printf '\033]7;file://localhost/sbin\007READY'; exec sleep 600`, "")
+
+// noDir is a layout of one block given no directory, which becomes
+// sleep once it has started.
+const noDir = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","exec sleep 600"]}}}`
+
 // tm is a terminal method's full name.
 func tm(name string) string { return TerminalCreator + "." + name }
 
@@ -88,6 +96,20 @@ var scenarios = []scenario{
 		{actor, "session.focus_direction", `{"session_id":"session#1","direction":"left","wrap":true}`},
 		{actor, "session.focus_direction", `{"session_id":"session#1","direction":"down","wrap":true}`},
 		{actor, "session.view", `{"session_id":"session#1"}`},
+	}},
+	// A block given no directory starts in the home directory, whatever
+	// directory the block it splits, or the focused one, started in, moved
+	// to or reported.
+	{"a block given no directory", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + movedBlock + `}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + noDir + `}`},
+		{actor, tm("process") + " until name:sleep", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"block#1","direction":"vertical","side":"after","layout":` + noDir + `}`},
+		{actor, tm("process") + " until name:sleep", `{"session_id":"session#1","block_id":"block#3"}`},
+		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + noDir + `}`},
+		{actor, tm("process") + " until name:sleep", `{"session_id":"session#1","block_id":"block#4"}`},
 	}},
 	{"windows and splits", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
