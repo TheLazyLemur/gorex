@@ -26,3 +26,15 @@ this phase. Story numbers run across all phases.
 68. As a user, I want the notice banner and Dismiss Notice (`⇧⌘.`), so that in-app notifications behave as in Rex.
 69. As a user, I want Rex Diagnostics (`⇧⌘,`), Copy Version Info, Copy Debug Info and Restart Server…, so that I can troubleshoot.
 70. As a user, I want Toggle Visibility as a global hotkey, so that I can summon GoRex from any app.
+
+## Found while using
+
+Bugs found while trying installed builds, fixed in this phase rather than
+as they come up.
+
+- A server started from a shell keeps that shell's environment, and every
+  terminal inherits it: GoRex launched with `open -a` from a Claude Code
+  session gave its terminals `CLAUDE_CODE_CHILD_SESSION` and the session's
+  other variables. Rex's server runs as a launchd job and starts clean
+  however the app was opened. Start GoRex's server as Rex does, or give
+  blocks the login environment rather than the server's own.
