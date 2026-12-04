@@ -90,7 +90,9 @@ var statusScenarios = []scenario{
 	// working and blocked records go once the process that reported them
 	// is neither the foreground nor one of its parents: after Ctrl+C, and
 	// as a command ends, but not while its parent waits in the foreground
-	// or for the shell's own.
+	// or for the shell's own. Each step waits for the removal it expects,
+	// and a parent ends when a line is typed, not after a while: each
+	// server sees the foreground as it polls, later under load.
 	{"program status leaves the foreground", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + bashBlock + `}`},
 		typed(`printf '\033]7501;state=working:id=sh\007'` + "\n"),
@@ -99,11 +101,13 @@ var statusScenarios = []scenario{
 		{observer, "events.block until blocked", statusEvents},
 		typed("\x03"),
 		{observer, "events.block until foreground", statusEvents},
-		typed(`sh -c 'sh -c "printf \"\\033]7501;state=working:id=w\\007\""; read -t 1 x; printf "\033]2;MARK\007"; sleep 0.3'` + "\n"),
+		typed(`sh -c 'sh -c "printf \"\\033]7501;state=working:id=w\\007\""; read -t 1 x; printf "\033]2;MARK\007"; read -t 30 x'` + "\n"),
 		{observer, "events.block until MARK", statusEvents},
 		statusList,
-		typed(`sh -c "printf '\033]7501;state=working:id=w2\007'; sleep 0.5"; sleep 0.5; printf '\033]2;MARK2\007'` + "\n"),
-		{observer, "events.block until MARK2", statusEvents},
+		typed("\n"),
+		{observer, "events.block until ids:[w]", statusEvents},
+		typed(`sh -c "printf '\033]7501;state=working:id=w2\007'; sleep 0.5"; sleep 600` + "\n"),
+		{observer, "events.block until ids:[w2]", statusEvents},
 		statusList,
 	}},
 	// The server answers the query, whether or not a client shows the
