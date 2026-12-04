@@ -1,0 +1,231 @@
+//go:build darwin || linux
+
+package rex
+
+import (
+	"os"
+	"testing"
+)
+
+// e is rex do -e with code, and more arguments after it.
+func e(code string, more ...string) cliCase {
+	return cliCase{args: append([]string{"do", "-e", code}, more...)}
+}
+
+// doCases are unit 3.4's rex do: scripts run in the CLI, with arguments,
+// results, errors and rex.stop; the script API's calls, layouts, JSON,
+// programs, timers and events; the configuration file's actions run by
+// name, through the server, and a file's run with --action.
+func doCases() []cliCase {
+	var w struct{ session, block string }
+	inBlock := func() []string { return []string{"REX_BLOCK=" + w.block} }
+	inSession := func() []string { return []string{"REX_SESSION=" + w.session} }
+	at := func(cc cliCase, env func() []string) cliCase { cc.env = env; return cc }
+	actions, err := os.ReadFile(fixture("actions.lua"))
+	if err != nil {
+		panic(err)
+	}
+	labelled := func(label string) func(*testing.T, *Client) {
+		return func(t *testing.T, c *Client) {
+			must(t, c, "session.attach", map[string]any{"session_id": w.session}, nil)
+			must(t, c, "session.set_label", map[string]any{"session_id": w.session, "label": label}, nil)
+		}
+	}
+	return []cliCase{
+		// results and errors
+		e("return 1+1"),
+		e("return { name = 'rex', tabs = { 1, 2 } }"),
+		e("return { name = 'rex', tabs = { 1, 2 } }", "--json"),
+		e("return 'hi'"), e("return nil"), e("return true"), e("return {}"), e("return 1, 2"),
+		e("return {1, nil, 3}"), e("return 3.0"), e("return 2^53"), e("return 1e300*10"),
+		e("return {['<a>']='&'}"), e("return {[1.5]=1}"),
+		e("return 0/0"), e("return function() end"),
+		e("error('no tests found', 0)"), e("error('boom')"), e("x = = 1"), e("local x = nil return x.y"),
+		e("rex.stop(3)"), e("rex.stop()"), e("rex.stop(300)"), e("rex.stop(-1)"), e("rex.stop(2.5)"),
+		e("pcall(rex.stop, 4) return 'after'"), e("return {pcall(function() rex.stop(3) end)}"),
+		e("print('printed') io.write('w') return 5"),
+		e("rex.log('hello') rex.log('warn', 'careful') rex.log('debug', 'dbg') rex.log('error', 'bad')"),
+		// arguments
+		e("return rex.args", "a=1", "b=true", "c=x", "d=1.5", "e=", "f=null", "g=[1]", `h={"a":1}`),
+		e("return rex.args", "--args", `{"name":"true"}`),
+		e("return rex.args"),
+		e("return rex.args", "--args", `{"name":"true"}`, "x=1"),
+		e("return rex.args", "--args", "[1]"), e("return rex.args", "--args", "bad"),
+		e("return rex.args", "novalue"), e("return rex.args", "=1"),
+		{args: []string{"do"}},
+		{args: []string{"do", "-e", "return 1", "extra.lua"}},
+		{args: []string{"do", "--origin", "bogus", "-e", "return 1"}},
+		{args: []string{"do", "--for", "bad", "-e", "return 1"}},
+		{args: []string{"do", "--action", "x", "-e", "return 1"}},
+		{args: []string{"do", "nosuch.lua"}},
+		{args: []string{"do", "./nosuch"}},
+		{args: []string{"do", "testdata/scripts/double.lua", "n=21"}},
+		{args: []string{"do", "testdata/scripts/greet.lua", "name=rex"}},
+		{args: []string{"do", "testdata/scripts/fails.lua"}},
+		{args: []string{"do", "-"}, stdin: "return 'from stdin'\n"},
+		// where it runs, and the rex table there
+		e("return {s=rex.session_id, b=rex.block_id}"),
+		// rex.match comes with phase 5, rex.server and rex.servers with
+		// phase 6, and Rex's Custom UI, rex.ui, is not GoRex's.
+		e("local t = {} for k in pairs(rex) do if k ~= 'match' and k ~= 'server' and k ~= 'servers' and k ~= 'ui' then t[#t+1]=k end end table.sort(t) return t", "--json"),
+		e("local t = {} for k in pairs(rex.layout) do t[#t+1]=k end table.sort(t) return t"),
+		{args: []string{"ls"}, setup: func(t *testing.T, c *Client) { w.session, w.block = catSession(t, c, "w") }},
+		at(e("return {s=rex.session_id, b=rex.block_id}"), inBlock),
+		at(e("return {s=rex.session_id, b=rex.block_id}"), inSession),
+		{args: []string{"do", "-s", "w", "-e", "return {s=rex.session_id, b=rex.block_id}"}},
+		{args: []string{"do", "-b", "zzz", "-e", "return 1"}},
+		{args: []string{"do", "-s", "zzz", "-e", "return 1"}},
+		// calls
+		e("local v, e = rex.session.view{} return {e=e}"),
+		e("local v, e = rex.call('session.list') return {v=v, e=e}"),
+		e("local v, e = rex.call('nosuch.method') return {e=e}"),
+		e("local v, e = rex.call(5) return {e=e}"),
+		e("local v, e = rex.call() return {e=e}"),
+		e("local v, e = rex.block.call('com.superlogical.terminal', 'title', {}) return {v=v, e=e}"),
+		at(e("local v, e = rex.session.view{} return {e=e, n=#v.windows, label=v.label}"), inBlock),
+		at(e("local v, e = rex.session.view() return {ok=v~=nil, e=e}"), inBlock),
+		at(e("local v, e = rex.block.call('com.superlogical.terminal', 'title') return {v=v, e=e}"), inBlock),
+		at(e("local v, e = rex.block.call('com.superlogical.terminal', 'nosuch', {}) return {v=v, e=e}"), inBlock),
+		at(e("return {rex.session.set_block_label{block_id=rex.block_id, label='renamed'}}"), inBlock),
+		at(e("return type(rex.session.nosuch)"), inBlock),
+		at(e("rex.session.nosuch{}"), inBlock),
+		// layouts and JSON
+		e("return rex.layout.block{flavor='com.superlogical.terminal.shell', options={command={'htop'}}}"),
+		e("return rex.layout.horizontal(0.5, rex.layout.block{flavor='a'}, rex.layout.block{flavor='b'})"),
+		e("return rex.layout.vertical(0.25, rex.layout.block{flavor='a'}, rex.layout.block{})"),
+		e("return rex.layout.block()"), e("return rex.layout.horizontal()"),
+		e("return rex.json.encode({ name = 'work', panes = { 1, 2 } })"),
+		e("return rex.json.encode({ b = 1, a = {x=true} }, {indent=true})"),
+		e("return {rex.json.encode({}), rex.json.encode(nil), rex.json.encode('s'), rex.json.encode(1.5), rex.json.encode(true)}"),
+		e("return {rex.json.encode({1, nil, 3}), rex.json.encode({1, x=2}), rex.json.encode({['<a>']='&'})}"),
+		e("return {ok=rex.json.encode(function() end) == nil}"),
+		e("local t = {} t.t = t return {ok=rex.json.encode(t) == nil}"),
+		e("return {ok=rex.json.encode(0/0) == nil, k=rex.json.encode({[true]=1}) == nil}"),
+		e(`return {rex.json.decode('{"a":[1,null,3],"b":null,"c":1e3}')}`),
+		e("return {ok=rex.json.decode('bad') == nil, n=rex.json.decode(5) == nil, e=rex.json.decode('[1] x') == nil}"),
+		e("return {rex.json.decode('null')}"), e("return {x=rex.json.decode('12345678901234567890')}"),
+		e("local v = rex.json.decode('[]') return {type(v), rex.json.encode(v)}"),
+		// programs
+		e("return rex.exec{'echo', 'hi'}"),
+		e("return rex.exec{'sh', '-c', 'echo out; echo err >&2; exit 3'}"),
+		e("local r, err = rex.exec{'nosuchprogramxyz'} return {r=r, failed=err ~= nil}"),
+		e("local r, err = rex.exec{'/nonexistent/prog'} return {r=r, failed=err ~= nil}"),
+		e("return rex.exec({'sh', '-c', 'kill -TERM $$'})"),
+		e("return rex.exec({'sleep', '5'}, {timeout=0.3})"),
+		e("return rex.exec({'cat'}, {stdin='abc'})"),
+		e("return rex.exec({'sh', '-c', 'cd /tmp && pwd -P'}, {cwd='/'})"),
+		e("return rex.exec({'sh', '-c', 'echo $FOO-$HOME'}, {env={FOO='bar', HOME=false}})"),
+		e("return {rex.exec({'sh', '-c', 'echo $FOO'}, {env={FOO='x'}, clear_env=true}) == nil}"),
+		e("return rex.exec({'sh', '-c', 'echo a; echo b >&2'}, {stdout=false, stderr=false})"),
+		e("return rex.exec({'echo', 'x'}, {bogus=1})"),
+		e("return {rex.exec({}) == nil, rex.exec() == nil, rex.exec('echo') == nil, rex.exec({'echo'}, 5) == nil}"),
+		e("return {rex.exec({'echo'}, {cwd='/nonexistent'}) == nil, rex.exec({'echo'}, {timeout='x'}) == nil, rex.exec({'echo'}, {timeout=-1}) == nil, rex.exec({'echo'}, {stdin=5}) == nil}"),
+		e("return rex.exec({'echo', 1, 2})"),
+		e("local h = rex.exec.start({'sh', '-c', 'echo started; sleep 0.2; echo done'}) return {pid=type(h.pid), r=h:running(), w=h:wait()}"),
+		e("local h = rex.exec.start({'sleep', '5'}) local a = {h:wait(0.2)} h:kill() local r = h:wait() return {a=a, r=r, running=h:running()}"),
+		e("local h = rex.exec.start({'cat'}, {stdin=true}) local w = {h:write('hello')} h:close_stdin() return {w=w, r=h:wait()}"),
+		e("local h = rex.exec.start({'cat'}) return {h:write('x') == nil}"),
+		e("local got = {} local h = rex.exec.start({'sh', '-c', 'echo one'}, {stdout=function(d) got[#got+1]=d end}) local r = h:wait() return {got=got, r=r}"),
+		e("local h = rex.exec.start({'sleep', '5'}) h:kill('SIGINT') return h:wait()"),
+		e("local h = rex.exec.start({'sleep', '5'}) h:kill(9) return h:wait()"),
+		e("local h = rex.exec.start({'sleep', '5'}) return {h:kill('SIGBOGUS') == nil}"),
+		e("return {type(rex.exec), getmetatable(rex.exec) ~= nil, type(rex.exec.start)}"),
+		// sleeping and timers
+		e("rex.sleep(0.2) return 'slept'"),
+		e("rex.sleep()"), e("rex.sleep(-1)"), e("rex.sleep('x')"),
+		e("local n = 0 rex.every(0.1, function(ctx) n = n + 1 if n == 3 then rex.stop(7) end end)"),
+		e("rex.after(0.1, function(ctx) print(rex.json.encode(ctx)) rex.stop() end)"),
+		at(e("rex.after(0.1, function(ctx) print(rex.json.encode(ctx)) rex.stop() end)"), inBlock),
+		e("local t = rex.after(0.1, function() print('fired') end) local c = {t:active()} t:cancel() return {c, t:active()}"),
+		e("rex.after(0.2, function() print('after') end) print('top')"),
+		e("rex.after(0.1, function() error('in timer') end) rex.after(0.3, function() print('still') rex.stop(0) end)"),
+		{args: []string{"do", "--fail-fast", "-e", "rex.after(0.1, function() error('in timer') end) rex.after(0.3, function() print('still') end)"}},
+		e("return {pcall(rex.every, 0, function() end)} == nil"),
+		e("return {(pcall(rex.every, 0, function() end)), (pcall(rex.every, -1, function() end)), (pcall(rex.after, 1)), (pcall(rex.after, 'x', function() end))}"),
+		{args: []string{"do", "--for", "300ms", "-e", "rex.every(0.1, function() end)"}},
+		e("for i=1,1025 do rex.after(100, function() end) end"),
+		e("pcall(function() for i=1,1025 do rex.after(100, function() end) end end) return 'survived'"),
+		e("rex.after(0, function() rex.stop(5) end) return 'returned'"),
+		// events
+		at(e("return {rex.wait('block_closed', nil, 0.2)}"), inSession),
+		at(e("return {rex.wait('x', 0.2)}"), inSession),
+		at(e("return {(pcall(rex.wait)), (pcall(rex.wait, 'x', nil, 'y')), (pcall(rex.wait, 'x', nil, -1))}"), inSession),
+		at(e("return {(pcall(rex.on)), (pcall(rex.on, 'x'))}"), inSession),
+		at(e("rex.after(0, function() print((pcall(rex.on, 'x', function() end))) rex.stop() end)"), inSession),
+		{args: []string{"do", "--for", "200ms", "-e", "rex.on('block_closed', function() end) rex.on('x', function() end)"}, env: inSession},
+		{args: []string{"do", "--for", "200ms", "--all", "-e", "rex.on('block_closed', function() end)"}},
+		{args: []string{"do", "--for", "200ms", "-e", "rex.on('block_closed', function() end)"}},
+		{args: []string{"do", "--for", "1s", "-e", "rex.on('session_label_changed', function() end) return 'value'"}, env: inSession},
+		{args: []string{"do", "-e", "local ev, ctx = rex.wait('session_label_changed', nil, 5) return {ev=ev, ctx=ctx}"}, env: inBlock, during: labelled("one")},
+		{args: []string{"do", "-e", "local ev = rex.wait('session_label_changed', {label='two'}, 5) return ev.label"}, env: inBlock, during: labelled("two")},
+		{args: []string{"do", "-e", "local ev = rex.wait('session_label_changed', function(ev, ctx) return ctx.session_id == rex.session_id end, 5) return ev.label"}, env: inBlock, during: labelled("three")},
+		{args: []string{"do", "--for", "5s", "-e", "rex.on('session_label_changed', function(ctx, ev) print(rex.json.encode({ctx=ctx, ev=ev})) print(rex.session.view{}.label) rex.stop(4) end)"}, env: inBlock, during: labelled("four")},
+		{args: []string{"do", "--for", "1s", "-e", "rex.on('session_label_changed', function(ctx, ev) error('handler boom') end)"}, env: inBlock, during: labelled("five")},
+		{args: []string{"do", "--fail-fast", "--for", "5s", "-e", "rex.on('session_label_changed', function(ctx, ev) error('handler boom') end)"}, env: inBlock, during: labelled("six")},
+		// what the configuration file does nothing with in a script
+		e("rex.bind('ctrl+g', 'pane.zoom') rex.mode('x') rex.unbind('ctrl+g') return {rex.bindings(), rex.modes()}"),
+		// the script's own actions
+		e("return {rex.invoke('nosuch')}"),
+		e("rex.action{name='hello', title='Hello', run=function(ctx, args) return {ctx=ctx, args=args} end} return {rex.invoke('hello', {a=1})}"),
+		at(e("rex.action{name='hello', title='Hello', run=function(ctx, args) return {ctx=ctx, args=args} end} return {rex.invoke('hello', {a=1})}"), inBlock),
+		e("rex.action{name='hello', title='Hello', run=function(ctx, args) error('bad') end} return {rex.invoke('hello')}"),
+		e("rex.action{name='hello', title='Hello', run=function(ctx, args) return true end} return {rex.invoke('hello')}"),
+		e("rex.action{name='hello', title='Hello', args={n='number'}, run=function(ctx, args) return args end} return {rex.invoke('hello', {n='x'}), rex.invoke('hello')}"),
+		e("rex.action{name='Hello', title='Hello', run=function() end}"),
+		e("rex.action{name='a.b', title='Hello', run=function() end}"),
+		e("rex.action{name='ok', run=function() end}"), e("rex.action{name='ok', title='t'}"), e("rex.action{title='t', run=function() end}"),
+		e("rex.action('x')"), e("rex.action{name='ok', title='t', run=function() end, bogus=1}"),
+		e("rex.action{name='ok', title='t', run=function() end} rex.action{name='ok', title='t2', run=function() return 2 end} return rex.invoke('ok')"),
+		e("rex.action{name='deep', title='t', run=function(ctx, a) return rex.invoke('deep') end} return {rex.invoke('deep')}"),
+		e("rex.after(0, function() print((pcall(rex.action, {name='z', title='z', run=function() end}))) rex.stop() end)"),
+		{args: []string{"do", "--origin", "palette", "-e", "rex.action{name='hello', title='Hello', run=function(ctx, args) return ctx end} return rex.invoke('hello')"}},
+		// the configuration file's actions
+		{args: []string{"config", "reload"}, files: map[string]string{"init.lua": string(actions)}, words: true},
+		{args: []string{"config", "check", "<dir>/init.lua", "--json"}, words: true},
+		{args: []string{"actions"}},
+		{args: []string{"actions", "--json"}},
+		{args: []string{"do", "hello", "name=bob"}},
+		{args: []string{"do", "hello", "name=bob", "--json"}},
+		{args: []string{"do", "hello"}},
+		{args: []string{"do", "hello", "name=5"}},
+		{args: []string{"do", "hello", "name=bob", "bogus=1"}},
+		{args: []string{"do", "hello", "name=bob", "n=x"}},
+		{args: []string{"do", "hello", "--args", `{"name":"b","n":1.5,"flag":true}`}},
+		{args: []string{"do", "hello", "--args", `{"name":"b","n":"x"}`}},
+		{args: []string{"do", "plain", "a=1", "b=x"}},
+		{args: []string{"do", "fails"}}, {args: []string{"do", "fails0"}},
+		{args: []string{"--timeout=1s", "do", "queue"}},
+		{args: []string{"do", "queuefail"}},
+		{args: []string{"do", "inv"}}, {args: []string{"do", "invbad"}},
+		{args: []string{"do", "calls"}}, {args: []string{"do", "exec"}},
+		{args: []string{"do", "schema", "a=1"}}, {args: []string{"do", "schema", "b=1"}},
+		{args: []string{"do", "rets"}}, {args: []string{"do", "nothing"}}, {args: []string{"do", "where"}},
+		{args: []string{"do", "--origin", "palette", "hello", "name=o"}},
+		{args: []string{"do", "--origin", "key", "hello", "name=o"}},
+		{args: []string{"do", "--origin", "api", "hello", "name=o"}},
+		{args: []string{"do", "hello", "name=inblock"}, env: inBlock},
+		{args: []string{"do", "-s", "w", "hello", "name=insession"}},
+		{args: []string{"do", "calls"}, env: inBlock},
+		{args: []string{"do", "nosuch"}},
+		{args: []string{"--timeout=1s", "do", "pane.zoom"}},
+		{args: []string{"do", "com.superlogical.terminal.title"}, env: inBlock},
+		{args: []string{"do", "com.superlogical.terminal.reset"}, env: inBlock},
+		{args: []string{"do", "com.superlogical.terminal.reset", "x=1"}, env: inBlock},
+		at(e("return {rex.invoke('hello', {name='fromscript'})}"), inBlock),
+		e("return {rex.invoke('fails')}"),
+		e("return {rex.invoke('hello', {name=1})}", "--json"),
+		{args: []string{"do", "<dir>/init.lua", "--action", "plain", "z=1"}, words: true},
+		{args: []string{"do", "<dir>/init.lua", "--action", "nope"}, words: true},
+		{args: []string{"do", "<dir>/init.lua", "--action", "hello", "name=q"}, env: inBlock, words: true},
+		{args: []string{"do", "<dir>/init.lua", "--action", "where"}, words: true},
+		{args: []string{"do", "<dir>/init.lua"}, words: true},
+	}
+}
+
+// noServerDoCases are rex do's where no server listens.
+var noServerDoCases = []cliCase{
+	{args: []string{"do", "-e", "return 1"}},
+	{args: []string{"do", "hello"}},
+	{args: []string{"do"}},
+	{args: []string{"do", "nosuch.lua"}},
+}

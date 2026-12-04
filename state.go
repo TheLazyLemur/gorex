@@ -129,6 +129,9 @@ type App struct {
 	keyModes map[string]keyMode
 	pending  []string
 	entered  []activeMode
+	// serverActions are the server's actions the keymap lists: the
+	// configuration file's and the blocks'.
+	serverActions []serverAction
 	// caught is whether catchKeys keeps the keyboard, and held whether a
 	// key it took is still down.
 	caught, held bool

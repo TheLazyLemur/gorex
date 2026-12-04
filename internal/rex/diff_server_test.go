@@ -26,6 +26,40 @@ var serverScenarios = []scenario{
 	{"target.complete", targetSteps4},
 	{"configuration file", configSteps},
 	{"key bindings", bindingSteps()},
+	{"configuration actions", actionConfigSteps},
+}
+
+// actionConfigSteps are unit 3.4's: the actions a configuration file
+// defines, listed by the keymap and run with client.action, in a session
+// and outside one, with what they return, queue and raise.
+var actionConfigSteps = []call{
+	{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+	{actor, "config.use", `{"init.lua":"actions.lua"}`},
+	{actor, "server.config_reload words", `{}`},
+	{actor, "client.keymap words", `{"server_actions":"configured"}`},
+	{actor, "client.action", `{"action":"hello","args":{"name":"api"},"session_id":"session#1"}`},
+	{actor, "client.action", `{"action":"hello","args":{"name":"b"},"session_id":"session#1","block_id":"block#1","origin":"key"}`},
+	{actor, "client.action", `{"action":"hello","args":{"name":3},"origin":"palette"}`},
+	{actor, "client.action", `{"action":"hello","origin":"cli"}`},
+	{actor, "client.action", `{"action":"hello","origin":"script"}`},
+	{actor, "client.action", `{"action":"hello","args":[1]}`},
+	{actor, "client.action", `{"action":"queue","session_id":"session#1"}`},
+	{actor, "client.action", `{"action":"queuefail"}`},
+	{actor, "client.action", `{"action":"fails"}`},
+	{actor, "client.action", `{"action":"fails0"}`},
+	{actor, "client.action", `{"action":"plain"}`},
+	{actor, "client.action", `{"action":"nothing"}`},
+	{actor, "client.action", `{"action":"rets"}`},
+	{actor, "client.action", `{"action":"inv"}`},
+	{actor, "client.action", `{"action":"invbad"}`},
+	{actor, "client.action", `{"action":"calls"}`},
+	{actor, "client.action", `{"action":"calls","session_id":"session#1"}`},
+	{actor, "client.action", `{"action":"exec"}`},
+	{actor, "client.action", `{"action":"where"}`},
+	{actor, "client.action", `{"action":"nosuch"}`},
+	{actor, "client.action", `{"action":"bad"}`},
+	{stranger, "client.action", `{"action":"hello","session_id":"session#1"}`},
+	{stranger, "client.action", `{"action":"hello"}`},
 }
 
 // bindingSteps are unit 3.3's: each configuration file of keys loaded, and

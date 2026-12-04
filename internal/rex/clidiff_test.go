@@ -77,6 +77,7 @@ var cliRuns = []struct {
 	{"flags", flagOrderCases},
 	{"terminfo", terminfoCases},
 	{"config", configCases},
+	{"do", doCases},
 }
 
 // keptSessions is a case listing the sessions cliBaseCases keep, made
@@ -204,6 +205,10 @@ var (
 	checkNote         = regexp.MustCompile(`(?m)^  [A-Z].*$`)
 	diagnosticLine    = regexp.MustCompile(`(?m)^(error|warning)( \S+:\d+)?: .*$`)
 	diagnosticMessage = regexp.MustCompile(`("message": )"(?:[^"\\]|\\.)*"`)
+	// callFailure is a call a script made that failed, as Rex's CLI
+	// gives it: the request's id and the server's message, in each
+	// server's own words, before its status and code.
+	callFailure = regexp.MustCompile(`stream response \\"control-\d+\\" failed: .*? \(status=`)
 )
 
 // compared is how a case ended and what it printed, as compared: IDs,
@@ -232,6 +237,7 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 	o.Stdout = eventConnected.ReplaceAllString(o.Stdout, `"connected_at":<time>`)
 	o.Stdout = bareUUID.ReplaceAllString(o.Stdout, "${1}<host>")
 	o.Stdout = cliText(m, windowLabel.ReplaceAllString(o.Stdout, "Window <hex>"))
+	o.Stdout = callFailure.ReplaceAllString(o.Stdout, `stream response \"control-<n>\" failed: <words> (status=`)
 	if len(stdout) > 64<<10 {
 		// A long output is compared by its digest, with its full IDs
 		// alone replaced: in a long run of digits, a placeholder could
@@ -506,7 +512,7 @@ func TestCLIDifferential(t *testing.T) {
 		// then
 		// ... each ends the same
 		differCLI(t, func(*testing.T) (string, *Client) { return sock, nil }, func() []cliCase {
-			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases, noServerWaitCases, noServerEventsCases, noServerCompletionCases, checkCases())
+			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases, noServerWaitCases, noServerEventsCases, noServerCompletionCases, noServerDoCases, checkCases())
 		})
 	})
 }

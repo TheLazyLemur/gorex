@@ -1,10 +1,8 @@
 package rexlua
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -79,7 +77,7 @@ func typeError(fn, want string, v lua.LValue) string {
 // fail reports an error at the line that called the running function,
 // which then does nothing.
 func (r *run) fail(L *lua.LState, msg string, mode string) {
-	r.diags = append(r.diags, Diagnostic{Severity: "error", Source: r.where(L), Message: msg, Mode: mode})
+	r.report(Diagnostic{Severity: "error", Source: r.where(L), Message: msg, Mode: mode})
 }
 
 // fullWhere is the file and line that called the running function, the
@@ -117,8 +115,12 @@ func (r *run) bind(L *lua.LState) int {
 		r.fail(L, typeError("rex.bind", "an action name or function", target), "")
 		return 0
 	}
-	if r.ctx == configLater && !isFn {
+	later := r.ctx == configLater || r.ctx == scriptLater || r.ctx == clientLater
+	if later && !isFn {
 		L.RaiseError("rex.bind: an action is bound as the file loads; once it has loaded, only a function can be")
+	}
+	if r.ctx == scriptLater {
+		return 0
 	}
 	if !isFn && args != lua.LNil && args.Type() != lua.LTTable {
 		r.fail(L, typeError("rex.bind", "a table", args), "")
@@ -185,7 +187,7 @@ func (r *run) unbind(L *lua.LState) int {
 	n := r.takeOff(func(b *Binding) bool {
 		return b.Mode == mode && slices.Equal(b.Keys, ks) && (target == lua.LNil || isFn && b.fn == fn || !isFn && b.fn == nil && b.Action == action)
 	})
-	if !isFn && r.ctx == configLoad {
+	if !isFn && (r.ctx == configLoad || r.ctx == clientLoad) {
 		r.keys.removals = append(r.keys.removals, Removal{Keys: ks, Mode: mode, Action: action, Source: r.where(L)})
 	}
 	L.Push(lua.LNumber(n))
@@ -223,7 +225,7 @@ func (r *run) unbindTable(L *lua.LState, t *lua.LTable) int {
 		n := r.takeOff(func(b *Binding) bool { return b.Mode == name })
 		r.keys.removals = slices.DeleteFunc(r.keys.removals, func(rm Removal) bool { return rm.Mode == name })
 		r.keys.modes = slices.DeleteFunc(r.keys.modes, func(m *Mode) bool { return m.Name == name })
-		if r.ctx == configLoad {
+		if r.ctx == configLoad || r.ctx == clientLoad {
 			r.keys.removals = append(r.keys.removals, Removal{Mode: name, Source: r.where(L)})
 		}
 		L.Push(lua.LNumber(n))
@@ -280,7 +282,7 @@ func (r *run) mode(L *lua.LState) int {
 		}
 	}
 	if i := slices.IndexFunc(r.keys.modes, func(o *Mode) bool { return o.Name == m.Name }); i >= 0 {
-		r.diags = append(r.diags, Diagnostic{Severity: "warning", Source: m.Source, Mode: m.Name,
+		r.report(Diagnostic{Severity: "warning", Source: m.Source, Mode: m.Name,
 			Message: fmt.Sprintf("mode %q was declared before, at %s; these options replace those", m.Name, r.keys.modes[i].where)})
 		r.keys.modes = slices.Delete(r.keys.modes, i, i+1)
 	}
@@ -382,96 +384,4 @@ func (l *layer) modeList() []*Mode {
 		}
 	}
 	return out
-}
-
-// toJSON is a Lua table as JSON: an array when its keys are 1 to n, an
-// object otherwise, its keys strings or numbers.
-func toJSON(t *lua.LTable) (json.RawMessage, error) {
-	v, err := goValue(t)
-	if err != nil {
-		return nil, err
-	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
-}
-
-// goValue is a Lua value as encoding/json takes it.
-func goValue(v lua.LValue) (any, error) {
-	switch v := v.(type) {
-	case lua.LBool:
-		return bool(v), nil
-	case lua.LString:
-		return string(v), nil
-	case lua.LNumber:
-		f := float64(v)
-		if math.IsInf(f, 0) || math.IsNaN(f) {
-			return nil, fmt.Errorf("JSON has no infinity or NaN")
-		}
-		return f, nil
-	case *lua.LTable:
-		n := v.Len()
-		count := 0
-		v.ForEach(func(lua.LValue, lua.LValue) { count++ })
-		if n > 0 && n == count {
-			arr := make([]any, n)
-			for i := range n {
-				e, err := goValue(v.RawGetInt(i + 1))
-				if err != nil {
-					return nil, err
-				}
-				arr[i] = e
-			}
-			return arr, nil
-		}
-		obj := map[string]any{}
-		var err error
-		v.ForEach(func(k, e lua.LValue) {
-			if err != nil {
-				return
-			}
-			if k.Type() != lua.LTString && k.Type() != lua.LTNumber {
-				err = fmt.Errorf("a JSON object's keys are strings, so a %s key cannot be one", k.Type())
-				return
-			}
-			obj[lua.LVAsString(k)], err = goValue(e)
-		})
-		return obj, err
-	}
-	return nil, fmt.Errorf("JSON has no %s", v.Type())
-}
-
-// fromJSON is a JSON value as Lua has it.
-func fromJSON(L *lua.LState, raw json.RawMessage) lua.LValue {
-	var v any
-	json.Unmarshal(raw, &v)
-	return luaValue(L, v)
-}
-
-func luaValue(L *lua.LState, v any) lua.LValue {
-	switch v := v.(type) {
-	case bool:
-		return lua.LBool(v)
-	case string:
-		return lua.LString(v)
-	case float64:
-		return lua.LNumber(v)
-	case []any:
-		t := L.NewTable()
-		for _, e := range v {
-			t.Append(luaValue(L, e))
-		}
-		return t
-	case map[string]any:
-		t := L.NewTable()
-		for k, e := range v {
-			t.RawSetString(k, luaValue(L, e))
-		}
-		return t
-	}
-	return lua.LNil
 }

@@ -127,12 +127,61 @@ Caps Lock) cannot be bound in the app. What Rex's app does with a key
 that does not go on from a waiting sequence is not documented: GoRex's
 ends the sequence and drops the key.
 
-Left: the bodies of the rex table's other functions: actions, scripts, calls, events, timers, `rex.exec`,
-`rex.layout`, `rex.json` and `rex.log` with unit 3.4; `rex.set` and
-`rex.match` with phase 5; `rex.host` with phase 6. Until then a call to
-one is Lua's error for calling nil. Font size per block (the decision
-below) is not done; the three `client.font.*` actions still size every
-pane, as Rex's do.
+Unit 3.4 is in progress. `rex do` runs an action or a script as
+Rex's does: a name ending in `.lua`, with a slash, or `-` is a script,
+read from the file or standard input, or `-e` code; anything else an
+action. A script runs in the CLI, as this client, in the session and
+block of `-s`, `-b` or the terminal, with `KEY=VALUE` arguments typed
+as JSON, or `--args`, in `rex.args`; what it returns is printed as JSON,
+indented with `--json`; an error ends it with status 1, `rex.stop` with
+its code even inside `pcall`. Its handlers and timers then run, one at a
+time, after Rex's `listening:` or `running:` line, until it has none,
+stops, its session ends or `--for` runs out, `--fail-fast` ending it at
+the first that fails. The script API works in a script as Rex's does:
+`rex.call`, `rex.session.*` and `rex.block.call` fill in the session and
+block and fail with Rex's `stream response "control-N" failed: ...
+(status=... code=...)`; `rex.layout.*`, `rex.json.encode|decode` with
+Rex's arrays, objects and nulls, `rex.log`, `rex.exec` and
+`rex.exec.start` with each option and result field, `rex.sleep`,
+`rex.wait`, `rex.on`, `rex.after`, `rex.every` (1,024 at most),
+`rex.args`, `rex.session_id`, `rex.block_id`; `rex.action` and
+`rex.invoke` of a script's own actions, else the server's;
+`rex.client.queue` performing at once on the app. The configuration
+file's actions (`rex.action`, with Rex's checks, shorthand argument
+types made a JSON Schema, and categories) are listed by `client.keymap`,
+`rex actions` and `rex config check`, run by `client.action` as the
+asking client, with Rex's `ctx`, result, queued `client_actions`, error
+codes and 30-second limit, `rex.invoke` of the file's own actions and
+`rex.exec`; `rex do NAME` runs one, its `KEY=VALUE` arguments typed and
+checked by its schema, and then the client actions it queued; `rex do
+FILE --action NAME` runs a file's action without the server loading it;
+`rex do` of a block's action, or of a client's, which the app connected
+last performs. The app runs the server's actions from keys and lists
+the file's in the palette under their categories, then performs the
+client actions they queue. `TestCLIDifferential`'s "do" run (and its
+no-server cases) compares each command line with Rex's CLI against a
+throwaway Rex and a GoRex server; the differential test's
+"configuration actions" scenario compares `client.action` step by step;
+`TestCustomActions` runs an action from a key and the palette.
+`session.describe_block` now lists a method's actions, as Rex's does,
+which Rex's CLI reads to refuse arguments to a block's action.
+
+Known differences from Rex in unit 3.4: the messages Rex writes in
+sentences of its own (a call's server message within Rex's frame, a
+program that cannot start, a mistake in `rex.action`, `rex.exec`'s
+options, a timer's or `rex.stop`'s arguments) are GoRex's own words;
+`rex.match` (phase 5), `rex.server` and `rex.servers` (phase 6) and
+`rex.ui` (Rex's Custom UI) are not in the rex table. An action holds the
+file's Lua while it runs, so keys bound to functions wait on one waiting
+for a program, and a reload waits for it rather than failing it. Output
+given to an `rex.exec.start` function arrives while `h:wait` waits.
+Which app performs a client's action when several are connected, and a
+block event's `ev`, are unprobed guesses.
+
+Left: `client.set_script` loading a client's scripts, with their keymap
+layer; `rex.set` and `rex.match` with phase 5; `rex.host` with phase 6.
+Font size per block (the decision below) is not done; the three
+`client.font.*` actions still size every pane, as Rex's do.
 
 ## User Stories
 
@@ -146,11 +195,11 @@ pane, as Rex's do.
 44. As a user, I want `rex.bind` and `rex.unbind` for actions, actions with arguments and Lua functions, so that I can change shortcuts. Done: both, in each of Rex's forms, with `rex.bindings`, spelt and checked as Rex does, in the server's keymap between a client's defaults and overrides, functions run by `client.key`, and the app runs what the keymap resolves.
 45. As a user, I want key sequences (two or more keys in a row), so that I can use leader-style bindings. Done: bound and resolved as Rex does, with its warning for a key that both runs a binding and starts a sequence; the app waits for the next key, Escape ending the wait, and sends a sequence bound to a function to `client.key` with its prefix.
 46. As a user, I want key modes (`rex.mode`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`), so that ordinary keys can do something else for a while, such as resizing panes with arrows. Done: `rex.mode`, `rex.modes`, a mode's bindings, blocked keys and whole-mode removal in the keymap, with Rex's warnings; the app's three actions, exclusive modes, blocked keys, `once` and Escape.
-47. As a user, I want custom actions (`rex.action{…}`) that work like built-in ones, so that they can be bound, run from the palette and called with `rex do`.
-48. As a user, I want `rex do` to run an action, a script file or `-e` code, with `KEY=VALUE` arguments in `rex.args`, so that I can script GoRex.
-49. As a script author, I want `rex.call`, `rex.session.<method>`, `rex.block.call`, `rex.layout`, `rex.invoke` and `rex.client.queue`, so that scripts can do anything the API can.
-50. As a script author, I want `rex.on`, `rex.wait`, `rex.sleep`, `rex.stop`, `rex.after` and `rex.every`, so that scripts can react to events and keep running.
-51. As a script author, I want `rex.exec`, `rex.exec.start`, `rex.json.encode|decode` and `rex.log`, so that scripts can run programs and handle JSON.
+47. As a user, I want custom actions (`rex.action{…}`) that work like built-in ones, so that they can be bound, run from the palette and called with `rex do`. Done: defined, checked and listed as Rex's, run by `client.action`, `rex do`, `rex.invoke`, the app's keys and its palette.
+48. As a user, I want `rex do` to run an action, a script file or `-e` code, with `KEY=VALUE` arguments in `rex.args`, so that I can script GoRex. Done: each of Rex's forms and flags, output and exit status.
+49. As a script author, I want `rex.call`, `rex.session.<method>`, `rex.block.call`, `rex.layout`, `rex.invoke` and `rex.client.queue`, so that scripts can do anything the API can. Done in scripts and the configuration file's actions; a client's scripts come with `client.set_script`.
+50. As a script author, I want `rex.on`, `rex.wait`, `rex.sleep`, `rex.stop`, `rex.after` and `rex.every`, so that scripts can react to events and keep running. Done: in scripts, with `--all`, `--for` and `--fail-fast`.
+51. As a script author, I want `rex.exec`, `rex.exec.start`, `rex.json.encode|decode` and `rex.log`, so that scripts can run programs and handle JSON. Done.
 52. As a script author, I want each Lua function to work, warn, fail or be missing in exactly the contexts Rex's "Where Each Function Works" table says, so that shared config files behave the same. Done so far: the table, for all four contexts, and what each function that does not work does while the configuration file loads; the other contexts come with unit 3.4, and each function's work with the unit or phase that brings it.
 53. As a user, I want `rex config check` to report errors in `init.lua` without applying it, so that a bad config doesn't break my keys. Done: the account's file or a file named, its counts, Rex's built-in Program Resume rules and its diagnostics, as text and `--json`, exiting with 1 on an error; the counts of bindings, removals and modes as Rex counts them, those of actions and settings at 0 until the units that bring them.
 54. As a user, I want Change Shortcut… (`client.shortcuts.edit`), so that I can rebind a key from the app.

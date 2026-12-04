@@ -158,7 +158,7 @@ rex cp [-r] SOURCE... DEST [flags]  # phase 6
 	-r, --recursive
 	-s, --session SESSION
 
-rex do (ACTION | SCRIPT | -e CODE) [KEY=VALUE...] [flags]  # phase 3
+rex do (ACTION | SCRIPT | -e CODE) [KEY=VALUE...] [flags]
 	-a, --action NAME
 	--all
 	--args JSON

@@ -134,7 +134,7 @@ func (s *Server) clientKeymap(c *ctrl, in keymapIn) (keymapOut, error) {
 			s.clientChanged(c)
 		}
 	}
-	server := serverActions()
+	server := slices.Concat(s.configActions(), serverActions())
 	out := keymapOut{Diagnostics: configDiagnostics(s.config), Config: keymapConfig{
 		Path: s.config.Path, Exists: s.config.Exists, Generation: s.configGen, InstanceID: s.instance, Hash: s.config.Hash,
 	}}
@@ -156,7 +156,11 @@ func (s *Server) clientKeymap(c *ctrl, in keymapIn) (keymapOut, error) {
 	if out.Bindings == nil {
 		out.Bindings = []keyBinding{}
 	}
-	if in.ServerActions != "none" && in.ServerActions != "configured" {
+	switch in.ServerActions {
+	case "none":
+	case "configured":
+		out.Actions = s.configActions()
+	default:
 		out.Actions = server
 	}
 	return out, nil

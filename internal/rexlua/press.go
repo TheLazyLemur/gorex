@@ -3,6 +3,7 @@ package rexlua
 import (
 	gocontext "context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -48,9 +49,9 @@ func (l *layer) layer() (bindings []Binding, removals []Removal, modes []Mode, m
 	return bindings, removals, modes, len(names)
 }
 
-// Keys runs the Lua functions the configuration file bound to keys, one
-// at a time, in the state the file loaded in.
-type Keys struct {
+// Runtime runs the Lua functions a file bound to keys and the actions
+// it defines, one at a time, in the state the file loaded in.
+type Runtime struct {
 	mu sync.Mutex
 	L  *lua.LState
 	r  *run
@@ -59,13 +60,40 @@ type Keys struct {
 	loaded map[string]bool
 }
 
+// newRuntime keeps the state of a file that loaded in r, its rex table
+// made the one of later, in context later.
+func newRuntime(L *lua.LState, r *run, later context) *Runtime {
+	r.ctx = later
+	L.SetGlobal("rex", r.rexTable(L))
+	rt := &Runtime{L: L, r: r, loaded: map[string]bool{}}
+	for _, b := range r.keys.bindings {
+		if b.fn != nil && b.Mode == "" {
+			rt.loaded[strings.Join(b.Keys, " ")] = true
+		}
+	}
+	return rt
+}
+
+// close lets the state go, once nothing runs in it.
+func (k *Runtime) close() {
+	if k == nil {
+		return
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.r.endWork(0)
+	k.L.Close()
+	k.L = nil
+}
+
 // Press runs the functions bound to keys, each a sequence that may end
 // with the key pressed, as the keyboard's layout spells it or by its
 // place, the latest bound first, until one returns true, and reports
 // whether one did. Each is called as fn(ctx, ev), the tables of the JSON
-// objects ctx and ev. It fails with the first function that raises an
-// error, or that ctx ends while it runs.
-func (k *Keys) Press(ctx gocontext.Context, keys [][]string, ctxJSON, evJSON json.RawMessage) (bool, error) {
+// objects ctx and ev, its calls reaching host for scope. It fails with
+// the first function that raises an error, or that ctx ends while it
+// runs.
+func (k *Runtime) Press(ctx gocontext.Context, keys [][]string, ctxJSON, evJSON json.RawMessage, host Host, scope Scope) (bool, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	var fns []*lua.LFunction
@@ -80,9 +108,11 @@ func (k *Keys) Press(ctx gocontext.Context, keys [][]string, ctxJSON, evJSON jso
 	L := k.L
 	L.SetContext(ctx)
 	defer L.RemoveContext()
+	k.r.host, k.r.scope = host, scope
+	defer k.r.endWork(0)
 	for _, fn := range fns {
 		if err := L.CallByParam(lua.P{Fn: fn, NRet: 1, Protect: true}, fromJSON(L, ctxJSON), fromJSON(L, evJSON)); err != nil {
-			return false, err
+			return false, k.r.luaError(err)
 		}
 		took := L.Get(-1) == lua.LTrue
 		L.Pop(1)
@@ -91,4 +121,41 @@ func (k *Keys) Press(ctx gocontext.Context, keys [][]string, ctxJSON, evJSON jso
 		}
 	}
 	return false, nil
+}
+
+// Act runs the action name for scope, as origin asks, its calls reaching
+// host, and returns its result as JSON, nil for none, and the client
+// actions it queued. It fails with a *LuaError when the action raises
+// one, and when ctx ends while it runs.
+// shortcut: an action holds the file's Lua until it returns, so keys bound
+// to functions and other actions wait while one waits for rex.exec, and a
+// reload waits for it rather than failing it with conflict, as Rex's
+// does; run actions in coroutines if a slow action holds keys up.
+func (k *Runtime) Act(ctx gocontext.Context, name string, args json.RawMessage, scope Scope, origin string, host Host) (json.RawMessage, []Queued, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	a := k.r.actions.find(name)
+	if a == nil || k.L == nil {
+		return nil, nil, fmt.Errorf("unknown action %q", name)
+	}
+	L := k.L
+	L.SetContext(ctx)
+	defer L.RemoveContext()
+	k.r.host = host
+	defer k.r.endWork(0)
+	res, queued, err := k.r.act(L, a, args, scope, origin)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		return nil, nil, err
+	}
+	if res == lua.LNil || res == lua.LTrue {
+		return nil, queued, nil
+	}
+	b, err := encodeJSON(res, false)
+	if err != nil {
+		return nil, nil, &LuaError{Message: "the action's result: " + err.Error()}
+	}
+	return b, queued, nil
 }

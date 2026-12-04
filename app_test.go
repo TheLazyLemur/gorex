@@ -728,6 +728,53 @@ rex.unbind("ctrl+shift+t")
 	}
 }
 
+// TestCustomActions checks that an action the configuration file defines
+// runs from the key it binds and from the palette, which lists it under
+// its category, and that the client actions it queues run after it.
+func TestCustomActions(t *testing.T) {
+	// given
+	// ... an app whose configuration file defines an action that writes
+	// where it was run from and queues a new tab, bound to ⌃E
+	ran := ""
+	a, tt := newConfiguredApp(t, func(dir string) string {
+		ran = filepath.Join(dir, "ran")
+		return `rex.action{
+  name = "say_hi", title = "Say Hi", category = "Greetings",
+  run = function(ctx, args)
+    local f = io.open(` + strconv.Quote(ran) + `, "a")
+    f:write(ctx.origin .. " " .. tostring(ctx.session_id ~= nil) .. "\n")
+    f:close()
+    rex.client.queue("client.tab.new")
+  end,
+}
+rex.bind("ctrl+e", "say_hi")
+`
+	})
+	waitFor(t, tt, "the keymap", func() bool { return a.bound != nil && len(a.tabs) == 1 })
+
+	// when
+	// ... ⌃E is pressed, then the palette finds the action and runs it
+	tt.TypeKey(ui.Ctrl, ui.KeyE, "")
+	tt.Frame()
+	waitFor(t, tt, "the tab the key's action queued", func() bool { return len(a.tabs) == 2 })
+	a.togglePalette(false)
+	a.paletteQuery = "say hi"
+	items := a.paletteItems()
+	for _, it := range items {
+		if it.title == "Say Hi" {
+			it.run()
+		}
+	}
+	waitFor(t, tt, "the tab the palette's action queued", func() bool { return len(a.tabs) == 3 })
+
+	// then
+	// ... the palette listed it under its category, and it ran from the key, then the palette, in the session
+	got, _ := os.ReadFile(ran)
+	if len(items) != 1 || items[0].group != "Greetings" || items[0].keys != keyLabel("ctrl+e") || string(got) != "key true\npalette true\n" {
+		t.Errorf("palette %+v, ran %q", items, got)
+	}
+}
+
 // TestPaletteGroups checks that the command palette lists GoRex's actions
 // under Rex's groups, in Rex's order, but those that need arguments.
 func TestPaletteGroups(t *testing.T) {

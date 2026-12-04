@@ -80,20 +80,15 @@ type Config struct {
 	// ModeCount is how many modes the file names: those it declares, and
 	// those its bindings and removals of keys are in.
 	ModeCount int
-	// Keys runs the functions the file bound to keys, nil when it bound
-	// none; Close lets it go.
-	Keys *Keys
+	// Actions are those the file defines, in order.
+	Actions []Action
+	// Lua runs the functions the file bound to keys and its actions, nil
+	// when it has none; Close lets it go.
+	Lua *Runtime
 }
 
 // Close lets go of what the file left running, once no function runs.
-func (c *Config) Close() {
-	if c.Keys != nil {
-		c.Keys.mu.Lock()
-		defer c.Keys.mu.Unlock()
-		c.Keys.L.Close()
-		c.Keys.L = nil
-	}
-}
+func (c *Config) Close() { c.Lua.close() }
 
 // LoadConfig runs the configuration file at path, as it runs while it
 // loads, and reports what it found.
@@ -133,20 +128,16 @@ func LoadConfig(path string) *Config {
 	}
 	c.Hash, c.Diagnostics = hex.EncodeToString(r.hash.Sum(nil)), r.diags
 	c.Bindings, c.Removals, c.Modes, c.ModeCount = r.keys.layer()
-	if !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
+	for _, a := range r.actions {
+		c.Actions = append(c.Actions, *a)
+	}
+	if len(r.actions) == 0 && !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
 		L.Close()
 		return c
 	}
-	// The functions run later, where the rex table is the one of the
-	// configuration file once it has loaded.
-	r.ctx = configLater
-	L.SetGlobal("rex", r.rexTable(L))
-	c.Keys = &Keys{L: L, r: r, loaded: map[string]bool{}}
-	for _, b := range c.Bindings {
-		if b.Action == Forward {
-			c.Keys.loaded[strings.Join(b.Keys, " ")] = true
-		}
-	}
+	// The functions and actions run later, where the rex table is the
+	// one of the configuration file once it has loaded.
+	c.Lua = newRuntime(L, r, configLater)
 	return c
 }
 

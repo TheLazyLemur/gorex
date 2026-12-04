@@ -267,6 +267,15 @@ func (a *App) paletteItems() []paletteItem {
 			}
 			items = append(items, paletteItem{title: act.title, keys: a.firstKey(act.name), group: act.group, glyph: "command", run: func() { act.run(a, nil) }})
 		}
+		// Then the configuration file's actions, under their categories.
+		for _, sa := range a.serverActions {
+			required, _ := sa.Args["required"].([]any)
+			if sa.Kind != "lua" || len(required) > 0 || !(match(sa.Title) || match(sa.Name) || match(sa.Keywords)) {
+				continue
+			}
+			items = append(items, paletteItem{title: sa.Title, keys: a.firstKey(sa.Name), group: sa.Category, glyph: "command",
+				run: func() { a.runAction(sa.Name, nil, "palette") }})
+		}
 		return items
 	}
 	for ti, t := range a.tabs {

@@ -103,7 +103,7 @@ func actionMethods() []*method {
 				"origin script fails with bad_request; another origin counts as api.",
 				"Each of servers needs a unique, non-empty name and a non-empty id, and server must name one, else the call fails with bad_request. With server set, a name with a dot fails with bad_request: a block's action runs on the server of the block.",
 				"client.action runs in order with client.key, block.event and the methods that change the focus or the layout; ordered_after names the request of those this connection ran before it.",
-				"GoRex has no configuration file yet, so it defines no action: a name without a dot fails with not_found, and client_actions is always empty."),
+				"An action of the configuration file may leave out session_id, and then has none in ctx, nor do its calls; with session_id, ctx has block_id or the session's focused block. Its calls run as this client. It may run for 30 seconds, else the call fails with timeout; one that raises an error fails with internal and where it happened, as init.lua:4: and what. The client actions it queued with rex.client.queue come back in client_actions, in order."),
 		def("client.key", "Send a key to a block, the Lua functions bound to it having the first chance at it.", (*Server).clientKey).
 			example(clientKeyIn{SessionID: exSession, Key: keyEvent{Key: "key_g", Mods: "ctrl", UnshiftedCodepoint: 103, Action: "press"}}, clientKeyOut{}).
 			note("The connection must be attached to session_id.",
@@ -155,8 +155,7 @@ func (s *Server) clientAction(c *ctrl, in actionIn) (actionOut, error) {
 	dot := strings.LastIndexByte(in.Action, '.')
 	switch {
 	case dot < 0:
-		// shortcut: no configuration file defines actions until unit 3.4.
-		return actionOut{}, apiErr(CodeNotFound, "the configuration file defines no action %q", in.Action)
+		return s.configAction(c, in)
 	case in.Server != "":
 		return actionOut{}, apiErr(CodeBadRequest, "block action %q runs on the server of its block, not for a session on server %q", in.Action, in.Server)
 	}
@@ -240,13 +239,13 @@ func (s *Server) clientKey(c *ctrl, in clientKeyIn) (clientKeyOut, error) {
 	if block == "" {
 		block = rs.focused()
 	}
-	var fns *rexlua.Keys
+	var fns *rexlua.Runtime
 	if s.keyConfig != nil {
-		fns = s.keyConfig.Keys
+		fns = s.keyConfig.Lua
 	}
 	s.mu.Unlock()
 	if fns != nil && in.Key.Action != "release" {
-		handled, err := pressKey(fns, in, prefix, block)
+		handled, err := pressKey(fns, in, prefix, block, luaHost{s, c})
 		if err != nil || handled {
 			return clientKeyOut{Handled: handled}, err
 		}
@@ -266,7 +265,7 @@ func (s *Server) clientKey(c *ctrl, in clientKeyIn) (clientKeyOut, error) {
 // it. They are called as fn(ctx, ev): ctx names the session and the block
 // the key goes to, and ev is the key, with how a binding spells it, as
 // the keyboard's layout types it and by its place.
-func pressKey(fns *rexlua.Keys, in clientKeyIn, prefix []string, block string) (bool, error) {
+func pressKey(fns *rexlua.Runtime, in clientKeyIn, prefix []string, block string, host rexlua.Host) (bool, error) {
 	var mods []string
 	for _, m := range strings.Split(in.Key.Mods, "+") {
 		if m == "super" {
@@ -297,7 +296,7 @@ func pressKey(fns *rexlua.Keys, in clientKeyIn, prefix []string, block string) (
 	ctxJSON, _ := json.Marshal(ctx)
 	deadline, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	handled, err := fns.Press(deadline, seqs, ctxJSON, evJSON)
+	handled, err := fns.Press(deadline, seqs, ctxJSON, evJSON, host, rexlua.Scope{SessionID: in.SessionID, BlockID: block})
 	if err != nil {
 		return false, apiErr(CodeInternal, "a function the configuration file bound to the key failed: %v", err)
 	}

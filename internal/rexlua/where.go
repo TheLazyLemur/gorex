@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"fmt"
 	"hash"
+	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	lua "github.com/yuin/gopher-lua"
@@ -15,7 +15,9 @@ import (
 // context is where Lua runs, as Rex's "Where Each Function Works" table
 // names the places: the configuration file while it loads and later,
 // inside an action, a function bound to a key or an event handler, and
-// a script run with rex do, at its top level and later.
+// a script run with rex do, at its top level and later. A client's
+// scripts, which client.set_script loads into the server, are two more
+// places the table leaves out, which Rex treats as below.
 type context int
 
 const (
@@ -23,6 +25,8 @@ const (
 	configLater
 	scriptLoad
 	scriptLater
+	clientLoad
+	clientLater
 )
 
 // rule is what a function does in a context.
@@ -51,28 +55,28 @@ const (
 // ending in .* stands for every member of its table.
 var where = []struct {
 	names []string
-	rules [4]rule
+	rules [6]rule
 }{
-	{[]string{"bind", "unbind"}, [4]rule{works, functionsOnly, noEffect, noEffect}},
-	{[]string{"mode", "bindings", "modes"}, [4]rule{works, raises, noEffect, raises}},
-	{[]string{"action"}, [4]rule{works, raises, works, raises}},
-	{[]string{"host"}, [4]rule{works, raises, noEffect, raises}},
-	{[]string{"set"}, [4]rule{works, raises, noEffect, raises}},
-	{[]string{"match.*"}, [4]rule{works, works, works, works}},
-	{[]string{"on"}, [4]rule{warns, raises, works, raises}},
-	{[]string{"call", "session.*", "block.call"}, [4]rule{fails, works, works, works}},
-	{[]string{"invoke"}, [4]rule{warns, works, works, works}},
-	{[]string{"client.queue"}, [4]rule{raises, actionsOnly, works, works}},
-	{[]string{"exec", "exec.start"}, [4]rule{works, works, works, works}},
-	{[]string{"layout.*", "json.*", "log"}, [4]rule{works, works, works, works}},
-	{[]string{"sleep", "wait", "stop", "after", "every"}, [4]rule{missing, missing, works, works}},
-	{[]string{"args", "session_id", "block_id"}, [4]rule{missing, missing, works, works}},
+	{[]string{"bind"}, [6]rule{works, functionsOnly, noEffect, functionsOnly, works, functionsOnly}},
+	{[]string{"unbind"}, [6]rule{works, functionsOnly, noEffect, noEffect, works, functionsOnly}},
+	{[]string{"mode", "bindings", "modes"}, [6]rule{works, raises, works, raises, works, raises}},
+	{[]string{"action"}, [6]rule{works, raises, works, raises, works, raises}},
+	{[]string{"host"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
+	{[]string{"set"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
+	{[]string{"match.*"}, [6]rule{works, works, works, works, works, works}},
+	{[]string{"on"}, [6]rule{warns, raises, works, raises, works, raises}},
+	{[]string{"call", "session.*", "block.call"}, [6]rule{fails, works, works, works, works, works}},
+	{[]string{"invoke"}, [6]rule{warns, works, works, works, warns, works}},
+	{[]string{"client.queue"}, [6]rule{raises, actionsOnly, works, works, works, actionsOnly}},
+	{[]string{"exec", "exec.start"}, [6]rule{works, works, works, works, missing, missing}},
+	{[]string{"layout.*", "json.*", "log"}, [6]rule{works, works, works, works, works, works}},
+	{[]string{"sleep", "wait", "stop", "after", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
+	{[]string{"args", "session_id", "block_id"}, [6]rule{missing, missing, works, works, missing, missing}},
 }
 
 // bodies are the functions that do each one's work, by name. A function
-// without one is left out where it works: actions, scripts, calls,
-// events, timers, exec, layout, json and log come with unit 3.4, set and
-// match with phase 5's Program Resume, and host with phase 6's hosts.
+// without one is left out where it works: set and match come with phase
+// 5's Program Resume, and host with phase 6's hosts.
 var bodies = map[string]func(*run, *lua.LState) int{}
 
 // members are the names a table of the rex table whose members where
@@ -83,6 +87,7 @@ var members = map[string][]string{
 		"resize_layer", "raise_layer", "lower_layer", "move_window", "focus_block", "focus_window", "focus_direction",
 		"focus_next_pane", "focus_previous_pane", "focus_next_window", "focus_previous_window", "set_label",
 		"set_window_label", "set_block_label", "attach", "detach", "help"},
+	"json": {"encode", "decode"},
 }
 
 // run is one run of Lua: a file and the modules it requires, in one
@@ -97,8 +102,30 @@ type run struct {
 	// handlers counts the rex.on handlers the configuration file set
 	// while it loaded, which do nothing.
 	handlers int
-	// keys is what the file binds, removes and declares.
-	keys layer
+	// keys is what the file binds, removes and declares, and actions the
+	// actions it defines.
+	keys    layer
+	actions actions
+	// named keeps the names of files as given in the places it reports,
+	// as a script's are, rather than from dir.
+	named bool
+	// out, when set, is where diagnostics and logs go as they come, as a
+	// script's do, rather than to diags.
+	out io.Writer
+	// host is what calls reach, scope the session and block they fill
+	// in, and origin what started the action that runs.
+	host   Host
+	scope  Scope
+	origin string
+	// queued are the client actions the running action queued, nil
+	// outside an action; depth how deep actions nest.
+	queued *[]Queued
+	depth  int
+	// started are the programs the running work started, which end with
+	// it.
+	started []*command
+	// script is the script rex do runs, nil for the others.
+	script *Script
 }
 
 // state is a Lua state for the run: the standard library, but what would
@@ -126,6 +153,14 @@ func (r *run) state() *lua.LState {
 		L.RaiseError("os.exit: Lua here cannot end the program it runs in; return, or call error(), instead")
 		return 0
 	}))
+	if r.ctx == clientLoad {
+		// A client's scripts run in the server, with none of what reaches
+		// its files, programs or the Lua state itself.
+		for _, name := range []string{"print", "require", "io", "os", "dofile", "loadfile", "loadstring", "load", "coroutine",
+			"debug", "package", "module", "collectgarbage", "newproxy", "gcinfo"} {
+			L.SetGlobal(name, lua.LNil)
+		}
+	}
 	L.SetGlobal("rex", r.rexTable(L))
 	return L
 }
@@ -169,36 +204,80 @@ func (r *run) rexTable(L *lua.LState) *lua.LTable {
 		ru := row.rules[r.ctx]
 		for _, name := range row.names {
 			if base, ok := strings.CutSuffix(name, ".*"); ok {
-				if r.function(L, "rex."+base+".", ru) != nil {
+				if ru != missing && len(members[base]) > 0 {
 					r.membersOf(L, tableAt(L, rex, base), base, ru)
+				}
+				continue
+			}
+			if value, ok := values[name]; ok {
+				if ru != missing && r.script != nil {
+					L.SetField(rex, name, value(r.script, L))
 				}
 				continue
 			}
 			if fn := r.function(L, "rex."+name, ru); fn != nil {
 				path := strings.Split(name, ".")
-				L.SetField(tableAt(L, rex, strings.Join(path[:len(path)-1], ".")), path[len(path)-1], fn)
+				parent, last := tableAt(L, rex, strings.Join(path[:len(path)-1], ".")), path[len(path)-1]
+				if t, ok := L.GetField(parent, last).(*lua.LTable); ok {
+					callable(L, t, fn)
+					continue
+				}
+				L.SetField(parent, last, fn)
 			}
 		}
 	}
 	return rex
 }
 
-// membersOf gives the table t, rex's table named base, its members as
-// they are asked for, each with the rule ru.
-func (r *run) membersOf(L *lua.LState, t *lua.LTable, base string, ru rule) {
-	mt := L.NewTable()
-	L.SetField(mt, "__index", L.NewFunction(func(L *lua.LState) int {
-		key := L.CheckString(2)
-		if !slices.Contains(members[base], key) {
-			L.Push(lua.LNil)
-			return 1
+// values are the members of the rex table that are values, not
+// functions: a script's.
+var values = map[string]func(*Script, *lua.LState) lua.LValue{
+	"args": func(s *Script, L *lua.LState) lua.LValue {
+		t, ok := fromJSON(L, s.opts.Args).(*lua.LTable)
+		if !ok {
+			return L.NewTable()
 		}
-		fn := r.function(L, "rex."+base+"."+key, ru)
-		L.RawSet(t, lua.LString(key), fn)
+		return t
+	},
+	"session_id": func(s *Script, L *lua.LState) lua.LValue { return orNil(s.opts.SessionID) },
+	"block_id":   func(s *Script, L *lua.LState) lua.LValue { return orNil(s.opts.BlockID) },
+}
+
+func orNil(s string) lua.LValue {
+	if s == "" {
+		return lua.LNil
+	}
+	return lua.LString(s)
+}
+
+// callable makes a table that holds other functions callable as fn too,
+// as rex.exec is, which holds rex.exec.start.
+func callable(L *lua.LState, t *lua.LTable, fn lua.LValue) {
+	meta := L.NewTable()
+	L.SetField(meta, "__call", L.NewFunction(func(L *lua.LState) int {
+		args := make([]lua.LValue, 0, L.GetTop()-1)
+		for i := 2; i <= L.GetTop(); i++ {
+			args = append(args, L.Get(i))
+		}
+		top := L.GetTop()
 		L.Push(fn)
-		return 1
+		for _, a := range args {
+			L.Push(a)
+		}
+		L.Call(len(args), lua.MultRet)
+		return L.GetTop() - top
 	}))
-	L.SetMetatable(t, mt)
+	L.SetMetatable(t, meta)
+}
+
+// membersOf gives the table t, rex's table named base, its members, each
+// with the rule ru.
+func (r *run) membersOf(L *lua.LState, t *lua.LTable, base string, ru rule) {
+	for _, key := range members[base] {
+		if fn := r.function(L, "rex."+base+"."+key, ru); fn != nil {
+			L.SetField(t, key, fn)
+		}
+	}
 }
 
 // tableAt returns the table of rex at a dotted path, made as needed.
@@ -208,9 +287,13 @@ func tableAt(L *lua.LState, rex *lua.LTable, path string) *lua.LTable {
 		if name == "" {
 			continue
 		}
-		next, ok := L.GetField(t, name).(*lua.LTable)
+		existing := L.GetField(t, name)
+		next, ok := existing.(*lua.LTable)
 		if !ok {
 			next = L.NewTable()
+			if fn, isFn := existing.(*lua.LFunction); isFn {
+				callable(L, next, fn)
+			}
 			L.SetField(t, name, next)
 		}
 		t = next
@@ -249,10 +332,11 @@ func (r *run) function(L *lua.LState, name string, ru rule) lua.LValue {
 }
 
 // raised is why a function raises an error in each context.
-var raised = [4]string{
+var raised = [6]string{
 	configLoad:  "there is no client to ask while the configuration file loads, as nothing is being invoked",
-	configLater: "this works only while the configuration file loads",
+	configLater: "this works only while the file loads",
 	scriptLater: "this works only while the script first runs",
+	clientLater: "this works only while the scripts load",
 }
 
 // warning is what a function that warns does: rex.on counts a handler
@@ -279,7 +363,21 @@ func handlersWarning(n int) string {
 
 // warn reports a warning at source.
 func (r *run) warn(source, msg string) {
-	r.diags = append(r.diags, Diagnostic{Severity: "warning", Source: source, Message: msg})
+	r.report(Diagnostic{Severity: "warning", Source: source, Message: msg})
+}
+
+// report reports a diagnostic: printed as it comes in a script, kept
+// for the file's report otherwise.
+func (r *run) report(d Diagnostic) {
+	if r.out == nil {
+		r.diags = append(r.diags, d)
+		return
+	}
+	if d.Source != "" {
+		fmt.Fprintf(r.out, "%s %s: %s\n", d.Severity, d.Source, d.Message)
+	} else {
+		fmt.Fprintf(r.out, "%s: %s\n", d.Severity, d.Message)
+	}
 }
 
 // where is the source of the Lua code that called the running function.
@@ -308,7 +406,7 @@ func luaWhere(L *lua.LState) string {
 // source is a file and line as a diagnostic names them: the file from
 // the run's directory, as keys.lua:3.
 func (r *run) source(file, line string) string {
-	if rel, err := filepath.Rel(r.dir, file); err == nil && !strings.HasPrefix(rel, "..") {
+	if rel, err := filepath.Rel(r.dir, file); err == nil && !r.named && !strings.HasPrefix(rel, "..") {
 		file = rel
 	}
 	return file + ":" + line

@@ -52,8 +52,11 @@ func Main(args []string) int {
 	if err == nil {
 		return 0
 	}
-	fmt.Fprintf(os.Stderr, "%s %s\n", g.errorLabel(), err)
 	var e *exitError
+	if errors.As(err, &e) && e.quiet {
+		return e.code
+	}
+	fmt.Fprintf(os.Stderr, "%s %s\n", g.errorLabel(), err)
 	if errors.As(err, &e) {
 		for _, l := range e.lines {
 			fmt.Fprintln(os.Stderr, l)
@@ -71,6 +74,9 @@ type exitError struct {
 	code  int
 	msg   string
 	lines []string
+	// quiet ends the command with code alone, as a script that stopped
+	// with rex.stop does.
+	quiet bool
 }
 
 func (e *exitError) Error() string { return e.msg }
@@ -95,7 +101,7 @@ func newRoot(g *globals) *cobra.Command {
 	// Commands are listed, in help and completions, in Rex's order.
 	cobra.EnableCommandSorting = false
 	root.AddCommand(newCmd(g), lsCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g), killCmd(g),
-		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"),
+		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"), doCmd(g),
 		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), eventsCmd(g), waitCmd(g), apiCmd(g), actionsCmd(g),
 		serverCmd(g), configCmd(g), keymapCmd(g), whoamiCmd(g), completionCmd(), terminfoCmd(), versionCmd())
 	asRex(root)

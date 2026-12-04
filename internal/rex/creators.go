@@ -85,7 +85,14 @@ func (s *Server) startBlock(id, flavor string, o BlockOptions) (*block, error) {
 func (c *blockCreator) api() blockAPI {
 	api := blockAPI{Methods: map[string]apiMethod{}, Events: c.events}
 	for _, m := range c.methods {
-		api.Methods[m.name] = apiMethod{Description: m.description, InputSchema: m.args, OutputSchema: m.output}
+		am := apiMethod{Description: m.description, InputSchema: m.args, OutputSchema: m.output}
+		for _, a := range c.actions {
+			if a.Name == m.name {
+				am.Actions = append(am.Actions, action{Name: a.Name, Title: a.Title, Description: a.Description, Category: a.Category,
+					Keywords: a.Keywords, Repeats: a.Repeats})
+			}
+		}
+		api.Methods[m.name] = am
 	}
 	return api
 }

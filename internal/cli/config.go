@@ -18,7 +18,7 @@ type checkReport struct {
 	Bindings           int                 `json:"bindings"`
 	Removals           int                 `json:"removals"`
 	Modes              int                 `json:"modes"`
-	Actions            []json.RawMessage   `json:"actions"`
+	Actions            []rexlua.Action     `json:"actions"`
 	Settings           []json.RawMessage   `json:"settings"`
 	RemovedSettings    []json.RawMessage   `json:"removed_settings"`
 	SettingsIncomplete bool                `json:"settings_incomplete"`
@@ -45,9 +45,10 @@ func configCheckCmd() *cobra.Command {
 			r := checkReport{
 				Path: c.Path, Exists: c.Exists, SettingsIncomplete: c.Failed, ResumeRules: rexlua.BuiltInResumeRules(),
 				Bindings: len(c.Bindings), Removals: len(c.Removals), Modes: c.ModeCount,
-				Actions: []json.RawMessage{}, Settings: []json.RawMessage{}, RemovedSettings: []json.RawMessage{},
+				Actions: []rexlua.Action{}, Settings: []json.RawMessage{}, RemovedSettings: []json.RawMessage{},
 				ResumeRulesOmitted: []json.RawMessage{}, Diagnostics: []diagnostic{},
 			}
+			r.Actions = append(r.Actions, c.Actions...)
 			for _, d := range c.Diagnostics {
 				r.Diagnostics = append(r.Diagnostics, diagnostic(d))
 			}

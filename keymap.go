@@ -65,16 +65,18 @@ func (a *App) loadKeymap() {
 		}
 	}
 	var km struct {
-		Bindings []keyBinding `json:"bindings"`
-		Modes    []keyMode    `json:"modes"`
+		Bindings []keyBinding   `json:"bindings"`
+		Modes    []keyMode      `json:"modes"`
+		Actions  []serverAction `json:"actions"`
 	}
-	err := a.client.Call("client.keymap", map[string]any{"actions": declared, "server_actions": "none",
+	err := a.client.Call("client.keymap", map[string]any{"actions": declared,
 		"defaults": []any{map[string]any{"name": "default", "bindings": defaults}}}, &km)
 	if err != nil {
 		log.Printf("client.keymap: %v", err)
 		return
 	}
 	a.update(func() {
+		a.serverActions = km.Actions
 		a.bound, a.keyModes = km.Bindings, map[string]keyMode{}
 		for _, m := range km.Modes {
 			a.keyModes[m.Name] = m
@@ -181,7 +183,7 @@ func (a *App) press(k combo) {
 			a.forward(k, prefix)
 			return
 		}
-		actionNamed(b.Action).run(a, b.Args)
+		a.runAction(b.Action, b.Args, "key")
 		return
 	}
 	isBlocked := slices.ContainsFunc(blocked, func(b []string) bool {
@@ -236,11 +238,68 @@ func (a *App) catchKeys(c *ui.Context) {
 	a.caught = true
 }
 
-// performs reports whether the app can run an action: one of its own, or
-// a key the configuration file binds to a function, which goes to the
-// server.
+// performs reports whether the app can run an action: one of its own, a
+// key the configuration file binds to a function, or an action of the
+// server's, which go to the server.
 func (a *App) performs(name string) bool {
-	return name == rexlua.Forward || actionNamed(name) != nil
+	return name == rexlua.Forward || actionNamed(name) != nil || a.serverAction(name) != nil
+}
+
+// serverAction is one of the server's actions, as client.keymap lists
+// it: the configuration file's, or a block's.
+type serverAction struct {
+	Name     string         `json:"name"`
+	Kind     string         `json:"kind"`
+	Title    string         `json:"title"`
+	Category string         `json:"category"`
+	Keywords string         `json:"keywords"`
+	Args     map[string]any `json:"args"`
+}
+
+// serverAction is the server's action of that name, nil when it has none.
+func (a *App) serverAction(name string) *serverAction {
+	for i, sa := range a.serverActions {
+		if sa.Name == name {
+			return &a.serverActions[i]
+		}
+	}
+	return nil
+}
+
+// runAction runs an action, as a key or the palette (origin) asks: one of
+// the app's own here, else the server's with client.action, for the
+// session's focused block, then the client actions it queued, in order.
+func (a *App) runAction(name string, args map[string]any, origin string) {
+	if act := actionNamed(name); act != nil {
+		act.run(a, args)
+		return
+	}
+	in := map[string]any{"action": name, "origin": origin}
+	if args != nil {
+		in["args"] = args
+	}
+	if a.session != "" {
+		in["session_id"] = a.session
+	}
+	go func() {
+		var out struct {
+			ClientActions []struct {
+				Action string         `json:"action"`
+				Args   map[string]any `json:"args"`
+			} `json:"client_actions"`
+		}
+		if err := a.client.Call("client.action", in, &out); err != nil {
+			log.Printf("%s: %v", name, err)
+			return
+		}
+		a.update(func() {
+			for _, q := range out.ClientActions {
+				if act := actionNamed(q.Action); act != nil {
+					act.run(a, q.Args)
+				}
+			}
+		})
+	}()
 }
 
 // enterMode enters a mode the keymap has, as client.mode.enter does.
