@@ -120,12 +120,12 @@ rex capture [flags]
 	--unwrap
 	-w, --window WINDOW
 
-rex client [command] [flags]  # 2.3
+rex client [command] [flags]
 
-rex client inspect [CLIENT] [flags]  # 2.3
+rex client inspect [CLIENT] [flags]
 	--json
 
-rex client ls [flags]  # 2.3
+rex client ls [flags]
 	alias list
 	--all
 	--json
@@ -417,25 +417,25 @@ rex server uninstall [ssh://[USER@]HOST[:PORT]] [flags]  # phase 6
 	--user
 	--yes
 
-rex session [command] [flags]  # 2.3
+rex session [command] [flags]
 
-rex session inspect [SESSION] [flags]  # 2.3
+rex session inspect [SESSION] [flags]
 	--json
 
-rex session kill SESSION... [flags]  # 2.3
+rex session kill SESSION... [flags]
 
-rex session ls [flags]  # 2.3
+rex session ls [flags]
 	alias list
 	--json
 	-q, --quiet
 	--short (default true)
 
-rex session move [SESSION] (--before S | --after S | --index N) [flags]  # 2.3
+rex session move [SESSION] (--before S | --after S | --index N) [flags]
 	--after S
 	--before S
 	--index N
 
-rex session new [LABEL] [-- COMMAND...] [flags]  # 2.3
+rex session new [LABEL] [-- COMMAND...] [flags]
 	-c, --cwd DIR
 	--env NAME
 	--interactive
@@ -444,7 +444,7 @@ rex session new [LABEL] [-- COMMAND...] [flags]  # 2.3
 	--shell SHELL
 	--window LABEL
 
-rex session rename [SESSION] LABEL [flags]  # 2.3
+rex session rename [SESSION] LABEL [flags]
 
 rex skill [command] [flags]  # phase 5
 
@@ -528,20 +528,20 @@ rex wait TARGET [flags]  # 2.4
 rex whoami [flags]
 	--json
 
-rex window [command] [flags]  # 2.3
+rex window [command] [flags]
 
-rex window close WINDOW... [flags]  # 2.3
+rex window close WINDOW... [flags]
 	-s, --session SESSION
 
-rex window focus [WINDOW|next|prev] [flags]  # 2.3
+rex window focus [WINDOW|next|prev] [flags]
 	-s, --session SESSION
 	--wrap
 
-rex window inspect [WINDOW] [flags]  # 2.3
+rex window inspect [WINDOW] [flags]
 	--json
 	-s, --session SESSION
 
-rex window ls [flags]  # 2.3
+rex window ls [flags]
 	alias list
 	-A, --all
 	--json
@@ -549,15 +549,15 @@ rex window ls [flags]  # 2.3
 	-s, --session SESSION
 	--short (default true)
 
-rex window move [WINDOW] (--before W | --after W | --index N | --to SESSION) [-s SESSION] [flags]  # 2.3
+rex window move [WINDOW] (--before W | --after W | --index N | --to SESSION) [-s SESSION] [flags]
 	--after W
 	--before W
-	--focus
+	--focus  # phase 4
 	--index N
 	-s, --session SESSION
-	--to SESSION
+	--to SESSION  # phase 4
 
-rex window new [-s SESSION] [LABEL] [-- COMMAND...] [flags]  # 2.3
+rex window new [-s SESSION] [LABEL] [-- COMMAND...] [flags]
 	-c, --cwd DIR
 	--env NAME
 	--focus (default true)
@@ -567,7 +567,7 @@ rex window new [-s SESSION] [LABEL] [-- COMMAND...] [flags]  # 2.3
 	-s, --session SESSION
 	--shell SHELL
 
-rex window rename [WINDOW] LABEL [flags]  # 2.3
+rex window rename [WINDOW] LABEL [flags]
 	-s, --session SESSION
 
 rex zoom [BLOCK] [flags]

@@ -3,6 +3,8 @@
 package cli
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -81,7 +83,8 @@ func newRoot(g *globals) *cobra.Command {
 	g.register(root.PersistentFlags())
 	root.AddCommand(lsCmd(g), killCmd(g), versionCmd(), whoamiCmd(g), serverCmd(),
 		newCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g),
-		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), resizeCmd())
+		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"),
+		sessionCmd(g), windowCmd(g), clientCmd(g))
 	return root
 }
 
@@ -139,8 +142,7 @@ func (m *colorMode) Set(v string) error {
 func (g *globals) errorLabel() string {
 	on := g.color == "always"
 	if g.color == "auto" {
-		fi, err := os.Stderr.Stat()
-		on = err == nil && fi.Mode()&os.ModeCharDevice != 0 && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
+		on = isTerminal(os.Stderr) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
 	}
 	if on {
 		return "\x1b[1;31mError:\x1b[0m"
@@ -236,13 +238,26 @@ func printJSON(w io.Writer, v any) error {
 	return e.Encode(v)
 }
 
-// table writes rows of cells as aligned columns, two spaces apart.
+// table writes rows of cells as aligned columns, two spaces apart, with
+// no spaces at the ends of lines.
 func table(w io.Writer, rows [][]string) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	var b strings.Builder
+	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	for _, r := range rows {
 		fmt.Fprintln(tw, strings.Join(r, "\t"))
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	var out strings.Builder
+	for _, l := range strings.SplitAfter(b.String(), "\n") {
+		out.WriteString(strings.TrimRight(l, " \n"))
+		if strings.HasSuffix(l, "\n") {
+			out.WriteString("\n")
+		}
+	}
+	_, err := io.WriteString(w, out.String())
+	return err
 }
 
 // shortID is the end of an ID listing commands show: its last six hex
@@ -251,4 +266,57 @@ func shortID(id string) string {
 	_, hex, _ := strings.Cut(id, ":")
 	hex = strings.ReplaceAll(hex, "-", "")
 	return hex[max(0, len(hex)-6):]
+}
+
+// age is how long ago at, an RFC 3339 time, was, in its largest whole
+// unit: seconds, minutes, hours or days.
+func age(at string) string {
+	t, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return "-"
+	}
+	// shortcut: TestCLIDifferential checks seconds, and minutes were checked once against Rex's CLI by a probe that waited a minute; hours and days follow the pattern unchecked. Check them if a test ever holds a client that long.
+	d := max(time.Since(t), 0)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds ago", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+}
+
+// joined is the JSON objects parts as one, their fields in order.
+func joined(parts ...json.RawMessage) json.RawMessage {
+	var fields [][]byte
+	for _, p := range parts {
+		p = bytes.TrimSpace(p)
+		if len(p) < 2 || p[0] != '{' {
+			panic(fmt.Sprintf("joined: %s is not an object", p))
+		}
+		if f := bytes.TrimSpace(p[1 : len(p)-1]); len(f) > 0 {
+			fields = append(fields, f)
+		}
+	}
+	return json.RawMessage("{" + string(bytes.Join(fields, []byte(","))) + "}")
+}
+
+// field is a JSON object of one field.
+func field(name string, v any) json.RawMessage {
+	b, err := json.Marshal(map[string]any{name: v})
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// orDash is s, or - when it is empty.
+func orDash(s string) string { return cmp.Or(s, "-") }
+
+// isTerminal tells whether f is a terminal.
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
 }

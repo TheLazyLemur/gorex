@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -36,7 +37,7 @@ type cliCase struct {
 
 // cliCases are run in order against a server with no sessions.
 func cliCases() []cliCase {
-	return append(cliBaseCases(), commandCases()...)
+	return slices.Concat(cliBaseCases(), commandCases(), resourceCases())
 }
 
 // cliBaseCases are unit 2.1's cases: ls, version, whoami and kill.
@@ -118,8 +119,15 @@ func catSession(t *testing.T, c *Client, label string) (session, block string) {
 }
 
 var (
-	// cliPID is the pid the server saw the CLI's connection come from.
-	cliPID = regexp.MustCompile(`(?m)^(    "pid": )\d+`)
+	// cliPID is the pid the server saw a CLI's connection come from, and
+	// cliConnected when.
+	cliPID       = regexp.MustCompile(`(?m)^(\s*"pid": )\d+`)
+	cliConnected = regexp.MustCompile(`(?m)^(\s*"connected_at": )"[^"]*"`)
+	// cliVersion is the version a CLI says it is, as a client of the
+	// server; each CLI's is its own, of the same length so far.
+	cliVersion = regexp.MustCompile(`("name": "rex",\s*"version": "|\brex )\d+\.\d+\.\d+`)
+	// windowLabel is a label the server made from a window's ID.
+	windowLabel = regexp.MustCompile(`\bWindow [0-9a-f]{8}\b`)
 	// shapeValue and shapeLine take the values out of JSON and of lines
 	// of text.
 	shapeValue = regexp.MustCompile(`(?m)^(\s*"[^"]+": )[^{\[]*?(,?)$`)
@@ -144,7 +152,10 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 	if cc.exitOnly {
 		return o
 	}
-	o.Stdout = cliText(m, cliPID.ReplaceAllString(stdout, "${1}<pid>"))
+	o.Stdout = cliPID.ReplaceAllString(stdout, "${1}<pid>")
+	o.Stdout = cliConnected.ReplaceAllString(o.Stdout, "${1}<time>")
+	o.Stdout = cliVersion.ReplaceAllString(o.Stdout, "${1}<version>")
+	o.Stdout = cliText(m, windowLabel.ReplaceAllString(o.Stdout, "Window <hex>"))
 	if len(stdout) > 64<<10 {
 		// A long output is compared as it is, by its digest: in a long
 		// run of digits, a placeholder could take the place of the end of
@@ -258,7 +269,7 @@ func TestCLIDifferential(t *testing.T) {
 		// ... each command line runs through each CLI
 		// then
 		// ... each ends the same
-		differCLI(t, sock, nil, append(noServerCases, noServerCommandCases...))
+		differCLI(t, sock, nil, slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases))
 	})
 }
 

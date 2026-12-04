@@ -189,11 +189,12 @@ func swapCmd(g *globals) *cobra.Command {
 	return cmd
 }
 
-// resizeCmd is Rex's resize, which Rex has not made yet either.
-func resizeCmd() *cobra.Command {
+// notMade is a command Rex has not made yet either, which says so and
+// fails, as Rex's does.
+func notMade(use string) *cobra.Command {
 	return &cobra.Command{
-		Use:   "resize [BLOCK]",
-		Short: "Resize a block; not made yet, as in Rex",
+		Use:   use,
+		Short: "Not made yet, as in Rex",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return fail(exitFailed, "command %q is not implemented", cmd.CommandPath())
 		},
