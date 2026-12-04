@@ -49,6 +49,9 @@ type cliCase struct {
 	// before a tab, as where rex __complete describes each completion in
 	// each CLI's own words.
 	values bool
+	// prose takes out of stdout, after the rest, what each CLI says in its
+	// own words.
+	prose func(string) string
 	// ignore are lines of stdout left out of the comparison, as flags of
 	// Rex's that a later phase brings.
 	ignore []string
@@ -78,6 +81,7 @@ var cliRuns = []struct {
 	{"terminfo", terminfoCases},
 	{"config", configCases},
 	{"do", doCases},
+	{"skill", skillCases},
 }
 
 // keptSessions is a case listing the sessions cliBaseCases keep, made
@@ -265,6 +269,9 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 	}
 	if cc.words {
 		o.Stdout = diagnosticLine.ReplaceAllString(diagnosticMessage.ReplaceAllString(o.Stdout, `${1}"<words>"`), "${1}${2}: <words>")
+	}
+	if cc.prose != nil {
+		o.Stdout = cc.prose(o.Stdout)
 	}
 	var lines []string
 	for _, l := range strings.Split(cliText(m, stderr), "\n") {

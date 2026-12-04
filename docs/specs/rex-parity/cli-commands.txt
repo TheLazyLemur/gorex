@@ -446,15 +446,15 @@ rex session new [LABEL] [-- COMMAND...] [flags]
 
 rex session rename [SESSION] LABEL [flags]
 
-rex skill [command] [flags]  # phase 5
+rex skill [command] [flags]
 
-rex skill remove [flags]  # phase 5
+rex skill remove [flags]
 	--agent AGENT
 	--dry-run
 	--json
 	--project
 
-rex skill setup [flags]  # phase 5
+rex skill setup [flags]
 	--agent AGENT
 	--dry-run
 	--force
@@ -462,9 +462,9 @@ rex skill setup [flags]  # phase 5
 	--project
 	--session-naming
 
-rex skill show [flags]  # phase 5
+rex skill show [flags]
 
-rex skill status [flags]  # phase 5
+rex skill status [flags]
 	--json
 	--project
 

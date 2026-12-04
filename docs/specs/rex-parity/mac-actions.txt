@@ -38,7 +38,7 @@ App	client.update.set_automation	Set Update Automation  # out of scope
 App	client.update.set_channel	Set Update Channel  # out of scope
 App	client.notice.dismiss	Dismiss Notice	shift+cmd+.  # phase 4
 App	client.shortcuts.edit	Change Shortcut…
-App	client.agents.setup	Install Rex for Agents  # phase 5
+App	client.agents.setup	Install Rex for Agents  # phase 5, app: lane A (it runs agentskill.Setup, as Rex's runs rex skill setup)
 App	client.server.restart	Restart Server…  # phase 4
 App	client.url.open	Open URL  # 4.6a
 Session	session.new	New Session	cmd+n

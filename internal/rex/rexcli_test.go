@@ -162,16 +162,37 @@ func guardedCmd(t *testing.T, bin, sock string, env []string, args ...string) *e
 	target, cmdEnv := guardedEnv(t, sock, env, args...)
 	cmd := exec.Command(bin, append([]string{"-S", target, "--autostart=false"}, args...)...)
 	cmd.Env = cmdEnv
+	// PWD, when env gives one, is where it runs; a command that writes
+	// into the project it runs in runs nowhere else, never in this
+	// repository.
+	for _, kv := range env {
+		if dir, ok := strings.CutPrefix(kv, "PWD="); ok {
+			cmd.Dir = dir
+		}
+	}
+	if cmd.Dir == "" && slices.Contains(args, "--project") {
+		t.Fatalf("refusing to run rex %s: --project needs PWD, a directory the test made", strings.Join(args, " "))
+	}
 	return cmd
 }
+
+// agentVariables name the configuration directories of the coding agents
+// rex skill writes into; a CLI the tests run never gets this account's.
+var agentVariables = []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "OPENCODE_CONFIG_DIR", "PI_CODING_AGENT_DIR"}
+
+// systemPath are the directories of a PATH a test gives that need not be
+// its own: they hold no coding agent.
+var systemPath = []string{"/usr/bin", "/bin", "/usr/sbin", "/sbin"}
 
 // guardedEnv is the environment guardedCmd runs a CLI in, for args, and
 // the target's URL: REX_SERVER the target, no other Rex variable of this
 // terminal's but env's REX_BLOCK, REX_SESSION, REX_CLIENT or REX_TERM, a
-// home of the test's own, no XDG or terminfo directories but env's
-// REX_CONFIG and XDG_CONFIG_HOME in a directory the test made, so that what
-// it writes goes there, and testSSH first on PATH, so that what ssh reads
-// is there too. The test fails when the target is not one the test made.
+// home of the test's own, no XDG, terminfo or coding agents' directories
+// but env's REX_CONFIG, XDG_CONFIG_HOME and agentVariables in a directory
+// the test made, so that what it writes goes there, and testSSH first on
+// PATH, so that what ssh reads is there too, unless env gives a PATH of
+// the test's own directories and systemPath's, and a PWD the test made.
+// The test fails when the target is not one the test made.
 func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string, []string) {
 	t.Helper()
 	target, terr := rexTarget(sock)
@@ -183,16 +204,20 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 		if _, made := testDirs.Load(value); name == "HOME" && made {
 			continue
 		}
-		if slices.Contains([]string{"REX_CONFIG", "XDG_CONFIG_HOME"}, name) && inTestDir(value) {
+		if slices.Contains(append([]string{"REX_CONFIG", "XDG_CONFIG_HOME", "PWD"}, agentVariables...), name) && inTestDir(value) {
+			continue
+		}
+		if name == "PATH" && !slices.ContainsFunc(filepath.SplitList(value), func(d string) bool { return !slices.Contains(systemPath, d) && !inTestDir(d) }) {
 			continue
 		}
 		if !slices.Contains([]string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT", "REX_TERM"}, name) {
-			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session, client and TERM, and a home, configuration directory or file in a directory the test made, may be set", strings.Join(args, " "), kv)
+			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session, client and TERM, and a home, configuration directory or file, agent's directory, PATH or working directory in a directory the test made, may be set", strings.Join(args, " "), kv)
 		}
 	}
 	var out []string
 	for _, kv := range os.Environ() {
-		if !slices.ContainsFunc([]string{"REX_", "HOME=", "XDG_", "TERMINFO", "PATH="}, func(p string) bool { return strings.HasPrefix(kv, p) }) {
+		name, _, _ := strings.Cut(kv, "=")
+		if !slices.ContainsFunc([]string{"REX_", "HOME=", "XDG_", "TERMINFO", "PATH="}, func(p string) bool { return strings.HasPrefix(kv, p) }) && !slices.Contains(agentVariables, name) {
 			out = append(out, kv)
 		}
 	}
@@ -663,5 +688,29 @@ func TestRexCLIGuard(t *testing.T) {
 	}
 	if oursErr != nil || got != "unix://"+ours || missingErr != nil {
 		t.Errorf("the guard refused the test's own socket: %q %v, or one not there yet: %v", got, oursErr, missingErr)
+	}
+}
+
+// TestGuardKeepsAgentDirectories checks that a CLI the tests run never
+// gets this account's coding agents' directories, which rex skill writes
+// into, from the environment the tests run in.
+func TestGuardKeepsAgentDirectories(t *testing.T) {
+	// given
+	// ... each agent's variable set, as in an account that moved them
+	for _, name := range agentVariables {
+		t.Setenv(name, "/account/"+name)
+	}
+	sock := filepath.Join(testDir(t), "server.sock")
+
+	// when
+	// ... the guard makes a CLI's environment
+	_, env := guardedEnv(t, sock, nil, "skill", "setup")
+
+	// then
+	// ... none of them is in it
+	for _, kv := range env {
+		if name, _, _ := strings.Cut(kv, "="); slices.Contains(agentVariables, name) {
+			t.Errorf("a CLI would get %s", kv)
+		}
 	}
 }

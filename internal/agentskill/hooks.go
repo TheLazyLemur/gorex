@@ -1,0 +1,233 @@
+package agentskill
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+
+	"github.com/tailscale/hujson"
+)
+
+// hookCommand marks a hook handler as one rex skill setup installed,
+// whichever rex wrote it.
+const hookCommand = "rex __internal session-start"
+
+// handler is a command hook handler, its fields in Rex's order.
+type handler struct {
+	Type          string `json:"type"`
+	Command       string `json:"command"`
+	Timeout       int    `json:"timeout"`
+	StatusMessage string `json:"statusMessage,omitempty"`
+}
+
+// group is a SessionStart entry holding handlers.
+type group struct {
+	Hooks []handler `json:"hooks"`
+}
+
+// handler is the SessionStart hook handler setup installs for a.
+func (a *agent) handler(naming bool) handler {
+	flag := ""
+	if !naming {
+		flag = noNaming
+	}
+	// shortcut: the command runs under /bin/sh, as Rex's does on macOS and Linux; give Windows its own form when GoRex's agents run there.
+	return handler{
+		Type:          "command",
+		Command:       "/bin/sh -c '" + hookCommand + " --agent " + a.id + flag + " 2>/dev/null || true'",
+		Timeout:       5,
+		StatusMessage: a.statusMessage,
+	}
+}
+
+// hookDoc is a hook file as read: the document, kept with its comments
+// and layout, whether the file was there, and the handlers setup
+// installed, by their JSON pointers.
+type hookDoc struct {
+	path, indent string
+	v            hujson.Value
+	exists       bool
+	owned        []string
+}
+
+// readHooks reads the hook file at path, or the empty one it would be.
+func readHooks(path string) (*hookDoc, error) {
+	d := &hookDoc{path: path}
+	b, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		b = []byte("{}")
+	case err != nil:
+		return nil, err
+	default:
+		d.exists = true
+	}
+	if d.v, err = hujson.Parse(b); err != nil {
+		return nil, fmt.Errorf("%s: %v; mend the file by hand", path, err)
+	}
+	d.indent = indentOf(b)
+	if _, ok := d.v.Value.(*hujson.Object); !ok {
+		return nil, fmt.Errorf("%s: this is no JSON object; mend the file by hand", path)
+	}
+	for i := range d.array("/hooks/SessionStart") {
+		g := fmt.Sprintf("/hooks/SessionStart/%d/hooks", i)
+		for j := range d.array(g) {
+			p := fmt.Sprintf("%s/%d", g, j)
+			if c, ok := d.find(p + "/command").(hujson.Literal); ok && strings.Contains(c.String(), hookCommand) {
+				d.owned = append(d.owned, p)
+			}
+		}
+	}
+	return d, nil
+}
+
+// array is the elements of the array at ptr, none when it is no array.
+func (d *hookDoc) array(ptr string) []hujson.ArrayElement {
+	if a, ok := d.find(ptr).(*hujson.Array); ok {
+		return a.Elements
+	}
+	return nil
+}
+
+// find is the value at ptr, or nil.
+func (d *hookDoc) find(ptr string) hujson.ValueTrimmed {
+	if v := d.v.Find(ptr); v != nil {
+		return v.Value
+	}
+	return nil
+}
+
+// state is the state of the hook in d for a, naming the session or not.
+func (d *hookDoc) state(a *agent, naming bool) string {
+	switch {
+	case len(d.owned) == 0:
+		return Missing
+	case d.holds(a.handler(naming)):
+		return Current
+	}
+	return Outdated
+}
+
+// holds reports whether the first handler setup installed is h.
+func (d *hookDoc) holds(h handler) bool {
+	var have, want any
+	v := d.v.Find(d.owned[0]).Clone()
+	v.Standardize()
+	json.Unmarshal(v.Pack(), &have)
+	b, _ := marshal(h)
+	json.Unmarshal(b, &want)
+	return reflect.DeepEqual(have, want)
+}
+
+// install puts a's handler in place of the first one setup installed, or
+// adds it in a group of its own, and returns the change.
+func (d *hookDoc) install(a *agent, naming bool) (string, error) {
+	h := a.handler(naming)
+	g := group{Hooks: []handler{h}}
+	change, op := Created, map[string]any{"op": "add", "path": "/hooks/SessionStart/-", "value": g}
+	switch {
+	case len(d.owned) > 0:
+		if d.holds(h) {
+			return Unchanged, nil
+		}
+		change, op = Updated, map[string]any{"op": "replace", "path": d.owned[0], "value": h}
+	case d.find("/hooks") == nil:
+		op = map[string]any{"op": "add", "path": "/hooks", "value": map[string]any{"SessionStart": []group{g}}}
+	case d.find("/hooks/SessionStart") == nil:
+		op = map[string]any{"op": "add", "path": "/hooks/SessionStart", "value": []group{g}}
+	}
+	return change, d.patch(op)
+}
+
+// uninstall takes away every handler setup installed, and each group,
+// SessionStart and hooks it leaves empty.
+func (d *hookDoc) uninstall() error {
+	var ops []any
+	for i := len(d.owned) - 1; i >= 0; i-- {
+		ops = append(ops, map[string]any{"op": "remove", "path": d.owned[i]})
+	}
+	if err := d.patch(ops...); err != nil {
+		return err
+	}
+	ops = nil
+	for i := len(d.array("/hooks/SessionStart")) - 1; i >= 0; i-- {
+		if hs, ok := d.find(fmt.Sprintf("/hooks/SessionStart/%d/hooks", i)).(*hujson.Array); ok && len(hs.Elements) == 0 {
+			ops = append(ops, map[string]any{"op": "remove", "path": fmt.Sprintf("/hooks/SessionStart/%d", i)})
+		}
+	}
+	if err := d.patch(ops...); err != nil {
+		return err
+	}
+	if g, ok := d.find("/hooks/SessionStart").(*hujson.Array); ok && len(g.Elements) == 0 {
+		if err := d.patch(map[string]any{"op": "remove", "path": "/hooks/SessionStart"}); err != nil {
+			return err
+		}
+	}
+	if h, ok := d.find("/hooks").(*hujson.Object); ok && len(h.Members) == 0 {
+		return d.patch(map[string]any{"op": "remove", "path": "/hooks"})
+	}
+	return nil
+}
+
+func (d *hookDoc) patch(ops ...any) error {
+	if len(ops) == 0 {
+		return nil
+	}
+	b, err := marshal(ops)
+	if err != nil {
+		return err
+	}
+	return d.v.Patch(b)
+}
+
+// marshal is v as JSON, with <, > and & as they are.
+func marshal(v any) ([]byte, error) {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	err := e.Encode(v)
+	return bytes.TrimSpace(b.Bytes()), err
+}
+
+// write saves d: a file of plain JSON laid out again with the indent it
+// had, one with comments formatted as HuJSON, so that the rest of the
+// file reads as before.
+func (d *hookDoc) write() error {
+	var b []byte
+	if d.v.IsStandard() {
+		// Laid out afresh, with what followed it in the file kept.
+		after := []byte("\n")
+		if d.exists {
+			after = d.v.AfterExtra
+		}
+		var out bytes.Buffer
+		if err := json.Indent(&out, bytes.TrimSpace(d.v.Pack()), "", d.indent); err != nil {
+			return err
+		}
+		b = append(out.Bytes(), after...)
+	} else {
+		d.v.Format()
+		b = d.v.Pack()
+	}
+	if err := os.MkdirAll(filepath.Dir(d.path), 0o755); err != nil {
+		return err
+	}
+	return replaceFile(d.path, b, 0o600)
+}
+
+// indentOf is the indent of the first indented line of b, two spaces
+// when none is.
+func indentOf(b []byte) string {
+	for _, l := range strings.Split(string(b), "\n")[1:] {
+		if t := strings.TrimLeft(l, " \t"); t != l && t != "" {
+			return l[:len(l)-len(t)]
+		}
+	}
+	return "  "
+}
