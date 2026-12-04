@@ -17,8 +17,8 @@ import (
 
 // client.action performs an action as the calling client: a block's
 // action or method, named after its creator, or one the configuration
-// file defines, which GoRex has none of until unit 3.4. client.key gives a
-// key to the Lua functions bound to it, then to a block.
+// file defines. client.key gives a key to the Lua functions bound to it,
+// then to a block.
 
 type actionIn struct {
 	Action    string          `json:"action" jsonschema:"The action's full name: one the configuration file defines, as dev_layout, or a block's action or method, as com.superlogical.terminal.reset."`
@@ -239,13 +239,22 @@ func (s *Server) clientKey(c *ctrl, in clientKeyIn) (clientKeyOut, error) {
 	if block == "" {
 		block = rs.focused()
 	}
-	var fns *rexlua.Runtime
-	if s.keyConfig != nil {
-		fns = s.keyConfig.Lua
+	// A client's scripts, a layer above the configuration file, have the
+	// key first.
+	var fns []*rexlua.Runtime
+	var hosts []rexlua.Host
+	if c.scripts != nil && c.scripts.Lua != nil {
+		fns, hosts = append(fns, c.scripts.Lua), append(hosts, clientHost{luaHost{s, c}})
+	}
+	if s.keyConfig != nil && s.keyConfig.Lua != nil {
+		fns, hosts = append(fns, s.keyConfig.Lua), append(hosts, luaHost{s, c})
 	}
 	s.mu.Unlock()
-	if fns != nil && in.Key.Action != "release" {
-		handled, err := pressKey(fns, in, prefix, block, luaHost{s, c})
+	for i, rt := range fns {
+		if in.Key.Action == "release" {
+			break
+		}
+		handled, err := pressKey(rt, in, prefix, block, hosts[i])
 		if err != nil || handled {
 			return clientKeyOut{Handled: handled}, err
 		}
@@ -298,7 +307,7 @@ func pressKey(fns *rexlua.Runtime, in clientKeyIn, prefix []string, block string
 	defer cancel()
 	handled, err := fns.Press(deadline, seqs, ctxJSON, evJSON, host, rexlua.Scope{SessionID: in.SessionID, BlockID: block})
 	if err != nil {
-		return false, apiErr(CodeInternal, "a function the configuration file bound to the key failed: %v", err)
+		return false, apiErr(CodeInternal, "a function bound to the key failed: %v", err)
 	}
 	return handled, nil
 }

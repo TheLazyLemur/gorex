@@ -40,16 +40,17 @@ func doCmd(g *globals) *cobra.Command {
 		},
 	}
 	fl := cmd.Flags()
+	// In Rex's order, which completions list them in.
+	fl.StringVar(&f.args, "args", "", "the arguments as a `JSON` object, or @file to read one")
+	fl.StringVarP(&f.where.session, "session", "s", "", "run in `SESSION`")
+	fl.StringVarP(&f.where.block, "block", "b", "", "run in `BLOCK`")
+	fl.StringVar(&f.origin, "origin", "cli", "what the action sees as ctx.origin: key, palette, api or cli (`ORIGIN`)")
+	fl.StringVarP(&f.eval, "eval", "e", "", "run `CODE` as the script")
 	fl.StringVarP(&f.action, "action", "a", "", "run the action `NAME` the SCRIPT defines, after its top level")
 	fl.BoolVar(&f.all, "all", false, "hear the events of every session, not only the one the script runs in")
-	fl.StringVar(&f.args, "args", "", "the arguments as a `JSON` object, or @file to read one")
-	fl.StringVarP(&f.where.block, "block", "b", "", "run in `BLOCK`")
-	fl.StringVarP(&f.eval, "eval", "e", "", "run `CODE` as the script")
-	fl.BoolVar(&f.failFast, "fail-fast", false, "end with status 1 at the first handler or timer that fails")
 	fl.DurationVar(&f.forTime, "for", 0, "stop the script after `DURATION`")
+	fl.BoolVar(&f.failFast, "fail-fast", false, "end with status 1 at the first handler or timer that fails")
 	fl.BoolVar(&f.asJSON, "json", false, "print the result as indented JSON")
-	fl.StringVar(&f.origin, "origin", "cli", "what the action sees as ctx.origin: key, palette, api or cli (`ORIGIN`)")
-	fl.StringVarP(&f.where.session, "session", "s", "", "run in `SESSION`")
 	return cmd
 }
 
@@ -467,7 +468,7 @@ func (f *doFlags) runScript(s *conn, cmd *cobra.Command, name string, src []byte
 		Host: host, Err: cmd.ErrOrStderr(), FailFast: f.failFast})
 	defer sc.Close()
 	s.OnEvent(func(e rex.Event) {
-		if ev, ok := scriptEvent(e, scope.SessionID, f.all); ok {
+		if ev, ok := rex.ScriptEvent(e, scope.SessionID, f.all); ok {
 			sc.Deliver(ev)
 		}
 	})
@@ -548,67 +549,6 @@ func plural(n int, thing string) string {
 		return "1 " + thing
 	}
 	return fmt.Sprintf("%d %ss", n, thing)
-}
-
-// scriptEvent is an event as a script's handlers have it, when it is one
-// they hear: a session's event, by its type, a block's, by its full and
-// short names and as block_event, or the server's, by its type. The end
-// of the session the script hears is its last.
-// shortcut: a block's event's ev is guessed from a session event's, as no
-// block event Rex sends was seen in a probe; check it with a terminal's
-// bell or pwd_changed.
-func scriptEvent(e rex.Event, session string, all bool) (rexlua.Event, bool) {
-	fields := map[string]json.RawMessage{}
-	ev := rexlua.Event{Names: []string{e.Type}}
-	payload, source := e.Payload, "server"
-	if e.Type == "session_event" {
-		var se rex.SessionEvent
-		if json.Unmarshal(e.Payload, &se) != nil {
-			return rexlua.Event{}, false
-		}
-		ev.Names, ev.SessionID, payload, source = []string{se.Event.Type}, se.SessionID, se.Event.Payload, "session"
-		fields["session_id"], _ = json.Marshal(se.SessionID)
-		if se.Event.Type == "block_event" {
-			var be struct {
-				BlockID string          `json:"block_id"`
-				Creator string          `json:"creator_name"`
-				Name    string          `json:"name"`
-				Payload json.RawMessage `json:"payload"`
-			}
-			json.Unmarshal(payload, &be)
-			full := be.Creator + "." + be.Name
-			ev.Names = []string{full, "block_event"}
-			if short, ok := strings.CutPrefix(full, "com.superlogical."); ok {
-				ev.Names = append(ev.Names, short)
-			}
-			ev.BlockID, payload, source = be.BlockID, be.Payload, "block"
-			fields["block_id"], _ = json.Marshal(be.BlockID)
-			fields["name"], _ = json.Marshal(be.Name)
-		}
-	}
-	if e.Type == "session_destroyed" {
-		var p struct {
-			SessionID string `json:"session_id"`
-		}
-		json.Unmarshal(e.Payload, &p)
-		ev.SessionID = p.SessionID
-		ev.Last = !all && session != "" && p.SessionID == session
-	}
-	var own map[string]json.RawMessage
-	if json.Unmarshal(payload, &own) == nil {
-		for k, v := range own {
-			if _, set := fields[k]; !set {
-				fields[k] = v
-			}
-		}
-	}
-	if len(payload) > 0 {
-		fields["payload"] = payload
-	}
-	fields["type"], _ = json.Marshal(ev.Names[0])
-	fields["source"], _ = json.Marshal(source)
-	ev.Fields, _ = json.Marshal(fields)
-	return ev, true
 }
 
 // cliHost is what a script's calls reach: the server, over the CLI's

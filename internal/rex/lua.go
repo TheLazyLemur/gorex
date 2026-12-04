@@ -6,6 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
+	"strings"
+	"sync"
 	"time"
 
 	"gorex/internal/rexlua"
@@ -41,6 +44,56 @@ func (h luaHost) Perform(action string, _ json.RawMessage) error {
 	return apiErr(CodeConflict, "no client to perform %q", action)
 }
 
+// clientHost is what a client's scripts call: the server's methods, as
+// that client. As Rex's, they invoke their own actions alone, which run
+// nowhere yet, not the configuration file's.
+type clientHost struct{ luaHost }
+
+// eventQueue holds the events a client's scripts have still to handle,
+// and whether a goroutine handles them.
+// shortcut: the queue has no bound, so client_script_events_dropped is
+// never sent; bound it, and send that, if scripts fall behind in use.
+type eventQueue struct {
+	mu      sync.Mutex
+	events  []rexlua.Event
+	running bool
+}
+
+// handleScripts gives an event to the handlers of a client's scripts,
+// which run in turn, off the server's lock.
+func (s *Server) handleScripts(c *ctrl, e rexlua.Event) {
+	q := &c.scriptEvents
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.events = append(q.events, e)
+	if q.running {
+		return
+	}
+	q.running = true
+	go func() {
+		for {
+			q.mu.Lock()
+			if len(q.events) == 0 {
+				q.running = false
+				q.mu.Unlock()
+				return
+			}
+			e := q.events[0]
+			q.events = q.events[1:]
+			q.mu.Unlock()
+			s.mu.Lock()
+			scripts := c.scripts
+			s.mu.Unlock()
+			if scripts == nil {
+				continue
+			}
+			for _, err := range scripts.Lua.Handle(e, clientHost{luaHost{s, c}}) {
+				log.Printf("rex: a handler of client %s's scripts: %v", c.id, err)
+			}
+		}
+	}()
+}
+
 // actionTimeout is how long an action of the configuration file may run.
 const actionTimeout = 30 * time.Second
 
@@ -73,20 +126,36 @@ func (s *Server) configAction(c *ctrl, in actionIn) (actionOut, error) {
 	if origin != "key" && origin != "palette" {
 		origin = "api"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
-	defer cancel()
-	res, queued, err := cfg.Lua.Act(ctx, in.Action, in.Args, scope, origin, luaHost{s, c})
-	switch {
-	case ctx.Err() != nil:
-		return actionOut{}, apiErr(CodeTimeout, "action %q ran for more than %s", in.Action, actionTimeout)
-	case err != nil:
-		return actionOut{}, apiErr(CodeInternal, "%v", err)
+	res, queued, err := s.runConfigAction(c, in.Action, in.Args, scope, origin)
+	if err != nil {
+		return actionOut{}, err
 	}
 	out := actionOut{Result: res, ClientActions: []queuedAction{}, OrderedAfter: after}
 	for _, q := range queued {
 		out.ClientActions = append(out.ClientActions, queuedAction{Action: q.Action, Args: q.Args})
 	}
 	return out, nil
+}
+
+// runConfigAction runs an action of the configuration file for scope, as
+// client c, for 30 seconds at most.
+func (s *Server) runConfigAction(c *ctrl, name string, args json.RawMessage, scope rexlua.Scope, origin string) (json.RawMessage, []rexlua.Queued, error) {
+	s.mu.Lock()
+	cfg := s.keyConfig
+	s.mu.Unlock()
+	if cfg == nil || cfg.Lua == nil || !hasAction(cfg.Actions, name) {
+		return nil, nil, apiErr(CodeNotFound, "the configuration file defines no action %q", name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
+	defer cancel()
+	res, queued, err := cfg.Lua.Act(ctx, name, args, scope, origin, luaHost{s, c})
+	switch {
+	case ctx.Err() != nil:
+		return nil, nil, apiErr(CodeTimeout, "action %q ran for more than %s", name, actionTimeout)
+	case err != nil:
+		return nil, nil, apiErr(CodeInternal, "%v", err)
+	}
+	return res, queued, nil
 }
 
 // hasAction reports whether actions has one named name.
@@ -111,4 +180,65 @@ func (s *Server) configActions() []clientAction {
 			Keywords: a.Keywords, Args: a.Args, Repeats: a.Repeats, Source: a.Source})
 	}
 	return out
+}
+
+// ScriptEvent is an event as a script's handlers have it, when it is one
+// they hear: a session's event, by its type, a block's, by its full and
+// short names and as block_event, or the server's, by its type. The end
+// of the session the script hears is its last.
+// shortcut: a block's event's ev is guessed from a session event's, as no
+// block event Rex sends was seen in a probe; check it with a terminal's
+// bell or pwd_changed.
+func ScriptEvent(e Event, session string, all bool) (rexlua.Event, bool) {
+	fields := map[string]json.RawMessage{}
+	ev := rexlua.Event{Names: []string{e.Type}}
+	payload, source := e.Payload, "server"
+	if e.Type == "session_event" {
+		var se SessionEvent
+		if json.Unmarshal(e.Payload, &se) != nil {
+			return rexlua.Event{}, false
+		}
+		ev.Names, ev.SessionID, payload, source = []string{se.Event.Type}, se.SessionID, se.Event.Payload, "session"
+		fields["session_id"], _ = json.Marshal(se.SessionID)
+		if se.Event.Type == "block_event" {
+			var be struct {
+				BlockID string          `json:"block_id"`
+				Creator string          `json:"creator_name"`
+				Name    string          `json:"name"`
+				Payload json.RawMessage `json:"payload"`
+			}
+			json.Unmarshal(payload, &be)
+			full := be.Creator + "." + be.Name
+			ev.Names = []string{full, "block_event"}
+			if short, ok := strings.CutPrefix(full, "com.superlogical."); ok {
+				ev.Names = append(ev.Names, short)
+			}
+			ev.BlockID, payload, source = be.BlockID, be.Payload, "block"
+			fields["block_id"], _ = json.Marshal(be.BlockID)
+			fields["name"], _ = json.Marshal(be.Name)
+		}
+	}
+	if e.Type == "session_destroyed" {
+		var p struct {
+			SessionID string `json:"session_id"`
+		}
+		json.Unmarshal(e.Payload, &p)
+		ev.SessionID = p.SessionID
+		ev.Last = !all && session != "" && p.SessionID == session
+	}
+	var own map[string]json.RawMessage
+	if json.Unmarshal(payload, &own) == nil {
+		for k, v := range own {
+			if _, set := fields[k]; !set {
+				fields[k] = v
+			}
+		}
+	}
+	if len(payload) > 0 {
+		fields["payload"] = payload
+	}
+	fields["type"], _ = json.Marshal(ev.Names[0])
+	fields["source"], _ = json.Marshal(source)
+	ev.Fields, _ = json.Marshal(fields)
+	return ev, true
 }

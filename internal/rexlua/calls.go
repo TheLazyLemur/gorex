@@ -146,7 +146,8 @@ func (r *run) invoke(L *lua.LState) int {
 	if r.depth >= maxDepth {
 		return failed(L, fmt.Sprintf("rex.invoke: actions nest %d deep at most", maxDepth))
 	}
-	if a := r.actions.find(name); a != nil {
+	// A client's scripts define actions that run nowhere yet, as Rex's.
+	if a := r.actions.find(name); a != nil && r.ctx != clientLoad && r.ctx != clientLater {
 		origin := "script"
 		if r.ctx == configLater {
 			origin = r.origin

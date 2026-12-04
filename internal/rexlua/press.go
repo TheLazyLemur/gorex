@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -159,3 +160,38 @@ func (k *Runtime) Act(ctx gocontext.Context, name string, args json.RawMessage, 
 	}
 	return b, queued, nil
 }
+
+// Handle runs the handlers rex.on set for the event, for its session,
+// their calls reaching host, each for 5 seconds at most, and returns the
+// errors they raised.
+func (k *Runtime) Handle(e Event, host Host) []error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.L == nil {
+		return nil
+	}
+	L := k.L
+	k.r.host, k.r.scope = host, Scope{SessionID: e.SessionID, BlockID: e.BlockID}
+	var errs []error
+	for _, name := range e.Names {
+		for _, fn := range k.r.listeners[name] {
+			ctx, cancel := gocontext.WithTimeout(gocontext.Background(), 5*time.Second)
+			L.SetContext(ctx)
+			c := L.NewTable()
+			c.RawSetString("session_id", lua.LString(e.SessionID))
+			if e.BlockID != "" {
+				c.RawSetString("block_id", lua.LString(e.BlockID))
+			}
+			if err := L.CallByParam(lua.P{Fn: fn, Protect: true}, c, fromJSON(L, e.Fields)); err != nil {
+				errs = append(errs, k.r.luaError(err))
+			}
+			L.RemoveContext()
+			cancel()
+			k.r.endWork(0)
+		}
+	}
+	return errs
+}
+
+// Listens reports whether the file set handlers with rex.on.
+func (k *Runtime) Listens() bool { return k != nil && k.r.nListen > 0 }

@@ -5,6 +5,7 @@ package rex
 import (
 	"bytes"
 	"encoding/json"
+	"gorex/internal/rexlua"
 	"slices"
 	"strings"
 	"time"
@@ -192,9 +193,9 @@ type undoCloseOut struct {
 	BlockID   string `json:"block_id,omitempty" jsonschema:"The reopened block, or the focused block of what came back."`
 }
 
-// laterClientMethods are the client methods whose work comes in later
-// phases: Lua in unit 3.4, closes that can be undone in phase 4. Until
-// then they take Rex's arguments and refuse what Rex refuses.
+// laterClientMethods are client.set_script, a client's Lua scripts, and
+// client.undo_close, whose closes that can be undone come with phase 4:
+// until then it takes Rex's arguments and refuses what Rex refuses.
 func laterClientMethods() []*method {
 	return []*method{
 		def("client.set_script", "Load this client's Lua scripts, in place of those it loaded before.", (*Server).clientSetScript).readsOnly().
@@ -203,14 +204,16 @@ func laterClientMethods() []*method {
 			note("The scripts are the client's own and apply in every session it attaches to: a request with session_id or client_id fails with bad_request, as does one without scripts or with a script without source.",
 				"A script that does not parse, raises an error, or runs for more than 5 seconds as it loads fails the call with bad_request, and the scripts loaded before stay.",
 				"Loading scripts changes the client's keymap without keymap_changed: call client.keymap again.",
-				"GoRex runs no client scripts until unit 3.4: it takes an empty list, or scripts with nothing in them, and refuses any other with bad_request."),
+				"The scripts run in the server, in one Lua state, without print, require, io, os or what else reaches files, programs or Lua itself; rex.exec, the timers and rex.args are not theirs. Their calls run as this client, in the session a key or an event is for.",
+				"What they bind is a layer of this client's keymap above the configuration file's; a key sent to client.key reaches the functions they bound before the configuration file's. Their rex.on handlers run, in turn, for the events of the sessions the client attached to.",
+				"The actions they define run nowhere: rex.invoke reaches none of them, nor the configuration file's."),
 		undoClose(),
 	}
 }
 
-// shortcut: GoRex runs no client scripts until unit 3.4, so it loads
-// only scripts with nothing in them.
-func (s *Server) clientSetScript(_ *ctrl, in setScriptIn) (setScriptOut, error) {
+// clientSetScript loads a client's scripts in place of those before, or
+// leaves those when the new ones fail to load.
+func (s *Server) clientSetScript(c *ctrl, in setScriptIn) (setScriptOut, error) {
 	var fields map[string]json.RawMessage
 	json.Unmarshal(in.raw, &fields)
 	for _, f := range []string{"session_id", "client_id"} {
@@ -228,12 +231,32 @@ func (s *Server) clientSetScript(_ *ctrl, in setScriptIn) (setScriptOut, error) 
 			return setScriptOut{}, apiErr(CodeBadRequest, "scripts[%d].source is required", i)
 		}
 	}
-	for _, sc := range in.Scripts {
-		if strings.TrimSpace(sc.Source) != "" {
-			return setScriptOut{}, apiErr(CodeBadRequest, "%q: this server cannot run Lua scripts yet", sc.Name)
+	var loaded *rexlua.Config
+	if len(in.Scripts) > 0 {
+		sources := make([]rexlua.Source, len(in.Scripts))
+		for i, sc := range in.Scripts {
+			sources[i] = rexlua.Source{Name: sc.Name, Source: sc.Source}
+		}
+		var err error
+		if loaded, err = rexlua.LoadScripts(sources, clientHost{luaHost{s, c}}); err != nil {
+			return setScriptOut{}, apiErr(CodeBadRequest, "the scripts did not load, so those loaded before stay: %v", err)
 		}
 	}
-	return setScriptOut{}, nil
+	s.mu.Lock()
+	old := c.scripts
+	c.scripts = loaded
+	s.mu.Unlock()
+	if old != nil {
+		old.Close()
+	}
+	if loaded == nil {
+		return setScriptOut{}, nil
+	}
+	out := setScriptOut{Bindings: loaded.Keys()}
+	for _, d := range loaded.Diagnostics {
+		out.Diagnostics = append(out.Diagnostics, diagnostic(d))
+	}
+	return out, nil
 }
 
 // undoClose is client.undo_close, which takes no arguments and refuses

@@ -126,6 +126,10 @@ type run struct {
 	started []*command
 	// script is the script rex do runs, nil for the others.
 	script *Script
+	// listeners are the handlers rex.on set, by event name, in the order
+	// they came, nListen of them.
+	listeners map[string][]*lua.LFunction
+	nListen   int
 }
 
 // state is a Lua state for the run: the standard library, but what would

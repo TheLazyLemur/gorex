@@ -69,10 +69,7 @@ type Script struct {
 	stopped bool
 	code    int
 	fatal   error
-	// handlers are rex.on's, by event name, in the order they came.
-	handlers map[string][]*lua.LFunction
-	nHandle  int
-	timers   []*timer
+	timers  []*timer
 	// events are those that came but are not yet handled.
 	mu     sync.Mutex
 	events []Event
@@ -114,7 +111,7 @@ func init() {
 // NewScript makes a script, ready to run.
 func NewScript(opts ScriptOptions) *Script {
 	ctx, end := gocontext.WithCancel(gocontext.Background())
-	s := &Script{opts: opts, ctx: ctx, end: end, handlers: map[string][]*lua.LFunction{}, more: make(chan struct{}, 1)}
+	s := &Script{opts: opts, ctx: ctx, end: end, more: make(chan struct{}, 1)}
 	s.r = &run{ctx: scriptLoad, main: opts.Name, dir: opts.Dir, named: true, out: opts.Err, host: opts.Host, script: s,
 		scope: Scope{SessionID: opts.SessionID, BlockID: opts.BlockID}}
 	s.r.hash = nopHash{}
@@ -183,7 +180,7 @@ func (s *Script) ended(err error) error {
 
 // Handlers and Timers are how many handlers and active timers the
 // script has.
-func (s *Script) Handlers() int { return s.nHandle }
+func (s *Script) Handlers() int { return s.r.nListen }
 
 func (s *Script) Timers() int {
 	n := 0
@@ -224,7 +221,7 @@ func (s *Script) next() (Event, bool) {
 // exits with.
 func (s *Script) Serve(end <-chan struct{}) int {
 	for {
-		if s.nHandle == 0 && s.Timers() == 0 {
+		if s.r.nListen == 0 && s.Timers() == 0 {
 			return 0
 		}
 		if e, ok := s.next(); ok {
@@ -293,7 +290,7 @@ func (s *Script) fire() (int, bool) {
 // handle runs an event's handlers.
 func (s *Script) handle(e Event) (int, bool) {
 	for _, name := range e.Names {
-		for _, fn := range s.handlers[name] {
+		for _, fn := range s.r.listeners[name] {
 			ctx := s.L.NewTable()
 			ctx.RawSetString("session_id", lua.LString(e.SessionID))
 			if e.BlockID != "" {
@@ -461,9 +458,11 @@ func (r *run) startTimer(L *lua.LState, fn string, every bool) int {
 // on is rex.on(event, fn).
 func (r *run) on(L *lua.LState) int {
 	name, fn := L.CheckString(1), L.CheckFunction(2)
-	s := r.script
-	s.handlers[name] = append(s.handlers[name], fn)
-	s.nHandle++
+	if r.listeners == nil {
+		r.listeners = map[string][]*lua.LFunction{}
+	}
+	r.listeners[name] = append(r.listeners[name], fn)
+	r.nListen++
 	return 0
 }
 

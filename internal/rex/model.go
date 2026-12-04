@@ -4,6 +4,7 @@ package rex
 
 import (
 	"encoding/json"
+	"gorex/internal/rexlua"
 	"log"
 	mrand "math/rand/v2"
 	"os"
@@ -92,6 +93,10 @@ type ctrl struct {
 	// until it declares any.
 	line    []*pendingCall
 	actions []clientAction
+	// scripts are those it loaded with client.set_script, nil when none,
+	// and scriptEvents the events their handlers have still to run.
+	scripts      *rexlua.Config
+	scriptEvents eventQueue
 }
 
 // attached reports whether the client may use a session.
@@ -391,6 +396,11 @@ func (s *Server) emit(rs *rsession, typ string, payload any) {
 	for c := range s.ctrls {
 		if c.hears(rs.model.ID, typ) {
 			c.conn.event(Event{Type: "session_event", Payload: se}, drop)
+		}
+		if _, in := c.sessions[rs.model.ID]; in && c.scripts != nil && c.scripts.Lua.Listens() {
+			if e, ok := ScriptEvent(Event{Type: "session_event", Payload: se}, "", true); ok {
+				s.handleScripts(c, e)
+			}
 		}
 	}
 }

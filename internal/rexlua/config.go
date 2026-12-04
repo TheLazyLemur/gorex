@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -166,4 +167,75 @@ func (r *run) errorDiagnostic(err error) Diagnostic {
 		}
 	}
 	return d
+}
+
+// Source is one of a client's scripts: its name, for the places
+// diagnostics give, and its Lua.
+type Source struct {
+	Name   string `json:"name,omitempty"`
+	Source string `json:"source"`
+}
+
+// LoadScripts loads a client's scripts, in order, in one state, as
+// client.set_script asks: in the server, without what reaches its files
+// or programs, their calls reaching host. A script that does not parse,
+// raises an error or runs for more than 5 seconds fails the load.
+func LoadScripts(scripts []Source, host Host) (*Config, error) {
+	r := &run{ctx: clientLoad, named: true, host: host, hash: nopHash{}}
+	L := r.state()
+	ctx, cancel := gocontext.WithTimeout(gocontext.Background(), 5*time.Second)
+	defer cancel()
+	L.SetContext(ctx)
+	for _, sc := range scripts {
+		name := sc.Name
+		if name == "" {
+			name = "<string>"
+		}
+		r.main = name
+		fn, err := L.Load(strings.NewReader(sc.Source), name)
+		if err == nil {
+			L.Push(fn)
+			err = L.PCall(0, 0, nil)
+		}
+		if err != nil {
+			L.Close()
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("%s: ran for more than 5 seconds as it loaded", name)
+			}
+			return nil, fmt.Errorf("%s: %v", name, r.luaError(err))
+		}
+	}
+	L.RemoveContext()
+	if n := len(r.actions); n > 0 {
+		r.warn("", fmt.Sprintf("%s defined here, which nothing offers: a client's scripts define actions for a later GoRex", plural(n, "action is", "actions are")))
+	}
+	c := &Config{Diagnostics: r.diags}
+	c.Bindings, c.Removals, c.Modes, c.ModeCount = r.keys.layer()
+	if r.nListen == 0 && !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
+		L.Close()
+		return c, nil
+	}
+	c.Lua = newRuntime(L, r, clientLater)
+	return c, nil
+}
+
+// plural is n with one or many, as "1 action is" or "2 actions are".
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
+}
+
+// Keys are the single keys the file binds to functions, sorted, which
+// alone reach them through client.key.
+func (c *Config) Keys() []string {
+	var out []string
+	for _, b := range c.Bindings {
+		if b.Action == Forward && b.Mode == "" && len(b.Keys) == 1 && !slices.Contains(out, b.Keys[0]) {
+			out = append(out, b.Keys[0])
+		}
+	}
+	slices.Sort(out)
+	return out
 }

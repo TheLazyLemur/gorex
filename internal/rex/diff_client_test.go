@@ -13,6 +13,7 @@ var clientScenarios = []scenario{
 	{"client.keymap declared actions", declaredSteps},
 	{"client.action", actionSteps},
 	{"client.key", keySteps},
+	{"client scripts", scriptSteps()},
 	{"client.set_script and client.undo_close", []call{
 		{actor, "client.set_script", `{"scripts":[]}`},
 		{actor, "client.set_script", `{"scripts":[{"source":""}]}`},
@@ -237,3 +238,51 @@ var performRefusals = []call{
 // long257 is an action name a byte too long.
 const long257 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
 	"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+// scriptSteps are unit 3.4's client.set_script: a client's scripts, what
+// Lua gives them as they load and later, their keymap layer above the
+// configuration file's, their keys, handlers and mistakes, and those that
+// fail to load, which leave the scripts before them.
+func scriptSteps() []call {
+	return []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "client.set_script words", `{"scripts": [{"name": "a.lua", "source": "rex.bind('ctrl+g', function(ctx, ev) rex.session.set_label{label='from script'} return true end)\nrex.bind('ctrl+hoem', 'pane.zoom')\nrex.bind('ctrl+b>x', function() return true end)\nrex.bind('ctrl+t', 'pane.zoom')\nrex.mode('m')\nrex.bind('m/x', 'pane.zoom')\nrex.unbind('cmd+d')\n"}]}`},
+		{actor, "client.keymap words", `{"server_actions":"none"}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_g", "ctrl", "", 103, "press") + `}`},
+		{stranger, "client.keymap words", `{"server_actions":"none"}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "b.lua", "source": "local t = {} for _, k in ipairs({'sleep','exec','args','session_id','ui'}) do t[#t+1] = type(rex[k]) end rex.bind('ctrl+q', function() rex.session.set_label{label=table.concat(t, ' ')} return true end)"}]}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_q", "ctrl", "", 113, "press") + `}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "b.lua", "source": "local t = {} for _, k in ipairs({'print','require','io','os','dofile','load','coroutine','debug','package'}) do t[#t+1] = type(_G[k]) end rex.bind('ctrl+q', function() rex.session.set_label{label=table.concat(t, ' ')} return true end)"}]}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_q", "ctrl", "", 113, "press") + `}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "b.lua", "source": "local t = {} for _, k in ipairs({'on','bind','action','invoke','call','log','mode'}) do t[#t+1] = type(rex[k]) end rex.bind('ctrl+q', function() rex.session.set_label{label=table.concat(t, ' ')} return true end)"}]}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_q", "ctrl", "", 113, "press") + `}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "c.lua", "source": "local r = rex.call('session.list') rex.bind('ctrl+q', function(ctx, ev) rex.session.set_label{label=#r.sessions .. ' ' .. ev.keybinding .. ' ' .. tostring(ctx.block_id ~= nil)} return true end)"}]}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_q", "ctrl", "", 113, "press") + `}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "f.lua", "source": "rex.bind('ctrl+q', function() local a = pcall(rex.mode, 'z') local b = pcall(rex.bind, 'ctrl+z', 'pane.zoom') local c = pcall(rex.bind, 'ctrl+z', function() end) local d = pcall(rex.on, 'x', function() end) local e = pcall(rex.action, {name='q', title='q', run=function() end}) rex.session.set_label{label=tostring(a) .. tostring(b) .. tostring(c) .. tostring(d) .. tostring(e)} return true end)"}]}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_q", "ctrl", "", 113, "press") + `}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "g.lua", "source": "rex.on('session_label_changed', function(ctx, ev) if ev.label == 'ping' then rex.session.set_label{label='pong'} end end)\nrex.on('x', function() end)"}]}`},
+		{actor, "session.set_label", `{"session_id":"session#1","label":"ping"}`},
+		{observer, "session.view until pong", `{"session_id":"session#1"}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "d.lua", "source": "error('boom')"}]}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "e.lua", "source": "x = = 1"}]}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "e.lua", "source": "local m = require('x')"}]}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "e.lua", "source": "print('x')"}]}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "e.lua", "source": "rex.client.queue('pane.zoom')"}]}`},
+		{actor, "client.keymap words", `{"server_actions":"none"}`},
+		{actor, "client.set_script words", `{"scripts": [{"name": "c.lua", "source": "rex.on('block_closed', function() end)\nrex.action{name='sa', title='Script Action', run=function() return 1 end}\nrex.invoke('x')\n"}]}`},
+		{actor, "client.action", `{"action":"sa"}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "g.lua", "source": "rex.bind('ctrl+g', function() return true end)"}, {"name": "h.lua", "source": "rex.bind('ctrl+g', 'pane.zoom') rex.bind('ctrl+e', function() rex.client.queue('pane.zoom') return true end) rex.bind('ctrl+r', function() error('in key') end)"}]}`},
+		{actor, "client.keymap words", `{"server_actions":"none","defaults":[{"name":"default","bindings":[{"keys":["cmd+d"],"action":"pane.split"}]}],"overrides":[{"name":"settings","bindings":[{"keys":["ctrl+y"],"action":"x"}]}]}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_e", "ctrl", "", 101, "press") + `}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_r", "ctrl", "", 114, "press") + `}`},
+		{actor, "config.use", `{"init.lua":"scriptcfg.lua"}`},
+		{actor, "server.config_reload words", `{}`},
+		{actor, "client.set_script", `{"scripts": [{"name": "i.lua", "source": "rex.bind('ctrl+t', 'pane.zoom')\nrex.unbind('ctrl+u')\nrex.bind('ctrl+o', function() return rex.invoke('labelled') ~= nil end)\nrex.bind('ctrl+p', 'labelled')\n"}]}`},
+		{actor, "client.keymap words", `{"server_actions":"none","actions":[{"name":"pane.zoom","kind":"client","title":"Zoom"},{"name":"pane.split","kind":"client","title":"Split"}]}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_o", "ctrl", "", 111, "press") + `}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_u", "ctrl", "", 117, "press") + `}`},
+		{actor, "client.set_script", `{"scripts":[]}`},
+		{actor, "client.keymap words", `{"server_actions":"none"}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_o", "ctrl", "", 111, "press") + `}`},
+	}
+}

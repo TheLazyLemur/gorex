@@ -519,6 +519,10 @@ func (s *Server) endClient(c *ctrl) {
 		s.detach(c, rs)
 	}
 	delete(s.ctrls, c)
+	if c.scripts != nil {
+		go c.scripts.Close()
+		c.scripts = nil
+	}
 	s.serverEvent("client_left", clientLeft{ClientID: c.id}, "all")
 	for _, b := range s.blocks {
 		delete(b.desired, c)

@@ -127,7 +127,7 @@ Caps Lock) cannot be bound in the app. What Rex's app does with a key
 that does not go on from a waiting sequence is not documented: GoRex's
 ends the sequence and drops the key.
 
-Unit 3.4 is in progress. `rex do` runs an action or a script as
+Unit 3.4 is done. `rex do` runs an action or a script as
 Rex's does: a name ending in `.lua`, with a slash, or `-` is a script,
 read from the file or standard input, or `-e` code; anything else an
 action. A script runs in the CLI, as this client, in the session and
@@ -178,8 +178,26 @@ given to an `rex.exec.start` function arrives while `h:wait` waits.
 Which app performs a client's action when several are connected, and a
 block event's `ev`, are unprobed guesses.
 
-Left: `client.set_script` loading a client's scripts, with their keymap
-layer; `rex.set` and `rex.match` with phase 5; `rex.host` with phase 6.
+`client.set_script` loads a client's scripts into the server, as Rex's
+does: in one Lua state per client, without `print`, `require`, `io`,
+`os` and what else reaches files, programs or Lua itself, nor
+`rex.exec`, the timers or `rex.args`; their calls run as the client.
+What they bind is a layer of the client's keymap above the
+configuration file's, with their diagnostics; `client.key` gives a key
+to their functions before the file's; their `rex.on` handlers run for
+the events of the sessions the client attached to; the actions they
+define run nowhere, and `rex.invoke` reaches neither theirs nor the
+file's. Scripts that fail to load, raise an error or run for 5 seconds
+fail the call with `bad_request` and leave those before. The
+differential test's "client scripts" scenario compares each step with a
+throwaway Rex.
+
+Known differences in client scripts: `rex.host` and `rex.set` do nothing
+without Rex's warnings, until phases 5 and 6 bring them;
+`client_script_events_dropped` is never sent, as the handlers' queue has
+no bound.
+
+Left: `rex.set` and `rex.match` with phase 5; `rex.host` with phase 6.
 Font size per block (the decision below) is not done; the three
 `client.font.*` actions still size every pane, as Rex's do.
 
@@ -197,10 +215,10 @@ Font size per block (the decision below) is not done; the three
 46. As a user, I want key modes (`rex.mode`, `client.mode.enter`, `client.mode.exit`, `client.mode.exit_all`), so that ordinary keys can do something else for a while, such as resizing panes with arrows. Done: `rex.mode`, `rex.modes`, a mode's bindings, blocked keys and whole-mode removal in the keymap, with Rex's warnings; the app's three actions, exclusive modes, blocked keys, `once` and Escape.
 47. As a user, I want custom actions (`rex.action{…}`) that work like built-in ones, so that they can be bound, run from the palette and called with `rex do`. Done: defined, checked and listed as Rex's, run by `client.action`, `rex do`, `rex.invoke`, the app's keys and its palette.
 48. As a user, I want `rex do` to run an action, a script file or `-e` code, with `KEY=VALUE` arguments in `rex.args`, so that I can script GoRex. Done: each of Rex's forms and flags, output and exit status.
-49. As a script author, I want `rex.call`, `rex.session.<method>`, `rex.block.call`, `rex.layout`, `rex.invoke` and `rex.client.queue`, so that scripts can do anything the API can. Done in scripts and the configuration file's actions; a client's scripts come with `client.set_script`.
+49. As a script author, I want `rex.call`, `rex.session.<method>`, `rex.block.call`, `rex.layout`, `rex.invoke` and `rex.client.queue`, so that scripts can do anything the API can. Done in scripts, the configuration file's actions and functions, and a client's scripts.
 50. As a script author, I want `rex.on`, `rex.wait`, `rex.sleep`, `rex.stop`, `rex.after` and `rex.every`, so that scripts can react to events and keep running. Done: in scripts, with `--all`, `--for` and `--fail-fast`.
 51. As a script author, I want `rex.exec`, `rex.exec.start`, `rex.json.encode|decode` and `rex.log`, so that scripts can run programs and handle JSON. Done.
-52. As a script author, I want each Lua function to work, warn, fail or be missing in exactly the contexts Rex's "Where Each Function Works" table says, so that shared config files behave the same. Done so far: the table, for all four contexts, and what each function that does not work does while the configuration file loads; the other contexts come with unit 3.4, and each function's work with the unit or phase that brings it.
+52. As a script author, I want each Lua function to work, warn, fail or be missing in exactly the contexts Rex's "Where Each Function Works" table says, so that shared config files behave the same. Done so far: the table, for all four contexts and a client's scripts, each function's work but `rex.set`, `rex.match` (phase 5) and `rex.host` (phase 6); unit 3.5 checks every row.
 53. As a user, I want `rex config check` to report errors in `init.lua` without applying it, so that a bad config doesn't break my keys. Done: the account's file or a file named, its counts, Rex's built-in Program Resume rules and its diagnostics, as text and `--json`, exiting with 1 on an error; the counts of bindings, removals and modes as Rex counts them, those of actions and settings at 0 until the units that bring them.
 54. As a user, I want Change Shortcut… (`client.shortcuts.edit`), so that I can rebind a key from the app.
 

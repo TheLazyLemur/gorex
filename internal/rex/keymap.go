@@ -145,9 +145,10 @@ func (s *Server) clientKeymap(c *ctrl, in keymapIn) (keymapOut, error) {
 			km.known[a.Name] = true
 		}
 	}
-	// shortcut: a client's own scripts add no layer until unit 3.4 brings
-	// client.set_script.
-	layers := slices.Concat(in.Defaults, []keyLayer{fileLayer(s.keyConfig)}, in.Overrides)
+	layers := slices.Concat(in.Defaults, []keyLayer{fileLayer(s.keyConfig), fileLayer(c.scripts)}, in.Overrides)
+	if c.scripts != nil {
+		out.Diagnostics = append(out.Diagnostics, configDiagnostics(c.scripts)...)
+	}
 	for i, l := range layers {
 		km.layer(l, i < len(in.Defaults))
 	}
