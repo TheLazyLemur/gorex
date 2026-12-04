@@ -156,26 +156,37 @@ func guardedCLI(t *testing.T, bin, sock string, env []string, stdin string, args
 // guardedCmd is guardedCLI's command, not yet started.
 func guardedCmd(t *testing.T, bin, sock string, env []string, args ...string) *exec.Cmd {
 	t.Helper()
+	if slices.ContainsFunc(args, func(a string) bool { return a == "-S" || strings.HasPrefix(a, "--server") }) {
+		t.Fatalf("refusing to run rex %s: the helper names the server", strings.Join(args, " "))
+	}
+	target, cmdEnv := guardedEnv(t, sock, env, args...)
+	cmd := exec.Command(bin, append([]string{"-S", target, "--autostart=false"}, args...)...)
+	cmd.Env = cmdEnv
+	return cmd
+}
+
+// guardedEnv is the environment guardedCmd runs a CLI in, for args, and
+// the target's URL: REX_SERVER the target, no other Rex variable of this
+// terminal's but env's REX_BLOCK, REX_SESSION or REX_CLIENT, and a home of
+// the test's own. The test fails when the target is not one the test made.
+func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string, []string) {
+	t.Helper()
 	target, terr := rexTarget(sock)
 	if terr != nil {
 		t.Fatalf("refusing to run rex %s: %v", strings.Join(args, " "), terr)
-	}
-	if slices.ContainsFunc(args, func(a string) bool { return a == "-S" || strings.HasPrefix(a, "--server") }) {
-		t.Fatalf("refusing to run rex %s: the helper names the server", strings.Join(args, " "))
 	}
 	for _, kv := range env {
 		if name, _, _ := strings.Cut(kv, "="); !slices.Contains([]string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT"}, name) {
 			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session and client may be set", strings.Join(args, " "), kv)
 		}
 	}
-	cmd := exec.Command(bin, append([]string{"-S", target, "--autostart=false"}, args...)...)
+	var out []string
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "REX_") && !strings.HasPrefix(kv, "HOME=") {
-			cmd.Env = append(cmd.Env, kv)
+			out = append(out, kv)
 		}
 	}
-	cmd.Env = append(append(cmd.Env, "REX_SERVER="+target, "HOME="+testHome(t)), env...)
-	return cmd
+	return target, append(append(out, "REX_SERVER="+target, "HOME="+testHome(t)), env...)
 }
 
 // finish starts cmd, runs while, when there is one, as it runs, and

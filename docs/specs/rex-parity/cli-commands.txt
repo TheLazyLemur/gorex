@@ -133,17 +133,17 @@ rex client ls [flags]
 	-s, --session SESSION
 	--short (default true)
 
-rex completion [command] [flags]  # 2.5
+rex completion [command] [flags]
 
-rex completion bash [flags]  # 2.5
+rex completion bash [flags]
 
-rex completion fish [flags]  # 2.5
+rex completion fish [flags]
 
-rex completion nu [flags]  # 2.5
+rex completion nu [flags]
 
-rex completion powershell [flags]  # 2.5
+rex completion powershell [flags]
 
-rex completion zsh [flags]  # 2.5
+rex completion zsh [flags]
 
 rex config [command] [flags]
 

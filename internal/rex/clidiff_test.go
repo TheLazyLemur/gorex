@@ -36,6 +36,13 @@ type cliCase struct {
 	// build; exitOnly compares how the command ended alone, where each
 	// prints its own words, as help does.
 	shape, exitOnly bool
+	// values compares of each line of stdout its value alone, what comes
+	// before a tab, as where rex __complete describes each completion in
+	// each CLI's own words.
+	values bool
+	// ignore are lines of stdout left out of the comparison, as flags of
+	// Rex's that a later phase brings.
+	ignore []string
 	// during runs once the command has connected; interrupted has the
 	// command interrupted once it has, and during has run, when there is
 	// one, and it has printed until.
@@ -57,6 +64,8 @@ var cliRuns = []struct {
 	{"admin", func() []cliCase { return slices.Concat(keptSessions(), adminCases()) }},
 	{"wait", waitCases},
 	{"events", eventsCases},
+	{"completion", completionCases},
+	{"flags", flagOrderCases},
 }
 
 // keptSessions is a case listing the sessions cliBaseCases keep, made
@@ -216,6 +225,15 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 			return m.toName[id]
 		}), "${1}<host>")
 		o.Stdout = fmt.Sprintf("%d bytes, SHA-256 %x, from %q to %q", len(long), sha256.Sum256([]byte(long)), long[:80], long[len(long)-160:])
+	}
+	if cc.values {
+		var lines []string
+		for _, l := range strings.Split(o.Stdout, "\n") {
+			if value, _, _ := strings.Cut(l, "\t"); !slices.Contains(cc.ignore, value) {
+				lines = append(lines, value)
+			}
+		}
+		o.Stdout = strings.Join(lines, "\n")
 	}
 	if cc.shape {
 		o.Stdout = shapeLine.ReplaceAllString(shapeValue.ReplaceAllString(o.Stdout, "${1}<value>${2}"), "${1}")
@@ -433,7 +451,7 @@ func TestCLIDifferential(t *testing.T) {
 		// then
 		// ... each ends the same
 		differCLI(t, func(*testing.T) (string, *Client) { return sock, nil }, func() []cliCase {
-			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases, noServerWaitCases, noServerEventsCases)
+			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases, noServerWaitCases, noServerEventsCases, noServerCompletionCases)
 		})
 	})
 }

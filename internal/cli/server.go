@@ -27,14 +27,14 @@ func serverCmd(g *globals) *cobra.Command {
 		Use:   "server",
 		Short: "Run and look after GoRex's server",
 	}
-	cmd.AddCommand(serverRunCmd(), serverStartCmd(g), serverStatusCmd(g), serverStopCmd(g), serverLogsCmd(g))
+	cmd.AddCommand(serverRunCmd(), serverStartCmd(g), serverStatusCmd(g), serverLogsCmd(g), serverStopCmd(g))
 	return cmd
 }
 
 // runFlags are the flags rex server run and server start share.
 type runFlags struct {
-	stateDir, config                             string
-	restore                                      bool
+	listen, stateDir, config                     string
+	restore, exitEmpty                           bool
 	format                                       logFormat
 	level                                        logLevel
 	maxSize                                      byteSize
@@ -46,41 +46,47 @@ type runFlags struct {
 // launches.
 var passed = []string{"state-dir", "config", "restore", "log-format", "log-level", "log-max-size", "socket-mode", "max-sessions", "max-blocks", "max-windows", "max-panes"}
 
-func (r *runFlags) register(f *pflag.FlagSet) {
-	f.StringVar(&r.stateDir, "state-dir", "", "keep the server's saved sessions and logs below `DIR`")
-	f.StringVar(&r.config, "config", "", "read the configuration file at `PATH`")
-	f.BoolVar(&r.restore, "restore", true, "start the saved sessions again; false starts with none and saves none")
-	r.format = "text"
-	f.Var(&r.format, "log-format", "log as `FORMAT`: text or json")
-	f.Var(&r.level, "log-level", "log only what is at `LEVEL` or above: debug, info, warn or error")
-	f.Var(&r.maxSize, "log-max-size", "empty the server's log file before it grows past `SIZE`, in bytes, KiB, MiB or GiB")
+// register defines the flags, in Rex's order, with server run's own,
+// --listen and --exit-empty, for run.
+func (r *runFlags) register(f *pflag.FlagSet, run bool) {
+	if run {
+		f.StringVar(&r.listen, "listen", "", "listen on `ENDPOINT`, a unix:// address; GoRex's own socket when left out")
+	}
 	f.Var(&r.mode, "socket-mode", "give the socket the permissions `MODE`, of its owner and group alone; 0600 when left out")
+	if run {
+		f.BoolVar(&r.exitEmpty, "exit-empty", false, "stop a while after the last session and client are gone")
+	}
+	f.StringVar(&r.stateDir, "state-dir", "", "keep the server's saved sessions and logs below `DIR`")
+	f.BoolVar(&r.restore, "restore", true, "start the saved sessions again; false starts with none and saves none")
+	f.StringVar(&r.config, "config", "", "read the configuration file at `PATH`")
 	f.IntVar(&r.maxSessions, "max-sessions", 64, "refuse a session past the `N`th; 0 for no limit")
 	f.IntVar(&r.maxBlocks, "max-blocks", 1024, "refuse a block past the `N`th on the server; 0 for no limit")
 	f.IntVar(&r.maxWindows, "max-windows", 64, "refuse a window past a session's `N`th; 0 for no limit")
 	f.IntVar(&r.maxPanes, "max-panes", 64, "refuse a pane past a window's `N`th; 0 for no limit")
+	r.format = "text"
+	f.Var(&r.format, "log-format", "log as `FORMAT`: text or json")
+	f.Var(&r.level, "log-level", "log only what is at `LEVEL` or above: debug, info, warn or error")
+	f.Var(&r.maxSize, "log-max-size", "empty the server's log file before it grows past `SIZE`, in bytes, KiB, MiB or GiB")
 }
 
 func serverRunCmd() *cobra.Command {
 	var r runFlags
-	var listen string
-	var exitEmpty bool
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Run GoRex's server in the foreground until it stops",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			sock := rex.SocketPath()
-			if listen != "" {
+			if r.listen != "" {
 				var err error
-				if sock, err = socketOf(listen); err != nil {
+				if sock, err = socketOf(r.listen); err != nil {
 					return fail(exitFailed, "%v", err)
 				}
 			}
 			r.logTo(os.Stderr)
 			err := rex.ServeWith(rex.ServeOptions{
 				Dir: rex.ServerDir(r.stateDir, sock), Socket: sock, Restore: r.restore, Config: r.config,
-				ExitEmpty: exitEmpty, SocketMode: os.FileMode(r.mode),
+				ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode),
 				MaxSessions: r.maxSessions, MaxBlocks: r.maxBlocks, MaxWindows: r.maxWindows, MaxPanes: r.maxPanes,
 				BinDir: binDir(),
 			})
@@ -90,9 +96,7 @@ func serverRunCmd() *cobra.Command {
 			return nil
 		},
 	}
-	r.register(cmd.Flags())
-	cmd.Flags().StringVar(&listen, "listen", "", "listen on `ENDPOINT`, a unix:// address; GoRex's own socket when left out")
-	cmd.Flags().BoolVar(&exitEmpty, "exit-empty", false, "stop a while after the last session and client are gone")
+	r.register(cmd.Flags(), true)
 	return cmd
 }
 
@@ -202,11 +206,11 @@ func serverStartCmd(g *globals) *cobra.Command {
 			return s.printStatus(cmd.OutOrStdout(), asJSON, true, r.stateDir)
 		},
 	}
-	r.register(cmd.Flags())
+	r.register(cmd.Flags(), false)
 	r.maxSize = 50 << 20
 	cmd.Flags().Lookup("log-max-size").DefValue = r.maxSize.String()
-	cmd.Flags().BoolVar(&elevated, "elevated", false, "start the server with an administrator's rights, on Windows")
 	cmd.Flags().StringArrayVar(&env, "env", nil, "start the server with `NAME`=VALUE set, or NAME passed on from this shell; again for more")
+	cmd.Flags().BoolVar(&elevated, "elevated", false, "start the server with an administrator's rights, on Windows")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the server's status as JSON")
 	return cmd
 }
@@ -359,6 +363,7 @@ func serverStopCmd(g *globals) *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.BoolVar(&discard, "discard", false, "then delete the sessions it saved, so that the next server starts with none")
+	helpHere(cmd)
 	f.BoolVar(&ifIdle, "if-idle", false, "stop it only when it has no sessions and no other client")
 	f.StringVar(&stateDir, "state-dir", "", "find the saved sessions --discard deletes below `DIR`, as the server was started with")
 	return cmd

@@ -258,6 +258,7 @@ func blockTypesCmd(g *globals) *cobra.Command {
 			return table(out, rows)
 		},
 	}
+	helpHere(cmd)
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the server's creators and their flavors as JSON")
 	return cmd
 }

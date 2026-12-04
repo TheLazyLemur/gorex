@@ -134,8 +134,8 @@ func apiListCmd(g *globals) *cobra.Command {
 			return table(w, blocks)
 		},
 	}
-	cmd.Flags().BoolVar(&asJSON, "json", false, "print the server's whole help.all as JSON")
 	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "print only the methods' names, a line each")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the server's whole help.all as JSON")
 	cmd.MarkFlagsMutuallyExclusive("json", "quiet")
 	return cmd
 }

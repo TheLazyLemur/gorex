@@ -91,11 +91,37 @@ func newRoot(g *globals) *cobra.Command {
 		CompletionOptions:  cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
 	g.register(root.PersistentFlags())
-	root.AddCommand(lsCmd(g), killCmd(g), versionCmd(), whoamiCmd(g), serverCmd(g),
-		newCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g),
+	root.RegisterFlagCompletionFunc("client", g.completeClient)
+	// Commands are listed, in help and completions, in Rex's order.
+	cobra.EnableCommandSorting = false
+	root.AddCommand(newCmd(g), lsCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g), killCmd(g),
 		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"),
-		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), apiCmd(g), actionsCmd(g), configCmd(g), keymapCmd(g), waitCmd(g), eventsCmd(g))
+		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), eventsCmd(g), waitCmd(g), apiCmd(g), actionsCmd(g),
+		serverCmd(g), configCmd(g), keymapCmd(g), whoamiCmd(g), completionCmd(), versionCmd())
+	asRex(root)
 	return root
+}
+
+// asRex makes the commands below cmd list their flags, in help and
+// completions, in the order they are defined, and a command of commands
+// refuse one it does not have, as Rex's do; the root's stay sorted.
+func asRex(cmd *cobra.Command) {
+	if cmd.HasParent() {
+		cmd.Flags().SortFlags = false
+	}
+	if cmd.HasParent() && cmd.HasSubCommands() && !cmd.Runnable() {
+		cmd.Args = cobra.NoArgs
+		cmd.RunE = func(cmd *cobra.Command, _ []string) error { return cmd.Help() }
+	}
+	for _, sub := range cmd.Commands() {
+		asRex(sub)
+	}
+}
+
+// helpHere defines cmd's help flag where Rex's comes among its flags,
+// before those defined after it; Cobra's comes last.
+func helpHere(cmd *cobra.Command) {
+	cmd.Flags().BoolP("help", "h", false, "help for "+cmd.Name())
 }
 
 // usageLine is how a command is used, as Rex's help and errors show it.
