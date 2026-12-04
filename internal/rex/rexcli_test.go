@@ -221,7 +221,7 @@ func finish(t *testing.T, cmd *exec.Cmd, args []string, while func()) error {
 // connected to the same server: once the CLI's own client has connected,
 // and a moment more for it to ask for what it waits on, during runs;
 // then, with interrupt, the CLI is interrupted once what it printed
-// holds until.
+// holds until and nothing more has come for a moment.
 func whileCLI(t *testing.T, bin, sock string, env []string, c *Client, during func(*testing.T, *Client), interrupt bool, until string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	cmd := guardedCmd(t, bin, sock, env, args...)
@@ -246,6 +246,16 @@ func whileCLI(t *testing.T, bin, sock string, env []string, c *Client, during fu
 		}
 		for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.String(), until) && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
+		}
+		// Events that follow until's, as a label's session_view_changed,
+		// arrive in their own time: interrupt once nothing more comes.
+		for seen, deadline := out.String(), time.Now().Add(5*time.Second); time.Now().Before(deadline); {
+			time.Sleep(300 * time.Millisecond)
+			if now := out.String(); now != seen {
+				seen = now
+				continue
+			}
+			break
 		}
 		cmd.Process.Signal(os.Interrupt)
 	})
