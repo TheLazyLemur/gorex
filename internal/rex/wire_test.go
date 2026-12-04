@@ -226,7 +226,7 @@ func TestData(t *testing.T) {
 
 	// when
 	// ... the ticket opens a data connection, and a line is typed through block.method
-	ws, token, nonce, err := dialData(hello)
+	ws, token, nonce, err := c.dialData(hello)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestData(t *testing.T) {
 	}
 	err = c.Call("block.method", map[string]any{"session_id": sess.ID, "block_id": block, "method": "write", "args": map[string]any{"data": echoHello, "extra": 1}}, &wrote)
 	readUntil(t, ws, &got, []byte("hello"))
-	_, _, reused, reusedErr := dialData(hello)
+	_, _, reused, reusedErr := c.dialData(hello)
 
 	// then
 	// ... the stream started with libghostty's snapshot, the write queued every byte, the output came, and the used ticket is refused with reason 0x01
@@ -253,7 +253,7 @@ func TestData(t *testing.T) {
 	// ... the connection drops, and a RESUME counts five bytes fewer than were received
 	ws.CloseNow()
 	count := uint64(len(got)) - 5
-	resumed, newToken, sameNonce, err := dialData(binary.LittleEndian.AppendUint64(append([]byte{msgResume}, token...), count))
+	resumed, newToken, sameNonce, err := c.dialData(binary.LittleEndian.AppendUint64(append([]byte{msgResume}, token...), count))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,8 +269,8 @@ func TestData(t *testing.T) {
 	// when
 	// ... the stream is resumed with the old token, then with the new one and a count past what the server sent
 	resumed.CloseNow()
-	_, _, _, oldErr := dialData(binary.LittleEndian.AppendUint64(append([]byte{msgResume}, token...), count))
-	_, _, _, pastErr := dialData(binary.LittleEndian.AppendUint64(append([]byte{msgResume}, newToken...), 1<<40))
+	_, _, _, oldErr := c.dialData(binary.LittleEndian.AppendUint64(append([]byte{msgResume}, token...), count))
+	_, _, _, pastErr := c.dialData(binary.LittleEndian.AppendUint64(append([]byte{msgResume}, newToken...), 1<<40))
 
 	// then
 	// ... the replaced token is refused as unknown, and the count past the end as malformed

@@ -84,7 +84,7 @@ func TestOwnerSize(t *testing.T) {
 	var tk dataConnectOut
 	must(t, c, "data.connect", map[string]any{"session_id": sid, "block_id": block, "data_ref_id": "terminal"}, &tk)
 	raw, _ := base64.RawURLEncoding.DecodeString(tk.Ticket)
-	ws, _, nonce, err := dialData(append([]byte{msgHello}, raw...))
+	ws, _, nonce, err := c.dialData(append([]byte{msgHello}, raw...))
 	if err != nil {
 		t.Fatal(err)
 	}

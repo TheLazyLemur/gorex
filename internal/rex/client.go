@@ -25,6 +25,9 @@ import (
 // Client is a control connection to the server, as Rex's clients make.
 type Client struct {
 	ws *websocket.Conn
+	// hc reaches the server the connection reached, for its data
+	// connections.
+	hc *http.Client
 	// ID is the client's ID, from the welcome.
 	ID string
 
@@ -76,10 +79,13 @@ func Connect() (*Client, error) {
 
 // Dial connects to the server that runs, without starting one: it says
 // hello, as GoRex's app, and reads the welcome.
-func Dial() (*Client, error) {
+func Dial() (*Client, error) { return dialApp(httpClient) }
+
+// dialApp connects through hc as GoRex's app.
+func dialApp(hc *http.Client) (*Client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
 	defer cancel()
-	return sayHello(ctx, httpClient, clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version})
+	return sayHello(ctx, hc, clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version})
 }
 
 // DialCLI connects to the server listening on the socket or pipe sock,
@@ -113,7 +119,7 @@ func sayHello(ctx context.Context, hc *http.Client, info clientInfo) (*Client, e
 		ws.CloseNow()
 		return nil, fmt.Errorf("rex: the server's welcome %.200s", b)
 	}
-	c := &Client{ws: ws, ID: w.Client.ID, pending: map[string]chan response{}, closed: make(chan struct{})}
+	c := &Client{ws: ws, hc: hc, ID: w.Client.ID, pending: map[string]chan response{}, closed: make(chan struct{})}
 	go c.read()
 	return c, nil
 }
@@ -382,13 +388,13 @@ func (e *rejectError) Error() string {
 	return fmt.Sprintf("rex: data connection rejected, reason %#x", e.reason)
 }
 
-// dialData opens a data connection with a HELLO or a RESUME, returning
-// the WELCOME's token and nonce.
-func dialData(handshake []byte) (*websocket.Conn, []byte, uint64, error) {
+// dialData opens a data connection to c's server with a HELLO or a
+// RESUME, returning the WELCOME's token and nonce.
+func (c *Client) dialData(handshake []byte) (*websocket.Conn, []byte, uint64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
 	defer cancel()
 	ws, _, err := websocket.Dial(ctx, "ws://gorex/api/data", &websocket.DialOptions{
-		HTTPClient: httpClient, Subprotocols: []string{terminalProtocol}, CompressionMode: websocket.CompressionDisabled,
+		HTTPClient: c.hc, Subprotocols: []string{terminalProtocol}, CompressionMode: websocket.CompressionDisabled,
 	})
 	if err != nil {
 		return nil, nil, 0, err
@@ -486,7 +492,7 @@ func (s *Stream) attach() {
 	if err == nil {
 		var raw []byte
 		if raw, err = base64.RawURLEncoding.DecodeString(t.Ticket); err == nil {
-			ws, token, nonce, err = dialData(append([]byte{msgHello}, raw...))
+			ws, token, nonce, err = s.c.dialData(append([]byte{msgHello}, raw...))
 		}
 	}
 	s.mu.Lock()
@@ -641,7 +647,7 @@ func (s *Stream) resume(old *websocket.Conn) error {
 	}
 	msg := binary.LittleEndian.AppendUint64(append([]byte{msgResume}, s.token...), s.count)
 	s.mu.Unlock()
-	ws, token, _, err := dialData(msg)
+	ws, token, _, err := s.c.dialData(msg)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil {

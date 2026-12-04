@@ -106,7 +106,7 @@ func takeSnapshot(t *testing.T, c *Client, session, block string) (snap, screen 
 		t.Fatal(err)
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(tk.Ticket)
-	ws, _, _, err := dialData(append([]byte{msgHello}, raw...))
+	ws, _, _, err := c.dialData(append([]byte{msgHello}, raw...))
 	if err != nil {
 		t.Fatal(err)
 	}

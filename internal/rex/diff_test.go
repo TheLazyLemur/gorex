@@ -337,7 +337,7 @@ func run(t *testing.T, three [3]*Client, steps []call, want []int) []outcome {
 			}
 		case method == "conn.open":
 			call = func() error {
-				c, err := Dial()
+				c, err := dialApp(conns[actor].hc)
 				if err == nil {
 					conns[extra] = c
 					m.name(c.ID, "client#extra")
@@ -511,12 +511,12 @@ func blockEvents(r *recorder, args map[string]any) []any {
 	return out
 }
 
-// dialThree connects three clients to the server Dial reaches.
-func dialThree(t *testing.T) [3]*Client {
+// dialThree connects three clients to the server listening on sock.
+func dialThree(t *testing.T, sock string) [3]*Client {
 	t.Helper()
 	var conns [3]*Client
 	for i := range conns {
-		c, err := Dial()
+		c, err := dialSocket(sock)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -629,8 +629,12 @@ func differences(path string, rex, ours any) []string {
 // server, and compares them step by step, stopping a scenario at the first
 // step that differs.
 func TestDifferential(t *testing.T) {
+	testHome(t)
 	for _, sc := range slices.Concat(scenarios, eventScenarios, serverScenarios, clientScenarios) {
-		t.Run(sc.name, func(t *testing.T) { differ(t, sc) })
+		t.Run(sc.name, func(t *testing.T) {
+			t.Parallel()
+			differ(t, sc)
+		})
 	}
 }
 
@@ -651,10 +655,9 @@ func differ(t *testing.T, sc scenario, flags ...string) {
 	// ... a throwaway Rex and a GoRex server, each with three connections
 	steps := append(slices.Clone(prologue), sc.steps...)
 	rexDir, ourDir := startRex(t, flags...), testDir(t)
-	t.Setenv("GOREX_DIR", rexDir)
-	rexConns := dialThree(t)
-	c, _ := serve(t, ourDir)
-	ourConns := dialThree(t)
+	rexConns := dialThree(t, filepath.Join(rexDir, "server.sock"))
+	c, _ := serveAt(t, ourDir)
+	ourConns := dialThree(t, socketIn(ourDir))
 	defer ourConns[actor].Shutdown()
 	// The client serve made leaves, so that each server has the three
 	// alone, as target.resolve lists them. The observer asks, so that the
@@ -668,14 +671,12 @@ func differ(t *testing.T, sc scenario, flags ...string) {
 	}
 
 	// when
-	// ... the scenario runs against GoRex, then against Rex, whose
-	// data connections GOREX_DIR leads to
+	// ... the scenario runs against GoRex, then against Rex
 	ours := run(t, ourConns, steps, nil)
 	want := make([]int, len(ours))
 	for i, o := range ours {
 		want[i] = len(o.Events)
 	}
-	t.Setenv("GOREX_DIR", rexDir)
 	theirs := run(t, rexConns, steps, want)
 
 	// then

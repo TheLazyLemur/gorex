@@ -44,7 +44,7 @@ func TestMessagesAtGround(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(tk.Ticket)
-	ws, _, nonce, err := dialData(append([]byte{msgHello}, raw...))
+	ws, _, nonce, err := c.dialData(append([]byte{msgHello}, raw...))
 	if err != nil {
 		t.Fatal(err)
 	}

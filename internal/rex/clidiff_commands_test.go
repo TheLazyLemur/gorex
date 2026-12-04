@@ -408,35 +408,7 @@ func commandCases() []cliCase {
 		{args: []string{"resize", "one"}, before: fresh},
 	}
 	// big, made once, holds more than one reply carries.
-	cases[0].setup = func(t *testing.T, c *Client) {
-		layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: "bigblock", Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c", "seq -f %070g 1 20000; exec cat"}}}}
-		var out struct {
-			ID      string `json:"session_id"`
-			Windows []struct {
-				BlockIDs []string `json:"block_ids"`
-			} `json:"initial_windows"`
-		}
-		must(t, c, "session.create", map[string]any{"label": "big", "initial_windows": []map[string]any{{"layout": layout}}}, &out)
-		must(t, c, "session.attach", map[string]any{"session_id": out.ID}, nil)
-		// The end of its output, which is longer than one reply.
-		var part struct {
-			ID    uint64 `json:"id"`
-			Total int    `json:"total"`
-			Data  string `json:"data"`
-		}
-		for deadline := time.Now().Add(10 * time.Second); !strings.HasSuffix(strings.TrimSpace(part.Data), "0020000"); time.Sleep(50 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatalf("big's program did not finish: %q", part.Data)
-			}
-			args := map[string]any{"session_id": out.ID, "block_id": out.Windows[0].BlockIDs[0], "method": "format", "args": map[string]any{"max_bytes": 1024}}
-			part.ID = 0
-			must(t, c, "block.method", args, &part)
-			if part.ID != 0 {
-				args["method"], args["args"] = "blob_read", map[string]any{"id": part.ID, "offset": max(0, part.Total-64)}
-				must(t, c, "block.method", args, &part)
-			}
-		}
-	}
+	cases[0].setup = bigSession
 	return cases
 }
 
@@ -457,4 +429,36 @@ var noServerCommandCases = []cliCase{
 	{args: []string{"move", "x", "diag", "y"}},
 	{args: []string{"swap", "a", "b"}},
 	{args: []string{"resize"}},
+}
+
+// bigSession makes big, whose one block, bigblock, holds more than one
+// reply carries.
+func bigSession(t *testing.T, c *Client) {
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: "bigblock", Options: &BlockOptions{Shell: "none", Command: []string{"/bin/sh", "-c", "seq -f %070g 1 20000; exec cat"}}}}
+	var out struct {
+		ID      string `json:"session_id"`
+		Windows []struct {
+			BlockIDs []string `json:"block_ids"`
+		} `json:"initial_windows"`
+	}
+	must(t, c, "session.create", map[string]any{"label": "big", "initial_windows": []map[string]any{{"layout": layout}}}, &out)
+	must(t, c, "session.attach", map[string]any{"session_id": out.ID}, nil)
+	// The end of its output, which is longer than one reply.
+	var part struct {
+		ID    uint64 `json:"id"`
+		Total int    `json:"total"`
+		Data  string `json:"data"`
+	}
+	for deadline := time.Now().Add(10 * time.Second); !strings.HasSuffix(strings.TrimSpace(part.Data), "0020000"); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("big's program did not finish: %q", part.Data)
+		}
+		args := map[string]any{"session_id": out.ID, "block_id": out.Windows[0].BlockIDs[0], "method": "format", "args": map[string]any{"max_bytes": 1024}}
+		part.ID = 0
+		must(t, c, "block.method", args, &part)
+		if part.ID != 0 {
+			args["method"], args["args"] = "blob_read", map[string]any{"id": part.ID, "offset": max(0, part.Total-64)}
+			must(t, c, "block.method", args, &part)
+		}
+	}
 }

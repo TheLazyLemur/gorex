@@ -229,6 +229,9 @@ var (
 	cliID    = regexp.MustCompile(`[a-z_]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 	cliShort = regexp.MustCompile(`\b[0-9a-f]{6}\b`)
 	cliAge   = regexp.MustCompile(`\b\d+s ago\b`)
+	// ageColumn is the age column's padding, which follows how many
+	// digits the oldest age has, and so when the client connected.
+	ageColumn = regexp.MustCompile(`(AGE|<age>) +`)
 )
 
 // cliText is s with its IDs replaced by the placeholders m keeps, and ID
@@ -238,7 +241,7 @@ func cliText(m *placeholders, s string) string {
 		m.collect(id)
 	}
 	s = m.normalise(s).(string)
-	return cliAge.ReplaceAllString(cliShort.ReplaceAllString(s, "<short>"), "<age>")
+	return ageColumn.ReplaceAllString(cliAge.ReplaceAllString(cliShort.ReplaceAllString(s, "<short>"), "<age>"), "$1 ")
 }
 
 // cliOutcome is how a step ended and what it printed, IDs, ID suffixes and

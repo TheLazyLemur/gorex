@@ -65,8 +65,10 @@ const idleTimeout = 10 * time.Minute
 
 // Serve runs the server until it is shut down: it returns an error at
 // once when another server already runs.
-func Serve() error {
-	dir := Dir()
+func Serve() error { return serveIn(Dir()) }
+
+// serveIn is Serve with dir as the server's directory.
+func serveIn(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -78,7 +80,7 @@ func Serve() error {
 		return errors.New("rex: a server already runs")
 	}
 	defer lock.Close()
-	sock := SocketPath()
+	sock := socketIn(dir)
 	ln, err := listenLocal(sock)
 	if err != nil {
 		return err

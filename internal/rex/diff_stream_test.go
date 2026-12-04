@@ -44,7 +44,7 @@ func (ss streams) call(c *Client, method string, args map[string]any) (any, erro
 			return nil, err
 		}
 		raw, _ := base64.RawURLEncoding.DecodeString(tk.Ticket)
-		ws, _, nonce, err := dialData(append([]byte{msgHello}, raw...))
+		ws, _, nonce, err := c.dialData(append([]byte{msgHello}, raw...))
 		if err != nil {
 			return nil, err
 		}

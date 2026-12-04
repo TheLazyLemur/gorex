@@ -254,8 +254,11 @@ func Dir() string {
 // SocketPath returns where the server listens: its Unix socket, in Dir
 // unless that is too long a path for a socket, then in the temporary
 // directory; on Windows, as Rex, a named pipe, named after Dir.
-func SocketPath() string {
-	p := filepath.Join(Dir(), "server.sock")
+func SocketPath() string { return socketIn(Dir()) }
+
+// socketIn is SocketPath for the directory dir.
+func socketIn(dir string) string {
+	p := filepath.Join(dir, "server.sock")
 	h := fnv.New32a()
 	h.Write([]byte(p))
 	switch {

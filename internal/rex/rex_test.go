@@ -31,9 +31,16 @@ func serve(t *testing.T, dir string) (*Client, chan error) {
 	t.Helper()
 	testHome(t)
 	t.Setenv("GOREX_DIR", dir)
+	return serveAt(t, dir)
+}
+
+// serveAt is serve without GOREX_DIR, for a parallel test: the server's
+// directory is dir, and its socket is the one its clients reach.
+func serveAt(t *testing.T, dir string) (*Client, chan error) {
+	t.Helper()
 	done, returned := make(chan error, 1), make(chan struct{})
 	go func() {
-		done <- Serve()
+		done <- serveIn(dir)
 		close(returned)
 	}()
 	t.Cleanup(func() {
@@ -44,16 +51,19 @@ func serve(t *testing.T, dir string) (*Client, chan error) {
 		}
 	})
 	// Dialled until it answers: a named pipe, on Windows, is no file.
-	c, err := Dial()
+	c, err := dialSocket(socketIn(dir))
 	for i := 0; i < 100 && err != nil; i++ {
 		time.Sleep(20 * time.Millisecond)
-		c, err = Dial()
+		c, err = dialSocket(socketIn(dir))
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	return c, done
 }
+
+// dialSocket connects to the server listening on sock as Dial does.
+func dialSocket(sock string) (*Client, error) { return dialApp(socketClient(sock)) }
 
 // testDir is a directory of the test's own: in /tmp, whose path is short
 // enough for the socket, on macOS.
