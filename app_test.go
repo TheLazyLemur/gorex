@@ -50,7 +50,7 @@ func testDir(t *testing.T) string {
 func newTestApp(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
 	dir := serverDir(t)
-	go rex.Serve("")
+	go serve()
 	return openApp(t, dir, dial(t))
 }
 
@@ -62,8 +62,16 @@ func newConfiguredApp(t *testing.T, lua func(dir string) string) (*App, *ui.Test
 	if err := os.WriteFile(os.Getenv("REX_CONFIG"), []byte(lua(dir)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	go rex.Serve("")
+	go serve()
 	return openApp(t, dir, dial(t))
+}
+
+// serve runs the test's server in GOREX_DIR, as the app's runs, its
+// terminals starting the tests' shell.
+func serve() error {
+	o := rex.DefaultOptions(rex.Dir())
+	o.Shell = testShell.path
+	return rex.ServeWith(o)
 }
 
 // newRexTestApp starts a throwaway Rex and an app on it, as newTestApp
@@ -83,7 +91,7 @@ func newRexTestApp(t *testing.T) (*App, *ui.Tester) {
 }
 
 // serverDir makes a directory for a test's server, and points GoRex's
-// client, and the server's home and shell, at it.
+// client and the server's home at it.
 func serverDir(t *testing.T) string {
 	t.Helper()
 	dir := testDir(t)
@@ -100,7 +108,6 @@ func serverDir(t *testing.T) string {
 		}
 		t.Setenv("HOME", dir)
 	}
-	t.Setenv("SHELL", testShell.path)
 	// The server reads a configuration file of the test's, never the user's.
 	t.Setenv("REX_CONFIG", filepath.Join(dir, "init.lua"))
 	return dir

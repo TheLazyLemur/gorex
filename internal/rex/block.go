@@ -135,9 +135,10 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 	if st, err := os.Stat(dir); dir == "" || err != nil || !st.IsDir() {
 		dir, _ = os.UserHomeDir()
 	}
+	// SHELL is the account's login shell whatever the block runs, as in Rex.
 	shell := path
-	if o.Shell == "none" || len(o.Args) > 0 || len(o.Command) > 0 {
-		shell = userShell(o.Shell)
+	if o.Shell != "" || len(o.Args) > 0 || len(o.Command) > 0 {
+		shell = loginShell()
 	}
 	env := blockEnv(id, o, shell, dir, sock, binDir, term)
 	p, err := startPTY(path, argv, dir, env, cols, rows)
@@ -249,11 +250,15 @@ func progressOf(r libghostty.TerminalProgressReport) progressReport {
 // program returns the program a block's options start: path its file,
 // argv its arguments as it sees them, name what to call it.
 func (o BlockOptions) program() (path string, argv []string, name string, err error) {
-	shell := o.Shell
-	for _, sh := range []string{os.Getenv("SHELL"), "sh"} {
-		if shell == "" {
-			shell = sh
+	// Looked up only where it is used: reading the account's takes a while.
+	shell := func() string {
+		if o.Shell != "" {
+			return o.Shell
 		}
+		if sh := loginShell(); sh != "" {
+			return sh
+		}
+		return "sh"
 	}
 	switch {
 	case len(o.Command) > 0 && len(o.Args) > 0:
@@ -269,10 +274,10 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 		}
 		return path, argv, name, err
 	case len(o.Args) > 0:
-		return shellCommand(append([]string{shell}, o.Args...))
+		return shellCommand(append([]string{shell()}, o.Args...))
 	case len(o.Command) > 0 && runtime.GOOS != "windows":
 		// The shell reads its startup files, then becomes the program.
-		args := []string{shell}
+		args := []string{shell()}
 		if o.Login == nil || *o.Login {
 			args = append(args, "-l")
 		}
@@ -287,9 +292,9 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 	case o.Shell == "":
 		return shellCommand(nil)
 	}
-	path, argv, name, err = shellCommand([]string{shell})
+	path, argv, name, err = shellCommand([]string{o.Shell})
 	if err == nil && (o.Login == nil || *o.Login) && runtime.GOOS != "windows" {
-		argv[0] = "-" + filepath.Base(shell) // a login shell, as terminal apps start it
+		argv[0] = "-" + filepath.Base(o.Shell) // a login shell, as terminal apps start it
 	}
 	return path, argv, name, err
 }
@@ -310,19 +315,6 @@ func (s *block) foregroundRef() *processRef {
 		return nil
 	}
 	return &processRef{PID: pid, Name: inspect(pid).name}
-}
-
-// userShell returns the shell a block's SHELL names: the one its options
-// name, else the user's.
-func userShell(shell string) string {
-	if shell != "" && shell != "none" {
-		return shell
-	}
-	if sh := os.Getenv("SHELL"); sh != "" {
-		return sh
-	}
-	path, _, _, _ := shellCommand(nil)
-	return path
 }
 
 // blockEnv returns the environment of a block's program: the server's
@@ -368,7 +360,7 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 	}
 	set("TERM", term)
 	set("COLORTERM", "truecolor")
-	set("TERM_PROGRAM", "GoRex")
+	set("TERM_PROGRAM", "rex")
 	set("TERM_PROGRAM_VERSION", Version)
 	set("REX_BLOCK", id)
 	set("REX_SERVER", Endpoint(sock))
@@ -572,8 +564,9 @@ func (s *block) resizeMsg() resizeMsg {
 	return m
 }
 
-// kill hangs up the block and waits a little for it to end, then frees
-// it; one that takes longer is freed by its watch.
+// kill hangs up the block, which ends its programs within a second, and
+// waits a little for it to end, then frees it; one that takes longer is
+// freed by its watch.
 func (s *block) kill() {
 	s.mu.Lock()
 	exited := s.exited

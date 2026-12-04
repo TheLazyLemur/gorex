@@ -491,7 +491,7 @@ func (s *Server) sessionCloseWindow(c *ctrl, in closeWindowIn) (outRevision, err
 	s.bump(rs)
 	out := outRevision{rs.model.Revision}
 	s.mu.Unlock()
-	kill(closed)
+	killNow(closed)
 	return out, nil
 }
 
@@ -513,7 +513,7 @@ func (s *Server) blockClose(c *ctrl, in blockCloseIn) (blockCloseOut, error) {
 		b := s.dropBlock(id)
 		out := blockCloseOut{BlockID: id, Revision: rs.model.Revision}
 		s.mu.Unlock()
-		kill([]*block{b})
+		killNow([]*block{b})
 		return out, nil
 	}
 	if id != "" {
@@ -541,7 +541,7 @@ func (s *Server) blockClose(c *ctrl, in blockCloseIn) (blockCloseOut, error) {
 	s.bump(rs)
 	out := blockCloseOut{BlockID: id, Revision: rs.model.Revision}
 	s.mu.Unlock()
-	kill([]*block{b})
+	killNow([]*block{b})
 	return out, nil
 }
 

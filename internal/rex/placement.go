@@ -436,7 +436,7 @@ func (s *Server) sessionDestroy(c *ctrl, in destroyIn) (struct{}, error) {
 			h.conn.event(Event{Type: "session_destroyed", Payload: p}, dropped{EventType: "session_destroyed", SessionID: rs.model.ID})
 		}
 		s.mu.Unlock()
-		kill(closed)
+		killNow(closed)
 		return struct{}{}, nil
 	}
 	for _, c := range attached {
@@ -463,7 +463,7 @@ func (s *Server) sessionDestroy(c *ctrl, in destroyIn) (struct{}, error) {
 		c.conn.event(Event{Type: "session_destroyed", Payload: p}, dropped{EventType: "session_destroyed", SessionID: rs.model.ID})
 	}
 	s.mu.Unlock()
-	kill(closed)
+	killNow(closed)
 	return struct{}{}, nil
 }
 

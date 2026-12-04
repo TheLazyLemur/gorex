@@ -3,10 +3,14 @@ package rex
 import (
 	"bytes"
 	"fmt"
-	"golang.org/x/sys/unix"
 	"os"
+	"os/exec"
+	"os/user"
+	"strings"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/unix"
 )
 
 // ioctlGetTermios reads a terminal's settings.
@@ -41,4 +45,16 @@ func openMaster() (*os.File, string, error) {
 		n = len(name)
 	}
 	return master, string(name[:n]), nil
+}
+
+// accountShell returns the account's login shell as the directory holds
+// it now, as Rex reads it with dscl; "" when it cannot be read.
+func accountShell() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	out, _ := exec.Command("/usr/bin/dscl", ".", "-read", "/Users/"+u.Username, "UserShell").Output()
+	_, sh, _ := strings.Cut(string(out), "UserShell:")
+	return strings.TrimSpace(sh)
 }

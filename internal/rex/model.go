@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
@@ -336,12 +337,18 @@ func (s *Server) dropBlock(id string) *block {
 
 // kill ends blocks the model let go of, aside: a program that ignores
 // the hangup holds its block a second.
-func kill(bs []*block) {
+func kill(bs []*block) { go killNow(bs) }
+
+// killNow ends blocks the model let go of and returns once they ended,
+// as Rex replies to a close only once its programs are gone.
+func killNow(bs []*block) {
+	var wg sync.WaitGroup
 	for _, b := range bs {
 		if b != nil {
-			go b.kill()
+			wg.Go(b.kill)
 		}
 	}
+	wg.Wait()
 }
 
 // activate makes a window the active one, reporting whether it was not.

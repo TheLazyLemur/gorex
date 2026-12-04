@@ -8,7 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -131,26 +133,38 @@ func (p *pty) wait() (code int, why string) {
 	return 0, ""
 }
 
-// hangup ends the session: its processes get SIGHUP, as when a terminal
-// window closes.
+// hangup ends the session as Rex does: the program's process group and
+// the terminal's foreground group get SIGHUP, as when a terminal window
+// closes, and what is left of them a second later, programs that ignore
+// it, SIGKILL. It returns once both groups are gone.
 func (p *pty) hangup() {
-	if p.cmd.Process != nil {
-		syscall.Kill(-p.cmd.Process.Pid, syscall.SIGHUP)
-		if pg := p.foreground(); pg > 0 {
-			syscall.Kill(-pg, syscall.SIGHUP)
+	var groups []int
+	if pid := p.pid(); pid > 0 {
+		groups = append(groups, pid)
+		if pg := p.foreground(); pg > 0 && pg != pid {
+			groups = append(groups, pg)
 		}
 	}
+	for _, g := range groups {
+		syscall.Kill(-g, syscall.SIGHUP)
+	}
 	p.master.Close()
+	for deadline := time.Now().Add(time.Second); len(groups) > 0; time.Sleep(2 * time.Millisecond) {
+		groups = slices.DeleteFunc(groups, func(g int) bool { return syscall.Kill(-g, 0) != nil })
+		if time.Now().After(deadline) {
+			for _, g := range groups {
+				syscall.Kill(-g, syscall.SIGKILL)
+			}
+			return
+		}
+	}
 }
 
 // shellCommand returns the program, its arguments and the shell's name
 // for a session: the user's login shell when cmd is empty.
 func shellCommand(cmd []string) (path string, argv []string, name string, err error) {
 	if len(cmd) == 0 {
-		sh := os.Getenv("SHELL")
-		if sh == "" {
-			sh = defaultShell
-		}
+		sh := loginShell()
 		// A login shell, as terminal apps start it: "-zsh".
 		return sh, []string{"-" + filepath.Base(sh)}, filepath.Base(sh), nil
 	}
@@ -159,6 +173,19 @@ func shellCommand(cmd []string) (path string, argv []string, name string, err er
 		return "", nil, "", err
 	}
 	return path, cmd, filepath.Base(cmd[0]), nil
+}
+
+// loginShell returns the shell a terminal starts when none is named: the
+// account's login shell as the account database holds it now, so that a
+// chsh since the server started counts, as in Rex; else $SHELL, else the
+// system's.
+func loginShell() string {
+	for _, sh := range []string{accountShell(), os.Getenv("SHELL")} {
+		if sh != "" {
+			return sh
+		}
+	}
+	return defaultShell
 }
 
 // processAlive reports whether a process runs.

@@ -101,11 +101,14 @@ type ServeOptions struct {
 	// BinDir is the directory of the rex CLI the server's terminals run:
 	// their REX_BIN_DIR, first on their PATH. None when empty.
 	BinDir string
+	// Shell is the shell a terminal whose options name none starts; the
+	// account's login shell, as Rex's, when empty.
+	Shell string
 }
 
-// defaultOptions are how the app's server runs: in GoRex's directory,
+// DefaultOptions are how the app's server runs: in GoRex's directory,
 // with Rex's default limits, stopping once nothing uses it.
-func defaultOptions(dir string) ServeOptions {
+func DefaultOptions(dir string) ServeOptions {
 	l := defaultLimits
 	return ServeOptions{Dir: dir, Socket: socketIn(dir), Restore: true, ExitEmpty: true,
 		MaxSessions: l.sessions, MaxBlocks: l.blocks, MaxWindows: l.windows, MaxPanes: l.panes}
@@ -125,7 +128,7 @@ func terminalType() string {
 // running the rex CLI in binDir: it returns an error at once when another
 // server already runs.
 func Serve(binDir string) error {
-	o := defaultOptions(Dir())
+	o := DefaultOptions(Dir())
 	o.BinDir = binDir
 	return ServeWith(o)
 }

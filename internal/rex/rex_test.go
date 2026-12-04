@@ -38,7 +38,7 @@ func serve(t *testing.T, dir string) (*Client, chan error) {
 // directory is dir, and its socket is the one its clients reach.
 func serveAt(t *testing.T, dir string) (*Client, chan error) {
 	t.Helper()
-	return serveWith(t, defaultOptions(dir))
+	return serveWith(t, DefaultOptions(dir))
 }
 
 // serveWith is serveAt with the server running as o says, its
@@ -371,13 +371,15 @@ func TestSessions(t *testing.T) {
 		}
 		seen = append(seen, se.Event.Type)
 	}
+	// Terminal events come as programs run, in no order with the session's.
+	seen = slices.DeleteFunc(seen, func(typ string) bool { return typ == "block_event" })
 	for _, want := range []string{"block_created", "window_created", "active_window_changed", "session_view_changed", "block_closed", "window_label_changed", "window_closed"} {
 		if !slices.Contains(seen, want) {
 			t.Errorf("no %s event in %v", want, seen)
 		}
 	}
 	if seen[len(seen)-2] != "session_view_changed" || seen[len(seen)-1] != "block_closed" {
-		t.Errorf("last event %s", seen[len(seen)-1])
+		t.Errorf("last event %s in %v", seen[len(seen)-1], seen)
 	}
 
 	// Errors carry Rex's codes and statuses; a field the server does not

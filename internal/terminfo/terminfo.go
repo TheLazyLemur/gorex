@@ -411,7 +411,7 @@ func (a Account) Check() Status {
 		// shortcut: REX_TERM naming an entry no directory has is given as it is; Rex's JSON for one is unchecked.
 		s.Term, s.Reason = s.Mode, reasonMode
 	}
-	if p := a.Getenv("TERM_PROGRAM"); p == "rex" || p == "GoRex" {
+	if a.Getenv("TERM_PROGRAM") == "rex" {
 		s.ShellTerm = a.Getenv("TERM")
 	}
 	return s

@@ -47,14 +47,26 @@ Left, and known differences from Rex:
 - Rex's Mac app against GoRex has not been tried: it shares its settings and
   saved hosts with the Rex the user runs (Testing Decisions has the manual
   steps).
+- What a terminal gets was matched with a throwaway Rex in phase 4's unit
+  4.1b: `TERM_PROGRAM` is `rex`, as in Rex, not `GoRex`; a terminal that
+  names no shell starts the account's login shell as the account
+  database holds it when the terminal starts (`dscl` on macOS,
+  `/etc/passwd` on Linux, as Rex reads it), `SHELL` names it in every
+  terminal whatever shell it runs, and a `chsh` counts without restarting
+  the server; and a close hangs up the program's process group and the
+  terminal's foreground group, kills what is left of them a second
+  later, and answers `block.close`, `session.close_window` and
+  `session.destroy` only once they are gone, as Rex does. A background
+  job in a group of its own outlives the close in both
+  (`TestRexVariables`, `TestLoginShell`, `TestCloseEndsHangupIgnorers`).
 
 Every `shortcut:` in the code, each a limit taken on purpose with when to
 lift it:
 
-- `internal/rex/block.go:264`: a login program is marked by its `argv[0]`
+- `internal/rex/block.go:272`: a login program is marked by its `argv[0]`
   alone; on macOS Rex runs it under `/usr/bin/login`, which hides its exit
   status.
-- `internal/rex/block.go:282`: on Windows a command starts itself, not
+- `internal/rex/block.go:290`: on Windows a command starts itself, not
   through the shell.
 - `internal/rex/block.go:429`: a stream opened while sequences are held
   starts from a snapshot without them and never gets them.

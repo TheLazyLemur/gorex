@@ -225,6 +225,9 @@ func environmentBlock(env []string) []uint16 {
 	return append(b, 0)
 }
 
+// loginShell returns $SHELL: a Windows account has no login shell.
+func loginShell() string { return os.Getenv("SHELL") }
+
 // shellCommand returns the program, its arguments and the shell's name
 // for a session: when cmd is empty, $SHELL when it names a program of
 // Windows (not one of MSYS's paths), else PowerShell, else the command

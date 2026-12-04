@@ -354,7 +354,7 @@ func TestConfigAtStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer theirs.Close()
-	o := defaultOptions(testDir(t))
+	o := DefaultOptions(testDir(t))
 	o.Config = path
 	ours, _ := serveWith(t, o)
 	defer ours.Shutdown()

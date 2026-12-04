@@ -95,7 +95,9 @@ phase's spec.
   and drop any `REX_*` they would inherit, so Rex's own `rex` talks to GoRex
   inside GoRex and to Rex elsewhere, even when GoRex's server was started
   from a Rex terminal. `REX_SESSION` and `REX_CLIENT` are the user's to set,
-  as in Rex. The configuration file is Rex's:
+  as in Rex. `TERM_PROGRAM` is `rex`, as in Rex, so that a script that
+  looks for Rex finds it, and `TERM_PROGRAM_VERSION` GoRex's version.
+  The configuration file is Rex's:
   `$XDG_CONFIG_HOME/rex/init.lua`, else `~/.config/rex/init.lua`, so one file
   configures both.
 - **No actions of GoRex's own.** Rex has no Clear Screen and Scrollback action
