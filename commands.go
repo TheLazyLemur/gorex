@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,8 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// menu builds the menu bar, whose items run actions in the window. An
-// item shows its action's first key the action owns, and the menu runs
+// menu builds the menu bar, whose items run actions in the front window.
+// An item shows its action's first key the action owns, and the menu runs
 // it; on macOS only Command keys go on menus, as Control-Tab never did.
 // Windows, whose windows of native UI run no menu shortcuts, leaves every
 // key to shortcuts.
@@ -38,11 +39,19 @@ func (a *App) menu() *mygo.Menu {
 			a.menuKeys[accel] = true
 		}
 		return &mygo.MenuItem{Label: label, Accelerator: accelerator(accel), Click: func(*mygo.MenuItem, *mygo.Window) {
-			if a.recording != nil && accel != "" {
-				a.do(func() { a.takeMenuKey(accel) })
+			w := a.front()
+			if w == nil {
+				// With no window, an action that opens one opens the app's.
+				if slices.Contains([]string{"client.tab.new", "client.window.new", "session.new"}, name) {
+					mygo.RunOnMain(a.shared.open)
+				}
 				return
 			}
-			a.run(act, args)
+			if w.recording != nil && accel != "" {
+				w.do(func() { w.takeMenuKey(accel) })
+				return
+			}
+			w.run(act, args)
 		}}
 	}
 	tabItems := []*mygo.MenuItem{item("client.tab.next", "", nil), item("client.tab.previous", "", nil), mygo.Separator()}
@@ -57,6 +66,7 @@ func (a *App) menu() *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		{Label: "Shell", Submenu: []*mygo.MenuItem{
+			item("client.window.new", "", nil),
 			item("client.tab.new", "", nil),
 			mygo.Separator(),
 			item("pane.split.right", "", nil),
@@ -65,6 +75,16 @@ func (a *App) menu() *mygo.Menu {
 			item("client.close", "", nil),
 			item("client.tab.close", "", nil),
 			item("client.window.close", "", nil),
+		}},
+		{Label: "Session", Submenu: []*mygo.MenuItem{
+			item("session.new", "", nil),
+			item("session.switch", "", nil),
+			item("session.next", "", nil),
+			item("session.previous", "", nil),
+			mygo.Separator(),
+			item("session.rename", "", nil),
+			item("session.close", "", nil),
+			item("session.undo_close", "", nil),
 		}},
 		{Label: "Edit", Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleUndo},
@@ -112,15 +132,8 @@ func (a *App) do(fn func()) {
 	a.win.Update(fn)
 }
 
-// run runs an action of the menus, on the main thread. New Tab opens the
-// window again when it was closed.
+// run runs an action of the menus in the window, on the main thread.
 func (a *App) run(act *action, args map[string]any) {
-	if a.win == nil {
-		if act.name == "client.tab.new" {
-			mygo.RunOnMain(a.open)
-		}
-		return
-	}
 	a.do(func() {
 		if a.win != nil {
 			act.run(a, args)
@@ -234,17 +247,36 @@ func (a *App) keysChanged() {
 	}
 }
 
-// togglePalette opens the command palette, or Go to Anything with goTo,
-// or closes it when that one is open.
-func (a *App) togglePalette(goTo bool) {
-	if a.paletteOpen && a.paletteGoTo == goTo {
+// paletteKind is what the palette lists, and what choosing does.
+type paletteKind int
+
+const (
+	// paletteActions runs an action; paletteShortcut, Change Shortcut…'s,
+	// records a key for one.
+	paletteActions paletteKind = iota
+	paletteShortcut
+	// paletteGoTo is Go to Anything's, of panes.
+	paletteGoTo
+	// paletteSessions is Change Session…'s, of the server's sessions.
+	paletteSessions
+	// paletteRename takes Rename Session's new name.
+	paletteRename
+)
+
+// togglePalette opens the palette of a kind, or closes it when that one
+// is open.
+func (a *App) togglePalette(kind paletteKind) {
+	if a.paletteOpen && a.paletteFor == kind {
 		a.paletteOpen = false
 		if t := a.tab(); t != nil {
 			a.focusReq = t.Focus
 		}
 		return
 	}
-	a.paletteOpen, a.paletteGoTo, a.paletteShortcut, a.paletteQuery, a.paletteSel = true, goTo, false, "", 0
+	a.paletteOpen, a.paletteFor, a.paletteQuery, a.paletteSel = true, kind, "", 0
+	if kind == paletteSessions {
+		a.paletteSessions = a.sessions()
+	}
 	a.focusReq = nil // the palette takes the focus
 }
 
@@ -256,15 +288,30 @@ type paletteItem struct {
 	run                 func()
 }
 
-// paletteItems are the command palette's actions, in Rex's groups, or Go
-// to Anything's panes.
+// paletteItems are the command palette's actions, in Rex's groups, Go to
+// Anything's panes, or Change Session…'s sessions.
 // shortcut: the palette leaves out actions that need arguments, and Go to
 // Anything finds panes only; phase 4 brings prompts and the rest of it.
 func (a *App) paletteItems() []paletteItem {
 	var items []paletteItem
 	q := strings.ToLower(strings.TrimSpace(a.paletteQuery))
 	match := func(s string) bool { return q == "" || fuzzy(strings.ToLower(s), q) }
-	if !a.paletteGoTo {
+	switch a.paletteFor {
+	case paletteRename:
+		return nil
+	case paletteSessions:
+		for _, s := range a.paletteSessions {
+			if !match(s.Label) {
+				continue
+			}
+			detail := ""
+			if s.ID == a.session {
+				detail = "this window's"
+			}
+			items = append(items, paletteItem{title: s.Label, detail: detail, glyph: "command", run: func() { a.showSession(s.ID) }})
+		}
+		return items
+	case paletteActions, paletteShortcut:
 		for _, act := range actions {
 			if needsArgs(act) || !(match(act.title) || match(act.name)) {
 				continue
@@ -305,7 +352,7 @@ func (a *App) paletteItems() []paletteItem {
 // choose is what choosing an action in the palette does: run it, or in
 // Change Shortcut…'s, record its shortcut.
 func (a *App) choose(name, title string, run func()) func() {
-	if !a.paletteShortcut {
+	if a.paletteFor != paletteShortcut {
 		return run
 	}
 	return func() { a.recording = &recording{name, title} }
@@ -338,13 +385,14 @@ func (a *App) palette(c *ui.Context, k *colors) {
 		return
 	}
 	items := a.paletteItems()
-	placeholder, headers := "Type the name of an action…", 0
-	if a.paletteGoTo {
-		placeholder = "Type the name of a pane…"
-	}
-	if a.paletteShortcut {
-		placeholder = "Type the name of the action whose shortcut to change…"
-	}
+	placeholder := map[paletteKind]string{
+		paletteActions:  "Type the name of an action…",
+		paletteShortcut: "Type the name of the action whose shortcut to change…",
+		paletteGoTo:     "Type the name of a pane…",
+		paletteSessions: "Type the name of a session…",
+		paletteRename:   "Type a new session name",
+	}[a.paletteFor]
+	headers := 0
 	for i, it := range items {
 		if it.group != "" && (i == 0 || items[i-1].group != it.group) {
 			headers++
@@ -371,14 +419,18 @@ func (a *App) palette(c *ui.Context, k *colors) {
 			if in.Shortcut(0, ui.KeyUp) {
 				a.paletteSel, reveal = max(a.paletteSel-1, 0), true
 			}
-			if in.Submitted() && len(items) > 0 {
+			switch {
+			case in.Submitted() && a.paletteFor == paletteRename:
+				a.paletteOpen = false
+				a.renameSession(strings.TrimSpace(a.paletteQuery))
+			case in.Submitted() && len(items) > 0:
 				a.paletteOpen = false
 				items[a.paletteSel].run()
 			}
 		})
 		listH := float32(min(max(len(items), 1)*34+headers*26+12, 384))
 		ui.Scroll(c).Height(listH).Padding(6).Children(func() {
-			if len(items) == 0 {
+			if len(items) == 0 && a.paletteFor != paletteRename {
 				ui.Text(c, "No matches").FontSize(13).TextColor(k.textFaint).Padding(14)
 			}
 			for i, it := range items {

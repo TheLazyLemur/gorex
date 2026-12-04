@@ -36,41 +36,60 @@ var directions = map[string]any{"type": "string", "enum": []string{"left", "righ
 var splitDirections = map[string]any{"type": "string", "enum": []string{"left", "right", "up", "down", "auto"}}
 
 // actions are in the order of Rex's list, so its groups follow one
-// another as Rex's palette shows them.
-var actions = []*action{
-	{name: "client.window.close", title: "Close Window", group: "Window", run: func(a *App, _ map[string]any) { a.closeWindowNow() }},
-	{name: "client.window.fullscreen.toggle", title: "Toggle Full Screen", group: "Window", run: func(a *App, _ map[string]any) { a.toggleFullScreen() }},
-	{name: "client.close", title: "Close", group: "Window", run: func(a *App, _ map[string]any) { a.closeAny() }},
-	{name: "client.palette.toggle", title: "Command Palette…", group: "App", run: func(a *App, _ map[string]any) { a.togglePalette(false) }},
-	{name: "client.shortcuts.edit", title: "Change Shortcut…", group: "App", run: func(a *App, _ map[string]any) { a.editShortcut() }},
-	{name: "client.tab.new", title: "New Tab", group: "Tab", run: func(a *App, _ map[string]any) { a.newTab(a.currentDir()) }},
-	{name: "client.tab.close", title: "Close Tab", group: "Tab", run: func(a *App, _ map[string]any) { a.closeActiveTab() }},
-	{name: "client.tab.rename", title: "Rename Tab", group: "Tab", run: func(a *App, _ map[string]any) { a.startRename() }},
-	{name: "client.tab.next", title: "Show Next Tab", group: "Tab", repeats: true, run: func(a *App, _ map[string]any) { a.cycleTab(1) }},
-	{name: "client.tab.previous", title: "Show Previous Tab", group: "Tab", repeats: true, run: func(a *App, _ map[string]any) { a.cycleTab(-1) }},
-	{name: "client.tab.goto", title: "Go to Tab", group: "Tab", args: argsOf(map[string]any{"index": map[string]any{"type": "integer"}}, "index"), run: func(a *App, args map[string]any) { a.gotoTab(args) }},
-	{name: "pane.split", title: "Split Pane", group: "Pane", args: argsOf(map[string]any{"direction": splitDirections}), run: func(a *App, args map[string]any) { a.splitPane(args) }},
-	{name: "pane.split.right", title: "Split Pane Right", group: "Pane", run: func(a *App, _ map[string]any) { a.split(false) }},
-	{name: "pane.split.down", title: "Split Pane Down", group: "Pane", run: func(a *App, _ map[string]any) { a.split(true) }},
-	{name: "pane.focus", title: "Focus Pane", group: "Pane", args: argsOf(map[string]any{"direction": directions}, "direction"), repeats: true, run: func(a *App, args map[string]any) { a.focusPane(args) }},
-	{name: "pane.focus.left", title: "Focus Pane Left", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(-1, 0) }},
-	{name: "pane.focus.right", title: "Focus Pane Right", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(1, 0) }},
-	{name: "pane.focus.up", title: "Focus Pane Up", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(0, -1) }},
-	{name: "pane.focus.down", title: "Focus Pane Down", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(0, 1) }},
-	{name: "pane.focus_next", title: "Focus Next Pane", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.focusNext("session.focus_next_pane") }},
-	{name: "pane.focus_previous", title: "Focus Previous Pane", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.focusNext("session.focus_previous_pane") }},
-	{name: "pane.zoom", title: "Zoom Pane", group: "Pane", run: func(a *App, _ map[string]any) { a.toggleZoom() }},
-	{name: "pane.close", title: "Close Pane", group: "Pane", run: func(a *App, _ map[string]any) { a.closeFocused() }},
-	{name: "pane.balance", title: "Balance Splits", group: "Pane", run: func(a *App, _ map[string]any) { a.equalize() }},
-	{name: "pane.resize", title: "Resize Pane", group: "Pane", args: argsOf(map[string]any{"direction": directions, "amount": map[string]any{"type": "number", "exclusiveMinimum": 0}}, "direction"), repeats: true, run: func(a *App, args map[string]any) { a.resizePane(args) }},
-	{name: "pane.go_to", title: "Go to Anything…", group: "Pane", run: func(a *App, _ map[string]any) { a.togglePalette(true) }},
-	{name: "client.mode.enter", title: "Enter Mode", group: "Keys", args: argsOf(map[string]any{"name": map[string]any{"type": "string"}, "once": map[string]any{"type": "boolean"}}, "name"), run: func(a *App, args map[string]any) { a.enterMode(args) }},
-	{name: "client.mode.exit", title: "Exit Mode", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(false) }},
-	{name: "client.mode.exit_all", title: "Exit All Modes", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(true) }},
-	{name: "client.font.increase", title: "Increase Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(1) }},
-	{name: "client.font.decrease", title: "Decrease Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(-1) }},
-	{name: "client.font.reset", title: "Reset Font Size", group: "View", run: func(a *App, _ map[string]any) { a.sizeFont(0) }},
-	{name: "client.config.reload", title: "Reload Config", group: "View", run: func(a *App, _ map[string]any) { a.reloadConfig() }},
+// another as Rex's palette shows them. They are made in init, as some
+// open windows, which load the keymap, which lists them.
+var actions []*action
+
+func init() { actions = actionList() }
+
+func actionList() []*action {
+	return []*action{
+		{name: "client.window.new", title: "New Window", group: "Window", run: func(a *App, _ map[string]any) { a.newAppWindow() }},
+		{name: "client.window.close", title: "Close Window", group: "Window", run: func(a *App, _ map[string]any) { a.closeWindowNow() }},
+		{name: "client.window.fullscreen.toggle", title: "Toggle Full Screen", group: "Window", run: func(a *App, _ map[string]any) { a.toggleFullScreen() }},
+		{name: "client.close", title: "Close", group: "Window", run: func(a *App, _ map[string]any) { a.closeAny() }},
+		{name: "client.palette.toggle", title: "Command Palette…", group: "App", run: func(a *App, _ map[string]any) { a.togglePalette(paletteActions) }},
+		{name: "client.shortcuts.edit", title: "Change Shortcut…", group: "App", run: func(a *App, _ map[string]any) { a.editShortcut() }},
+		{name: "session.new", title: "New Session", group: "Session", run: func(a *App, _ map[string]any) { a.newSession() }},
+		{name: "session.switch", title: "Change Session…", group: "Session", run: func(a *App, _ map[string]any) { a.togglePalette(paletteSessions) }},
+		// shortcut: Rex publishes no arguments for Go to Session, nor does its
+		// binary name them; session_id is the API's name for one, which its
+		// "identifier id" keywords suggest. Take Rex's once known.
+		{name: "session.select", title: "Go to Session", group: "Session", args: argsOf(map[string]any{"session_id": map[string]any{"type": "string"}}, "session_id"), run: func(a *App, args map[string]any) { a.selectSession(args) }},
+		{name: "session.next", title: "Next Session", group: "Session", repeats: true, run: func(a *App, _ map[string]any) { a.stepSession(1) }},
+		{name: "session.previous", title: "Previous Session", group: "Session", repeats: true, run: func(a *App, _ map[string]any) { a.stepSession(-1) }},
+		{name: "session.rename", title: "Rename Session", group: "Session", run: func(a *App, _ map[string]any) { a.togglePalette(paletteRename) }},
+		{name: "session.close", title: "Close Session", group: "Session", run: func(a *App, _ map[string]any) { a.closeSession() }},
+		{name: "session.undo_close", title: "Undo Close", group: "Session", run: func(a *App, _ map[string]any) { a.undoClose() }},
+		{name: "client.tab.new", title: "New Tab", group: "Tab", run: func(a *App, _ map[string]any) { a.newTab(a.currentDir()) }},
+		{name: "client.tab.close", title: "Close Tab", group: "Tab", run: func(a *App, _ map[string]any) { a.closeActiveTab() }},
+		{name: "client.tab.rename", title: "Rename Tab", group: "Tab", run: func(a *App, _ map[string]any) { a.startRename() }},
+		{name: "client.tab.next", title: "Show Next Tab", group: "Tab", repeats: true, run: func(a *App, _ map[string]any) { a.cycleTab(1) }},
+		{name: "client.tab.previous", title: "Show Previous Tab", group: "Tab", repeats: true, run: func(a *App, _ map[string]any) { a.cycleTab(-1) }},
+		{name: "client.tab.goto", title: "Go to Tab", group: "Tab", args: argsOf(map[string]any{"index": map[string]any{"type": "integer"}}, "index"), run: func(a *App, args map[string]any) { a.gotoTab(args) }},
+		{name: "pane.split", title: "Split Pane", group: "Pane", args: argsOf(map[string]any{"direction": splitDirections}), run: func(a *App, args map[string]any) { a.splitPane(args) }},
+		{name: "pane.split.right", title: "Split Pane Right", group: "Pane", run: func(a *App, _ map[string]any) { a.split(false) }},
+		{name: "pane.split.down", title: "Split Pane Down", group: "Pane", run: func(a *App, _ map[string]any) { a.split(true) }},
+		{name: "pane.focus", title: "Focus Pane", group: "Pane", args: argsOf(map[string]any{"direction": directions}, "direction"), repeats: true, run: func(a *App, args map[string]any) { a.focusPane(args) }},
+		{name: "pane.focus.left", title: "Focus Pane Left", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(-1, 0) }},
+		{name: "pane.focus.right", title: "Focus Pane Right", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(1, 0) }},
+		{name: "pane.focus.up", title: "Focus Pane Up", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(0, -1) }},
+		{name: "pane.focus.down", title: "Focus Pane Down", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(0, 1) }},
+		{name: "pane.focus_next", title: "Focus Next Pane", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.focusNext("session.focus_next_pane") }},
+		{name: "pane.focus_previous", title: "Focus Previous Pane", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.focusNext("session.focus_previous_pane") }},
+		{name: "pane.zoom", title: "Zoom Pane", group: "Pane", run: func(a *App, _ map[string]any) { a.toggleZoom() }},
+		{name: "pane.close", title: "Close Pane", group: "Pane", run: func(a *App, _ map[string]any) { a.closeFocused() }},
+		{name: "pane.balance", title: "Balance Splits", group: "Pane", run: func(a *App, _ map[string]any) { a.equalize() }},
+		{name: "pane.resize", title: "Resize Pane", group: "Pane", args: argsOf(map[string]any{"direction": directions, "amount": map[string]any{"type": "number", "exclusiveMinimum": 0}}, "direction"), repeats: true, run: func(a *App, args map[string]any) { a.resizePane(args) }},
+		{name: "pane.go_to", title: "Go to Anything…", group: "Pane", run: func(a *App, _ map[string]any) { a.togglePalette(paletteGoTo) }},
+		{name: "client.mode.enter", title: "Enter Mode", group: "Keys", args: argsOf(map[string]any{"name": map[string]any{"type": "string"}, "once": map[string]any{"type": "boolean"}}, "name"), run: func(a *App, args map[string]any) { a.enterMode(args) }},
+		{name: "client.mode.exit", title: "Exit Mode", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(false) }},
+		{name: "client.mode.exit_all", title: "Exit All Modes", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(true) }},
+		{name: "client.font.increase", title: "Increase Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(1) }},
+		{name: "client.font.decrease", title: "Decrease Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(-1) }},
+		{name: "client.font.reset", title: "Reset Font Size", group: "View", run: func(a *App, _ map[string]any) { a.sizeFont(0) }},
+		{name: "client.config.reload", title: "Reload Config", group: "View", run: func(a *App, _ map[string]any) { a.reloadConfig() }},
+	}
 }
 
 // actionNamed is the action of that name, nil when GoRex lacks it.
@@ -95,10 +114,14 @@ type binding struct {
 // bindings are in the order of Rex's list. A key two actions have is the
 // first one's.
 var bindings = append([]binding{
+	{mac: "shift+cmd+n", action: "client.window.new"},
 	{mac: "shift+cmd+w", action: "client.window.close"},
 	{mac: "ctrl+cmd+f", other: "f11", action: "client.window.fullscreen.toggle"},
 	{mac: "cmd+w", other: "ctrl+shift+w", action: "client.close"},
 	{mac: "shift+cmd+p", other: "ctrl+shift+p", action: "client.palette.toggle"},
+	{mac: "cmd+n", other: "ctrl+shift+n", action: "session.new"},
+	{mac: "cmd+k", other: "ctrl+shift+k", action: "session.switch"},
+	{mac: "shift+cmd+t", action: "session.undo_close"},
 	{mac: "cmd+t", other: "ctrl+shift+t", action: "client.tab.new"},
 	{mac: "alt+cmd+w", action: "client.tab.close"},
 	{mac: "ctrl+tab", other: "ctrl+tab", action: "client.tab.next"},

@@ -74,12 +74,11 @@ type Pane struct {
 	startDir string
 }
 
-// App is the state of GoRex's window.
-type App struct {
-	win *mygo.Window
-	// closeWindow closes the window, nil without one; tests set their own.
-	closeWindow func()
-	client      *rex.Client
+// shared is what the app's windows share: one connection to the server,
+// as Rex's app is one client however many windows it has, the sessions it
+// attached to, and the keymap.
+type shared struct {
+	client *rex.Client
 	// server is what server.status said of the server, and host the
 	// machine it runs on.
 	server struct {
@@ -87,7 +86,35 @@ type App struct {
 		StartedAt time.Time `json:"started_at"`
 	}
 	host rex.HostInfo
-	err  string
+	// windows are the app's windows, in the order they opened; attached
+	// are the sessions the client attached to, and listening whether it
+	// takes the server's events.
+	winMu     sync.Mutex
+	windows   []*App
+	attached  map[string]bool
+	listening bool
+	// makeWindow gives a new window its window on the screen; tests give
+	// none.
+	makeWindow func(a *App)
+	// menuKeys are the keys the menu bar runs, which shortcuts leaves.
+	menuKeys map[string]bool
+	// bound and keyModes are the keymap the server resolved for the app,
+	// nil until it has.
+	bound    []keyBinding
+	keyModes map[string]keyMode
+	// serverActions are the server's actions the keymap lists: the
+	// configuration file's and the blocks'.
+	serverActions []serverAction
+}
+
+// App is the state of one of GoRex's windows, which shows a session of
+// the server's.
+type App struct {
+	*shared
+	win *mygo.Window
+	// closeWindow closes the window, nil without one; tests set their own.
+	closeWindow func()
+	err         string
 
 	// session is the server's session the window shows, and revision the
 	// revision of its view the tabs show.
@@ -121,23 +148,16 @@ type App struct {
 	quitting     bool
 	focusedWin   bool
 	title        string
-	// paletteGoTo makes the palette Go to Anything's, and paletteShortcut
-	// Change Shortcut…'s, whose choice is the action recording records a
-	// key for.
-	paletteGoTo, paletteShortcut bool
-	recording                    *recording
-	// menuKeys are the keys the menu bar runs, which shortcuts leaves.
-	menuKeys map[string]bool
-	// bound and keyModes are the keymap the server resolved for the app,
-	// nil until it has; pending are the keys of a sequence pressed so far,
-	// and entered the modes entered, the latest last.
-	bound    []keyBinding
-	keyModes map[string]keyMode
-	pending  []string
-	entered  []activeMode
-	// serverActions are the server's actions the keymap lists: the
-	// configuration file's and the blocks'.
-	serverActions []serverAction
+	// paletteFor is what the palette lists and its choice does; in Change
+	// Shortcut…'s, recording is the action chosen to record a key for.
+	// paletteSessions are Change Session…'s sessions.
+	paletteFor      paletteKind
+	paletteSessions []sessionInfo
+	recording       *recording
+	// pending are the keys of a sequence pressed so far, and entered the
+	// modes entered, the latest last.
+	pending []string
+	entered []activeMode
 	// caught is whether catchKeys keeps the keyboard, and held whether a
 	// key it took is still down.
 	caught, held bool
@@ -243,34 +263,128 @@ func (a *App) call(method string, params map[string]any, out any) error {
 	return err
 }
 
-// start shows the server's first session, or a new one, with a tab in
-// home when it has none.
-func (a *App) start() {
+// newWindow opens a window of the app's on a session, or with none, on
+// the server's first session, or a new one.
+func (s *shared) newWindow(session string) *App {
+	a := &App{shared: s}
+	s.winMu.Lock()
+	s.windows = append(s.windows, a)
+	s.winMu.Unlock()
+	if s.makeWindow != nil {
+		s.makeWindow(a)
+	}
+	if !s.listening {
+		s.listening = true
+		s.client.OnEvent(s.onEvent)
+		a.loadKeymap()
+	}
+	if session == "" {
+		session = a.firstSession()
+	}
+	if session != "" {
+		a.showSession(session)
+	}
+	return a
+}
+
+// closed forgets a window that closed; the last one to close takes the
+// connection with it, the blocks going on in the server.
+func (a *App) closed() {
+	a.quitting = true
+	a.forget()
+	s := a.shared
+	s.winMu.Lock()
+	s.windows = slices.DeleteFunc(s.windows, func(o *App) bool { return o == a })
+	last := len(s.windows) == 0
+	s.winMu.Unlock()
+	a.win, a.closeWindow = nil, nil
+	if last {
+		s.client.Close()
+		s.listening, s.attached = false, nil
+	}
+}
+
+// front is the window actions without one of their own run in: the one
+// with the focus, else the one opened last; nil when none is open.
+func (s *shared) front() *App {
+	s.winMu.Lock()
+	defer s.winMu.Unlock()
+	for _, w := range s.windows {
+		if w.win != nil && w.win.IsFocused() {
+			return w
+		}
+	}
+	if len(s.windows) == 0 {
+		return nil
+	}
+	return s.windows[len(s.windows)-1]
+}
+
+// eachWindow runs fn for each window, on its main thread.
+func (s *shared) eachWindow(fn func(a *App)) {
+	s.winMu.Lock()
+	ws := slices.Clone(s.windows)
+	s.winMu.Unlock()
+	for _, w := range ws {
+		w.update(func() { fn(w) })
+	}
+}
+
+// sessionInfo is a session as session.list gives it.
+type sessionInfo struct {
+	ID    string `json:"session_id"`
+	Label string `json:"label"`
+}
+
+// sessions lists the server's sessions, in its order.
+func (a *App) sessions() []sessionInfo {
 	var list struct {
-		Sessions []struct {
-			ID string `json:"session_id"`
-		} `json:"sessions"`
+		Sessions []sessionInfo `json:"sessions"`
 	}
 	if err := a.client.Call("session.list", map[string]any{}, &list); err != nil {
 		a.err = err.Error()
+		return nil
+	}
+	return list.Sessions
+}
+
+// firstSession is the server's first session, or a new one when it has
+// none.
+func (a *App) firstSession() string {
+	if list := a.sessions(); len(list) > 0 {
+		return list[0].ID
+	}
+	return a.createSession()
+}
+
+// createSession makes a session, with a label the server picks.
+func (a *App) createSession() string {
+	var s struct {
+		ID string `json:"session_id"`
+	}
+	if err := a.client.Call("session.create", map[string]any{}, &s); err != nil {
+		a.err = err.Error()
+		return ""
+	}
+	return s.ID
+}
+
+// showSession makes the window show a session, attaching to it first,
+// with a tab in home when it has none.
+func (a *App) showSession(id string) {
+	if id == a.session {
 		return
 	}
-	if len(list.Sessions) > 0 {
-		a.session = list.Sessions[0].ID
-	} else {
-		var s struct {
-			ID string `json:"session_id"`
-		}
-		if err := a.client.Call("session.create", map[string]any{}, &s); err != nil {
-			a.err = err.Error()
+	a.forget()
+	a.session = id
+	if !a.attached[id] {
+		if a.call("session.attach", map[string]any{}, nil) != nil {
 			return
 		}
-		a.session = s.ID
-	}
-	a.client.OnEvent(a.onEvent)
-	a.loadKeymap()
-	if a.call("session.attach", map[string]any{}, nil) != nil {
-		return
+		if a.attached == nil {
+			a.attached = map[string]bool{}
+		}
+		a.attached[id] = true
 	}
 	a.refreshInfos()
 	a.sync()
@@ -278,21 +392,87 @@ func (a *App) start() {
 		home, _ := os.UserHomeDir()
 		a.newTab(home)
 	}
+	if t := a.tab(); t != nil {
+		a.focusReq = t.Focus
+	}
 }
 
-// onEvent takes an event of the session, on the client's goroutine: a
-// view newer than the tabs show is fetched on the main thread, a block's
-// events reach its pane there, and a request to perform an action is
-// answered.
-func (a *App) onEvent(e rex.Event) {
+// forget lets go of the session the window shows: its panes' terminals
+// detach, their blocks going on.
+func (a *App) forget() {
+	for _, p := range a.panes {
+		p.closed = true
+		if p.term != nil {
+			p.term.Close()
+		}
+	}
+	a.tabs, a.active, a.panes, a.claimed, a.revision = nil, 0, nil, nil, 0
+	a.focusReq, a.renaming, a.session = nil, nil, ""
+}
+
+// onEvent takes an event of the client's, on its goroutine: a request to
+// perform an action goes to the front window, a notification shows once,
+// and a session's events go to each window.
+func (s *shared) onEvent(e rex.Event) {
 	switch e.Type {
 	case "client_perform_requested":
-		a.perform(e.Payload)
+		if w := s.front(); w != nil {
+			w.perform(e.Payload)
+		}
 		return
 	case "keymap_changed":
-		go a.loadKeymap()
+		if w := s.front(); w != nil {
+			go w.loadKeymap()
+		}
+		return
+	case "session_destroyed":
+		var p struct {
+			ID string `json:"session_id"`
+		}
+		json.Unmarshal(e.Payload, &p)
+		s.eachWindow(func(w *App) { w.sessionGone(p.ID) })
 		return
 	}
+	var se rex.SessionEvent
+	if e.Type == "session_event" && json.Unmarshal(e.Payload, &se) == nil && se.Event.Type == "block_event" {
+		var be struct {
+			Name    string `json:"name"`
+			Payload struct {
+				Title string `json:"title"`
+				Body  string `json:"body"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(se.Event.Payload, &be) == nil && be.Name == "desktop_notification" {
+			if be.Payload.Title == "" {
+				be.Payload.Title = "GoRex"
+			}
+			mygo.NewNotification(mygo.NotificationOptions{Title: be.Payload.Title, Body: be.Payload.Body}).Show()
+			return
+		}
+	}
+	s.winMu.Lock()
+	ws := slices.Clone(s.windows)
+	s.winMu.Unlock()
+	for _, w := range ws {
+		w.onEvent(e)
+	}
+}
+
+// sessionGone takes a destroyed session: the client is no longer attached
+// to it, and a window that showed it shows the first session left, or a
+// new one.
+func (a *App) sessionGone(id string) {
+	delete(a.attached, id)
+	if a.session == id {
+		a.forget()
+		a.showSession(a.firstSession())
+	}
+}
+
+// onEvent takes an event of a session, on the client's goroutine: a view
+// of the window's session newer than the tabs show is fetched on the main
+// thread, and a block's events reach its pane there.
+func (a *App) onEvent(e rex.Event) {
 	var se rex.SessionEvent
 	if e.Type != "session_event" || json.Unmarshal(e.Payload, &se) != nil {
 		return
@@ -322,12 +502,11 @@ func (a *App) onEvent(e rex.Event) {
 	}
 }
 
-// blockEvent takes an event of a block's: its title, its bell, a
-// notification it asks for, and what runs in it.
+// blockEvent takes an event of a block's: its title, its bell, and what
+// runs in it.
 func (a *App) blockEvent(id, name string, payload json.RawMessage) {
 	var ev struct {
 		Title string `json:"title"`
-		Body  string `json:"body"`
 	}
 	json.Unmarshal(payload, &ev)
 	switch name {
@@ -343,11 +522,6 @@ func (a *App) blockEvent(id, name string, payload json.RawMessage) {
 				a.ring(p)
 			}
 		})
-	case "desktop_notification":
-		if ev.Title == "" {
-			ev.Title = "GoRex"
-		}
-		mygo.NewNotification(mygo.NotificationOptions{Title: ev.Title, Body: ev.Body}).Show()
 	case "process_changed":
 		in, err := rex.ProcessChanged(id, payload)
 		if err == nil {
@@ -622,13 +796,13 @@ func (a *App) closePane(p *Pane) {
 	if p.closed {
 		return
 	}
-	a.call("block.close", map[string]any{"block_id": p.Block}, nil)
+	a.call("block.close", map[string]any{"block_id": p.Block, "undoable": true}, nil)
 	a.sync()
 }
 
 // closeTab closes a tab and ends the blocks of its panes.
 func (a *App) closeTab(t *Tab) {
-	a.call("session.close_window", map[string]any{"window_id": t.WID}, nil)
+	a.call("session.close_window", map[string]any{"window_id": t.WID, "undoable": true}, nil)
 	a.sync()
 }
 
@@ -932,11 +1106,11 @@ func (a *App) refreshInfos() {
 	a.apply(byID)
 }
 
-// watchConnection tells the window once the connection to the server is
-// lost; what runs in the blocks comes as their events.
-func (a *App) watchConnection(win *mygo.Window, client *rex.Client) {
+// watchConnection tells the windows once the connection to the server
+// is lost; what runs in the blocks comes as their events.
+func (s *shared) watchConnection(client *rex.Client) {
 	<-client.Closed()
-	win.Update(func() {
+	s.eachWindow(func(a *App) {
 		if !a.quitting {
 			a.err = "Lost the connection to the session server."
 		}

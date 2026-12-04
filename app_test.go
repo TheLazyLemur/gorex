@@ -130,8 +130,7 @@ func openApp(t *testing.T, dir string, client *rex.Client) (*App, *ui.Tester) {
 		os.RemoveAll(dir)
 	})
 	registerFonts()
-	a := &App{client: client}
-	a.start()
+	a := (&shared{client: client}).newWindow("")
 	tt := ui.NewTester(a.view, 1000, 620)
 	return a, tt
 }
@@ -198,7 +197,7 @@ func TestPanesAndTabs(t *testing.T) {
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
 
 	// The command palette splits the pane.
-	a.togglePalette(false)
+	a.togglePalette(paletteActions)
 	tt.Frame()
 	tt.Type("split right")
 	tt.Key(0, ui.KeyEnter)
@@ -293,8 +292,7 @@ func TestRestore(t *testing.T) {
 		}
 	}
 	// Another app, as the next launch, finds them all.
-	b := &App{client: a.client}
-	b.start()
+	b := (&shared{client: a.client}).newWindow("")
 	if len(b.tabs) != 2 || b.tabs[1].Name != "second" || b.active != 1 {
 		t.Fatalf("restored %d tabs, active %d", len(b.tabs), b.active)
 	}
@@ -323,8 +321,7 @@ func TestEmptySession(t *testing.T) {
 	// when
 	// ... another app, as the next launch, starts on it
 	closed := false
-	b := &App{client: a.client, closeWindow: func() { closed = true }}
-	b.start()
+	b := (&shared{client: a.client, makeWindow: func(w *App) { w.closeWindow = func() { closed = true } }}).newWindow("")
 
 	// then
 	// ... its window stays open with a new tab
@@ -449,7 +446,7 @@ func TestCloseButtons(t *testing.T) {
 // it shows, and that the keys bring the selection back into view.
 func TestPaletteScrolls(t *testing.T) {
 	registerFonts()
-	a := &App{}
+	a := &App{shared: &shared{}}
 	tab := &Tab{ID: 1}
 	for i := range 20 {
 		n := &Node{Pane: &Pane{ID: i, Tab: tab, Creator: rex.TerminalCreator, info: rex.BlockInfo{Shell: fmt.Sprintf("shell%02d", i)}}}
@@ -462,7 +459,7 @@ func TestPaletteScrolls(t *testing.T) {
 	}
 	a.tabs = []*Tab{tab}
 	tt := ui.NewTester(func(c *ui.Context) { a.palette(c, colorsOf(c)) }, 1000, 620)
-	a.togglePalette(true)
+	a.togglePalette(paletteGoTo)
 	tt.Frame()
 	// A row out of sight finds an empty box.
 	top, _ := tt.Find("shell00")
@@ -519,7 +516,7 @@ func TestUnknownCreator(t *testing.T) {
 func TestPerform(t *testing.T) {
 	// given
 	// ... the app with a second tab, and another client asking it to split
-	// its pane right, then to go to the first tab, then for a new window,
+	// its pane right, then to go to the first tab, then for Rex Diagnostics,
 	// then to go to a tab it does not name
 	a, tt := newTestApp(t)
 	a.newTab(os.TempDir())
@@ -554,7 +551,7 @@ func TestPerform(t *testing.T) {
 			return false
 		}
 	})
-	lacks := other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.window.new"}, nil)
+	lacks := other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.diagnostics"}, nil)
 	noIndex := other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.tab.goto"}, nil)
 
 	// then
@@ -566,7 +563,7 @@ func TestPerform(t *testing.T) {
 		t.Errorf("actions %+v, split and go to tab %v, %d panes in the second tab, tab %d shown", inspected.Actions, errs, len(a.tabs[1].panes()), a.active)
 	}
 	if !errors.As(lacks, &lacksErr) || lacksErr.Code != rex.CodeNotSupported || !errors.As(noIndex, &noIndexErr) || noIndexErr.Code != rex.CodeBadRequest {
-		t.Errorf("new window %v, go to tab without an index %v", lacks, noIndex)
+		t.Errorf("diagnostics %v, go to tab without an index %v", lacks, noIndex)
 	}
 }
 
@@ -761,7 +758,7 @@ rex.bind("ctrl+e", "say_hi")
 	tt.TypeKey(ui.Ctrl, ui.KeyE, "")
 	tt.Frame()
 	waitFor(t, tt, "the tab the key's action queued", func() bool { return len(a.tabs) == 2 })
-	a.togglePalette(false)
+	a.togglePalette(paletteActions)
 	a.paletteQuery = "say hi"
 	items := a.paletteItems()
 	for _, it := range items {
@@ -921,11 +918,12 @@ func TestPaletteGroups(t *testing.T) {
 	// given
 	// ... an app without tabs, the palette's view, and the palette's groups and titles
 	registerFonts()
-	a := &App{}
+	a := &App{shared: &shared{}}
 	tt := ui.NewTester(func(c *ui.Context) { a.palette(c, colorsOf(c)) }, 1000, 620)
 	want := []string{
-		"Window", "Close Window", "Toggle Full Screen", "Close",
+		"Window", "New Window", "Close Window", "Toggle Full Screen", "Close",
 		"App", "Command Palette…", "Change Shortcut…",
+		"Session", "New Session", "Change Session…", "Next Session", "Previous Session", "Rename Session", "Close Session", "Undo Close",
 		"Tab", "New Tab", "Close Tab", "Rename Tab", "Show Next Tab", "Show Previous Tab",
 		"Pane", "Split Pane Right", "Split Pane Down", "Focus Pane Left", "Focus Pane Right", "Focus Pane Up", "Focus Pane Down",
 		"Focus Next Pane", "Focus Previous Pane", "Zoom Pane", "Close Pane", "Balance Splits", "Go to Anything…",
@@ -934,7 +932,7 @@ func TestPaletteGroups(t *testing.T) {
 
 	// when
 	// ... the palette opens
-	a.togglePalette(false)
+	a.togglePalette(paletteActions)
 	tt.Frame()
 
 	// then

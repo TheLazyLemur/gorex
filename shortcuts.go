@@ -29,8 +29,7 @@ type recording struct{ name, title string }
 // editShortcut opens the palette to choose the action whose shortcut to
 // change, as client.shortcuts.edit does.
 func (a *App) editShortcut() {
-	a.togglePalette(false)
-	a.paletteShortcut = a.paletteOpen
+	a.togglePalette(paletteShortcut)
 }
 
 // setShortcut makes key the action's one shortcut outside the modes,

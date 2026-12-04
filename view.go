@@ -75,7 +75,7 @@ func (a *App) titleBar(c *ui.Context, k *colors) {
 		ui.Spacer(c).MinWidth(titleFree - 14)
 		ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
 			if iconButton(c, k, "command", "Command Palette", 30, 17).Tooltip(a.tip("Command Palette", "client.palette.toggle")).Clicked() {
-				a.togglePalette(false)
+				a.togglePalette(paletteActions)
 			}
 			if iconButton(c, k, "plus", "New Tab", 30, 19).Tooltip(a.tip("New Tab", "client.tab.new")).Clicked() {
 				a.newTab(a.currentDir())

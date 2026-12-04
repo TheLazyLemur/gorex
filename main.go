@@ -45,12 +45,12 @@ func main() {
 	}
 	registerFonts()
 	loadSettings()
-	a := &App{}
-	mygo.App.SetMenu(a.menu())
-	mygo.App.WhenReady(a.open)
+	s := &shared{makeWindow: (*App).makeWindow}
+	mygo.App.SetMenu((&App{shared: s}).menu())
+	mygo.App.WhenReady(s.open)
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
-		if !hasVisibleWindows && a.win == nil {
-			a.open()
+		if !hasVisibleWindows && s.front() == nil {
+			s.open()
 		}
 	})
 	mygo.App.OnWindowAllClosed(func() {
@@ -77,8 +77,9 @@ func binDir() string {
 	return filepath.Join(res, "bin")
 }
 
-// open opens the window, with the tabs the server kept.
-func (a *App) open() {
+// open connects to the server, starting it when none runs, and opens a
+// window on its first session, with the tabs the server kept.
+func (s *shared) open() {
 	client, err := rex.Connect()
 	if err != nil {
 		log.Print(err)
@@ -86,14 +87,14 @@ func (a *App) open() {
 		mygo.App.Quit()
 		return
 	}
-	a.client = client
-	err = client.Call("server.status", map[string]any{}, &a.server)
+	s.client = client
+	err = client.Call("server.status", map[string]any{}, &s.server)
 	if err == nil && mygo.IsDev() && staleServer(client) {
 		// A server a build before this one started runs that build's
 		// code: start one of this build's, ending its sessions.
-		if client, err = client.Restart(a.server.PID); err == nil {
-			a.client = client
-			err = client.Call("server.status", map[string]any{}, &a.server)
+		if client, err = client.Restart(s.server.PID); err == nil {
+			s.client = client
+			err = client.Call("server.status", map[string]any{}, &s.server)
 		} else {
 			log.Print(err)
 			mygo.Dialog.Error("GoRex could not restart its session server", err.Error())
@@ -101,25 +102,34 @@ func (a *App) open() {
 			return
 		}
 	}
+	a := s.newWindow("")
 	if err != nil {
 		a.err = err.Error()
 	}
 	go func() {
 		h := rex.Host()
-		a.update(func() { a.host = h })
+		a.update(func() { s.host = h })
 	}()
-	a.reset()
+	go s.watchConnection(client)
+	a.debugHook()
+}
+
+// makeWindow gives the app's window its window on the screen. The first
+// one opens where the app's window was last.
+func (a *App) makeWindow() {
 	opts := mygo.WindowOptions{
 		Title:                "GoRex",
 		Width:                1000,
 		Height:               620,
 		MinWidth:             560,
 		MinHeight:            340,
-		StateKey:             "main",
 		TitleBarStyle:        mygo.TitleBarHidden,
 		TrafficLightPosition: &mygo.Point{X: 16, Y: 15},
 		BackgroundColor:      "light-dark(#efe1e6, #231e27)",
 		Content:              ui.View(a.view),
+	}
+	if len(a.windows) == 1 {
+		opts.StateKey = "main"
 	}
 	if ownControls {
 		// The title bar draws the window's controls (windowControls).
@@ -127,33 +137,7 @@ func (a *App) open() {
 	}
 	win := mygo.NewWindow(opts)
 	a.win, a.closeWindow = win, win.Close
-	if a.err == "" {
-		a.start()
-	}
-	go a.watchConnection(win, client)
-	a.debugHook()
-	win.OnClosed(func() {
-		a.quitting = true
-		for _, t := range a.tabs {
-			for _, p := range t.panes() {
-				p.closed = true
-				if p.term != nil {
-					p.term.Close() // detaches: the block goes on
-				}
-			}
-		}
-		a.client.Close()
-		a.win, a.closeWindow = nil, nil
-	})
-}
-
-// reset forgets the state of a window that closed, keeping the server's
-// connection, for the next window.
-func (a *App) reset() {
-	a.tabs, a.active, a.focusReq, a.panes, a.claimed = nil, 0, nil, nil, nil
-	a.session, a.revision = "", 0
-	a.paletteOpen, a.hostOpen, a.renaming = false, false, nil
-	a.quitting, a.title = false, ""
+	win.OnClosed(a.closed)
 }
 
 // staleServer reports whether the server runs another build of the app
