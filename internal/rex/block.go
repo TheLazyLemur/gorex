@@ -89,7 +89,7 @@ type block struct {
 	resumeSent string
 	// detectTried is the foreground process no detect rule named, the
 	// last the server looked at, so that it looks again only when the
-	// foreground or the rules change.
+	// foreground, the program it runs or the rules change.
 	detectTried int
 	// fgSince is when the foreground process the watch saw last began
 	// to lead the terminal.

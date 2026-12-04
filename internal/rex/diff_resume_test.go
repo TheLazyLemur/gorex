@@ -164,6 +164,13 @@ func detectScenarios(bin string) []scenario {
 		detectScenario("extra argument", bin, "vim", "-f -- y"),
 		detectScenario("run", bin, "codex", ""),
 		detectScenario("dir not allowed", bin, "claude", "x"),
+		// A shell that becomes the program, keeping its process, is
+		// looked at again.
+		withRules(detectRules, scenario{"program resume detected after exec", []call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; sleep 0.5; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
+			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+		}}),
 		// A line the rule does not name makes no record; the next block's does.
 		withRules(detectRules, scenario{"program resume detected not named", []call{
 			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+vim+" y -f", "") + `}`},

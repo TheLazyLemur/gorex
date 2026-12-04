@@ -277,9 +277,9 @@ func (b *block) pollProcess(force bool) {
 	ev.Generation = b.procGen
 	b.send("process_changed", ev)
 	b.mu.Lock()
-	if ev.Foreground == nil || len(b.fgChain) == 0 || b.fgChain[0] != ev.Foreground.PID {
-		b.fgSince = time.Now()
-	}
+	// A new foreground, or one that ran another program in its place,
+	// is looked at anew once it has led a while.
+	b.fgSince, b.detectTried = time.Now(), 0
 	b.fgChain = nil
 	if ev.Foreground != nil {
 		chain := append([]processDesc{*ev.Foreground}, ev.Ancestors...)
