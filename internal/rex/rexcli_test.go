@@ -217,7 +217,9 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 	var out []string
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if !slices.ContainsFunc([]string{"REX_", "HOME=", "XDG_", "TERMINFO", "PATH="}, func(p string) bool { return strings.HasPrefix(kv, p) }) && !slices.Contains(agentVariables, name) {
+		// OSC7577_TOKEN signs Program Resume reports to this terminal's
+		// Rex: a CLI given it could write one to the live Rex.
+		if !slices.ContainsFunc([]string{"REX_", "HOME=", "XDG_", "TERMINFO", "PATH=", "OSC7577_TOKEN="}, func(p string) bool { return strings.HasPrefix(kv, p) }) && !slices.Contains(agentVariables, name) {
 			out = append(out, kv)
 		}
 	}

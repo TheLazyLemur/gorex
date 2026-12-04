@@ -222,6 +222,7 @@ func (s *Server) loadConfig() (uint64, *rexlua.Config) {
 	defer s.mu.Unlock()
 	s.configGen++
 	s.config = c
+	s.setResumeRules(c)
 	// A load that stops with an error leaves the keymap of the last one
 	// that loaded a file to its end, as Rex's does; with none, what it
 	// bound before it stopped.

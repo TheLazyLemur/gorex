@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"gorex/internal/programresume"
 	"slices"
 	"strings"
 )
@@ -76,10 +77,14 @@ func (s *Server) startBlock(id, flavor string, o BlockOptions) (*block, error) {
 	if o.Shell == "" {
 		o.Shell = s.opts.Shell
 	}
+	if s.opts.Restore {
+		o.token = programresume.NewToken()
+	}
 	b, err := newBlock(id, o, s.sock, s.opts.BinDir, s.term)
 	if err != nil {
 		return nil, err
 	}
+	b.rules = &s.rules
 	b.creator, b.flavor = c, flavor
 	return b, nil
 }

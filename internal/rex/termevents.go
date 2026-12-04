@@ -95,6 +95,7 @@ var terminalEvents = func() map[string]any {
 		"process_changed":        event(schemaOf[processChanged](), "Sent when the foreground process changes or moves to another directory, as the program starts, and as a client starts receiving the terminal's output."),
 		"program_status_changed": event(statusChangedSchema(), "Sent for each OSC 7501 report a program makes, even one that changes nothing but updated_at: it holds the whole record the report made or replaced."),
 		"program_status_removed": event(statusRemovedSchema(), "Sent as records go, all those that go together for one reason in one event."),
+		"program_resume_changed": event(resumeChangedSchema(), "Sent when the terminal's Program Resume records change, as a program reports with OSC 7577 how to start it again; it holds the whole list, without the commands and variables, which can hold secrets."),
 	}
 }()
 
@@ -242,6 +243,7 @@ const processPoll = 100 * time.Millisecond
 func (b *block) pollProcess(force bool) {
 	b.mu.Lock()
 	exited := b.exited
+	b.checkOwners()
 	b.mu.Unlock()
 	if exited {
 		return
@@ -265,9 +267,14 @@ func (b *block) pollProcess(force bool) {
 	b.procGen++
 	ev.Generation = b.procGen
 	b.send("process_changed", ev)
+	b.mu.Lock()
+	b.fgChain = nil
 	if ev.Foreground != nil {
-		b.mu.Lock()
-		b.leftForeground(append([]processDesc{*ev.Foreground}, ev.Ancestors...))
-		b.mu.Unlock()
+		chain := append([]processDesc{*ev.Foreground}, ev.Ancestors...)
+		for _, p := range chain {
+			b.fgChain = append(b.fgChain, p.PID)
+		}
+		b.leftForeground(chain)
 	}
+	b.mu.Unlock()
 }

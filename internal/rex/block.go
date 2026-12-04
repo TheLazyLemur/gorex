@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gorex/internal/programresume"
+
 	"go.mitchellh.com/libghostty"
 )
 
@@ -75,6 +77,18 @@ type block struct {
 	results, copies *blobs
 	// status holds the records programs reported with OSC 7501, by id.
 	status map[string]*statusRecord
+	// token signs the OSC 7577 reports of the terminal's programs, empty
+	// when the server keeps no sessions to resume; resume are their
+	// records, newest first, and resumeSent the list the last event told.
+	// resumeSeq is a report read so far, resumeTail what may start one,
+	// fgChain the foreground and its parents as the watch saw them last,
+	// and rules the server's trust rules.
+	token                 string
+	resume                []*resumeRecord
+	resumeSent            string
+	resumeSeq, resumeTail []byte
+	fgChain               []int
+	rules                 *atomic.Pointer[ruleSet]
 	// theme is the terminal's colours; themes, the server's, under its
 	// lock, the colours each client asked for.
 	theme  Theme
@@ -147,6 +161,9 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 		shell = loginShell()
 	}
 	env := blockEnv(id, o, shell, dir, sock, binDir, term)
+	if o.token != "" {
+		env = append(env, programresume.TokenVar+"="+o.token)
+	}
 	p, err := startPTY(path, argv, dir, env, cols, rows)
 	if err != nil {
 		return nil, err
@@ -155,7 +172,7 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 		p.write([]byte(o.InitialInput))
 	}
 	s := &block{
-		id: id, shell: name, created: time.Now(), p: p, opts: o,
+		id: id, shell: name, created: time.Now(), p: p, opts: o, token: o.token,
 		streams: map[*stream]struct{}{}, results: newBlobs(5 * time.Minute), copies: newBlobs(time.Minute),
 		cols: cols, rows: rows, cellW: cellW, cellH: cellH, done: make(chan struct{}), ended: make(chan struct{}), wake: make(chan struct{}, 1),
 	}
@@ -412,7 +429,8 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 			k == "COLUMNS", k == "LINES", k == "SHLVL", k == "OLDPWD", k == "_",
 			strings.HasPrefix(k, "ITERM_"), strings.HasPrefix(k, "GHOSTTY_"), strings.HasPrefix(k, "KITTY_"),
 			strings.HasPrefix(k, "VSCODE_"), strings.HasPrefix(k, "WEZTERM_"), strings.HasPrefix(k, "ALACRITTY_"),
-			strings.HasPrefix(k, "GOREX_"), strings.HasPrefix(k, "MYGO_"), strings.HasPrefix(k, "REX_"):
+			strings.HasPrefix(k, "GOREX_"), strings.HasPrefix(k, "MYGO_"), strings.HasPrefix(k, "REX_"),
+			k == programresume.TokenVar:
 			delete(vars, k)
 		}
 	}
@@ -449,6 +467,7 @@ func (s *block) read() {
 		if n > 0 {
 			data := append([]byte(nil), buf[:n]...)
 			s.mu.Lock()
+			s.scanResume(data)
 			s.feed(data)
 			s.mu.Unlock()
 		}

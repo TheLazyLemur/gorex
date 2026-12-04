@@ -21,6 +21,9 @@ func inspect(pid int) (p procInfo) {
 	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil {
 		p.args = strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
 	}
+	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid)); err == nil && len(b) > 0 {
+		p.env = strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
+	}
 	p.dir, _ = os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
 	p.path, _ = os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
 	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {

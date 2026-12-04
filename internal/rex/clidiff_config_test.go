@@ -36,6 +36,7 @@ func checkCases() []cliCase {
 	cases := []cliCase{
 		check(), check("--json"),
 		check(fixture("ok.lua")),
+		check(fixture("resume.lua")), check(fixture("resume.lua"), "--json"),
 		check(fixture("nosuch.lua")),
 		check(fixture("")),
 		check(fixture("syntax.lua")), check(fixture("syntax.lua"), "--json"),

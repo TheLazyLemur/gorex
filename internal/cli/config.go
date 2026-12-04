@@ -13,18 +13,18 @@ import (
 
 // checkReport is what rex config check finds in a configuration file.
 type checkReport struct {
-	Path               string              `json:"path"`
-	Exists             bool                `json:"exists"`
-	Bindings           int                 `json:"bindings"`
-	Removals           int                 `json:"removals"`
-	Modes              int                 `json:"modes"`
-	Actions            []rexlua.Action     `json:"actions"`
-	Settings           []json.RawMessage   `json:"settings"`
-	RemovedSettings    []json.RawMessage   `json:"removed_settings"`
-	SettingsIncomplete bool                `json:"settings_incomplete"`
-	ResumeRules        []rexlua.ResumeRule `json:"resume_rules"`
-	ResumeRulesOmitted []json.RawMessage   `json:"resume_rules_omitted"`
-	Diagnostics        []diagnostic        `json:"diagnostics"`
+	Path               string               `json:"path"`
+	Exists             bool                 `json:"exists"`
+	Bindings           int                  `json:"bindings"`
+	Removals           int                  `json:"removals"`
+	Modes              int                  `json:"modes"`
+	Actions            []rexlua.Action      `json:"actions"`
+	Settings           []rexlua.Setting     `json:"settings"`
+	RemovedSettings    []rexlua.Change      `json:"removed_settings"`
+	SettingsIncomplete bool                 `json:"settings_incomplete"`
+	ResumeRules        []rexlua.ResumeRule  `json:"resume_rules"`
+	ResumeRulesOmitted []rexlua.OmittedRule `json:"resume_rules_omitted"`
+	Diagnostics        []diagnostic         `json:"diagnostics"`
 }
 
 // configCheckCmd loads a configuration file in the CLI itself, as Rex's
@@ -43,10 +43,11 @@ func configCheckCmd() *cobra.Command {
 			c := rexlua.LoadConfig(path)
 			defer c.Close()
 			r := checkReport{
-				Path: c.Path, Exists: c.Exists, SettingsIncomplete: c.Failed, ResumeRules: rexlua.BuiltInResumeRules(),
+				Path: c.Path, Exists: c.Exists, SettingsIncomplete: c.Failed, ResumeRules: c.ResumeRules,
 				Bindings: len(c.Bindings), Removals: len(c.Removals), Modes: c.ModeCount,
-				Actions: []rexlua.Action{}, Settings: []json.RawMessage{}, RemovedSettings: []json.RawMessage{},
-				ResumeRulesOmitted: []json.RawMessage{}, Diagnostics: []diagnostic{},
+				Actions: []rexlua.Action{}, Settings: append([]rexlua.Setting{}, c.Settings...),
+				RemovedSettings:    append([]rexlua.Change{}, c.RemovedSettings...),
+				ResumeRulesOmitted: c.ResumeOmitted, Diagnostics: []diagnostic{},
 			}
 			r.Actions = append(r.Actions, c.Actions...)
 			for _, d := range c.Diagnostics {
@@ -69,8 +70,14 @@ func configCheckCmd() *cobra.Command {
 
 // printReport writes a check's report for people to read.
 func printReport(w io.Writer, r checkReport) error {
+	others := 0
+	for _, st := range r.Settings {
+		if !strings.HasPrefix(st.Key, "resume.") {
+			others++
+		}
+	}
 	fmt.Fprintf(w, "path: %s\nexists: %s\nbindings: %d\nremovals: %d\nmodes: %d\nactions: %d\nsettings: %d\n",
-		r.Path, yesNo(r.Exists), r.Bindings, r.Removals, r.Modes, len(r.Actions), len(r.Settings))
+		r.Path, yesNo(r.Exists), r.Bindings, r.Removals, r.Modes, len(r.Actions), others)
 	if r.SettingsIncomplete {
 		fmt.Fprintln(w, "  The file stopped with an error, so the settings above are only those it made before it did.")
 	}
@@ -83,12 +90,17 @@ func printReport(w io.Writer, r checkReport) error {
 			Command []json.RawMessage          `json:"command"`
 			Except  []string                   `json:"except"`
 			Flags   map[string]json.RawMessage `json:"flags"`
+			Dir     json.RawMessage            `json:"dir"`
+			Detect  bool                       `json:"detect"`
 		}
 		if err := json.Unmarshal(rule.Rule, &body); err != nil {
 			return err
 		}
-		// shortcut: only built-in rules are shown, as the configuration cannot change them until phase 5 brings rex.set; show a configured rule's source and lines then.
-		fmt.Fprintf(w, "  %s (built in)\n    command: %s\n", rule.Name, commandWords(body.Command))
+		from := "built in"
+		if !rule.BuiltIn {
+			from = rule.Source
+		}
+		fmt.Fprintf(w, "  %s (%s)\n    command: %s\n", rule.Name, from, commandWords(body.Command))
 		if len(body.Except) > 0 {
 			fmt.Fprintf(w, "    except: %s\n", strings.Join(body.Except, ", "))
 		}
@@ -99,10 +111,48 @@ func printReport(w io.Writer, r checkReport) error {
 					kept++
 				}
 			}
-			fmt.Fprintf(w, "    flags: %d kept, %d dropped\n", kept, len(body.Flags)-kept)
+			var parts []string
+			if kept > 0 {
+				parts = append(parts, fmt.Sprintf("%d kept", kept))
+			}
+			if dropped := len(body.Flags) - kept; dropped > 0 {
+				parts = append(parts, fmt.Sprintf("%d dropped", dropped))
+			}
+			fmt.Fprintf(w, "    flags: %s\n", strings.Join(parts, ", "))
+		}
+		if len(body.Dir) > 0 {
+			var dirs []string
+			var one string
+			if json.Unmarshal(body.Dir, &one) == nil {
+				dirs = []string{one}
+			} else {
+				json.Unmarshal(body.Dir, &dirs)
+			}
+			fmt.Fprintf(w, "    dir: %s\n", strings.Join(dirs, ", "))
+		}
+		if body.Detect {
+			fmt.Fprintln(w, "    detect: resumes without a report")
 		}
 		if len(rule.KeptEnv) > 0 {
 			fmt.Fprintf(w, "    env: keeps %s\n", strings.Join(rule.KeptEnv, ", "))
+		}
+		// shortcut: a change is told in Rex's words for a flag alone; other members' changes are named by their key.
+		for _, ch := range rule.Changes {
+			what := strings.TrimPrefix(ch.Key, "resume.trust."+rule.Name+".")
+			if flag, ok := strings.CutPrefix(what, "flags."); ok {
+				what = flag + " " + map[bool]string{true: "kept", false: "dropped"}[flagKept(body.Flags[flag])]
+			}
+			fmt.Fprintf(w, "      %s (%s)\n", what, ch.Source)
+		}
+	}
+	if len(r.ResumeRulesOmitted) > 0 {
+		fmt.Fprintln(w, "  not in force:")
+		for _, o := range r.ResumeRulesOmitted {
+			if o.Reason == "removed" {
+				fmt.Fprintf(w, "    %s removed at %s\n", o.Name, o.Source)
+			} else {
+				fmt.Fprintf(w, "    %s left out for a mistake, see the warning for %s\n", o.Name, o.Source)
+			}
 		}
 	}
 	printDiagnostics(w, r.Diagnostics)
@@ -120,6 +170,9 @@ func commandWords(command []json.RawMessage) string {
 		if json.Unmarshal(raw, &word) != nil {
 			json.Unmarshal(raw, &matcher)
 			word = "<" + matcher.Match + ">"
+			if matcher.Match == "any" {
+				word = "<any argument>"
+			}
 		}
 		words = append(words, word)
 	}

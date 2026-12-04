@@ -464,7 +464,7 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 
 // laterActions are the server actions of Rex's that GoRex's keymap
 // lists only once later phases bring their creators and methods.
-var laterActions = regexp.MustCompile(`^com\.superlogical\.(onboarding|tunnel|fs)\.|^com\.superlogical\.terminal\.(download_begin|upload_begin|list_dir|ports|program_resume_records)$`)
+var laterActions = regexp.MustCompile(`^com\.superlogical\.(onboarding|tunnel|fs)\.|^com\.superlogical\.terminal\.(download_begin|upload_begin|list_dir|ports)$`)
 
 // normaliseKeymap leaves out of a client.keymap result what differs by
 // design: the configuration file's path and the server's instance, each
@@ -597,7 +597,7 @@ func startRex(t *testing.T, flags ...string) string {
 	cmd := exec.Command(bin, append([]string{"server", "run", "--listen", "unix://" + filepath.Join(dir, "server.sock"),
 		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "init.lua"), "--no-fs"}, flags...)...)
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "REX_") {
+		if !strings.HasPrefix(kv, "REX_") && !strings.HasPrefix(kv, "OSC7577_TOKEN=") {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}

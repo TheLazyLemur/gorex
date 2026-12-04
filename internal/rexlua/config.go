@@ -83,6 +83,13 @@ type Config struct {
 	ModeCount int
 	// Actions are those the file defines, in order.
 	Actions []Action
+	// Settings are the settings the file made, RemovedSettings those it
+	// removed; ResumeRules are the Program Resume trust rules in force,
+	// by name, and ResumeOmitted those the file took out of force.
+	Settings        []Setting
+	RemovedSettings []Change
+	ResumeRules     []ResumeRule
+	ResumeOmitted   []OmittedRule
 	// Lua runs the functions the file bound to keys and its actions, nil
 	// when it has none; Close lets it go.
 	Lua *Runtime
@@ -97,7 +104,7 @@ func LoadConfig(path string) *Config {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	c := &Config{Path: path}
+	c := &Config{Path: path, ResumeRules: BuiltInResumeRules(), ResumeOmitted: []OmittedRule{}}
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return c
 	}
@@ -127,6 +134,7 @@ func LoadConfig(path string) *Config {
 	} else if r.handlers > 0 {
 		r.warn("", handlersWarning(r.handlers))
 	}
+	r.resolveSettings(c)
 	c.Hash, c.Diagnostics = hex.EncodeToString(r.hash.Sum(nil)), r.diags
 	c.Bindings, c.Removals, c.Modes, c.ModeCount = r.keys.layer()
 	for _, a := range r.actions {

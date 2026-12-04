@@ -93,6 +93,9 @@ type BlockOptions struct {
 	Theme        Theme         `json:"theme,omitzero" jsonschema:"The terminal's default colours, as set_theme takes them; the built-in ones when left out."`
 	InitialInput string        `json:"initial_input,omitempty" jsonschema:"Text typed into the terminal once its program starts, as it is: end it with a newline to run a command."`
 	Exit         *ExitOptions  `json:"exit,omitempty" jsonschema:"When the terminal closes after its program exits; left out, after most exits, though not after a quick failure, whose error stays to be read."`
+	// token is the OSC7577_TOKEN the server gives the block's programs,
+	// not an option a client gives.
+	token string
 }
 
 // TerminalSize is a terminal's size in cells, and of its cells in

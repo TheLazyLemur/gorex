@@ -78,8 +78,8 @@ var where = []struct {
 }
 
 // bodies are the functions that do each one's work, by name. A function
-// without one is left out where it works: set and match come with phase
-// 5's Program Resume, and host with phase 6's hosts.
+// without one is left out where it works: host comes with phase 6's
+// hosts. rex.match is a table of values, made apart.
 var bodies = map[string]func(*run, *lua.LState) int{}
 
 // members are the names a table of the rex table whose members where
@@ -109,6 +109,8 @@ type run struct {
 	// actions it defines.
 	keys    layer
 	actions actions
+	// settings are the file's calls of rex.set, in order.
+	settings []setting
 	// named keeps the names of files as given in the places it reports,
 	// as a script's are, rather than from dir.
 	named bool
@@ -256,6 +258,10 @@ func (r *run) rexTable(L *lua.LState) *lua.LTable {
 		ru := row.rules[r.ctx]
 		for _, name := range row.names {
 			if base, ok := strings.CutSuffix(name, ".*"); ok {
+				if base == "match" && ru != missing {
+					L.SetField(rex, "match", matchTable(L))
+					continue
+				}
 				if ru != missing && len(members[base]) > 0 {
 					r.membersOf(L, tableAt(L, rex, base), base, ru)
 				}

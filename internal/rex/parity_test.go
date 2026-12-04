@@ -107,7 +107,7 @@ func TestParityEvents(t *testing.T) {
 
 	// then
 	// ... GoRex's terminal sends Rex's events, but those of later phases, each with Rex's schema
-	for _, later := range []string{"ports_changed", "program_resume_changed"} {
+	for _, later := range []string{"ports_changed"} {
 		delete(rex, later)
 	}
 	if diffs := schemaDiff("events", rex, ours); len(diffs) > 0 {

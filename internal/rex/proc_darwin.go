@@ -60,12 +60,18 @@ func inspect(pid int) (p procInfo) {
 		for len(rest) > 0 && rest[0] == 0 {
 			rest = rest[1:]
 		}
-		for len(p.args) < argc && len(rest) > 0 {
+		for len(rest) > 0 {
 			i := bytes.IndexByte(rest, 0)
 			if i < 0 {
 				i = len(rest)
 			}
-			p.args = append(p.args, string(rest[:i]))
+			if len(p.args) < argc {
+				p.args = append(p.args, string(rest[:i]))
+			} else if i == 0 {
+				break
+			} else {
+				p.env = append(p.env, string(rest[:i]))
+			}
 			rest = rest[min(i+1, len(rest)):]
 		}
 	}

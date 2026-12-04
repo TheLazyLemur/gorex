@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -70,11 +71,14 @@ type Server struct {
 	config    *rexlua.Config
 	keyConfig *rexlua.Config
 	configMu  sync.Mutex
-	limits    serverLimits
-	idleFrom  time.Time
-	opts      ServeOptions
-	quit      chan struct{}
-	quitOnce  sync.Once
+	// rules are the Program Resume trust rules of the configuration
+	// loaded last, which blocks read without the server's lock.
+	rules    atomic.Pointer[ruleSet]
+	limits   serverLimits
+	idleFrom time.Time
+	opts     ServeOptions
+	quit     chan struct{}
+	quitOnce sync.Once
 }
 
 // idleTimeout is how long a server with no blocks and no app waits
