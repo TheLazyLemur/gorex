@@ -73,13 +73,13 @@ Tab	client.tab.move_to_previous_session	Move Tab to Previous Session  # phase 4
 Tab	client.tab.move_to_next_session	Move Tab to Next Session  # phase 4
 Tab	client.tab.mute	Mute Tab  # phase 4
 Tab	client.tab.unread	Mark as Unread	alt+cmd+u  # phase 4
-Pane	pane.split	Split Pane  # phase 4
+Pane	pane.split	Split Pane
 Pane	pane.split.left	Split Pane Left	shift+cmd+left  # phase 4
 Pane	pane.split.right	Split Pane Right	cmd+d shift+cmd+right
 Pane	pane.split.up	Split Pane Up	shift+cmd+up  # phase 4
 Pane	pane.split.down	Split Pane Down	shift+cmd+d shift+cmd+down
 Pane	pane.split.auto	Split Pane Best Fit	cmd+enter  # phase 4
-Pane	pane.focus	Focus Pane  # phase 4
+Pane	pane.focus	Focus Pane
 Pane	pane.focus.left	Focus Pane Left	alt+cmd+left
 Pane	pane.focus.right	Focus Pane Right	alt+cmd+right
 Pane	pane.focus.up	Focus Pane Up	alt+cmd+up

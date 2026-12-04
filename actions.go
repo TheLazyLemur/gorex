@@ -31,6 +31,10 @@ func argsOf(props map[string]any, required ...string) map[string]any {
 // directions are where a pane goes.
 var directions = map[string]any{"type": "string", "enum": []string{"left", "right", "up", "down"}}
 
+// splitDirections are where a split puts the new pane, auto choosing for
+// the pane's shape.
+var splitDirections = map[string]any{"type": "string", "enum": []string{"left", "right", "up", "down", "auto"}}
+
 // actions are in the order of Rex's list, so its groups follow one
 // another as Rex's palette shows them.
 var actions = []*action{
@@ -44,8 +48,10 @@ var actions = []*action{
 	{name: "client.tab.next", title: "Show Next Tab", group: "Tab", repeats: true, run: func(a *App, _ map[string]any) { a.cycleTab(1) }},
 	{name: "client.tab.previous", title: "Show Previous Tab", group: "Tab", repeats: true, run: func(a *App, _ map[string]any) { a.cycleTab(-1) }},
 	{name: "client.tab.goto", title: "Go to Tab", group: "Tab", args: argsOf(map[string]any{"index": map[string]any{"type": "integer"}}, "index"), run: func(a *App, args map[string]any) { a.gotoTab(args) }},
+	{name: "pane.split", title: "Split Pane", group: "Pane", args: argsOf(map[string]any{"direction": splitDirections}), run: func(a *App, args map[string]any) { a.splitPane(args) }},
 	{name: "pane.split.right", title: "Split Pane Right", group: "Pane", run: func(a *App, _ map[string]any) { a.split(false) }},
 	{name: "pane.split.down", title: "Split Pane Down", group: "Pane", run: func(a *App, _ map[string]any) { a.split(true) }},
+	{name: "pane.focus", title: "Focus Pane", group: "Pane", args: argsOf(map[string]any{"direction": directions}, "direction"), repeats: true, run: func(a *App, args map[string]any) { a.focusPane(args) }},
 	{name: "pane.focus.left", title: "Focus Pane Left", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(-1, 0) }},
 	{name: "pane.focus.right", title: "Focus Pane Right", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(1, 0) }},
 	{name: "pane.focus.up", title: "Focus Pane Up", group: "Pane", repeats: true, run: func(a *App, _ map[string]any) { a.moveFocus(0, -1) }},

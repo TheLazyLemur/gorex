@@ -296,6 +296,8 @@ func (a *App) runAction(name string, args map[string]any, origin string) {
 			for _, q := range out.ClientActions {
 				if act := actionNamed(q.Action); act != nil {
 					act.run(a, q.Args)
+				} else {
+					log.Printf("%s: GoRex has no action %s", name, q.Action)
 				}
 			}
 		})

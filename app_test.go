@@ -775,6 +775,53 @@ rex.bind("ctrl+e", "say_hi")
 	}
 }
 
+// TestDirectedPaneActions presses, with a terminal focused, keys a
+// configuration file migrated from zellij binds: a mode whose key runs an
+// action that queues pane.split with a direction, and a key bound to
+// pane.focus with one, which must not reach the terminal.
+func TestDirectedPaneActions(t *testing.T) {
+	// given
+	// ... an app whose configuration file binds ⌃S to an exclusive mode in
+	// which V splits right and leaves it, as the file's own action, and
+	// ⌃⇧H to focus the pane on the left; its shell ready and focused
+	a, tt := newConfiguredApp(t, func(string) string {
+		return `rex.action{
+  name = "then_normal", title = "Then Normal", args = { action = "string", args = "object?" },
+  run = function(ctx, args)
+    rex.client.queue(args.action, args.args or {})
+    rex.client.queue("client.mode.exit_all")
+  end,
+}
+rex.mode("pane", { exclusive = true })
+rex.bind("ctrl+s", "client.mode.enter", { name = "pane" })
+rex.bind("pane/v", "then_normal", { action = "pane.split", args = { direction = "right" } })
+rex.bind("ctrl+shift+h", "pane.focus", { direction = "left" })
+`
+	})
+	first := a.tab().Focus
+	waitFor(t, tt, "the shell and the keymap", func() bool {
+		return first.term != nil && strings.Contains(first.term.Text(), testShell.prompt) && a.bound != nil
+	})
+	first.term.Send([]byte("clear\r"))
+	waitFor(t, tt, "the terminal focused", func() bool { return a.focusReq == nil && !strings.Contains(first.term.Text(), "clear") })
+
+	// when
+	// ... ⌃S then V split the pane, and ⌃⇧H focuses the first one again
+	tt.TypeKey(ui.Ctrl, ui.KeyS, "")
+	tt.Frame()
+	tt.TypeKey(0, ui.KeyV, "v")
+	tt.Frame()
+	waitFor(t, tt, "the split", func() bool { return len(a.tab().panes()) == 2 && a.tab().Focus != first })
+	tt.TypeKey(ui.Ctrl|ui.Shift, ui.KeyH, "")
+	tt.Frame()
+
+	// then
+	// ... the mode is left, the first pane has the focus, and no key reached a terminal
+	if len(a.entered) != 0 || a.tab().Focus != first || strings.Contains(first.term.Text(), "v") {
+		t.Errorf("modes %v, first pane focused %v, screen %q", a.entered, a.tab().Focus == first, first.term.Text())
+	}
+}
+
 // TestPaletteGroups checks that the command palette lists GoRex's actions
 // under Rex's groups, in Rex's order, but those that need arguments.
 func TestPaletteGroups(t *testing.T) {

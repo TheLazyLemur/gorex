@@ -551,7 +551,23 @@ func (a *App) currentDir() string {
 }
 
 // split splits the focused pane, the new pane right of it or below it.
-func (a *App) split(vertical bool) {
+func (a *App) split(vertical bool) { a.splitAt(vertical, false) }
+
+// splitPane splits the focused pane as pane.split does: towards its
+// direction, or with none or auto, along the pane's longer side.
+// shortcut: Rex's best fit is undocumented; this splits the longer side of
+// the pane's card. Probe Rex's rule when phase 4 brings pane.split.auto.
+func (a *App) splitPane(args map[string]any) {
+	dir, _ := args["direction"].(string)
+	if t := a.tab(); (dir == "" || dir == "auto") && t != nil && t.Focus != nil {
+		dir = map[bool]string{true: "right", false: "down"}[t.Focus.bounds.W >= t.Focus.bounds.H]
+	}
+	a.splitAt(dir == "up" || dir == "down", dir == "left" || dir == "up")
+}
+
+// splitAt splits the focused pane, vertically or not, the new pane before
+// it or after.
+func (a *App) splitAt(vertical, before bool) {
 	t := a.tab()
 	if t == nil || t.Focus == nil {
 		return
@@ -566,7 +582,7 @@ func (a *App) split(vertical bool) {
 		}
 	}
 	a.call("session.new_split", map[string]any{
-		"anchor_id": t.Focus.Block, "direction": direction(vertical), "side": "after",
+		"anchor_id": t.Focus.Block, "direction": direction(vertical), "side": map[bool]string{true: "before", false: "after"}[before],
 		"layout": shell(a.currentDir(), cols, rows), "focus": true,
 	}, nil)
 	a.sync()
@@ -633,6 +649,17 @@ func (a *App) focus(p *Pane) {
 	}
 	p.Tab.setFocus(p)
 	a.call("session.focus_block", map[string]any{"block_id": p.Block}, nil)
+}
+
+// focusPane focuses the pane in the direction pane.focus names.
+func (a *App) focusPane(args map[string]any) {
+	dir, _ := args["direction"].(string)
+	d, ok := map[string][2]int{"left": {-1, 0}, "right": {1, 0}, "up": {0, -1}, "down": {0, 1}}[dir]
+	if !ok {
+		log.Printf("pane.focus: no direction %q", dir)
+		return
+	}
+	a.moveFocus(d[0], d[1])
 }
 
 // moveFocus gives the focus to the pane next to the focused one, toward
