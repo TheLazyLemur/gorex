@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -27,6 +28,50 @@ var serverScenarios = []scenario{
 	{"configuration file", configSteps},
 	{"key bindings", bindingSteps()},
 	{"configuration actions", actionConfigSteps},
+	{"where each function works", whereSteps()},
+}
+
+// whereSteps check Rex's "Where Each Function Works" table where a server
+// runs Lua: testdata/config/whereprobe.lua tries each function while the
+// configuration file loads, in its action, in a function bound to a key,
+// and in a client's scripts as they load and in a key they bind, each
+// reporting in the session's label where it can. rex do's two places are
+// the CLI differential's.
+func whereSteps() []call {
+	probe, err := os.ReadFile(fixture("whereprobe.lua"))
+	if err != nil {
+		panic(err)
+	}
+	body, err := os.ReadFile(fixture("where.lua"))
+	if err != nil {
+		panic(err)
+	}
+	// The probe is inlined, not required: Rex's hash of a file that
+	// requires a module is unmatched.
+	inlined := "local probe = (function()\n" + string(probe) + "\nend)()\n"
+	config, _ := json.Marshal(map[string]any{"init.lua": map[string]any{"text": inlined + string(body)}})
+	// A client's scripts leave client.queue out: the actor performs
+	// nothing; the client scripts scenario queues from them.
+	script, _ := json.Marshal(inlined +
+		"local loaded = probe({['client.queue'] = true})\n" +
+		"rex.bind('ctrl+e', function() rex.session.set_label{label = loaded} return true end)\n" +
+		"rex.bind('ctrl+r', function() rex.session.set_label{label = probe({['client.queue'] = true})} return true end)\n")
+	press := func(name string, codepoint int) call {
+		return call{actor, "client.key", `{"session_id":"session#1","key":` + key(name, "ctrl", "", codepoint, "press") + `}`}
+	}
+	list := call{actor, "session.list", `{}`}
+	return []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "config.use", string(config)},
+		{actor, "server.config_reload words", `{}`},
+		{actor, "client.action", `{"action":"where_load"}`},
+		{actor, "client.action", `{"action":"where_action","session_id":"session#1","block_id":"block#1"}`},
+		press("key_w", 119), list,
+		{actor, "client.set_script words", `{"scripts":[{"name":"where.lua","source":` + string(script) + `}]}`},
+		press("key_e", 101), list,
+		press("key_r", 114), list,
+		{actor, "client.set_script", `{"scripts":[]}`},
+	}
 }
 
 // actionConfigSteps are unit 3.4's: the actions a configuration file

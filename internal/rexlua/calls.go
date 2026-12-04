@@ -55,13 +55,13 @@ func init() {
 // call is rex.call(method[, args]).
 func (r *run) call(L *lua.LState) int {
 	method := L.CheckString(1)
-	return r.request(L, method, L.Get(2), nil)
+	return r.request(L, "rex.call", method, L.Get(2), nil)
 }
 
 // sessionCall is rex.session.<method>(args): the session filled in when
 // args leaves it out.
 func (r *run) sessionCall(L *lua.LState, method string) int {
-	return r.request(L, "session."+method, L.Get(1), func(t map[string]any) {
+	return r.request(L, "rex.session."+method, "session."+method, L.Get(1), func(t map[string]any) {
 		if _, ok := t["session_id"]; !ok && r.scope.SessionID != "" {
 			t["session_id"] = r.scope.SessionID
 		}
@@ -94,12 +94,12 @@ func (r *run) blockCall(L *lua.LState) int {
 	if args != nil {
 		in["args"] = args
 	}
-	return r.send(L, method, in)
+	return r.send(L, "rex.block.call", method, in)
 }
 
-// request calls method with v as its arguments, an empty object when v
-// is nil; fill completes a table's.
-func (r *run) request(L *lua.LState, method string, v lua.LValue, fill func(map[string]any)) int {
+// request calls method for the function fn with v as its arguments, an
+// empty object when v is nil; fill completes a table's.
+func (r *run) request(L *lua.LState, fn, method string, v lua.LValue, fill func(map[string]any)) int {
 	args, err := goValue(v)
 	if err != nil {
 		return failed(L, err.Error())
@@ -110,17 +110,22 @@ func (r *run) request(L *lua.LState, method string, v lua.LValue, fill func(map[
 	if t, ok := args.(map[string]any); ok && fill != nil {
 		fill(t)
 	}
-	return r.send(L, method, args)
+	return r.send(L, fn, method, args)
 }
 
-// send calls method, giving Lua its result, or nil and why it failed.
-func (r *run) send(L *lua.LState, method string, args any) int {
+// send calls method for the function fn, giving Lua its result, or nil
+// and why it failed; a client's scripts, as they load, report the failure
+// as a warning too, as Rex's do.
+func (r *run) send(L *lua.LState, fn, method string, args any) int {
 	b, err := json.Marshal(args)
 	if err != nil {
 		return failed(L, err.Error())
 	}
 	out, err := r.host.Call(method, b)
 	if err != nil {
+		if r.ctx == clientLoad {
+			r.warn(r.where(L), fn+": "+err.Error())
+		}
 		return failed(L, err.Error())
 	}
 	L.Push(fromJSON(L, out))

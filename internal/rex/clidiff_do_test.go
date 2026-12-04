@@ -25,6 +25,14 @@ func doCases() []cliCase {
 	if err != nil {
 		panic(err)
 	}
+	probe, err := os.ReadFile(fixture("whereprobe.lua"))
+	if err != nil {
+		panic(err)
+	}
+	whereScript, err := os.ReadFile(fixture("wherescript.lua"))
+	if err != nil {
+		panic(err)
+	}
 	labelled := func(label string) func(*testing.T, *Client) {
 		return func(t *testing.T, c *Client) {
 			must(t, c, "session.attach", map[string]any{"session_id": w.session}, nil)
@@ -72,6 +80,9 @@ func doCases() []cliCase {
 		{args: []string{"ls"}, setup: func(t *testing.T, c *Client) { w.session, w.block = catSession(t, c, "w") }},
 		at(e("return {s=rex.session_id, b=rex.block_id}"), inBlock),
 		at(e("return {s=rex.session_id, b=rex.block_id}"), inSession),
+		// Rex's "Where Each Function Works" table at a script's top level
+		// and in its timer; whereSteps check the server's places
+		at(cliCase{args: []string{"do", "<dir>/wherescript.lua"}, files: map[string]string{"whereprobe.lua": string(probe), "wherescript.lua": string(whereScript)}, words: true}, inBlock),
 		{args: []string{"do", "-s", "w", "-e", "return {s=rex.session_id, b=rex.block_id}"}},
 		{args: []string{"do", "-b", "zzz", "-e", "return 1"}},
 		{args: []string{"do", "-s", "zzz", "-e", "return 1"}},
@@ -164,6 +175,7 @@ func doCases() []cliCase {
 		{args: []string{"do", "--fail-fast", "--for", "5s", "-e", "rex.on('session_label_changed', function(ctx, ev) error('handler boom') end)"}, env: inBlock, during: labelled("six")},
 		// what the configuration file does nothing with in a script
 		e("rex.bind('ctrl+g', 'pane.zoom') rex.mode('x') rex.unbind('ctrl+g') return {rex.bindings(), rex.modes()}"),
+		e("rex.bind('ctrl+g', 'pane.zoom') return {rex.unbind('ctrl+g'), rex.unbind('ctrl+h'), rex.unbind{'ctrl+g', 'ctrl+j'}}"),
 		// the script's own actions
 		e("return {rex.invoke('nosuch')}"),
 		e("rex.action{name='hello', title='Hello', run=function(ctx, args) return {ctx=ctx, args=args} end} return {rex.invoke('hello', {a=1})}"),

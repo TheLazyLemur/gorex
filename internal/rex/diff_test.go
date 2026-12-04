@@ -38,7 +38,8 @@ import (
 // connection when they are {"leave":true}; app.heard gives the requests
 // it heard since the last app.heard. config.use writes the server's
 // configuration file and its modules, each named from the server's
-// directory, from a file of testdata/config, or removes it for null;
+// directory, from a file of testdata/config or {"text": ...}, or removes
+// it for null;
 // server.status config gives server.status's config alone. A method
 // written "m words" leaves out its diagnostics' messages.
 type call struct {
@@ -365,17 +366,20 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 			}
 		case method == "config.use":
 			// It writes the server's configuration file, and the modules
-			// it requires, from testdata/config, or removes those named
-			// null.
+			// it requires, from testdata/config or as {"text": ...} gives
+			// them, or removes those named null.
 			call = func() error {
 				for name, from := range args.(map[string]any) {
 					text := gone
-					if from != nil {
-						b, err := os.ReadFile(filepath.Join("testdata", "config", from.(string)))
+					switch from := from.(type) {
+					case string:
+						b, err := os.ReadFile(filepath.Join("testdata", "config", from))
 						if err != nil {
 							return err
 						}
 						text = string(b)
+					case map[string]any:
+						text = from["text"].(string)
 					}
 					writeFile(t, filepath.Join(dir, name), text)
 				}

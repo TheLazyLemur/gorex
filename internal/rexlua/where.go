@@ -52,13 +52,16 @@ const (
 
 // where is Rex's "Where Each Function Works" table: the rule of each
 // function of the rex table in each context, in context order. A name
-// ending in .* stands for every member of its table.
+// ending in .* stands for every member of its table. Where Rex's table says
+// rex.bind and rex.unbind have no effect in a script, they work on keys of
+// the script's own, which reach no keymap: rex.unbind counts what it took
+// off them, as Rex's does.
 var where = []struct {
 	names []string
 	rules [6]rule
 }{
-	{[]string{"bind"}, [6]rule{works, functionsOnly, noEffect, functionsOnly, works, functionsOnly}},
-	{[]string{"unbind"}, [6]rule{works, functionsOnly, noEffect, noEffect, works, functionsOnly}},
+	{[]string{"bind"}, [6]rule{works, functionsOnly, works, functionsOnly, works, functionsOnly}},
+	{[]string{"unbind"}, [6]rule{works, functionsOnly, works, works, works, functionsOnly}},
 	{[]string{"mode", "bindings", "modes"}, [6]rule{works, raises, works, raises, works, raises}},
 	{[]string{"action"}, [6]rule{works, raises, works, raises, works, raises}},
 	{[]string{"host"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
