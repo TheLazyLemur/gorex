@@ -13,7 +13,7 @@ import (
 // directory: each line of its file "do" is run in the front window, and
 // "shot" captures that window into shot.png. "key" presses a key, spelt as
 // a binding spells it, through the keymap; "view" writes the session's
-// view into view.json.
+// view into view.json, and "text" the focused pane's screen into text.txt.
 func (a *App) debugHook() {
 	dir := os.Getenv("GOREX_DEBUG")
 	if dir == "" {
@@ -67,6 +67,12 @@ func (a *App) debug(dir, line string) {
 		win.Update(func() {
 			if mods, key, ok := uiKeyOf(arg); ok {
 				a.press(combo{mods, key})
+			}
+		})
+	case "text":
+		win.Update(func() {
+			if t := a.tab(); t != nil && t.Focus != nil && t.Focus.term != nil {
+				os.WriteFile(filepath.Join(dir, "text.txt"), []byte(t.Focus.term.Text()), 0o644)
 			}
 		})
 	case "view":
