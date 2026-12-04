@@ -54,8 +54,9 @@ var eventScenarios = []scenario{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`sleep 0.35; exit 0`, "") + `}`},
 		{actor, "session.view until revision:8", `{"session_id":"session#1"}`},
 		// A login program, which Rex runs under login on macOS, stays
-		// open after any quick exit.
-		{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c","exit 0"],"cwd":"/tmp"}}}}`},
+		// open after any quick exit; a long threshold keeps its exit quick
+		// however slowly login starts under load.
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/sh","-c","exit 0"],"cwd":"/tmp","exit":{"quick_exit_threshold_ms":60000}}}}}`},
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`sleep 0.5; exit 9`, "") + `}`},
 		{actor, "session.view until revision:11", `{"session_id":"session#1"}`},
 		{observer, "events.block", `{"names":["child_exited"]}`},
