@@ -495,6 +495,9 @@ func TestMain(m *testing.M) {
 	if cliBuild.dir != "" {
 		os.RemoveAll(cliBuild.dir)
 	}
+	if resumerBuild.dir != "" {
+		os.RemoveAll(resumerBuild.dir)
+	}
 	os.Exit(code)
 }
 

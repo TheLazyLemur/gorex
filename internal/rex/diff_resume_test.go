@@ -14,7 +14,7 @@ import (
 )
 
 // resumer is the directory of the resumer stand-in, testdata/resumer,
-// built once and copied as claude, codex and vim.
+// built once and copied as claude, codex and vim, which TestMain removes.
 func resumer(t *testing.T) string {
 	t.Helper()
 	resumerBuild.Do(func() {
