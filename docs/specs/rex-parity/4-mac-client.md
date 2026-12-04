@@ -114,3 +114,9 @@ as they come up.
   Shortcut: with the legacy key encoding, F3 with Ctrl, Alt or Shift
   (CSI 1;m R) reads as a cursor position report and is dropped too
   (`answer` in state.go), until mygo's terminal can be told not to answer.
+
+- GoRex shows the sidebar (4.4) beside a top tab bar. Rex's default is its
+  sidebar layout: tabs listed in the sidebar and no tab bar on top, `⌘/`
+  hiding the sidebar, Toggle Toolbar Layout (`⇧⌘S`) switching to tabs on
+  top. Story 90's two layouts come forward from phase 7 to the unit after
+  4.4b, the sidebar layout the default.
