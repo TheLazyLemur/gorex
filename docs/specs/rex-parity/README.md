@@ -77,6 +77,13 @@ phase's spec.
   codes, event shapes, CLI commands and flags, exit codes, action names,
   default shortcuts, settings and Lua functions follow the reference pages
   exactly. GoRex does not invent its own names for anything Rex documents.
+- **Side by side with Rex.** On any machine, macOS, Linux or Windows, a
+  Rex server and a GoRex server run at the same time without touching each
+  other: GoRex's directory, socket or pipe, state, logs, installed binary
+  and any service it registers (launchd job, systemd unit) are its own and
+  never Rex's, and GoRex's app and CLI start and reach only GoRex's server
+  unless told another (`-S`). Shared on purpose: `~/.config/rex/init.lua`
+  and the agent skill `rex skill setup` installs.
 - **Compatible on the wire.** GoRex speaks Rex's protocol byte for byte: the
   control and data connections ([stories 18 and 19](1-server.md)), method names, JSON
   arguments and results, schemas, error codes and event JSON. A Rex script,
