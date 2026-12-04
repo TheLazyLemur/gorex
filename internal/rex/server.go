@@ -53,6 +53,8 @@ type Server struct {
 	instance string
 	// ctrlSeq counts the clients that joined, to order them.
 	ctrlSeq int
+	// idempotency holds the calls made with an idempotency_key.
+	idempotency idempotency
 	// stopping keeps a client whose connection drops from waiting to
 	// reconnect.
 	stopping bool

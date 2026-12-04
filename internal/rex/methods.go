@@ -277,6 +277,6 @@ func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *metho
 		out, err := s.callBlockByName(c, name, params)
 		return out, methods["block.method"], err
 	}
-	out, err := m.run(s, c, params)
+	out, err := s.once(c, m, params, func() (any, error) { return m.run(s, c, params) })
 	return out, m, err
 }

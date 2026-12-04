@@ -18,10 +18,6 @@ type outRevision struct {
 	Revision uint64 `json:"revision" jsonschema:"The session's revision after the call, the same as before when the call changed nothing session.view shows."`
 }
 
-// A shortcut, the argument idempotency_key is taken and ignored: a key
-// matters once a client can send a call again after reconnecting, which
-// Rex's wire brings.
-
 type createIn struct {
 	Label          string          `json:"label,omitempty" jsonschema:"The session's label. Left out or empty, the server picks one no other session has."`
 	InitialWindows []initialWindow `json:"initial_windows,omitempty" jsonschema:"Windows to create with the session, in order."`
