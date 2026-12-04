@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -119,6 +120,31 @@ func eventsCases() []cliCase {
 			t.Error("e's terminal did not set its title")
 		}
 	}
+	// reconnects has a client attached to e drop its connection, with no
+	// close, and continue on a new one (story 85).
+	reconnects := func(t *testing.T, c *Client) {
+		d, err := dialApp(c.hc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		must(t, d, "session.attach", map[string]any{"session_id": e.session}, nil)
+		d.ws.CloseNow()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			var list clientListOut
+			must(t, c, "client.list", map[string]any{}, &list)
+			if slices.ContainsFunc(list.Clients, func(l listedClient) bool { return l.ClientID == d.ID && l.ConnectionState == "lost" }) {
+				break
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		back, err := sayHello(ctx, c.hc, socketBase, clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version}, d.token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		must(t, back, "session.detach", map[string]any{"session_id": e.session}, nil)
+		back.Close()
+	}
 	all := func(fs ...func(*testing.T, *Client)) func(*testing.T, *Client) {
 		return func(t *testing.T, c *Client) {
 			for _, f := range fs {
@@ -139,6 +165,8 @@ func eventsCases() []cliCase {
 		{args: []string{"events", "--all", "--json"}, before: relabel, interrupted: true, during: all(sessions, clients), until: "done"},
 		{args: []string{"events", "-s", "e"}, before: relabel, interrupted: true, during: all(sessions, clients), until: "done"},
 		{args: []string{"events", "-s", "e", "--json"}, before: relabel, interrupted: true, during: all(sessions, clients), until: "done"},
+		{args: []string{"events", "-s", "e"}, before: relabel, interrupted: true, during: all(reconnects), until: "done"},
+		{args: []string{"events", "-s", "e", "--json"}, before: relabel, interrupted: true, during: all(reconnects), until: "done"},
 		{args: []string{"events", "-s", "nosuch"}},
 		{args: []string{"events", "-s", "e", "--all"}},
 		{args: []string{"events", "x"}},

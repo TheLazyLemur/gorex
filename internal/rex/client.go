@@ -30,6 +30,9 @@ type Client struct {
 	// otherwise.
 	hc   *http.Client
 	base string
+	// token continues the client on a new connection, as the last
+	// welcome gave it.
+	token string
 	// ID is the client's ID, from the welcome.
 	ID string
 
@@ -87,20 +90,20 @@ func Dial() (*Client, error) { return dialApp(httpClient) }
 func dialApp(hc *http.Client) (*Client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
 	defer cancel()
-	return sayHello(ctx, hc, socketBase, clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version})
+	return sayHello(ctx, hc, socketBase, clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version}, "")
 }
 
 // DialCLI connects to the server listening on the socket or pipe sock,
 // without starting one, as the rex command line: a client of kind cli,
 // which Rex's client lists leave out unless asked.
 func DialCLI(ctx context.Context, sock string) (*Client, error) {
-	return sayHello(ctx, socketClient(sock), socketBase, cliInfo())
+	return sayHello(ctx, socketClient(sock), socketBase, cliInfo(), "")
 }
 
 // DialURL connects, as DialCLI does, to the server whose TCP endpoint is
 // base, an http:// or https:// URL with no path.
 func DialURL(ctx context.Context, base string) (*Client, error) {
-	return sayHello(ctx, http.DefaultClient, base, cliInfo())
+	return sayHello(ctx, http.DefaultClient, base, cliInfo(), "")
 }
 
 // socketBase is the URL of a server over its socket, as Rex names it,
@@ -111,8 +114,9 @@ func cliInfo() clientInfo {
 	return clientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: Version}
 }
 
-// sayHello connects through hc, says hello as info and reads the welcome.
-func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo) (*Client, error) {
+// sayHello connects through hc, says hello as info, continuing the
+// client token names when it is set, and reads the welcome.
+func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo, token string) (*Client, error) {
 	ws, _, err := websocket.Dial(ctx, base+"/api/control", &websocket.DialOptions{
 		HTTPClient: hc, Subprotocols: []string{controlProtocol}, CompressionMode: websocket.CompressionDisabled,
 	})
@@ -120,7 +124,7 @@ func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo
 		return nil, err
 	}
 	ws.SetReadLimit(maxMessageBytes)
-	h, _ := json.Marshal(hello{Type: "hello", APIRevision: apiRevision, APIMinRevision: apiRevision, Client: &info})
+	h, _ := json.Marshal(hello{Type: "hello", APIRevision: apiRevision, APIMinRevision: apiRevision, Client: &info, ReconnectToken: token})
 	if err := ws.Write(ctx, websocket.MessageText, h); err != nil {
 		ws.CloseNow()
 		return nil, err
@@ -135,7 +139,7 @@ func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo
 		ws.CloseNow()
 		return nil, fmt.Errorf("rex: the server's welcome %.200s", b)
 	}
-	c := &Client{ws: ws, hc: hc, base: base, ID: w.Client.ID, pending: map[string]chan response{}, closed: make(chan struct{})}
+	c := &Client{ws: ws, hc: hc, base: base, token: w.Client.ReconnectToken, ID: w.Client.ID, pending: map[string]chan response{}, closed: make(chan struct{})}
 	go c.read()
 	return c, nil
 }

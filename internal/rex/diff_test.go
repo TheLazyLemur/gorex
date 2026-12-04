@@ -4,6 +4,7 @@ package rex
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,7 +34,8 @@ import (
 // read a block's stream. events.block gives the block events the
 // observer heard so far, those named in names, or all but
 // process_changed; conn.open connects the extra connection and
-// conn.close closes it. app.answer makes a connection play an app: it
+// conn.close closes it, conn.drop drops it without a close and
+// conn.resume continues its client on a new connection. app.answer makes a connection play an app: it
 // answers each client_perform_requested with the reply its arguments
 // give, call_id added, says nothing when they are empty, and closes its
 // connection when they are {"leave":true}; app.heard gives the requests
@@ -404,6 +406,31 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 				var st map[string]any
 				err := conns[s.conn].Call("server.status", m.resolve(args), &st)
 				res = st["config"]
+				return err
+			}
+		case method == "conn.drop":
+			// It drops the extra connection with no close, as a network
+			// does, and waits until the server has noticed.
+			call = func() error {
+				id := conns[extra].ID
+				conns[extra].ws.CloseNow()
+				for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+					var list clientListOut
+					if err := conns[actor].Call("client.list", map[string]any{}, &list); err != nil || slices.ContainsFunc(list.Clients, func(c listedClient) bool { return c.ClientID == id && c.ConnectionState == "lost" }) {
+						return err
+					}
+				}
+				return fmt.Errorf("the server did not notice %s dropped", id)
+			}
+		case method == "conn.resume":
+			// It continues the extra connection's client on a new one.
+			call = func() error {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				c, err := sayHello(ctx, conns[actor].hc, socketBase, clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version}, conns[extra].token)
+				if err == nil {
+					conns[extra] = c
+				}
 				return err
 			}
 		case method == "conn.close":

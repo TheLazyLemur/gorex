@@ -125,6 +125,7 @@ func sessionEventLine(session string, e rex.Event, short func(string) string) [3
 		CreatorName string          `json:"creator_name"`
 		Name        string          `json:"name"`
 		Payload     json.RawMessage `json:"payload"`
+		State       string          `json:"connection_state"`
 		Principal   struct {
 			Display string `json:"display"`
 		} `json:"principal"`
@@ -134,6 +135,8 @@ func sessionEventLine(session string, e rex.Event, short func(string) string) [3
 	switch e.Type {
 	case "client_connected", "client_disconnected":
 		return [3]string{e.Type, short(session), p.Principal.Display + " client " + short(p.ClientID)}
+	case "client_connection_changed":
+		return [3]string{e.Type, short(session), p.Principal.Display + " client " + short(p.ClientID) + " " + p.State}
 	case "session_label_changed":
 		return [3]string{e.Type, short(session) + " (" + p.Label + ")", "label " + p.Label}
 	case "session_view_changed":
@@ -161,7 +164,7 @@ func sessionEventLine(session string, e rex.Event, short func(string) string) [3
 // unknownEvent is an event Rex's CLI shows by no more than the name of
 // its type in Rex's own code, as it shows client_performed.
 func unknownEvent(typ string) [3]string {
-	// shortcut: of the events Rex's CLI has no line of its own for, only client_performed is checked; the others GoRex sends, as client_connection_changed and event_dropped, are guessed to be shown so too. Check them when a case can make them.
+	// shortcut: of the events Rex's CLI has no line of its own for, only client_performed is checked; the others GoRex sends, as event_dropped, are guessed to be shown so too. Check them when a case can make them.
 	var name strings.Builder
 	for _, part := range strings.Split(typ, "_") {
 		if part != "" {

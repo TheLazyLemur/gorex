@@ -198,7 +198,7 @@ var (
 	// eventConnected a pid and a time in an event on one line.
 	eventClock     = regexp.MustCompile(`(?m)^\d\d:\d\d:\d\d  `)
 	eventPID       = regexp.MustCompile(`"pid":\d+`)
-	eventConnected = regexp.MustCompile(`"connected_at":"[^"]*"`)
+	eventConnected = regexp.MustCompile(`"(connected_at|connection_lost_at)":"[^"]*"`)
 	// serverPID is a server's pid as server start shows it, and digest a
 	// SHA-256, as Rex names a server's directories by its endpoint's.
 	serverPID = regexp.MustCompile(`\(pid \d+\)`)
@@ -245,7 +245,7 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 	o.Stdout = serverPID.ReplaceAllString(o.Stdout, "(pid <pid>)")
 	o.Stdout = digest.ReplaceAllString(o.Stdout, "<sha256>")
 	o.Stdout = eventPID.ReplaceAllString(o.Stdout, `"pid":<pid>`)
-	o.Stdout = eventConnected.ReplaceAllString(o.Stdout, `"connected_at":<time>`)
+	o.Stdout = eventConnected.ReplaceAllString(o.Stdout, `"${1}":<time>`)
 	o.Stdout = remoteAddr.ReplaceAllString(o.Stdout, "${1}127.0.0.1:<port>")
 	o.Stdout = homeHost.ReplaceAllString(o.Stdout, "(host <hex>…)")
 	o.Stdout = appDir.ReplaceAllString(o.Stdout, "Library/Application${1}Support/<app>")
