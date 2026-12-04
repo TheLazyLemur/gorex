@@ -92,6 +92,11 @@ func (s *Server) setOwner(rs *rsession, b *block, c *ctrl, reason string) bool {
 		ev.Owner = c.id
 		if sz, ok := b.desired[c]; ok {
 			b.applySize(sz, c.id, c.id, nil)
+		} else if reason == "create" {
+			// A block made without a size has its maker's, as Rex names it.
+			b.mu.Lock()
+			b.sizeOwner = c.id
+			b.mu.Unlock()
 		}
 		if t, ok := b.themes[c]; ok {
 			b.setTheme(t)
