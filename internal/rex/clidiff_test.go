@@ -47,6 +47,7 @@ var cliRuns = []struct {
 	{"commands", func() []cliCase { return slices.Concat(keptSessions(), commandCases()) }},
 	{"resources", func() []cliCase { return slices.Concat(keptSessions(bigSession), resourceCases()) }},
 	{"admin", func() []cliCase { return slices.Concat(keptSessions(), adminCases()) }},
+	{"wait", waitCases},
 }
 
 // keptSessions is a case listing the sessions cliBaseCases keep, made
@@ -299,6 +300,8 @@ func firstDifference(a, b string) string {
 // compares how each ends and what each prints.
 func TestCLIDifferential(t *testing.T) {
 	testHome(t)
+	// Built first, so that no case waits for it, as one timed would.
+	gorexCLIBin(t)
 	t.Run("rex", func(t *testing.T) {
 		t.Parallel()
 		// given
@@ -363,7 +366,7 @@ func TestCLIDifferential(t *testing.T) {
 		// then
 		// ... each ends the same
 		differCLI(t, func(*testing.T) (string, *Client) { return sock, nil }, func() []cliCase {
-			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases)
+			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases, noServerWaitCases)
 		})
 	})
 }

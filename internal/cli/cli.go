@@ -84,7 +84,7 @@ func newRoot(g *globals) *cobra.Command {
 	root.AddCommand(lsCmd(g), killCmd(g), versionCmd(), whoamiCmd(g), serverCmd(g),
 		newCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g),
 		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"),
-		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), apiCmd(g), actionsCmd(g), configCmd(g), keymapCmd(g))
+		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), apiCmd(g), actionsCmd(g), configCmd(g), keymapCmd(g), waitCmd(g))
 	return root
 }
 

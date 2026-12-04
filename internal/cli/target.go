@@ -86,7 +86,11 @@ func (s *conn) resolve(kinds []string, scope map[string]string, queries ...strin
 // failure is the error of an answer that names nothing or more than one
 // thing, with its candidates.
 func (r answer) failure(kinds []string) error {
+	// As Rex's: block or window; block, window, or session.
 	kind := strings.Join(kinds, " or ")
+	if len(kinds) > 2 {
+		kind = strings.Join(kinds[:len(kinds)-1], ", ") + ", or " + kinds[len(kinds)-1]
+	}
 	name := "default"
 	if strings.TrimSpace(r.Query) != "" {
 		name = fmt.Sprintf("%q", r.Query)

@@ -95,6 +95,12 @@ func rexCLIIn(t *testing.T, sock string, env []string, stdin string, args ...str
 // as rexCLIIn runs Rex's. Every GoRex CLI a test runs goes through here.
 func gorexCLI(t *testing.T, sock string, env []string, stdin string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
+	return guardedCLI(t, gorexCLIBin(t), sock, env, stdin, args...)
+}
+
+// gorexCLIBin is GoRex's CLI, built the first time it is asked for.
+func gorexCLIBin(t *testing.T) string {
+	t.Helper()
 	cliBuild.Do(func() {
 		dir, err := os.MkdirTemp("", "gorex-cli")
 		if err != nil {
@@ -113,7 +119,7 @@ func gorexCLI(t *testing.T, sock string, env []string, stdin string, args ...str
 	if cliBuild.err != nil {
 		t.Fatal(cliBuild.err)
 	}
-	return guardedCLI(t, cliBuild.bin, sock, env, stdin, args...)
+	return cliBuild.bin
 }
 
 // cliBuild is GoRex's CLI, built the first time a test runs it, in a

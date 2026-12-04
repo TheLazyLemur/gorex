@@ -519,7 +519,7 @@ rex terminfo status [flags]  # 2.5
 rex version [flags]
 	--json
 
-rex wait TARGET [flags]  # 2.4
+rex wait TARGET [flags]
 	--for DURATION
 	--json
 	-s, --session SESSION
