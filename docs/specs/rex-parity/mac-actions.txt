@@ -1,0 +1,247 @@
+# Rex's Mac actions: phase 0's action table (see 0-checklist.md).
+#
+# Transcribed from Rex's Mac Actions page
+# (https://www.superlogical.com/rex/docs/reference/mac-actions.md, fetched
+# 4 December 2026) and checked against the Rex app installed then (1.0.0,
+# build 2275), whose binary names every action but the one the page tags
+# Bleeding Edge. Group, name, title and default macOS shortcuts only, none
+# of Rex's prose. TestActionTableRex checks the names against an installed
+# Rex app; TestActionTable checks GoRex's action registry against the table.
+#
+# Each line is the action's group, name, title and default shortcuts in
+# Rex's spelling, separated by tabs, the shortcuts by spaces. An action
+# GoRex does not have yet ends with "  # " and the unit or phase that
+# brings it; one GoRex leaves out says so.
+
+Window	client.window.new	New Window	shift+cmd+n  # phase 4
+Window	client.window.close	Close Window	shift+cmd+w
+Window	client.window.fullscreen.toggle	Toggle Full Screen	ctrl+cmd+f
+Window	client.close	Close	cmd+w
+App	client.palette.toggle	Command Palette…	shift+cmd+p
+App	client.settings	Settings…	cmd+,  # phase 7
+App	client.diagnostics	Rex Diagnostics	shift+cmd+,  # phase 4
+App	client.onboarding	Open Onboarding Session…  # phase 7
+App	client.permissions	Grant System Permissions…  # out of scope
+App	client.visibility.toggle	Toggle Visibility  # phase 4
+App	client.quick_terminal.toggle	Toggle Quick Terminal  # phase 4
+App	client.version.copy	Copy Version Info  # phase 4
+App	client.debug.copy	Copy Debug Info  # phase 4
+App	client.pair_device	Pair Device with QR Code…  # out of scope
+App	client.update.accept	Install Update	shift+cmd+u  # out of scope
+App	client.update.accept_when_idle	Relaunch when Idle	alt+shift+cmd+u  # out of scope
+App	client.update.check	Check for Updates in Background  # out of scope
+App	client.update.status	Report Update Status  # out of scope
+App	client.update.install	Install Update and Relaunch  # out of scope
+App	client.update.set_automation	Set Update Automation  # out of scope
+App	client.update.set_channel	Set Update Channel  # out of scope
+App	client.notice.dismiss	Dismiss Notice	shift+cmd+.  # phase 4
+App	client.shortcuts.edit	Change Shortcut…  # 3.5
+App	client.agents.setup	Install Rex for Agents  # phase 5
+App	client.server.restart	Restart Server…  # phase 4
+App	client.url.open	Open URL  # phase 4
+Session	session.new	New Session	cmd+n  # phase 4
+Session	session.new.on_host	New Session on Host…	alt+cmd+n  # phase 6
+Session	session.switch	Change Session…	cmd+k  # phase 4
+Session	session.select	Go to Session  # phase 4
+Session	session.next	Next Session  # phase 4
+Session	session.previous	Previous Session  # phase 4
+Session	session.rename	Rename Session  # phase 4
+Session	session.close	Close Session  # phase 4
+Session	session.undo_close	Undo Close	shift+cmd+t  # phase 4
+Session	session.refresh	Refresh Sessions	cmd+r  # phase 4
+Session	session.collapse	Collapse Session  # phase 4
+Session	session.expand	Expand Session  # phase 4
+Session	session.collapse_others	Collapse Other Sessions  # phase 4
+Host	client.host.switch	Switch Host  # phase 6
+Host	client.host.add	Add Remote Host…  # phase 6
+Host	client.host.remove	Remove Host…  # phase 6
+Host	client.host.disconnect	Disconnect Host…  # phase 6
+Host	client.host.connect	Connect Host…  # phase 6
+Host	client.host.forward_port	Forward Port…  # phase 6
+Tab	client.tab.new	New Tab	cmd+t
+Tab	client.tab.close	Close Tab	alt+cmd+w
+Tab	client.tab.close_others	Close Other Tabs  # phase 4
+Tab	client.tab.rename	Rename Tab
+Tab	client.tab.next	Show Next Tab	ctrl+tab shift+cmd+]
+Tab	client.tab.previous	Show Previous Tab	ctrl+shift+tab shift+cmd+[
+Tab	client.tab.goto	Go to Tab	cmd+[Digit1] cmd+[Digit2] cmd+[Digit3] cmd+[Digit4] cmd+[Digit5] cmd+[Digit6] cmd+[Digit7] cmd+[Digit8] cmd+[Digit9]
+Tab	client.tab.move	Move Tab  # phase 4
+Tab	client.tab.move.backward	Move Tab Backward	ctrl+shift+up  # phase 4
+Tab	client.tab.move.forward	Move Tab Forward	ctrl+shift+down  # phase 4
+Tab	client.tab.move_to_new_window	Move Tab to New Window  # phase 4
+Tab	client.tab.move_to_previous_session	Move Tab to Previous Session  # phase 4
+Tab	client.tab.move_to_next_session	Move Tab to Next Session  # phase 4
+Tab	client.tab.mute	Mute Tab  # phase 4
+Tab	client.tab.unread	Mark as Unread	alt+cmd+u  # phase 4
+Pane	pane.split	Split Pane  # phase 4
+Pane	pane.split.left	Split Pane Left	shift+cmd+left  # phase 4
+Pane	pane.split.right	Split Pane Right	cmd+d shift+cmd+right
+Pane	pane.split.up	Split Pane Up	shift+cmd+up  # phase 4
+Pane	pane.split.down	Split Pane Down	shift+cmd+d shift+cmd+down
+Pane	pane.split.auto	Split Pane Best Fit	cmd+enter  # phase 4
+Pane	pane.focus	Focus Pane  # phase 4
+Pane	pane.focus.left	Focus Pane Left	alt+cmd+left
+Pane	pane.focus.right	Focus Pane Right	alt+cmd+right
+Pane	pane.focus.up	Focus Pane Up	alt+cmd+up
+Pane	pane.focus.down	Focus Pane Down	alt+cmd+down
+Pane	pane.focus_next	Focus Next Pane	cmd+]
+Pane	pane.focus_previous	Focus Previous Pane	cmd+[
+Pane	client.navigate.back	Navigate Back	alt+cmd+[  # phase 4
+Pane	client.navigate.forward	Navigate Forward	alt+cmd+]  # phase 4
+Pane	pane.move	Move Pane  # phase 4
+Pane	pane.move.left	Move Pane Left	alt+shift+cmd+left  # phase 4
+Pane	pane.move.right	Move Pane Right	alt+shift+cmd+right  # phase 4
+Pane	pane.move.up	Move Pane Up	alt+shift+cmd+up  # phase 4
+Pane	pane.move.down	Move Pane Down	alt+shift+cmd+down  # phase 4
+Pane	pane.float	Float Pane	alt+cmd+enter  # phase 4
+Pane	pane.new_floating	New Floating Pane  # phase 4
+Pane	pane.minimize_floating	Minimize Floating Window	alt+cmd+m  # phase 4
+Pane	pane.minimize_all_floating	Minimize All Floating Windows	alt+shift+cmd+enter  # phase 4
+Pane	pane.zoom	Zoom Pane	shift+cmd+enter
+Pane	pane.close	Close Pane	cmd+w
+Pane	pane.close_others	Close Other Panes  # phase 4
+Pane	pane.balance	Balance Splits
+Pane	pane.resize	Resize Pane
+Pane	pane.move_to_new_tab	Move Pane to New Tab  # phase 4
+Pane	pane.move_to_tab	Move Pane to Tab…  # phase 4
+Pane	pane.go_to_directory	Go to Directory…	shift+cmd+g  # phase 4
+Pane	pane.go_to	Go to Anything…	cmd+p
+Pane	pane.view_activity	View Activity…  # phase 4
+Pane	pane.insert_path	Insert Path…	ctrl+cmd+i  # phase 4
+Pane	pane.insert_photo	Insert Photo…  # phase 4
+Pane	pane.insert_file	Insert File…  # phase 4
+Pane	pane.copy_id	Copy Block ID  # phase 4
+Pane	pane.rename	Rename Pane  # phase 4
+Pane	pane.paste	Paste into Pane  # phase 4
+Pane	pane.copy	Copy from Pane  # phase 4
+Pane	pane.select_all	Select All in Pane  # phase 4
+Pane	pane.copy_mode.enter	Enter Copy Mode	shift+cmd+c  # phase 4
+Pane	pane.copy_mode.exit	Exit Copy Mode	esc q  # phase 4
+Pane	pane.copy_mode.move	Move Copy Mode Cursor	h left l right k up j down w b e shift+w shift+b shift+e 0 home shift+6 shift+4 end shift+h shift+m shift+l ctrl+u ctrl+d ctrl+b pageup ctrl+f pagedown ctrl+y ctrl+e g shift+g shift+[ shift+] shift+left shift+right shift+up shift+down alt+shift+left alt+shift+right shift+cmd+left shift+cmd+right shift+home shift+end shift+pageup shift+pagedown shift+cmd+up shift+cmd+down  # phase 4
+Pane	pane.copy_mode.select	Select in Copy Mode	v shift+v ctrl+v  # phase 4
+Pane	pane.copy_mode.swap_ends	Swap Copy Mode Selection Ends	o  # phase 4
+Pane	pane.copy_mode.yank	Yank Copy Mode Selection	y enter  # phase 4
+Pane	pane.copy_mode.copy_to_line_end	Yank to End of Line in Copy Mode	shift+d  # phase 4
+Pane	pane.copy_mode.search	Search in Copy Mode	/ shift+/  # phase 4
+Pane	pane.copy_mode.search_again	Repeat Copy Mode Search	n shift+n  # phase 4
+Pane	pane.copy_mode.find	Find Character in Copy Mode	f shift+f t shift+t  # phase 4
+Pane	pane.copy_mode.find_again	Repeat Copy Mode Character Find	; ,  # phase 4
+Pane	pane.copy_mode.count	Type Copy Mode Count	0 1 2 3 4 5 6 7 8 9  # phase 4
+Pane	pane.send_key	Send Key	cmd+backspace cmd+left cmd+right alt+left alt+right  # phase 4
+Pane	client.key.forward	Send Key to Server  # 3.3
+Pane	client.prompt.previous	Jump to Previous Prompt	cmd+up  # phase 4
+Pane	client.prompt.next	Jump to Next Prompt	cmd+down  # phase 4
+Pane	client.scroll.page_up	Scroll Page Up	cmd+pageup  # phase 4
+Pane	client.scroll.page_down	Scroll Page Down	cmd+pagedown  # phase 4
+Pane	client.scroll.lines	Scroll by Lines  # phase 4
+Pane	client.scroll.pages	Scroll by Pages  # phase 4
+Pane	client.scroll.top	Scroll to Top	cmd+home  # phase 4
+Pane	client.scroll.bottom	Scroll to Bottom	cmd+end  # phase 4
+Pane	client.quick_look	Quick Look	cmd+y  # phase 4
+Keys	client.mode.enter	Enter Mode  # 3.3
+Keys	client.mode.exit	Exit Mode  # 3.3
+Keys	client.mode.exit_all	Exit All Modes  # 3.3
+Keys	client.key_hints.show	Show Key Hints  # not in the installed Rex
+Find	client.find.open	Find…	cmd+f  # phase 4
+Find	client.find.next	Find Next	cmd+g  # phase 4
+Find	client.find.previous	Find Previous	shift+cmd+g  # phase 4
+View	client.font.increase	Increase Font Size	shift+cmd+= cmd+=
+View	client.font.decrease	Decrease Font Size	cmd+-
+View	client.font.reset	Reset Font Size	cmd+[Digit0]
+View	client.sidebar.toggle	Toggle Sidebar	cmd+/  # phase 4
+View	client.sidebar.activity.toggle	Toggle Activity	cmd+.  # phase 4
+View	client.sidebar.activity.by_session	Show Activity by Session  # phase 4
+View	client.sidebar.activity.by_priority	Show Activity by Priority  # phase 4
+View	client.sidebar.filter.focus	Focus Tab Filter	alt+cmd+f  # phase 4
+View	client.tab_style.toggle	Toggle Toolbar Layout	shift+cmd+s  # phase 7
+View	client.toolbar.reveal	Reveal Toolbar	alt+cmd+t  # phase 7
+View	client.pane_header.reveal	Reveal Pane Header	alt+shift+cmd+t  # phase 7
+View	client.theme.change	Change Theme…  # phase 7
+View	client.theme.import	Import Theme File  # phase 7
+View	client.appearance.switch_mode	Switch Appearance Mode  # phase 7
+View	client.config.copy_path	Copy Config File Path  # phase 7
+View	client.config.reload	Reload Config  # 3.2
+Settings	client.setting.notifications.overview.position	Notification Position  # phase 7
+Settings	client.setting.notifications.activity.tab_activity	Show Activity in Tabs  # phase 7
+Settings	client.setting.notifications.activity.idle_in_activity	Include Idle Processes in Activity  # phase 7
+Settings	client.setting.notifications.activity.system_notifications	Show System Notifications  # phase 7
+Settings	client.setting.notifications.activity.dock_badge	Badge Dock Icon  # phase 7
+Settings	client.setting.notifications.activity.sounds	Play Activity Sounds  # phase 7
+Settings	client.setting.notifications.activity.sound_volume	Activity Sound Volume  # phase 7
+Settings	client.setting.notifications.activity.status_working	Working Status Activity  # phase 7
+Settings	client.setting.notifications.activity.status_blocked	Blocked Status Activity  # phase 7
+Settings	client.setting.notifications.activity.status_error	Error Status Activity  # phase 7
+Settings	client.setting.notifications.activity.status_done	Done Status Activity  # phase 7
+Settings	client.setting.notifications.macos.terminal_notifications	Terminal Notifications  # phase 7
+Settings	client.setting.interface.appearance.scheme	Color Scheme  # phase 7
+Settings	client.setting.interface.appearance.style	Interface Style  # phase 7
+Settings	client.setting.interface.appearance.tint	Tint with Theme  # phase 7
+Settings	client.setting.interface.toolbar.layout	Toolbar Layout  # phase 7
+Settings	client.setting.interface.toolbar.auto_hide_toolbar	Toolbar Behavior  # phase 7
+Settings	client.setting.interface.tab_behavior.fill	Tabs Fill Available Space  # phase 7
+Settings	client.setting.interface.tabs.color	Use Color for Tab Icons  # phase 7
+Settings	client.setting.interface.tabs.shell_icon_theme	Shell Icon Theme  # phase 7
+Settings	client.setting.interface.tabs.count	Tab Icon Count  # phase 7
+Settings	client.setting.interface.panes.density	Pane Style  # phase 7
+Settings	client.setting.interface.panes.headers	Pane Header Behavior  # phase 7
+Settings	client.setting.interface.window.sidebar_text_size	Sidebar Text Size  # phase 7
+Settings	client.setting.interface.window.window_width	Preserve Width When Resizing Sidebar  # phase 7
+Settings	client.setting.interface.window.sidebar_swipe	Sidebar Swipe Gesture  # phase 7
+Settings	client.setting.interface.pane_padding.horizontal	Padding X  # phase 7
+Settings	client.setting.interface.pane_padding.vertical	Padding Y  # phase 7
+Settings	client.setting.interface.pane_padding.color	Fill Padding with Program Colors  # phase 7
+Settings	client.setting.interface.pane_padding.program_background	Include Pane Header in Program Colors  # phase 7
+Settings	client.setting.interface.active_panes.active_border	Highlight Active Pane Edges  # phase 7
+Settings	client.setting.interface.active_panes.active_border_color	Active Pane Highlight Color  # phase 7
+Settings	client.setting.interface.active_panes.active_border_opacity	Active Pane Highlight Opacity  # phase 7
+Settings	client.setting.interface.active_panes.active_border_animation	Animate Active Pane Highlight  # phase 7
+Settings	client.setting.interface.inactive_panes.content_opacity	Inactive Pane Content Opacity  # phase 7
+Settings	client.setting.interface.inactive_panes.surface_opacity	Inactive Pane Surface Opacity  # phase 7
+Settings	client.setting.interface.splits_focus.autobalance	Autobalance Splits  # phase 7
+Settings	client.setting.interface.splits_focus.focus_follows_mouse	Focus Follows Mouse  # phase 7
+Settings	client.setting.interface.keyboard_trackpad.use_gestures	Use Trackpad Gestures  # phase 7
+Settings	client.setting.interface.animation.style	Animation Style  # phase 7
+Settings	client.setting.interface.app_icon.selection	App Icon  # phase 7
+Settings	client.setting.interface.app_icon.show_app_icon	Show App Icon  # phase 7
+Settings	client.setting.interface.launch.show_window	Show Window on Launch  # phase 7
+Settings	client.setting.themes.light.palette	Light Theme  # phase 7
+Settings	client.setting.themes.light.extended_palette	Use Extended Light Theme Palette  # phase 7
+Settings	client.setting.themes.dark.palette	Dark Theme  # phase 7
+Settings	client.setting.themes.dark.extended_palette	Use Extended Dark Theme Palette  # phase 7
+Settings	client.setting.terminal.typography.font	Terminal Font  # phase 7
+Settings	client.setting.terminal.typography.size	Terminal Font Size  # phase 7
+Settings	client.setting.terminal.typography.style	Terminal Font Style  # phase 7
+Settings	client.setting.terminal.typography.line_height	Line Height  # phase 7
+Settings	client.setting.terminal.advanced_fonts.character_spacing	Character Spacing  # phase 7
+Settings	client.setting.terminal.advanced_fonts.ligatures	Ligatures  # phase 7
+Settings	client.setting.terminal.advanced_fonts.bold_italic	Render Bold and Italic  # phase 7
+Settings	client.setting.terminal.advanced_fonts.synthesize	Force Bold and Italic Styles  # phase 7
+Settings	client.setting.terminal.advanced_fonts.smoothing	Font Smoothing  # phase 7
+Settings	client.setting.terminal.advanced_fonts.fallback_fonts	Fallback Fonts  # phase 7
+Settings	client.setting.terminal.colors.contrast	Improve Text Contrast  # phase 7
+Settings	client.setting.terminal.colors.palette	Force Theme Palette for Text  # phase 7
+Settings	client.setting.terminal.colors.display_p3	Use Display P3 Color Space  # phase 7
+Settings	client.setting.terminal.cursor.blink	Cursor Blink Speed  # phase 7
+Settings	client.setting.terminal.cursor.interval	Cursor Blink Interval  # phase 7
+Settings	client.setting.terminal.cursor.style	Cursor Style  # phase 7
+Settings	client.setting.terminal.cursor.force	Force Cursor Style  # phase 7
+Settings	client.setting.terminal.cursor.shaders	Cursor Shaders  # phase 7
+Settings	client.setting.terminal.cursor.shader	Cursor Shader  # phase 7
+Settings	client.setting.terminal.keyboard.sequence_hints	Show Key Sequence Hints  # phase 7
+Settings	client.setting.terminal.keyboard.option	Option Key  # phase 7
+Settings	client.setting.terminal.scrolling.smooth	Smooth Scrolling  # phase 7
+Settings	client.setting.terminal.resizing.smooth	Smooth Terminal Resizing  # phase 7
+Settings	client.setting.terminal.selection.copy_on_select	Copy on Selection  # phase 7
+Settings	client.setting.terminal.selection.play_animation_on_copy	Play Animation on Copy  # phase 7
+Settings	client.setting.terminal.selection.foreground	Selection Foreground  # phase 7
+Settings	client.setting.terminal.selection.background	Selection Background  # phase 7
+Settings	client.setting.terminal.selection.corners	Rounded Selection Corners  # phase 7
+Settings	client.setting.terminal.links.custom_schemes	Links That Open Apps  # phase 7
+Settings	client.setting.terminal.path_browser.recent_paths	Show Recently Used Paths  # phase 7
+Settings	client.setting.terminal.titles.prefer_generated	Prefer Generated Titles  # phase 7
+Settings	client.setting.terminal.shell.command	Startup Command  # phase 7
+Settings	client.setting.remote_hosts.ssh.agent	SSH Agent  # phase 7
+Settings	client.setting.remote_hosts.ssh.custom_path	SSH Agent Socket  # phase 7
+Settings	client.setting.developer.mode.enabled	Developer Mode  # phase 7
+Settings	client.setting.developer.experimental.terminal_anchor	Terminal Anchoring  # phase 7
+Settings	client.setting.developer.experimental.new_quick_switcher	New Quick Switcher  # phase 7
