@@ -21,7 +21,8 @@ import (
 // elsewhere; Shift+Page Up and Shift+Page Down scroll a page of the
 // scrollback, as does the wheel, unless the program takes the mouse. Hold
 // Shift to select while a program takes the mouse, and Command (Control
-// elsewhere) to open a hyperlink (OSC 8) on click.
+// elsewhere) to open a hyperlink (OSC 8) or a printed URL on click, which
+// Options.OnClick may take, with printed paths, in its place.
 func View(c *ui.Context, t *Terminal) ui.Element {
 	v := t.viewOf(c)
 	e := ui.Box(c).Focusable().FocusRing(false).Cursor(ui.CursorText).Clip().Label("Terminal")
@@ -100,6 +101,9 @@ type view struct {
 	// selecting tells that the primary button selects; reporting that a
 	// press went to the program, which gets the release too.
 	selecting, reporting bool
+	linked               bool // a Command+click went to a link
+	menuLink             Click
+	menuLinked           bool
 	pointer              [2]float32
 	scrolled             float32 // scrolling not yet a whole row
 	ticking              bool    // an autoscroll tick is due
@@ -258,6 +262,9 @@ func (v *view) menu(m *ui.Menu) {
 		text, selected = t.term.SelectionText()
 	}
 	t.mu.Unlock()
+	if f := t.opts.LinkMenu; f != nil && v.menuLinked {
+		f(m, v.menuLink)
+	}
 	if m.Item("Copy").Shortcut(cmd, ui.KeyC).Disabled(!selected || text == "").Chosen() {
 		v.services.WriteClipboard(text)
 	}
@@ -563,18 +570,23 @@ func (v *view) pointerEvent(ev ui.InputEvent) bool {
 			return true
 		}
 	}
-	// A link clicked opens once the lock is let go, as OpenURL may call
-	// the terminal.
-	var open string
-	defer func() {
-		switch {
-		case open == "":
-		case t.opts.OpenURL != nil:
-			t.opts.OpenURL(open)
-		default:
-			v.services.OpenURL(open)
+	// A Command+click on a link goes to it before any program that takes
+	// the mouse, as in Ghostty, and its release with it.
+	switch {
+	case ev.Kind == ui.InputPointerDown && ev.Button == 0 && ev.Mods&ui.Cmd != 0 && v.clickLink(ev):
+		v.linked = true
+		return true
+	case ev.Kind == ui.InputPointerUp && v.linked:
+		v.linked = false
+		return true
+	case ev.Kind == ui.InputPointerDown && t.opts.LinkMenu != nil:
+		// What the context menu, which a secondary click opens, is on,
+		// kept for the frame after an item is chosen.
+		v.menuLink, v.menuLinked = Click{}, false
+		if ev.Button != 0 {
+			v.menuLink, v.menuLinked = v.linkAt(ev.X, ev.Y)
 		}
-	}()
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.term == nil || v.cellW == 0 {
@@ -597,21 +609,6 @@ func (v *view) pointerEvent(ev ui.InputEvent) bool {
 	case ui.InputPointerDown:
 		if ev.Button != 0 {
 			return false // the context menu
-		}
-		if ev.Mods&ui.Cmd != 0 {
-			// A hyperlink (OSC 8), or a URL printed as text.
-			url := ""
-			if ref, ok := t.term.CellAt(col, row); ok {
-				url = t.term.Hyperlink(ref)
-			}
-			if url == "" {
-				text, cols := t.term.RowText(row)
-				url = urlAt(text, cols, col)
-			}
-			if url != "" {
-				open = url
-				return true
-			}
 		}
 		ref, ok := t.term.CellAt(col, row)
 		if !ok {
@@ -687,6 +684,54 @@ func (v *view) extend(ref vt.GridRef) {
 		s := vt.NewSelection(a, ref, false)
 		t.term.SetSelection(&s)
 	}
+}
+
+// clickLink gives a Command+click on a link, or on text that may name a
+// file, to OnClick, else opens a link with the system's handler, and
+// reports whether it was taken.
+func (v *view) clickLink(ev ui.InputEvent) bool {
+	c, ok := v.linkAt(ev.X, ev.Y)
+	if !ok {
+		return false
+	}
+	c.Shift = ev.Mods&ui.Shift != 0
+	if f := v.t.opts.OnClick; f != nil {
+		return f(c)
+	}
+	if c.URL == "" {
+		return false
+	}
+	v.services.OpenURL(c.URL)
+	return true
+}
+
+// linkAt is what a point of the element is on: its cell's hyperlink
+// (OSC 8), else a URL printed there, else the paths its text may name.
+func (v *view) linkAt(x, y float32) (Click, bool) {
+	t := v.t
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.term == nil || v.cellW == 0 {
+		return Click{}, false
+	}
+	col, row := v.cellAt(x, y)
+	c := Click{Row: row, Col: col}
+	if ref, ok := t.term.CellAt(col, row); ok {
+		c.URL = t.term.Hyperlink(ref)
+	}
+	text, cols := t.term.RowText(row)
+	if c.URL == "" {
+		c.URL = urlAt(text, cols, col)
+	}
+	if c.URL == "" {
+		// The rune at the column: the last that starts at or before it.
+		i := len(cols) - 1
+		for i >= 0 && cols[i] > col {
+			i--
+		}
+		c.Paths = PathsAt(text, i)
+	}
+	return c, c.URL != "" || len(c.Paths) > 0
 }
 
 // geometry is the grid in pixels, for selection gestures.

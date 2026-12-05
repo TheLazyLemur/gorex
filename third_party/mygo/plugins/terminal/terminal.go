@@ -38,6 +38,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal/internal/pty"
 	"github.com/egoist/mygo/plugins/terminal/internal/vt"
+	"github.com/egoist/mygo/ui"
 )
 
 // Options configure a terminal.
@@ -88,9 +89,6 @@ type Options struct {
 	// AnchorBottom puts the grid at the bottom of the view, the room left
 	// over above it, rather than at the top.
 	AnchorBottom bool
-	// OpenURL opens the links Command+click opens (Control+click
-	// elsewhere), on the main thread: the system opens them when nil.
-	OpenURL func(url string)
 	// Transparent leaves the terminal's background undrawn, so that what
 	// is under the view shows through, as the window's material or an
 	// element's translucent background, as Ghostty's background-opacity
@@ -123,6 +121,25 @@ type Options struct {
 	// (Ghostty's rule). It calls paste to paste it anyway. It runs on the
 	// goroutine of the paste, the UI's for a view's.
 	UnsafePaste func(text string, paste func())
+	// OnClick takes a Command+click (Control+click elsewhere) on a link
+	// or on text that may name a file, on the main thread, and reports
+	// whether it took it; else the click selects. It is where the
+	// terminal's links open: without it, a link opens with the system's
+	// handler and paths are not looked for.
+	OnClick func(Click) bool
+	// LinkMenu adds items for the link or the paths under the pointer to
+	// the context menu, before the terminal's own, on the main thread.
+	LinkMenu func(m *ui.Menu, at Click)
+}
+
+// Click is what a Command+click, or the context menu, is on: the cell's
+// hyperlink (OSC 8), else a URL printed there, else what its text may
+// name as a file, longest first (PathsAt), for the app to look for.
+type Click struct {
+	URL      string
+	Paths    []Path
+	Row, Col int  // the cell's, in the viewport
+	Shift    bool // Shift was held too
 }
 
 // Event is input for the program, as Options.Input takes it. Type is key,

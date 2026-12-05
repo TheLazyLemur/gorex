@@ -83,32 +83,47 @@ func (c *Client) Resume(ctx context.Context) (*Client, error) {
 // Drop drops the connection with no close, as a network drops one.
 func (c *Client) Drop() { c.ws.CloseNow() }
 
+// Downloaded is what a download learnt of the file: its absolute path,
+// name and version, which is empty when the file just changed, and
+// whether the copy whose version the download named is still current,
+// when nothing was written.
+type Downloaded struct {
+	Path        string `json:"path"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	NotModified bool   `json:"not_modified"`
+}
+
 // Download writes a file of a terminal block's machine to w, through
-// the block's download_begin, returning the file's name.
-func (c *Client) Download(ctx context.Context, session, block, path string, w io.Writer) (string, error) {
+// the block's download_begin, unless the file still has the version
+// ifNoneMatch names.
+func (c *Client) Download(ctx context.Context, session, block, path, ifNoneMatch string, w io.Writer) (Downloaded, error) {
 	var out struct {
+		Downloaded
 		Ticket string `json:"ticket"`
-		Name   string `json:"name"`
 	}
 	args := map[string]any{"ref": "download:" + strings.TrimPrefix(newID("x"), "x:"), "path": path}
-	if err := c.CallContext(ctx, TerminalCreator+".download_begin", map[string]any{"session_id": session, "block_id": block, "args": args}, &out); err != nil {
-		return "", err
+	if ifNoneMatch != "" {
+		args["if_none_match"] = ifNoneMatch
+	}
+	if err := c.CallContext(ctx, TerminalCreator+".download_begin", map[string]any{"session_id": session, "block_id": block, "args": args}, &out); err != nil || out.NotModified {
+		return out.Downloaded, err
 	}
 	ws, err := c.openTicket(out.Ticket)
 	if err != nil {
-		return "", err
+		return Downloaded{}, err
 	}
 	defer ws.CloseNow()
 	for {
 		_, b, err := ws.Read(ctx)
 		switch {
 		case err != nil:
-			return "", fmt.Errorf("downloading %s: %w", path, err)
+			return Downloaded{}, fmt.Errorf("downloading %s: %w", path, err)
 		case len(b) == 0:
-			return out.Name, nil
+			return out.Downloaded, nil
 		}
 		if _, err := w.Write(b); err != nil {
-			return "", err
+			return Downloaded{}, err
 		}
 	}
 }

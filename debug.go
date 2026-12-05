@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/plugins/terminal"
 )
 
 // debugHook lets a script drive the app while GOREX_DEBUG names a
@@ -18,12 +20,23 @@ import (
 // "import" imports a theme file, and "step NAME" moves a walkthrough to a
 // step; "edit-theme light" or "dark" opens the open Settings window's
 // theme editor on a copy of that theme, its extended palette on and shown.
+// "link TEXT" ⌘-clicks the first TEXT on the focused pane's screen, and
+// "preview TEXT" ⇧⌘-clicks it; what the app would open with the system,
+// or show in Finder, it writes to opened.txt instead.
 func (a *App) debugHook() {
 	dir := os.Getenv("GOREX_DEBUG")
 	if dir == "" {
 		return
 	}
 	log.SetFlags(log.Ltime | log.Lmicroseconds)
+	logOpen := func(s string) {
+		if f, err := os.OpenFile(filepath.Join(dir, "opened.txt"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+			f.WriteString(s + "\n")
+			f.Close()
+		}
+	}
+	openExternal = func(u string) error { logOpen("open " + u); return nil }
+	showInFolder = func(f string) { logOpen("show " + f) }
 	go func() {
 		for range time.Tick(150 * time.Millisecond) {
 			req := filepath.Join(dir, "do")
@@ -101,6 +114,27 @@ func (a *App) debug(dir, line string) {
 		win.Update(func() {
 			if t := a.tab(); t != nil && t.Focus != nil && t.Focus.term != nil {
 				os.WriteFile(filepath.Join(dir, "text.txt"), []byte(t.Focus.term.Text()), 0o644)
+			}
+		})
+	case "link", "preview":
+		win.Update(func() {
+			t := a.tab()
+			if t == nil || t.Focus == nil || t.Focus.term == nil {
+				return
+			}
+			top, rows, _ := t.Focus.term.Viewport()
+			for r := range rows {
+				text, _ := t.Focus.term.Line(top + r)
+				if i := strings.Index(string(text), arg); i >= 0 {
+					c := terminal.Click{Row: r, Shift: verb == "preview"}
+					if strings.Contains(arg, "://") {
+						c.URL = arg
+					} else {
+						c.Paths = terminal.PathsAt(text, len([]rune(string(text)[:i])))
+					}
+					a.clickLink(t.Focus, c)
+					return
+				}
 			}
 		})
 	case "view":

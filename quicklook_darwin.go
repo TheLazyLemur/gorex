@@ -15,9 +15,9 @@ var (
 	qlSource objc.ID
 )
 
-// quickLook shows the files and web links in Quick Look's panel, as
+// systemQuickLook shows the files and web links in Quick Look's panel, as
 // Rex's Quick Look does, on the main thread.
-func quickLook(items []string) error {
+func systemQuickLook(items []string) error {
 	if qlSource == 0 {
 		if _, err := purego.Dlopen("/System/Library/Frameworks/Quartz.framework/Quartz", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
 			return err

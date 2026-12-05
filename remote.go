@@ -404,82 +404,10 @@ func (a *App) closeForward(f *portForward) {
 	go f.close()
 }
 
-// openURL is client.url.open: a link opens with the system's handler,
-// but on a remote host a localhost one opens through a forward of its
-// port, and a file:// one is downloaded through the focused terminal and
-// its copy opened.
-func (a *App) openURL(args map[string]any) {
-	raw, _ := args["url"].(string)
-	u, err := url.Parse(raw)
-	switch {
-	case err != nil || u.Scheme == "":
-		a.err = fmt.Sprintf("Couldn't open %q: not a URL", raw)
-	case a.remote != nil && u.Scheme == "file":
-		a.downloadAndOpen(u.Path)
-	case a.remote != nil && (u.Scheme == "http" || u.Scheme == "https") && loopback(u.Hostname()):
-		a.forwardPort(raw)
-	case slices.Contains([]string{"http", "https", "mailto", "file"}, u.Scheme):
-		go openExternal(raw)
-	default:
-		// shortcut: Rex's app asks before opening a link that starts another app; GoRex's refuses it.
-		a.err = fmt.Sprintf("Couldn't open %s: GoRex opens http, https, mailto and file links only", raw)
-	}
-}
-
 // loopback reports whether a host name is this machine's own.
 func loopback(host string) bool {
 	ip := net.ParseIP(host)
 	return host == "localhost" || strings.HasSuffix(host, ".localhost") || ip != nil && ip.IsLoopback()
-}
-
-// downloadAndOpen downloads a file of the host through the focused
-// terminal into a folder of its own, so that no copy is overwritten,
-// and opens the copy.
-func (a *App) downloadAndOpen(path string) {
-	t := a.tab()
-	if t == nil || t.Focus == nil {
-		a.err = "Couldn't open " + path + ": no terminal to download it through"
-		return
-	}
-	c, session, block := a.client, a.session, t.Focus.Block
-	go func() {
-		local, err := download(c, session, block, path)
-		if err != nil {
-			a.update(func() { a.err = fmt.Sprintf("Couldn't download %s: %v", path, err) })
-			return
-		}
-		openExternal((&url.URL{Scheme: "file", Path: filepath.ToSlash(local)}).String())
-	}()
-}
-
-// download copies a file of the host into a new folder of downloads in
-// the app's directory, returning the copy's path.
-func download(c *rex.Client, session, block, path string) (string, error) {
-	base := filepath.Join(rex.Dir(), "downloads")
-	if err := os.MkdirAll(base, 0o700); err != nil {
-		return "", err
-	}
-	dir, err := os.MkdirTemp(base, "")
-	if err != nil {
-		return "", err
-	}
-	tmp := filepath.Join(dir, ".partial")
-	f, err := os.Create(tmp)
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	name, err := c.Download(ctx, session, block, path, f)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.RemoveAll(dir)
-		return "", err
-	}
-	local := filepath.Join(dir, filepath.Base(name))
-	return local, os.Rename(tmp, local)
 }
 
 // watchConnection waits for the connection to drop, then reconnects.

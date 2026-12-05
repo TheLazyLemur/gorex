@@ -74,6 +74,9 @@ type notice struct {
 	title, body string
 	rec         *statusRecord
 	until       time.Time
+	// button names what run does, as Show in Finder on a copy opened.
+	button string
+	run    func()
 }
 
 // isMain reports whether a record is its program's own rather than a
@@ -400,6 +403,10 @@ func (a *App) noticeBanner(c *ui.Context, k *colors) {
 						ui.Text(c, n.body).FontSize(12).TextColor(k.textFaint).SingleLine().Ellipsis("…")
 					}
 				})
+				if n.button != "" && ui.Button(c, n.button).Clicked() {
+					a.notice = nil
+					a.later(c, n.run)
+				}
 				if iconButton(c, k, "x", "Dismiss Notice", 22, 14).Tooltip(a.tip("Dismiss Notice", "client.notice.dismiss")).Clicked() {
 					a.notice = nil
 				}

@@ -219,9 +219,10 @@ func TestSelectionCellColours(t *testing.T) {
 // asking after.
 func TestLinksThatOpenApps(t *testing.T) {
 	// given
-	// ... a pane showing an ssh:// link at its top
+	// ... a pane showing an ssh:// link at its top, and a stand-in for the system's handler
 	keepPrefs(t)
 	a, tt := newTestApp(t)
+	browser := opened(t)
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
 	tt.Type("clear; echo ssh://host.invalid")
@@ -239,13 +240,15 @@ func TestLinksThatOpenApps(t *testing.T) {
 	asked := tt.HasText("Always Open")
 	tt.Click("Always Open")
 	tt.Frame()
+	first := next(t, tt, browser)
 	tt.ClickAtWith(ui.Cmd, r.X+20, r.Y+10)
 	tt.Frame()
+	second := next(t, tt, browser)
 
 	// then
 	// ... it asked once, then opened the link both times, ssh trusted
-	if !asked || tt.HasText("Always Open") || len(tt.OpenedURLs()) != 2 || tt.OpenedURLs()[0] != "ssh://host.invalid" || !slices.Equal(prefs.TrustedLinks, []string{"ssh"}) {
-		t.Errorf("asked %v, opened %q, trusted %q", asked, tt.OpenedURLs(), prefs.TrustedLinks)
+	if !asked || tt.HasText("Always Open") || first != "ssh://host.invalid" || second != first || !slices.Equal(prefs.TrustedLinks, []string{"ssh"}) {
+		t.Errorf("asked %v, opened %q and %q, trusted %q", asked, first, second, prefs.TrustedLinks)
 	}
 }
 

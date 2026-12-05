@@ -176,9 +176,7 @@ type App struct {
 	closeWindow func()
 	err         string
 	// asking is the question shown before closing work, nil when none is.
-	asking *closeQuestion
-	// linkAsk is the question asked before a link opens another app.
-	linkAsk *linkQuestion
+	asking *question
 	// pasting is the question shown before a paste that could run
 	// commands, nil when none is.
 	pasting *pasteQuestion
@@ -927,13 +925,14 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		ForceCursor:   force,
 		OptionAsAlt:   optionAsAlt(),
 		Selection:     selectionOptions(),
-		OpenURL:       a.openLink,
 		AnchorBottom:  prefs.TerminalAnchor == "bottom",
 		Theme:         lightTerm,
 		DarkTheme:     darkTerm,
 		Transparent:   true,
 		Input:         func(e terminal.Event) { a.input(p, e) },
 		UnsafePaste:   a.confirmPaste,
+		OnClick:       func(c terminal.Click) bool { return a.clickLink(p, c) },
+		LinkMenu:      func(m *ui.Menu, c terminal.Click) { a.linkMenu(p, m, c) },
 		// The title, the bell and notifications come as the block's
 		// events; a program that exits closes its block on the server,
 		// whose view takes the pane away.

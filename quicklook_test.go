@@ -8,23 +8,25 @@ import (
 )
 
 // TestPreviewables checks that Quick Look finds the web links and the
-// files a pane's text names, a path's line number left off, and leaves
-// out folders and names of nothing.
+// files a pane's text names, a path's line number left off and a name
+// with spaces as ls prints it, and leaves out folders and names of
+// nothing.
 func TestPreviewables(t *testing.T) {
 	// given
-	// ... a folder holding main.go and docs/, and a text naming them, a web link, a missing file and main.go again
+	// ... a folder holding main.go, My Notes.txt and docs/, and a text naming them, a web link, a missing file and main.go again
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "main.go"), nil, 0o644)
+	os.WriteFile(filepath.Join(dir, "My Notes.txt"), nil, 0o644)
 	os.Mkdir(filepath.Join(dir, "docs"), 0o755)
-	text := "see https://example.com/a?b=1.\nmain.go:12:3: undefined (docs) missing.txt\n\"main.go\""
+	text := "see https://example.com/a?b=1.\nmain.go:12:3: undefined (docs) missing.txt\n\"main.go\"  My Notes.txt"
 
 	// when
 	// ... Quick Look reads it from the folder
-	got := previewables(text, dir)
+	got := previewables(text, localFiles(dir))
 
 	// then
-	// ... it finds the link and main.go, once
-	want := []string{"https://example.com/a?b=1", filepath.Join(dir, "main.go")}
+	// ... it finds the link, main.go once, and My Notes.txt
+	want := []string{"https://example.com/a?b=1", filepath.Join(dir, "main.go"), filepath.Join(dir, "My Notes.txt")}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("found %q, want %q", got, want)
 	}

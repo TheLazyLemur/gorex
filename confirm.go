@@ -6,14 +6,22 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// closeQuestion is what the window asks before closing work the user may
-// still want: its title, the reasons, a line for each, and the close it
-// holds back.
-type closeQuestion struct {
-	title   string
-	reasons []string
-	close   func()
-	open    bool
+// question is what the window asks before closing work the user may
+// still want, or before opening a link that could start another app or
+// run code: its title, message and buttons, the last the default, and
+// what a button does, given its index.
+type question struct {
+	title, message string
+	buttons        []string
+	answer         func(i int)
+	open           bool
+}
+
+// ask asks a question over the window, unless one shows already.
+func (a *App) ask(title, message string, buttons []string, answer func(i int)) {
+	if a.asking == nil {
+		a.asking = &question{title: title, message: message, buttons: buttons, answer: answer, open: true}
+	}
 }
 
 // confirmClose closes what panes are the panes of, after asking first,
@@ -34,7 +42,11 @@ func (a *App) confirmClose(what string, panes []*Pane, close func()) {
 		close()
 		return
 	}
-	a.asking = &closeQuestion{title: "Did you mean to close " + what + "?", reasons: reasons, close: close, open: true}
+	a.ask("Did you mean to close "+what+"?", strings.Join(reasons, "\n"), []string{"Cancel", "Close"}, func(i int) {
+		if i == 1 {
+			close()
+		}
+	})
 }
 
 // closeReasons are the lines of the question a pane gives, Rex's words
@@ -66,21 +78,23 @@ func (a *App) closeReasons(p *Pane) []string {
 	return out
 }
 
-// closeAlert shows the question confirmClose asks, over the window:
+// closeAlert shows the question the window asks, over it: confirmClose's
 // Close closes, Cancel or Escape keeps everything.
-// shortcut: Rex's is a card listing the programs, each row going to its
-// pane; this is mygo's alert with the lines as its message, until the
-// card is worth drawing.
+// shortcut: Rex's close question is a card listing the programs, each row
+// going to its pane; this is mygo's alert with the lines as its message,
+// until the card is worth drawing.
 func (a *App) closeAlert(c *ui.Context) {
 	q := a.asking
 	if q == nil {
 		return
 	}
-	if ui.AlertDialog(c, &q.open, q.title, strings.Join(q.reasons, "\n"), "Cancel", "Close") == 1 {
-		a.later(c, q.close)
+	if i := ui.AlertDialog(c, &q.open, q.title, q.message, q.buttons...); i >= 0 {
+		a.later(c, func() { q.answer(i) })
 	}
 	if !q.open {
+		// The alert's buttons took the keyboard: the pane gets it back.
 		a.asking = nil
+		a.refocus()
 	}
 }
 
