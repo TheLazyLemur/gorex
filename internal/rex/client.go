@@ -31,8 +31,9 @@ type Client struct {
 	hc   *http.Client
 	base string
 	// token continues the client on a new connection, as the last
-	// welcome gave it.
+	// welcome gave it, and info is the hello's.
 	token string
+	info  clientInfo
 	// ID is the client's ID, from the welcome.
 	ID string
 
@@ -90,7 +91,7 @@ func Dial() (*Client, error) { return dialApp(httpClient) }
 func dialApp(hc *http.Client) (*Client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
 	defer cancel()
-	return sayHello(ctx, hc, socketBase, clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version}, "")
+	return sayHello(ctx, hc, socketBase, appInfo(), "")
 }
 
 // DialCLI connects to the server listening on the socket or pipe sock,
@@ -144,7 +145,7 @@ func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo
 		ws.CloseNow()
 		return nil, fmt.Errorf("rex: the server's welcome %.200s", b)
 	}
-	c := &Client{ws: ws, hc: hc, base: base, token: w.Client.ReconnectToken, ID: w.Client.ID, pending: map[string]chan response{}, closed: make(chan struct{})}
+	c := &Client{ws: ws, hc: hc, base: base, token: w.Client.ReconnectToken, info: info, ID: w.Client.ID, pending: map[string]chan response{}, closed: make(chan struct{})}
 	go c.read()
 	return c, nil
 }
@@ -454,12 +455,7 @@ func (c *Client) OpenBytes(ctx context.Context, session, block, ref string) (*we
 	if err := c.CallContext(ctx, "data.connect", dataConnectIn{SessionID: session, BlockID: block, DataRefID: ref, Subprotocol: bytesProtocol}, &t); err != nil {
 		return nil, err
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(t.Ticket)
-	if err != nil {
-		return nil, err
-	}
-	ws, _, _, err := c.dialDataOf(bytesProtocol, append([]byte{msgHello}, raw...))
-	return ws, err
+	return c.openTicket(t.Ticket)
 }
 
 // dialData opens a terminal's data connection to c's server with a

@@ -20,22 +20,9 @@ import (
 // (http://, https://, or host:port), or a name: a host's label, else a
 // machine's name, tried at Rex's port and HTTPS's.
 
-// rexPort is the port Rex's servers listen on by default.
-const rexPort = "7297"
-
 // isSocket reports whether an endpoint is a socket or pipe.
 func isSocket(endpoint string) bool {
 	return strings.HasPrefix(endpoint, "unix://") || strings.HasPrefix(endpoint, "npipe://")
-}
-
-// isName reports whether an endpoint is a bare name, which may be a
-// host's label: no scheme and no port.
-func isName(endpoint string) bool {
-	if strings.Contains(endpoint, "://") {
-		return false
-	}
-	_, _, err := net.SplitHostPort(endpoint)
-	return err != nil
 }
 
 // checkScheme refuses an endpoint whose scheme GoRex's CLI cannot use.
@@ -49,19 +36,6 @@ func checkScheme(endpoint string) error {
 		return usageError{fmt.Sprintf("GoRex does not reach ssh:// servers yet: %q", endpoint)}
 	}
 	return usageError{fmt.Sprintf("unsupported server endpoint scheme %q", scheme)}
-}
-
-// probeURLs are the URLs a TCP endpoint may be at, in the order Rex
-// tries them: an http:// or https:// one as it is, an address with a
-// port over HTTPS then plain HTTP, and a name at HTTPS's port and Rex's.
-func probeURLs(endpoint string) []string {
-	switch {
-	case strings.HasPrefix(endpoint, "http://"), strings.HasPrefix(endpoint, "https://"):
-		return []string{strings.TrimSuffix(endpoint, "/")}
-	case !isName(endpoint):
-		return []string{"https://" + endpoint, "http://" + endpoint}
-	}
-	return []string{"https://" + endpoint, "https://" + net.JoinHostPort(endpoint, rexPort), "http://" + net.JoinHostPort(endpoint, rexPort)}
 }
 
 // socketPath is the path of a socket or pipe endpoint.
@@ -113,7 +87,7 @@ func dialEndpoint(ctx context.Context, endpoint string) (dialed, []string) {
 		return dialed{c, rex.Endpoint(sock)}, nil
 	}
 	var failed []string
-	for _, u := range probeURLs(endpoint) {
+	for _, u := range rex.ProbeURLs(endpoint) {
 		c, err := rex.DialURL(ctx, u)
 		if err == nil {
 			return dialed{c, u}, nil
@@ -140,7 +114,7 @@ func noSocket(endpoint string) bool {
 // dialAddress connects to the server -S or REX_SERVER names when it is
 // not a socket: a TCP address, or a name, a host's label first.
 func (g *globals) dialAddress(ctx context.Context, addr string) (dialed, error) {
-	if isName(addr) {
+	if rex.IsName(addr) {
 		if h, ok := g.findHost(addr); ok {
 			return g.dialHost(ctx, h)
 		}

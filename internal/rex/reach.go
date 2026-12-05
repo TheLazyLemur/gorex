@@ -1,0 +1,176 @@
+package rex
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/coder/websocket"
+)
+
+// What the app and the command line share to reach other servers, and
+// what those servers' terminals and tunnels hold.
+
+// rexPort is the port Rex's servers listen on by default.
+const rexPort = "7297"
+
+// IsName reports whether an endpoint is a bare name, which may be a
+// host's label: no scheme and no port.
+func IsName(endpoint string) bool {
+	if strings.Contains(endpoint, "://") {
+		return false
+	}
+	_, _, err := net.SplitHostPort(endpoint)
+	return err != nil
+}
+
+// ProbeURLs are the URLs a TCP endpoint may be at, in the order Rex
+// tries them: an http:// or https:// one as it is, an address with a
+// port over HTTPS then plain HTTP, and a name at HTTPS's port and Rex's.
+func ProbeURLs(endpoint string) []string {
+	switch {
+	case strings.HasPrefix(endpoint, "http://"), strings.HasPrefix(endpoint, "https://"):
+		return []string{strings.TrimSuffix(endpoint, "/")}
+	case !IsName(endpoint):
+		return []string{"https://" + endpoint, "http://" + endpoint}
+	}
+	return []string{"https://" + endpoint, "https://" + net.JoinHostPort(endpoint, rexPort), "http://" + net.JoinHostPort(endpoint, rexPort)}
+}
+
+// appInfo is how GoRex's app says hello.
+func appInfo() clientInfo {
+	return clientInfo{Kind: "app", Platform: platform(), Name: "GoRex", Version: Version}
+}
+
+// DialApp connects, as GoRex's app and starting none, to the server at
+// endpoint: a unix:// or npipe:// socket, else a TCP address tried at
+// each of ProbeURLs in turn.
+func DialApp(ctx context.Context, endpoint string) (*Client, error) {
+	if strings.HasPrefix(endpoint, "unix://") || strings.HasPrefix(endpoint, "npipe://") {
+		u, err := url.Parse(endpoint)
+		if err != nil || u.Path == "" {
+			return nil, fmt.Errorf("%q names no socket", endpoint)
+		}
+		return sayHello(ctx, socketClient(filepath.FromSlash(u.Path)), socketBase, appInfo(), "")
+	}
+	var errs []error
+	for _, u := range ProbeURLs(endpoint) {
+		c, err := sayHello(ctx, http.DefaultClient, u, appInfo(), "")
+		if err == nil {
+			return c, nil
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", u, err))
+	}
+	return nil, errors.Join(errs...)
+}
+
+// Resume continues the client on a new connection to its server with
+// the last welcome's reconnect token: the server gives it back its
+// sessions and blocks, or makes it a new client once the token has
+// expired, as after the server started again.
+func (c *Client) Resume(ctx context.Context) (*Client, error) {
+	return sayHello(ctx, c.hc, c.base, c.info, c.token)
+}
+
+// Drop drops the connection with no close, as a network drops one.
+func (c *Client) Drop() { c.ws.CloseNow() }
+
+// Download writes a file of a terminal block's machine to w, through
+// the block's download_begin, returning the file's name.
+func (c *Client) Download(ctx context.Context, session, block, path string, w io.Writer) (string, error) {
+	var out struct {
+		Ticket string `json:"ticket"`
+		Name   string `json:"name"`
+	}
+	args := map[string]any{"ref": "download:" + strings.TrimPrefix(newID("x"), "x:"), "path": path}
+	if err := c.CallContext(ctx, TerminalCreator+".download_begin", map[string]any{"session_id": session, "block_id": block, "args": args}, &out); err != nil {
+		return "", err
+	}
+	ws, err := c.openTicket(out.Ticket)
+	if err != nil {
+		return "", err
+	}
+	defer ws.CloseNow()
+	for {
+		_, b, err := ws.Read(ctx)
+		switch {
+		case err != nil:
+			return "", fmt.Errorf("downloading %s: %w", path, err)
+		case len(b) == 0:
+			return out.Name, nil
+		}
+		if _, err := w.Write(b); err != nil {
+			return "", err
+		}
+	}
+}
+
+// openTicket opens a rex.data.bytes.v1 stream with a ticket a block
+// method or data.connect gave.
+func (c *Client) openTicket(ticket string) (*websocket.Conn, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(ticket)
+	if err != nil {
+		return nil, err
+	}
+	ws, _, _, err := c.dialDataOf(bytesProtocol, append([]byte{msgHello}, raw...))
+	return ws, err
+}
+
+// ForwardTarget is what a forward reaches on the server's side, as rex
+// forward open and the app's Forward Port… take it: a URL, host:port,
+// or a port of localhost, taken as http.
+type ForwardTarget struct {
+	URL  *url.URL
+	Host string
+	Port int
+}
+
+// ParseForwardTarget reads a forward's target.
+func ParseForwardTarget(arg string) (ForwardTarget, error) {
+	t := ForwardTarget{URL: &url.URL{Scheme: "http"}}
+	hostPort := arg
+	if strings.Contains(arg, "://") {
+		u, err := url.Parse(arg)
+		if err != nil {
+			return t, fmt.Errorf("target %q: %v", arg, err)
+		}
+		t.URL, hostPort = u, u.Host
+		if u.Port() == "" {
+			p, err := net.LookupPort("tcp", u.Scheme)
+			if err != nil {
+				return t, fmt.Errorf("target %q: no port, and %s has no usual one", arg, u.Scheme)
+			}
+			hostPort = net.JoinHostPort(u.Hostname(), strconv.Itoa(p))
+		}
+	} else if !strings.Contains(arg, ":") {
+		hostPort = "localhost:" + arg
+	}
+	host, port, err := net.SplitHostPort(hostPort)
+	if err != nil {
+		// shortcut: Rex's forward open takes a terminal block too, forwarding to the port its programs listen on; GoRex's has no terminal.ports yet.
+		return t, fmt.Errorf("target %q: want a URL, host:port or a port", arg)
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return t, fmt.Errorf("target %q: port %q is not a number from 1 to 65535", arg, port)
+	}
+	t.Host, t.Port = host, n
+	return t, nil
+}
+
+// At is the target's URL with its host and port changed to where the
+// forward listens, as Rex shows it: localhost for a loopback address.
+func (t ForwardTarget) At(address string) string {
+	_, port, _ := net.SplitHostPort(address)
+	u := *t.URL
+	u.Host = "localhost:" + port
+	return u.String()
+}

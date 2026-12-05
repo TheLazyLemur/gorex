@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -327,53 +326,13 @@ func (s *conn) carry(ctx context.Context, session string, f *fwd, ref string) {
 	rex.Relay(ctx, ws, c, nil)
 }
 
-// fwdTarget is what rex forward open or share forwards to: a URL, or
-// host:port, or a port on localhost, taken as http.
-type fwdTarget struct {
-	u    *url.URL
-	host string
-	port int
-}
-
-func parseTarget(arg string) (fwdTarget, error) {
-	t := fwdTarget{u: &url.URL{Scheme: "http"}}
-	hostPort := arg
-	if strings.Contains(arg, "://") {
-		u, err := url.Parse(arg)
-		if err != nil {
-			return t, usageError{fmt.Sprintf("target %q: %v", arg, err)}
-		}
-		t.u, hostPort = u, u.Host
-		if u.Port() == "" {
-			p, err := net.LookupPort("tcp", u.Scheme)
-			if err != nil {
-				return t, usageError{fmt.Sprintf("target %q: no port, and %s has no usual one", arg, u.Scheme)}
-			}
-			hostPort = net.JoinHostPort(u.Hostname(), strconv.Itoa(p))
-		}
-	} else if !strings.Contains(arg, ":") {
-		hostPort = "localhost:" + arg
-	}
-	host, port, err := net.SplitHostPort(hostPort)
+// parseTarget is what rex forward open or share forwards to.
+func parseTarget(arg string) (rex.ForwardTarget, error) {
+	t, err := rex.ParseForwardTarget(arg)
 	if err != nil {
-		// shortcut: Rex's forward open takes a terminal block too, forwarding to the port its programs listen on; GoRex's has no terminal.ports yet.
-		return t, usageError{fmt.Sprintf("target %q: want a URL, host:port or a port", arg)}
+		return t, usageError{err.Error()}
 	}
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 1 || n > 65535 {
-		return t, usageError{fmt.Sprintf("target %q: port %q is not a number from 1 to 65535", arg, port)}
-	}
-	t.host, t.port = host, n
 	return t, nil
-}
-
-// at is the target's URL with its host and port changed to where the
-// forward listens, as Rex shows it: localhost for a loopback address.
-func (t fwdTarget) at(address string) string {
-	_, port, _ := net.SplitHostPort(address)
-	u := *t.u
-	u.Host = "localhost:" + port
-	return u.String()
 }
 
 func forwardNewCmd(g *globals) *cobra.Command {
@@ -417,12 +376,12 @@ func (o *oneForward) flags(cmd *cobra.Command) {
 	cmd.Flags().StringVarP(&o.session, "session", "s", "", "hold the forward's tunnel block in `SESSION`")
 }
 
-func (o *oneForward) spec(remote bool, t fwdTarget) fwdSpec {
+func (o *oneForward) spec(remote bool, t rex.ForwardTarget) fwdSpec {
 	bind := o.bind
 	if bind == "*" {
 		bind = "0.0.0.0"
 	}
-	return fwdSpec{remote: remote, bind: bind, port: o.port, host: t.host, hostPort: t.port}
+	return fwdSpec{remote: remote, bind: bind, port: o.port, host: t.Host, hostPort: t.Port}
 }
 
 func forwardOpenCmd(g *globals) *cobra.Command {
@@ -438,7 +397,7 @@ func forwardOpenCmd(g *globals) *cobra.Command {
 				return err
 			}
 			return g.forwarding(o.session, []fwdSpec{o.spec(false, t)}, func(fs []*fwd) error {
-				u := t.at(fs[0].address)
+				u := t.At(fs[0].address)
 				fmt.Fprintln(cmd.OutOrStdout(), u)
 				if !urlOnly {
 					openURL(u, cmd.ErrOrStderr())
@@ -464,7 +423,7 @@ func forwardShareCmd(g *globals) *cobra.Command {
 				return err
 			}
 			return g.forwarding(o.session, []fwdSpec{o.spec(true, t)}, func(fs []*fwd) error {
-				shown := t.at(fs[0].address)
+				shown := t.At(fs[0].address)
 				if !strings.Contains(args[0], "://") {
 					_, port, _ := net.SplitHostPort(fs[0].address)
 					shown = "localhost:" + port
