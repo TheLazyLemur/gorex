@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -121,6 +123,14 @@ type outcome struct {
 //     tests check its schemas.
 //   - block_event events are left out of a step's: they come as the
 //     program runs, not as a step does. events.block compares them.
+//   - A block's first process_changed has no foreground as the program
+//     starts; a Rex under load names what held the terminal then: the
+//     program, its later generations at times one earlier, or the process
+//     before it exec'd the program, which the next names. Where one server's
+//     first has no foreground and the other's has one, that first is left
+//     out, and so is the other's when it names the process before the
+//     program; the block's generations are then compared counting from
+//     its first compared event.
 var (
 	idPattern   = regexp.MustCompile(`^([a-z_]+):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	timePattern = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$`)
@@ -621,6 +631,77 @@ func blockEvents(r *recorder, args map[string]any) []any {
 	return out
 }
 
+// alignStarts applies the normalisation of a block's first
+// process_changed to each server's events.block result.
+func alignStarts(rex, ours *outcome) {
+	r, _ := rex.Result.([]any)
+	o, _ := ours.Result.([]any)
+	// starts gives the indexes of a block's first two process_changed.
+	starts := func(events []any, block any) []int {
+		var at []int
+		for i, e := range events {
+			if ev := e.(map[string]any); ev["name"] == "process_changed" && ev["block_id"] == block && len(at) < 2 {
+				at = append(at, i)
+			}
+		}
+		return at
+	}
+	fg := func(e any) any { return e.(map[string]any)["payload"].(map[string]any)["foreground"] }
+	// same is whether two events name one process, generations aside.
+	same := func(a, b any) bool {
+		pa, pb := maps.Clone(a.(map[string]any)["payload"].(map[string]any)), maps.Clone(b.(map[string]any)["payload"].(map[string]any))
+		delete(pa, "generation")
+		delete(pb, "generation")
+		return reflect.DeepEqual(pa, pb)
+	}
+	for _, e := range slices.Concat(r, o) {
+		block := e.(map[string]any)["block_id"]
+		rAt, oAt := starts(r, block), starts(o, block)
+		if len(rAt) == 0 || len(oAt) == 0 || (fg(r[rAt[0]]) == nil) == (fg(o[oAt[0]]) == nil) {
+			continue
+		}
+		null, named, at, other := &r, &o, rAt, oAt
+		if fg(o[oAt[0]]) == nil {
+			null, named, at, other = &o, &r, oAt, rAt
+		}
+		// The null side's next names the program; the other's first, a
+		// process before it, when its own next names the program.
+		before := len(at) == 2 && len(other) == 2 && !same((*named)[other[0]], (*null)[at[1]]) && same((*named)[other[1]], (*null)[at[1]])
+		*null = slices.Delete(*null, at[0], at[0]+1)
+		if before {
+			*named = slices.Delete(*named, other[0], other[0]+1)
+		}
+		renumber(*null, block)
+		renumber(*named, block)
+	}
+	if rex.Result != nil {
+		rex.Result = r
+	}
+	if ours.Result != nil {
+		ours.Result = o
+	}
+}
+
+// renumber numbers a block's process_changed generations from 1 at its
+// first.
+func renumber(events []any, block any) {
+	base := -1.0
+	for i, e := range events {
+		ev := e.(map[string]any)
+		if ev["name"] != "process_changed" || ev["block_id"] != block {
+			continue
+		}
+		p := maps.Clone(ev["payload"].(map[string]any))
+		if base < 0 {
+			base = p["generation"].(float64) - 1
+		}
+		p["generation"] = p["generation"].(float64) - base
+		ev = maps.Clone(ev)
+		ev["payload"] = p
+		events[i] = ev
+	}
+}
+
 // dialThree connects three clients to the server listening on sock.
 func dialThree(t *testing.T, sock string) [3]*Client {
 	t.Helper()
@@ -795,6 +876,9 @@ func differ(t *testing.T, sc scenario, flags ...string) {
 	// then
 	// ... each step gives the same result, error and events
 	for i := range steps {
+		if strings.HasPrefix(steps[i].method, "events.block") {
+			alignStarts(&theirs[i], &ours[i])
+		}
 		rb, _ := json.Marshal(theirs[i])
 		// A client that leaves as soon as it is asked to perform has,
 		// as Rex tells it, lost its connection before it answered, or,
