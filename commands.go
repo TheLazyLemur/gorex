@@ -616,10 +616,16 @@ func (a *App) palette(c *ui.Context, k *colors) {
 			Shadow(0, 24, 60, -8, ui.RGBA(0, 0, 0, 0.28)).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.06)).Clip()
 		if h := a.promptHeader(); h != "" {
 			ui.Text(c, h).Padding(12, 16, 0, 16).FontSize(12).FontWeight(600).TextColor(k.textMuted).SingleLine().Ellipsis("…")
+			if m := a.prompt.message; m != "" {
+				ui.Text(c, m).Padding(4, 16, 0, 16).FontSize(12.5).TextColor(k.text)
+			}
 		}
 		ui.Row(c).Padding(12, 16).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.panelBorder).Children(func() {
 			ui.Icon(c, icon("search")).Size(17, 17).TextColor(k.textFaint)
 			in := ui.TextInputBase(c, &a.paletteQuery).Grow(1).FontSize(15).Placeholder(placeholder).AutoFocus()
+			if a.promptIsText() && a.prompt.secret {
+				in.Password()
+			}
 			if in.Changed() {
 				a.paletteSel, reveal = 0, true
 			}

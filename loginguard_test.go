@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"gorex/internal/fakessh"
 	"gorex/internal/rex"
 )
 
@@ -23,9 +24,20 @@ import (
 
 // TestMain has every request the tests send checked by refuseLoginBlocks.
 func TestMain(m *testing.M) {
+	// Run as fakessh's ssh, the test binary is that ssh alone.
+	if code, ok := fakessh.Run(); ok {
+		os.Exit(code)
+	}
 	rex.CheckCall = refuseLoginBlocks
-	os.Exit(m.Run())
+	code := m.Run()
+	for _, fn := range afterTests {
+		fn()
+	}
+	os.Exit(code)
 }
+
+// afterTests run once every test ran, as what the process made goes.
+var afterTests []func()
 
 // refuseLoginBlocks fails a request that makes a terminal starting a
 // login program, but on a GoRex server of this process with ownStartup

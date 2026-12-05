@@ -116,10 +116,13 @@ type shared struct {
 	host rex.HostInfo
 	// remote is the host the app shows, nil for this machine's server;
 	// hosts are those the palette's host pages list, and forwards the
-	// ports forwarded from the host (remote.go).
+	// ports forwarded from the host (remote.go); tunnel is the ssh
+	// tunnel the app's connection to an ssh:// host goes through
+	// (remote_ssh.go).
 	remote   *hostEntry
 	hosts    []hostEntry
 	forwards []*portForward
+	tunnel   *sshTunnel
 	// windows are the app's windows, in the order they opened, focused
 	// the one that drew with the focus last; attached are the sessions the
 	// client attached to, and listening whether it takes the server's

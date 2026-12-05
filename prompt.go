@@ -23,6 +23,12 @@ type shownPrompt struct {
 	callID, action string
 	p              rexlua.Prompt
 	chosen         map[string]bool
+	// message is said under the title, secret hides what is typed, and
+	// answer, when set, takes the answer in place of client.reply: one of
+	// ssh's questions (remote_ssh.go).
+	message string
+	secret  bool
+	answer  func(result map[string]any)
 }
 
 // promptEvent is client_prompt_requested's payload, and
@@ -69,8 +75,13 @@ func (a *App) showPrompt(ev promptEvent) {
 	for _, it := range ev.Prompt.Items {
 		sp.chosen[it.ID] = it.Selected && ev.Prompt.Multiple
 	}
+	a.openPrompt(sp)
+}
+
+// openPrompt opens the palette on a question.
+func (a *App) openPrompt(sp *shownPrompt) {
 	a.prompt = sp
-	a.paletteOpen, a.paletteFor, a.paletteQuery, a.paletteSel = true, palettePrompt, ev.Prompt.Value, 0
+	a.paletteOpen, a.paletteFor, a.paletteQuery, a.paletteSel = true, palettePrompt, sp.p.Value, 0
 	a.focusReq = nil
 }
 
@@ -95,9 +106,13 @@ func (a *App) answerPrompt(result map[string]any) {
 	if a.prompt == nil {
 		return
 	}
-	id := a.prompt.callID
+	sp := a.prompt
 	a.prompt = nil
-	go a.reply(id, "result", result)
+	if sp.answer != nil {
+		sp.answer(result)
+		return
+	}
+	go a.reply(sp.callID, "result", result)
 }
 
 // cancelPrompt cancels the question the palette shows, as it closes or

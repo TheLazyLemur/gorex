@@ -133,8 +133,8 @@ func (a *App) remoteItems(match func(string) bool) []paletteItem {
 }
 
 // hostAddress is the endpoint of an address Add Remote Host takes, as
-// Rex's does: an http:// or https:// address, or a socket's absolute
-// path.
+// Rex's does: an http://, https:// or ssh:// address, or a socket's
+// absolute path.
 func hostAddress(s string) (string, error) {
 	switch {
 	case strings.HasPrefix(s, "http://"), strings.HasPrefix(s, "https://"):
@@ -142,8 +142,9 @@ func hostAddress(s string) (string, error) {
 			return s, nil
 		}
 	case strings.HasPrefix(s, "ssh://"):
-		// shortcut: ssh:// hosts need stories 80 and 110 (unit 6.3+, another machine): Rex's app logs in there, answering ssh's questions, and starts a server.
-		return "", errors.New("GoRex does not reach ssh:// hosts yet")
+		if u, err := url.Parse(s); err == nil && u.Hostname() != "" {
+			return s, nil
+		}
 	case filepath.IsAbs(s):
 		if st, err := os.Stat(s); err != nil || st.Mode()&fs.ModeSocket == 0 {
 			return "", fmt.Errorf("%s is not a socket", s)
@@ -155,22 +156,43 @@ func hostAddress(s string) (string, error) {
 
 // dialHost connects to a host's server, as the app: this machine's,
 // started when none runs, or a remote host's at the first of its
-// endpoints that answers.
-func dialHost(h hostEntry) (*rex.Client, error) {
+// endpoints that answers, with the tunnel an ssh:// one goes through.
+func (s *shared) dialHost(h hostEntry) (*rex.Client, *sshTunnel, error) {
 	if h.ID == "" {
-		return rex.Connect()
+		c, err := rex.Connect()
+		return c, nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	var errs []error
 	for _, e := range h.Endpoints {
-		c, err := rex.DialApp(ctx, e)
+		c, t, err := s.dialEndpoint(h.Label, e)
 		if err == nil {
-			return c, nil
+			return c, t, nil
 		}
 		errs = append(errs, err)
 	}
-	return nil, errors.Join(errs...)
+	return nil, nil, errors.Join(errs...)
+}
+
+// dialEndpoint connects to the server at an endpoint of the host named
+// label: an ssh:// one through the tunnel it starts, which the app's
+// connection then needs, others straight.
+func (s *shared) dialEndpoint(label, endpoint string) (*rex.Client, *sshTunnel, error) {
+	if !strings.HasPrefix(endpoint, "ssh://") {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		c, err := rex.DialApp(ctx, endpoint)
+		return c, nil, err
+	}
+	t, err := s.startTunnel(label, endpoint)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := t.connect()
+	if err != nil {
+		t.stop()
+		return nil, nil, err
+	}
+	return c, t, nil
 }
 
 // switchHost shows a host's sessions in the app's windows, once its
@@ -181,26 +203,30 @@ func (a *App) switchHost(h hostEntry) {
 	}
 	a.err = "Connecting to " + h.Label + "…"
 	go func() {
-		c, err := dialHost(h)
+		c, t, err := a.dialHost(h)
 		a.update(func() {
 			if err != nil {
 				a.err = fmt.Sprintf("Couldn't connect to %s: %v", h.Label, err)
 				return
 			}
 			a.err = ""
-			a.useHost(h, c)
+			a.useHost(h, c, t)
 		})
 	}()
 }
 
 // useHost takes a connection to a host's server for the app's, on the
-// main thread; the forwards from the host before go, as their tunnels
-// are its.
-func (s *shared) useHost(h hostEntry, c *rex.Client) {
+// main thread, with the ssh tunnel it goes through, if any; the forwards
+// from the host before go, as their tunnels are its, and so does the ssh
+// tunnel the app's connection went through.
+func (s *shared) useHost(h hostEntry, c *rex.Client, t *sshTunnel) {
 	for _, f := range s.forwards {
 		f.close()
 	}
-	s.forwards, s.remote = nil, nil
+	if s.tunnel != nil && s.tunnel != t {
+		s.tunnel.stop()
+	}
+	s.forwards, s.remote, s.tunnel = nil, nil, t
 	if h.ID != "" {
 		s.remote = &h
 	}
@@ -229,9 +255,7 @@ func (a *App) addHost(endpoint string) {
 	h := hostEntry{ID: rex.NewHostID(), Label: a.freeLabel(endpointName(endpoint)), Endpoints: []string{endpoint}}
 	a.err = "Connecting to " + endpoint + "…"
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		c, err := rex.DialApp(ctx, endpoint)
+		c, t, err := a.dialEndpoint(h.Label, endpoint)
 		var status struct {
 			HostID string `json:"host_id"`
 		}
@@ -251,12 +275,15 @@ func (a *App) addHost(endpoint string) {
 				if c != nil {
 					go c.Close()
 				}
+				if t != nil {
+					t.stop()
+				}
 				a.err = fmt.Sprintf("Couldn't add %s: %v", endpoint, err)
 				return
 			}
 			a.err = ""
 			a.hosts = append(a.hosts, h)
-			a.useHost(h, c)
+			a.useHost(h, c, t)
 		})
 	}()
 }

@@ -7,8 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net"
+	"gorex/internal/fakessh"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,12 +20,7 @@ import (
 )
 
 // The ssh:// tests run GoRex's CLI with fakeSSH's ssh first on its PATH:
-// the test binary, which reaches a "host" that is this machine with a
-// home of the test's own, so that no test ever runs the account's ssh.
-
-// fakeSSHEnv is set, to the remote home, when the test binary runs as
-// fakeSSH's ssh; TestMain hands it to fakeSSHMain.
-const fakeSSHEnv = "GOREX_FAKE_SSH_HOME"
+// the test binary as fakessh's ssh, which TestMain runs.
 
 // fakeSSHDirs holds the directories of the fake ssh programs tests made,
 // which a CLI pointed at an ssh:// address must find first on its PATH.
@@ -40,11 +34,10 @@ func fakeSSH(t *testing.T, gorex bool) (env []string, remote, log string) {
 	t.Helper()
 	dir, remote := testDir(t), testDir(t)
 	log = filepath.Join(dir, "ssh.log")
-	exe, err := os.Executable()
+	script, err := fakessh.Script(remote, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\nexport %s='%s' GOREX_FAKE_SSH_LOG='%s'\nexec '%s' -- \"$@\"\n", fakeSSHEnv, remote, log, exe)
 	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -90,111 +83,6 @@ func stopRemote(remote string) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-}
-
-// fakeSSHMain is ssh for a host on this machine: it logs its arguments,
-// runs a command with sh in the remote home, its /Applications there too, without this one's Rex and
-// GoRex variables, forwards -L between sockets, and answers -O at once.
-// Some hosts fail as a real one would: refused refuses every login,
-// noforward refuses forwarded connections, asker asks its passphrase
-// through SSH_ASKPASS first, as ssh does with SSH_ASKPASS_REQUIRE=force,
-// slow never finishes logging in, and flaky's first forward ends after
-// its first connection.
-func fakeSSHMain(remote, log string, args []string) int {
-	if f, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
-		fmt.Fprintln(f, strings.Join(args, " "))
-		f.Close()
-	}
-	var forwards []string
-	control := false
-	i := 0
-options:
-	for ; i < len(args); i++ {
-		switch args[i] {
-		case "-T", "-N":
-		case "-o":
-			i++
-		case "-L":
-			i++
-			forwards = append(forwards, args[i])
-		case "-O":
-			i++
-			control = true
-		case "--":
-			i++
-			break options
-		default:
-			break options
-		}
-	}
-	host := strings.TrimPrefix(args[i], "ssh://")
-	command := args[i+1:]
-	switch {
-	case control:
-		return 0
-	case host == "refused":
-		fmt.Fprintln(os.Stderr, "tester@refused: Permission denied (publickey,password).")
-		return 255
-	case host == "slow":
-		select {}
-	case host == "asker":
-		out, err := exec.Command(os.Getenv("SSH_ASKPASS"), "Enter passphrase for key '/k': ").Output()
-		if err != nil || strings.TrimSpace(string(out)) != "sesame" {
-			fmt.Fprintln(os.Stderr, "tester@asker: Permission denied (publickey).")
-			return 255
-		}
-	}
-	if len(forwards) > 0 {
-		local, sock, _ := strings.Cut(forwards[0], ":")
-		os.Remove(local)
-		l, err := net.Listen("unix", local)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 255
-		}
-		for n := 2; ; n++ {
-			c, err := l.Accept()
-			if err != nil {
-				return 255
-			}
-			if host == "noforward" {
-				fmt.Fprintf(os.Stderr, "channel %d: open failed: administratively prohibited: open failed\n", n)
-				c.Close()
-				continue
-			}
-			relay := func() {
-				defer c.Close()
-				s, err := net.Dial("unix", sock)
-				if err != nil {
-					return
-				}
-				defer s.Close()
-				done := make(chan struct{}, 2)
-				go func() { io.Copy(c, s); done <- struct{}{} }()
-				go func() { io.Copy(s, c); done <- struct{}{} }()
-				<-done
-			}
-			dropped := filepath.Join(remote, "forward-dropped")
-			if _, err := os.Stat(dropped); host == "flaky" && err != nil {
-				relay()
-				os.WriteFile(dropped, nil, 0o600)
-				return 0
-			}
-			go relay()
-		}
-	}
-	// The host's /Applications is in its home, so that no app of this
-	// machine's is ever run.
-	cmd := exec.Command("/bin/sh", "-c", strings.ReplaceAll(strings.Join(command, " "), `"/Applications/`, `"`+remote+`/Applications/`))
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "REX_") && !strings.HasPrefix(kv, "GOREX_") && !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "PATH=") && !strings.HasPrefix(kv, "SSH_ASKPASS") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
-	cmd.Env = append(cmd.Env, "HOME="+remote, "PATH="+filepath.Join(remote, "fakebin")+":/usr/bin:/bin")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Run()
-	return cmd.ProcessState.ExitCode()
 }
 
 // fakeSSHFirst reports whether the PATH env gives starts with a fake ssh

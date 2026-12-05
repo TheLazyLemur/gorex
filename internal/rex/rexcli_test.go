@@ -5,8 +5,8 @@ package rex
 import (
 	"bytes"
 	"errors"
-	"flag"
 	"fmt"
+	"gorex/internal/fakessh"
 	"io/fs"
 	"net"
 	"net/url"
@@ -544,9 +544,8 @@ func serveProcess(t *testing.T, dir string) chan error {
 // gorexCLI built.
 func TestMain(m *testing.M) {
 	// Run as fakeSSH's ssh, the test binary is that ssh alone.
-	if remote := os.Getenv(fakeSSHEnv); remote != "" {
-		flag.Parse()
-		os.Exit(fakeSSHMain(remote, os.Getenv("GOREX_FAKE_SSH_LOG"), flag.Args()))
+	if code, ok := fakessh.Run(); ok {
+		os.Exit(code)
 	}
 	dir, err := os.MkdirTemp("", "gorex-ssh")
 	if err != nil {
