@@ -152,11 +152,11 @@ func TestDescribeBlock(t *testing.T) {
 	missing := codeOf(c, "session.describe_block", map[string]any{"session_id": sid, "block_id": "block:nope"})
 
 	// then
-	// ... both list the terminal's methods, and a block not in the session is not found
+	// ... both list the terminal's methods, the creators the tunnel too, and a block not in the session is not found
 	if d.Block.BlockID != ID(blocks[0]) || d.Block.Placement != "placed" || len(d.API.Methods) != len(terminalMethods) || d.API.Methods["write"].InputSchema == nil {
 		t.Errorf("described %+v", d)
 	}
-	if len(cl.Creators) != 1 || cl.Creators[0].Name != TerminalCreator || cl.Creators[0].Flavors[0].Flavor != ShellFlavor || len(cl.Creators[0].API.Methods) != len(terminalMethods) || missing != CodeNotFound {
+	if len(cl.Creators) != 2 || cl.Creators[1].Name != TunnelCreator || cl.Creators[0].Name != TerminalCreator || cl.Creators[0].Flavors[0].Flavor != ShellFlavor || len(cl.Creators[0].API.Methods) != len(terminalMethods) || missing != CodeNotFound {
 		t.Errorf("creators %+v; a missing block %q", cl, missing)
 	}
 }
@@ -248,7 +248,7 @@ func TestSessionHelp(t *testing.T) {
 	for i, m := range help.Methods {
 		names[i] = m.Name
 	}
-	if names[0] != "block_creator.list" || !slices.Contains(names, "session.new_split") || slices.Contains(names, "session.list") || help.HTTP.HelpPath != "/api/help" || len(help.BlockTypes) != 1 {
+	if names[0] != "block_creator.list" || !slices.Contains(names, "session.new_split") || slices.Contains(names, "session.list") || help.HTTP.HelpPath != "/api/help" || len(help.BlockTypes) != len(creators) {
 		t.Errorf("help %v %+v", names, help.HTTP)
 	}
 }
