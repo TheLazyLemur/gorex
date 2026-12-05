@@ -133,7 +133,7 @@ func (a *App) pathItems(match func(string) bool) []paletteItem {
 	dir, entries, why := listPaths(base, a.paletteQuery, !insert)
 	a.paletteWhy = ""
 	var items []paletteItem
-	if insert && !strings.Contains(a.paletteQuery, "/") {
+	if insert && on(prefs.ShowRecentPaths) && !strings.Contains(a.paletteQuery, "/") {
 		for _, p := range prefs.RecentPaths {
 			if st, err := os.Stat(p); err == nil && match(p) {
 				items = append(items, paletteItem{title: filepath.Base(p), detail: shortDir(filepath.Dir(p)), group: "Recent", glyph: pathGlyph(st.IsDir()), path: p,

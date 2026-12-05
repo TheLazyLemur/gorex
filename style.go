@@ -108,10 +108,23 @@ var darkColors = colors{
 }
 
 func colorsOf(c *ui.Context) *colors {
+	k := &lightColors
 	if c.Theme().Dark {
-		return &darkColors
+		k = &darkColors
 	}
-	return &lightColors
+	if prefs.TintWithTheme {
+		return tinted(k, themeOf(c.Theme().Dark))
+	}
+	return k
+}
+
+// tinted are the app's colours with the window's background the theme's,
+// as Tint with Theme has it.
+func tinted(k *colors, th theme) *colors {
+	t := *k
+	bg := ui.Hex(th.Background)
+	t.bgTop, t.bgMid, t.bgLow, t.bgBottom, t.bgTint = bg, bg, bg, bg, ui.Transparent
+	return &t
 }
 
 // paintBackground paints the window's background.
@@ -143,4 +156,4 @@ func registerFonts() {
 	}
 }
 
-var termFont = terminal.Font{Family: "JetBrains Mono, SF Mono, Menlo, monospace", Size: 11.6, LineHeight: 1.0}
+var termFont = terminal.Font{Family: gorexFamily, Size: defaultFontSize, LineHeight: 1.0}

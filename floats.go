@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -157,7 +158,20 @@ func (a *App) minimizedFloats(c *ui.Context, k *colors, t *Tab) {
 	if len(mins) == 0 {
 		return
 	}
-	ui.Row(c).Absolute().Right(12).Bottom(12).Gap(6).Children(func() {
+	// Minimized Floating Windows names the corner they line up in.
+	row := ui.Row(c).Absolute().Gap(6)
+	vert, side, _ := strings.Cut(cmpOr(prefs.MinimizedCorner, "bottom_right"), "_")
+	if vert == "top" {
+		row.Top(12)
+	} else {
+		row.Bottom(12)
+	}
+	if side == "left" {
+		row.Left(12)
+	} else {
+		row.Right(12)
+	}
+	row.Children(func() {
 		for _, f := range mins {
 			name, _ := f.Root.panes()[0].label()
 			cap := ui.Row(c.Key(a.key(f.ID))).Padding(5, 12, 5, 12).Radius(13).Background(k.panel).Border(1, k.panelBorder).

@@ -32,6 +32,17 @@ func (a *App) tabStrip(c *ui.Context, k *colors) {
 	track := ui.Row(c).Basis(total).Shrink(1).MinWidth(0).Height(tabH+4).Padding(2).Radius((tabH+4)/2).
 		Background(k.track).Border(0.5, k.trackBorder).AlignItems(ui.Center).ClipX().
 		DragWindow().Role(ui.RoleTabList).Label("Tabs")
+	// Tabs Fill Available Space stretches the tabs equally over the bar,
+	// whose track shows only behind two tabs or more.
+	if prefs.TabsFill {
+		track.Grow(1)
+		for i := range widths {
+			widths[i] = 0
+		}
+		if len(a.tabs) < 2 {
+			track.Background(ui.Transparent).Border(0, ui.Transparent)
+		}
+	}
 	tabs := slices.Clone(a.tabs)
 	track.Children(func() {
 		for i, t := range tabs {
@@ -52,7 +63,10 @@ func (a *App) tabStrip(c *ui.Context, k *colors) {
 func tabWidth(c *ui.Context, t *Tab) float32 {
 	name, detail := t.label()
 	w, _ := c.MeasureText(0, tabLabel(name, detail, ui.Color{}, ui.Color{})...)
-	tiles := float32(tileW + tileStep*min(len(t.panes())-1, 2) + 2)
+	tiles := float32(0)
+	if n := tileCount(false); n > 0 {
+		tiles = float32(tileW + tileStep*min(len(t.panes())-1, n-1) + 2)
+	}
 	return min(max(6+tiles+9+w+9+18+10, tabMinW), tabMaxW)
 }
 
@@ -73,6 +87,9 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 	active := i == a.active
 	e := ui.Row(c.Key(t.ID)).Height(tabH).Basis(width).Shrink(1).MinWidth(64).
 		Padding(0, 10, 0, 6).Gap(9).AlignItems(ui.Center).Radius(tabH / 2).Role(ui.RoleTab).Selected(active)
+	if width == 0 {
+		e.Grow(1)
+	}
 	name, detail := t.label()
 	e.Label(name + " " + detail)
 	if active {
@@ -104,7 +121,7 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 	// shows then.
 	hovered := e.Hovered()
 	e.Children(func() {
-		a.tiles(c, k, t)
+		a.tiles(c, k, t, i == a.active, false)
 		if a.renaming == t {
 			a.renameField(c, t, name)
 			return
@@ -209,8 +226,14 @@ func (a *App) tabMenu(m *ui.Menu, t *Tab) {
 }
 
 // tiles draws the tiles of a tab's programs: the focused pane's in front,
-// the others peeking out behind it.
-func (a *App) tiles(c *ui.Context, k *colors, t *Tab) {
+// the others peeking out behind it, as many as Show Tab Icons says, up to
+// three in the sidebar; coloured as Use Color for Tab Icons says, a
+// shell's as Shell Icon Theme says.
+func (a *App) tiles(c *ui.Context, k *colors, t *Tab, active, inSidebar bool) {
+	n := tileCount(inSidebar)
+	if n == 0 {
+		return
+	}
 	panes := t.panes()
 	front := t.Focus
 	var back []*Pane
@@ -219,21 +242,53 @@ func (a *App) tiles(c *ui.Context, k *colors, t *Tab) {
 			back = append(back, p)
 		}
 	}
-	if len(back) > 2 {
-		back = back[:2]
+	if len(back) > n-1 {
+		back = back[:n-1]
 	}
+	mode := cmpOr(prefs.TabIconColor, "always")
+	coloured := func(p *Pane) bool {
+		return mode == "always" || mode == "active_tabs" && active || mode == "active_panes" && active && p == front
+	}
+	th := themeOf(a.dark)
 	w := float32(tileW + tileStep*len(back) + 2)
 	ui.Box(c).Size(w, tileH+4).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		y := r.Y + 2
 		for i := len(back) - 1; i >= 0; i-- {
 			x := r.X + 1 + float32(tileStep*(i+1))
 			inset := float32(i+1) * 0.8
-			drawTile(p, k, ui.Rect{X: x, Y: y + inset, W: tileW, H: tileH - 2*inset}, paneProgram(back[i]), false)
+			drawTile(p, k, ui.Rect{X: x, Y: y + inset, W: tileW, H: tileH - 2*inset}, tileOf(back[i], th, coloured(back[i])), false)
 		}
 		if front != nil {
-			drawTile(p, k, ui.Rect{X: r.X + 1, Y: y, W: tileW, H: tileH}, paneProgram(front), true)
+			drawTile(p, k, ui.Rect{X: r.X + 1, Y: y, W: tileW, H: tileH}, tileOf(front, th, coloured(front)), true)
 		}
 	})
+}
+
+// tileCount is how many tiles a tab shows, as Show Tab Icons says.
+func tileCount(inSidebar bool) int {
+	n := int(num(prefs.TabIconCount, 3))
+	if inSidebar {
+		n = min(n, 3)
+	}
+	return n
+}
+
+// tileOf is the program whose tile a pane shows, a shell's coloured as
+// Shell Icon Theme says, grey when not coloured.
+func tileOf(p *Pane, th theme, coloured bool) program {
+	prog := paneProgram(p)
+	if prog.Shell {
+		switch prefs.ShellIconTheme {
+		case "theme":
+			prog.TileBg, prog.TileFg = ui.Hex(th.Background), ui.Hex(th.Foreground)
+		case "theme_accent":
+			prog.TileBg, prog.TileFg = ui.Hex(th.Background), ui.Hex(th.ANSI[4])
+		}
+	}
+	if !coloured {
+		prog.TileBg, prog.TileFg, prog.TileBorder = ui.Hex("#8e8e93"), ui.Hex("#ffffff"), false
+	}
+	return prog
 }
 
 func paneProgram(p *Pane) program {

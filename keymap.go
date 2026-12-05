@@ -527,3 +527,46 @@ func clientKeyName(k ui.Key) (string, int) {
 	}
 	return "unidentified", 0
 }
+
+// keyHints shows, while a sequence waits, the keys that can come next and
+// what each runs, as Show Key Sequence Hints does.
+func (a *App) keyHints(c *ui.Context, k *colors) {
+	if len(a.pending) == 0 || !on(prefs.KeyHints) {
+		return
+	}
+	cands, _, _ := a.candidates()
+	ui.Overlay(c, func() {
+		ui.Row(c).Absolute().Left(12).Right(12).Bottom(18).Justify(ui.Center).PassThrough().Children(func() {
+			ui.Column(c).Padding(10, 14).Gap(4).Radius(10).Background(k.panel).Border(1, k.panelBorder).Shadow(0, 6, 18, 0, k.shadow).Children(func() {
+				ui.Text(c, strings.Join(keyLabels(a.pending), " ")).FontSize(11.5).FontWeight(600).TextColor(k.textMuted)
+				for _, b := range cands {
+					ui.Row(c).Gap(12).Children(func() {
+						ui.Text(c, strings.Join(keyLabels(b.Keys[len(a.pending):]), " ")).FontSize(12.5).FontWeight(600).TextColor(k.text).Width(70)
+						ui.Text(c, a.bindingTitle(b)).FontSize(12.5).TextColor(k.textMuted)
+					})
+				}
+			})
+		})
+	})
+}
+
+// keyLabels are keys as the palette shows them.
+func keyLabels(keys []string) []string {
+	var out []string
+	for _, key := range keys {
+		out = append(out, keyLabel(key))
+	}
+	return out
+}
+
+// bindingTitle is the title of what a binding runs: its action's, else
+// its name.
+func (a *App) bindingTitle(b keyBinding) string {
+	if act := actionNamed(b.Action); act != nil {
+		return act.title
+	}
+	if sa := a.serverAction(b.Action); sa != nil && sa.Title != "" {
+		return sa.Title
+	}
+	return b.Action
+}

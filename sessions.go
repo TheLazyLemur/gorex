@@ -68,6 +68,29 @@ func (a *App) closeSession() {
 	a.confirmClose("this session", panes, a.endSession)
 }
 
+// lastTabClosed follows a session's last tab closing, by a person or as
+// its program ended: as Closing Last Tab says, the session closes, the
+// window showing the session nearest it or, with none, closing, or the
+// window keeps showing the session, without tabs. The quick terminal's
+// window hides.
+func (a *App) lastTabClosed() {
+	if len(a.tabs) > 0 || a.quick || prefs.LastTab == "keep_session" {
+		if a.quick && len(a.tabs) == 0 && a.closeWindow != nil {
+			a.closeWindow()
+		}
+		return
+	}
+	others := slices.ContainsFunc(a.sessions(), func(s sessionInfo) bool { return s.ID != a.session && a.shownIn(s.ID) == nil })
+	if !others {
+		a.call("session.destroy", map[string]any{}, nil)
+		if a.closeWindow != nil {
+			a.closeWindow()
+		}
+		return
+	}
+	a.endSession()
+}
+
 func (a *App) endSession() {
 	id := a.session
 	list := a.sessions()

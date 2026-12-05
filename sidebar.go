@@ -32,6 +32,19 @@ type sidebarState struct {
 // toggleSidebar shows or hides the sidebar, as client.sidebar.toggle does.
 func (a *App) toggleSidebar() {
 	a.noSidebar = !a.noSidebar
+	// With Preserve Width When Resizing Sidebar off, the window grows or
+	// shrinks by the sidebar, which leaves the panes their width.
+	if !on(prefs.KeepWindowWidth) && a.win != nil && !a.win.IsFullScreen() && !a.win.IsMaximized() {
+		r, d := a.win.Bounds(), int(a.sidebarWidth()+a.paneGap())
+		if a.noSidebar {
+			d = -d
+		}
+		if prefs.SidebarPosition != "right" || tabsOnTop() {
+			r.X -= d
+		}
+		r.Width += d
+		a.win.SetBounds(r)
+	}
 	if a.noSidebar {
 		a.refocus()
 	}
@@ -235,7 +248,7 @@ func (a *App) sessionHeader(c *ui.Context, k *colors, ss sessionInfo, tabs []*Ta
 		if ss.ID == a.session {
 			weight = 650
 		}
-		ui.Text(c, ss.Label).FontSize(13).FontWeight(weight).TextColor(k.text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		ui.Text(c, ss.Label).FontSize(sideName()).FontWeight(weight).TextColor(k.text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if folded {
 			var best *statusRecord
 			for _, t := range tabs {
@@ -301,7 +314,7 @@ func (a *App) tabRow(c *ui.Context, k *colors, session string, t *Tab, selected 
 	a.tabHover(c, k, e, session, t, true)
 	hovered := e.Hovered()
 	e.Children(func() {
-		a.tiles(c, k, t)
+		a.tiles(c, k, t, selected, true)
 		// Rename Tab names the window's own tab here when the tabs are not
 		// on top.
 		if a.renaming == t && !tabsOnTop() {
@@ -312,8 +325,15 @@ func (a *App) tabRow(c *ui.Context, k *colors, session string, t *Tab, selected 
 		if !selected {
 			nameColor = k.textMuted
 		}
-		ui.Box(c).Grow(1).MinWidth(0).Height(18).Draw(func(p *ui.Painter, r ui.Rect) {
-			fadeText(p, r, tabLabel(name, detail, nameColor, k.textFaint))
+		// Sidebar Text Size sizes the names, the tab's half a point larger
+		// than the session's, as GoRex had them.
+		size := sideName()
+		spans := tabLabel(name, detail, nameColor, k.textFaint)
+		for i := range spans {
+			spans[i].Size = size + 0.5
+		}
+		ui.Box(c).Grow(1).MinWidth(0).Height(size + 5).Draw(func(p *ui.Painter, r ui.Rect) {
+			fadeText(p, r, spans)
 		})
 		if hovered {
 			if iconButton(c, k, "x", "Close Tab", 18, 12).Tooltip(a.tip("Close Tab", "client.tab.close")).Clicked() {

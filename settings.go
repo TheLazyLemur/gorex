@@ -63,6 +63,61 @@ type settings struct {
 	LightThemeID string  `json:"lightThemeID,omitempty"`
 	DarkThemeID  string  `json:"darkThemeID,omitempty"`
 	CustomThemes []theme `json:"customThemes,omitempty"`
+	// The look of the window and its panes, and of its terminals
+	// (looksettings.go): "" is a choice's default, nil a number's or a
+	// toggle's. Those the binary of Rex's app names no key for (inferred
+	// names) are marked so.
+	TabBarEdge         string   `json:"tabBarEdge,omitempty"`      // "bottom" puts tabs on top below the panes
+	SidebarPosition    string   `json:"sidebarPosition,omitempty"` // "right"
+	ToolbarBehavior    string   `json:"toolbarBehavior,omitempty"`
+	TintWithTheme      bool     `json:"tintsInterfaceWithTheme,omitempty"` // inferred
+	TabsFill           bool     `json:"tabsFillAvailableSpace,omitempty"`
+	TabIconColor       string   `json:"tabIconColorMode,omitempty"`
+	ShellIconTheme     string   `json:"shellIconTheme,omitempty"`
+	TabIconCount       *float64 `json:"tabIconCount,omitempty"`
+	LastTab            string   `json:"lastTabClosing,omitempty"` // inferred
+	PaneDensity        string   `json:"paneDensity,omitempty"`
+	PaneHeaders        string   `json:"paneHeaderVisibility,omitempty"`
+	SidebarTextSize    *float64 `json:"sidebarTextPointSize,omitempty"`
+	KeepWindowWidth    *bool    `json:"preservesWindowWidthOnSidebarToggle,omitempty"`
+	PaddingX           *float64 `json:"terminalPaddingX,omitempty"`
+	PaddingY           *float64 `json:"terminalPaddingY,omitempty"`
+	ActiveBorder       bool     `json:"showsActivePaneBorder,omitempty"`
+	ActiveBorderColor  string   `json:"activePaneBorderColor,omitempty"`
+	ActiveBorderAlpha  *float64 `json:"activePaneBorderOpacity,omitempty"`
+	ActiveBorderMotion string   `json:"activePaneBorderTransition,omitempty"`
+	InactiveContent    *float64 `json:"inactivePaneContentOpacity,omitempty"`
+	InactiveSurface    *float64 `json:"inactivePaneSurfaceOpacity,omitempty"`
+	Autobalance        bool     `json:"balancesSplitsOnCreation,omitempty"`
+	FocusFollowsMouse  bool     `json:"focusFollowsMouse,omitempty"`
+	MinimizedCorner    string   `json:"floatingTaskbarCorner,omitempty"`
+	ListVimMotions     *bool    `json:"listSearchVimMotions,omitempty"`
+	AnimationStyle     string   `json:"animationStyle,omitempty"`
+	ShowWindowOnLaunch *bool    `json:"showsWindowOnLaunch,omitempty"`
+	AppIconPlace       string   `json:"appIconVisibility,omitempty"`
+	QuickHidesOnBlur   *bool    `json:"quickTerminalHidesOnFocusLoss,omitempty"`
+	QuickDisplay       string   `json:"quickTerminalDisplay,omitempty"`
+	QuickToolbar       string   `json:"quickTerminalToolbarBehavior,omitempty"`
+	QuickPin           string   `json:"quickTerminalPin,omitempty"`
+	QuickWidth         *float64 `json:"quickTerminalPinWidthPercent,omitempty"`
+	QuickHeight        *float64 `json:"quickTerminalPinHeightPercent,omitempty"`
+	QuickHidesInShares bool     `json:"quickTerminalHidesDuringScreenSharing,omitempty"`
+	QuickStyle         string   `json:"quickTerminalStyle,omitempty"`
+	QuickDensity       string   `json:"quickTerminalPaneDensity,omitempty"`
+	FontName           string   `json:"terminalFontName,omitempty"`
+	FontWeight         *float64 `json:"terminalFontWeight,omitempty"`
+	LineHeight         *float64 `json:"terminalCellHeightPercent,omitempty"`
+	Ligatures          *bool    `json:"terminalAllowsLigatures,omitempty"`
+	FallbackFonts      string   `json:"terminalFallbackFontNames,omitempty"`
+	CursorBlink        string   `json:"terminalCursorBlink,omitempty"` // inferred
+	CursorStyle        string   `json:"terminalCursorStyle,omitempty"`
+	KeyHints           *bool    `json:"showsKeySequenceHints,omitempty"`
+	OptionKey          string   `json:"terminalOptionKeyBehavior,omitempty"`
+	SelectionFG        string   `json:"terminalSelectionForeground,omitempty"`
+	SelectionBG        string   `json:"terminalSelectionBackground,omitempty"`
+	ShowRecentPaths    *bool    `json:"insertPathShowsRecentPaths,omitempty"`
+	GeneratedTitles    bool     `json:"prefersGeneratedTitles,omitempty"`
+	StartupCommand     string   `json:"terminalStartupCommand,omitempty"`
 }
 
 // on is a setting that is on unless set off.
@@ -82,7 +137,7 @@ func loadSettings() {
 	if prefs.FontSize < 6 || prefs.FontSize > 40 {
 		prefs.FontSize = defaultFontSize
 	}
-	termFont.Size = prefs.FontSize
+	termFont = terminalFont()
 	applyAppearance()
 	dropBadThemes()
 	applyThemes()

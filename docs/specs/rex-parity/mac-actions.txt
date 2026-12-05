@@ -156,8 +156,8 @@ View	client.sidebar.activity.by_session	Show Activity by Session
 View	client.sidebar.activity.by_priority	Show Activity by Priority
 View	client.sidebar.filter.focus	Focus Tab Filter	alt+cmd+f
 View	client.tab_style.toggle	Toggle Toolbar Layout	shift+cmd+s
-View	client.toolbar.reveal	Reveal Toolbar	alt+cmd+t  # phase 7
-View	client.pane_header.reveal	Reveal Pane Header	alt+shift+cmd+t  # phase 7
+View	client.toolbar.reveal	Reveal Toolbar	alt+cmd+t
+View	client.pane_header.reveal	Reveal Pane Header	alt+shift+cmd+t
 View	client.theme.change	Change Theme…
 View	client.theme.import	Import Theme File
 View	client.appearance.switch_mode	Switch Appearance Mode
@@ -176,74 +176,75 @@ Settings	client.setting.notifications.activity.status_error	Error Status Activit
 Settings	client.setting.notifications.activity.status_done	Done Status Activity
 Settings	client.setting.notifications.macos.terminal_notifications	Terminal Notifications
 Settings	client.setting.interface.appearance.scheme	Color Scheme
-Settings	client.setting.interface.appearance.style	Interface Style  # phase 7
-Settings	client.setting.interface.appearance.tint	Tint with Theme  # phase 7
+Settings	client.setting.interface.appearance.style	Interface Style  # phase 7, needs MyGo's glass materials
+Settings	client.setting.interface.appearance.tint	Tint with Theme
 Settings	client.setting.interface.toolbar.layout	Toolbar Layout
-Settings	client.setting.interface.toolbar.auto_hide_toolbar	Toolbar Behavior  # phase 7
-Settings	client.setting.interface.tab_behavior.fill	Tabs Fill Available Space  # phase 7
-Settings	client.setting.interface.tabs.color	Use Color for Tab Icons  # phase 7
-Settings	client.setting.interface.tabs.shell_icon_theme	Shell Icon Theme  # phase 7
-Settings	client.setting.interface.tabs.count	Tab Icon Count  # phase 7
-Settings	client.setting.interface.panes.density	Pane Style  # phase 7
-Settings	client.setting.interface.panes.headers	Pane Header Behavior  # phase 7
-Settings	client.setting.interface.window.sidebar_text_size	Sidebar Text Size  # phase 7
-Settings	client.setting.interface.window.window_width	Preserve Width When Resizing Sidebar  # phase 7
-Settings	client.setting.interface.window.sidebar_swipe	Sidebar Swipe Gesture  # phase 7
-Settings	client.setting.interface.pane_padding.horizontal	Padding X  # phase 7
-Settings	client.setting.interface.pane_padding.vertical	Padding Y  # phase 7
-Settings	client.setting.interface.pane_padding.color	Fill Padding with Program Colors  # phase 7
-Settings	client.setting.interface.pane_padding.program_background	Include Pane Header in Program Colors  # phase 7
-Settings	client.setting.interface.active_panes.active_border	Highlight Active Pane Edges  # phase 7
-Settings	client.setting.interface.active_panes.active_border_color	Active Pane Highlight Color  # phase 7
-Settings	client.setting.interface.active_panes.active_border_opacity	Active Pane Highlight Opacity  # phase 7
-Settings	client.setting.interface.active_panes.active_border_animation	Animate Active Pane Highlight  # phase 7
-Settings	client.setting.interface.inactive_panes.content_opacity	Inactive Pane Content Opacity  # phase 7
-Settings	client.setting.interface.inactive_panes.surface_opacity	Inactive Pane Surface Opacity  # phase 7
-Settings	client.setting.interface.splits_focus.autobalance	Autobalance Splits  # phase 7
-Settings	client.setting.interface.splits_focus.focus_follows_mouse	Focus Follows Mouse  # phase 7
-Settings	client.setting.interface.keyboard_trackpad.use_gestures	Use Trackpad Gestures  # phase 7
-Settings	client.setting.interface.animation.style	Animation Style  # phase 7
-Settings	client.setting.interface.app_icon.selection	App Icon  # phase 7
-Settings	client.setting.interface.app_icon.show_app_icon	Show App Icon  # phase 7
-Settings	client.setting.interface.launch.show_window	Show Window on Launch  # phase 7
+Settings	client.setting.interface.toolbar.auto_hide_toolbar	Toolbar Behavior
+Settings	client.setting.interface.tab_behavior.fill	Tabs Fill Available Space
+Settings	client.setting.interface.tab_closing.last_tab	Closing Last Tab
+Settings	client.setting.interface.tabs.color	Use Color for Tab Icons
+Settings	client.setting.interface.tabs.shell_icon_theme	Shell Icon Theme
+Settings	client.setting.interface.tabs.count	Tab Icon Count
+Settings	client.setting.interface.panes.density	Pane Style
+Settings	client.setting.interface.panes.headers	Pane Header Behavior
+Settings	client.setting.interface.window.sidebar_text_size	Sidebar Text Size
+Settings	client.setting.interface.window.window_width	Preserve Width When Resizing Sidebar
+Settings	client.setting.interface.window.sidebar_swipe	Sidebar Swipe Gesture  # phase 7, needs MyGo to report trackpad swipes
+Settings	client.setting.interface.pane_padding.horizontal	Padding X
+Settings	client.setting.interface.pane_padding.vertical	Padding Y
+Settings	client.setting.interface.pane_padding.color	Fill Padding with Program Colors  # phase 7, needs MyGo's terminal to tell the background a program paints
+Settings	client.setting.interface.pane_padding.program_background	Include Pane Header in Program Colors  # phase 7, needs MyGo's terminal to tell the background a program paints
+Settings	client.setting.interface.active_panes.active_border	Highlight Active Pane Edges
+Settings	client.setting.interface.active_panes.active_border_color	Active Pane Highlight Color
+Settings	client.setting.interface.active_panes.active_border_opacity	Active Pane Highlight Opacity
+Settings	client.setting.interface.active_panes.active_border_animation	Animate Active Pane Highlight
+Settings	client.setting.interface.inactive_panes.content_opacity	Inactive Pane Content Opacity
+Settings	client.setting.interface.inactive_panes.surface_opacity	Inactive Pane Surface Opacity
+Settings	client.setting.interface.splits_focus.autobalance	Autobalance Splits
+Settings	client.setting.interface.splits_focus.focus_follows_mouse	Focus Follows Mouse
+Settings	client.setting.interface.keyboard_trackpad.use_gestures	Use Trackpad Gestures  # phase 7, needs MyGo to report trackpad pinches and swipes
+Settings	client.setting.interface.animation.style	Animation Style
+Settings	client.setting.interface.app_icon.selection	App Icon  # phase 7, out of scope: Rex's alternate icons are its artwork
+Settings	client.setting.interface.app_icon.show_app_icon	Show App Icon
+Settings	client.setting.interface.launch.show_window	Show a Window When Rex Opens
 Settings	client.setting.themes.light.palette	Light Theme
 Settings	client.setting.themes.light.extended_palette	Use Extended Light Theme Palette  # phase 7, needs MyGo's terminal to take a theme's colours 16 to 255
 Settings	client.setting.themes.dark.palette	Dark Theme
 Settings	client.setting.themes.dark.extended_palette	Use Extended Dark Theme Palette  # phase 7, needs MyGo's terminal to take a theme's colours 16 to 255
-Settings	client.setting.terminal.typography.font	Terminal Font  # phase 7
+Settings	client.setting.terminal.typography.font	Terminal Font
 Settings	client.setting.terminal.typography.size	Terminal Font Size
-Settings	client.setting.terminal.typography.style	Terminal Font Style  # phase 7
-Settings	client.setting.terminal.typography.line_height	Line Height  # phase 7
-Settings	client.setting.terminal.advanced_fonts.character_spacing	Character Spacing  # phase 7
-Settings	client.setting.terminal.advanced_fonts.ligatures	Ligatures  # phase 7
-Settings	client.setting.terminal.advanced_fonts.bold_italic	Render Bold and Italic  # phase 7
-Settings	client.setting.terminal.advanced_fonts.synthesize	Force Bold and Italic Styles  # phase 7
-Settings	client.setting.terminal.advanced_fonts.smoothing	Font Smoothing  # phase 7
-Settings	client.setting.terminal.advanced_fonts.fallback_fonts	Fallback Fonts  # phase 7
-Settings	client.setting.terminal.colors.contrast	Improve Text Contrast  # phase 7
-Settings	client.setting.terminal.colors.palette	Force Theme Palette for Text  # phase 7
-Settings	client.setting.terminal.colors.display_p3	Use Display P3 Color Space  # phase 7
-Settings	client.setting.terminal.cursor.blink	Cursor Blink Speed  # phase 7
-Settings	client.setting.terminal.cursor.interval	Cursor Blink Interval  # phase 7
-Settings	client.setting.terminal.cursor.style	Cursor Style  # phase 7
-Settings	client.setting.terminal.cursor.force	Force Cursor Style  # phase 7
-Settings	client.setting.terminal.cursor.shaders	Cursor Shaders  # phase 7
-Settings	client.setting.terminal.cursor.shader	Cursor Shader  # phase 7
-Settings	client.setting.terminal.keyboard.sequence_hints	Show Key Sequence Hints  # phase 7
-Settings	client.setting.terminal.keyboard.option	Option Key  # phase 7
-Settings	client.setting.terminal.scrolling.smooth	Smooth Scrolling  # phase 7
-Settings	client.setting.terminal.resizing.smooth	Smooth Terminal Resizing  # phase 7
-Settings	client.setting.terminal.selection.copy_on_select	Copy on Selection  # phase 7
-Settings	client.setting.terminal.selection.play_animation_on_copy	Play Animation on Copy  # phase 7
-Settings	client.setting.terminal.selection.foreground	Selection Foreground  # phase 7
-Settings	client.setting.terminal.selection.background	Selection Background  # phase 7
-Settings	client.setting.terminal.selection.corners	Rounded Selection Corners  # phase 7
-Settings	client.setting.terminal.links.custom_schemes	Links That Open Apps  # phase 7
-Settings	client.setting.terminal.path_browser.recent_paths	Show Recently Used Paths  # phase 7
-Settings	client.setting.terminal.titles.prefer_generated	Prefer Generated Titles  # phase 7
-Settings	client.setting.terminal.shell.command	Startup Command  # phase 7
+Settings	client.setting.terminal.typography.style	Terminal Font Style  # phase 7, needs MyGo's terminal to take a font's faces by name
+Settings	client.setting.terminal.typography.line_height	Line Height
+Settings	client.setting.terminal.advanced_fonts.character_spacing	Character Spacing  # phase 7, needs MyGo's terminal to widen or narrow its cells
+Settings	client.setting.terminal.advanced_fonts.ligatures	Ligatures
+Settings	client.setting.terminal.advanced_fonts.bold_italic	Render Bold and Italic  # phase 7, needs MyGo's terminal to draw bold and italic its own way
+Settings	client.setting.terminal.advanced_fonts.synthesize	Force Bold and Italic Styles  # phase 7, needs MyGo's terminal to draw bold and italic its own way
+Settings	client.setting.terminal.advanced_fonts.smoothing	Font Smoothing  # phase 7, needs MyGo's terminal to turn font smoothing off
+Settings	client.setting.terminal.advanced_fonts.fallback_fonts	Fallback Fonts
+Settings	client.setting.terminal.colors.contrast	Improve Text Contrast  # phase 7, needs MyGo's terminal to correct contrast
+Settings	client.setting.terminal.colors.palette	Force Theme Palette for Text  # phase 7, needs MyGo's terminal to map colours to the theme
+Settings	client.setting.terminal.colors.display_p3	Use Display P3 Color Space  # phase 7, needs MyGo's terminal to read colours as Display P3
+Settings	client.setting.terminal.cursor.blink	Cursor Blink Speed
+Settings	client.setting.terminal.cursor.interval	Cursor Blink Interval  # phase 7, needs MyGo's terminal to blink at other rates
+Settings	client.setting.terminal.cursor.style	Cursor Style
+Settings	client.setting.terminal.cursor.force	Force Cursor Style  # phase 7, needs MyGo's terminal to keep its cursor's shape
+Settings	client.setting.terminal.cursor.shaders	Cursor Shaders  # phase 7, needs MyGo's terminal to draw shaders
+Settings	client.setting.terminal.cursor.shader	Cursor Shader  # phase 7, needs MyGo's terminal to draw shaders
+Settings	client.setting.terminal.keyboard.sequence_hints	Show Key Sequence Hints
+Settings	client.setting.terminal.keyboard.option	Option Key
+Settings	client.setting.terminal.scrolling.smooth	Smooth Scrolling  # phase 7, needs MyGo's terminal to scroll by pixels
+Settings	client.setting.terminal.resizing.smooth	Smooth Terminal Resizing  # phase 7, needs MyGo's terminal to reflow by pixels
+Settings	client.setting.terminal.selection.copy_on_select	Copy on Selection  # phase 7, needs MyGo's terminal to tell when a selection ends
+Settings	client.setting.terminal.selection.play_animation_on_copy	Play Animation on Copy  # phase 7, needs MyGo's terminal to animate a selection
+Settings	client.setting.terminal.selection.foreground	Selection Foreground
+Settings	client.setting.terminal.selection.background	Selection Background
+Settings	client.setting.terminal.selection.corners	Rounded Selection Corners  # phase 7, needs MyGo's terminal to round a selection
+Settings	client.setting.terminal.links.custom_schemes	Links That Open Apps  # phase 7, needs MyGo's terminal to let the app decide before it opens a link
+Settings	client.setting.terminal.path_browser.recent_paths	Show Recently Used Paths
+Settings	client.setting.terminal.titles.prefer_generated	Prefer Generated Titles
+Settings	client.setting.terminal.shell.command	Startup Command
 Settings	client.setting.remote_hosts.ssh.agent	SSH Agent  # phase 7
 Settings	client.setting.remote_hosts.ssh.custom_path	SSH Agent Socket  # phase 7
 Settings	client.setting.developer.mode.enabled	Developer Mode  # phase 7
-Settings	client.setting.developer.experimental.terminal_anchor	Terminal Anchoring  # phase 7
-Settings	client.setting.developer.experimental.new_quick_switcher	New Quick Switcher  # phase 7
+Settings	client.setting.developer.experimental.terminal_anchor	Terminal Anchoring  # phase 7, needs MyGo's terminal to place its grid
+Settings	client.setting.developer.experimental.new_quick_switcher	New Quick Switcher  # phase 7, not needed: GoRex's Go to Anything is one list already

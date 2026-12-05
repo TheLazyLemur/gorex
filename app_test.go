@@ -330,7 +330,9 @@ func TestRestore(t *testing.T) {
 // is for the last tab closing.
 func TestEmptySession(t *testing.T) {
 	// given
-	// ... a session whose last tab an earlier app closed
+	// ... a session whose last tab an earlier app closed, keeping it
+	keepPrefs(t)
+	prefs.LastTab = "keep_session"
 	a, tt := newTestApp(t)
 	a.closeTab(a.tabs[0])
 	tt.Frame()

@@ -83,6 +83,9 @@ type Pane struct {
 	// attention marks a pane that rang the bell or whose program finished
 	// while it was out of sight; seen clears it.
 	attention bool
+	// hoverFocus is whether the pointer was over the pane in the last frame,
+	// for Focus Follows Mouse.
+	hoverFocus bool
 	// bounds is where the pane's card was in the last frame.
 	bounds ui.Rect
 	// fontSize is the block's text size the server holds, 0 for the
@@ -143,6 +146,9 @@ type shared struct {
 	settings *settingsWindow
 	// quick is the quick terminal's window, nil until it opens.
 	quickWin *App
+	// tray is the app's icon in the menu bar, nil when Show App Icon
+	// leaves it out.
+	tray *mygo.Tray
 	// appQuitting is set once the app quits, whose windows then close to
 	// come back at the next launch (keepWorkspace).
 	appQuitting bool
@@ -188,6 +194,13 @@ type App struct {
 	// dark is whether the window was dark in the last frame, themed
 	// whether its terminals' blocks have its colours.
 	dark, themed bool
+	// toolbarRevealed and headerRevealed are until when Reveal Toolbar and
+	// Reveal Pane Header show what Toolbar Behavior and Pane Header
+	// Behavior hide.
+	toolbarRevealed, headerRevealed time.Time
+	// toolbarHot is whether the pointer was where a hidden toolbar shows
+	// in the last frame.
+	toolbarHot bool
 	// area is where the selected tab's panes were in the last frame,
 	// which a floating layer's bounds are fractions of.
 	area ui.Rect
@@ -363,6 +376,7 @@ func (s *shared) openWindow(a *App, session string) *App {
 	if s.makeWindow != nil {
 		s.makeWindow(a)
 	}
+	s.placeAppIcon()
 	if !s.listening {
 		s.listening = true
 		s.world = newWorld()
@@ -422,6 +436,7 @@ func (a *App) closed() {
 		s.listening, s.attached = false, nil
 	}
 	s.keepWorkspace()
+	s.placeAppIcon()
 }
 
 // front is the window actions without one of their own run in: the one
@@ -775,10 +790,10 @@ func (a *App) show(v rex.SessionView) {
 	if t := a.tab(); t != nil && (t.Focus != focusBefore || t.Zoom != zoomBefore || t.FloatZoom != floatZoomBefore) {
 		a.focusReq = t.Focus
 	}
-	// The last tab closing closes the window; a session that had none, as
-	// on a launch, gets a tab from start instead.
-	if hadTabs && len(tabs) == 0 && a.closeWindow != nil {
-		a.closeWindow()
+	// The last tab closing does as Closing Last Tab says; a session that
+	// had none, as on a launch, gets a tab from start instead.
+	if hadTabs && len(tabs) == 0 {
+		a.update(a.lastTabClosed)
 	}
 }
 
@@ -872,9 +887,13 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		a.setTheme(p, a.dark)
 	}
 	p.stream.OnData = func(int) { p.lastData.Store(time.Now().UnixNano()) }
+	cursor, noBlink := cursorOptions()
 	term, err := terminal.New(terminal.Options{
 		Conn:        answerless{p.stream},
 		Font:        p.font(),
+		Cursor:      cursor,
+		NoBlink:     noBlink,
+		OptionAsAlt: optionAsAlt(),
 		Theme:       lightTerm,
 		DarkTheme:   darkTerm,
 		Transparent: true,
@@ -909,9 +928,11 @@ func (a *App) ring(p *Pane) {
 	}
 }
 
-// shell is the layout of a block of the user's shell in dir.
+// shell is the layout of a block of the user's shell in dir, or of the
+// program Startup Command names.
 func shell(dir string, cols, rows int) *rex.LayoutNode {
 	o := &rex.BlockOptions{Dir: dir}
+	o.Command = startupCommand()
 	if cols > 0 && rows > 0 {
 		o.Size = &rex.TerminalSize{Columns: uint32(cols), Rows: uint32(rows)}
 	}
@@ -985,6 +1006,18 @@ func (a *App) splitAt(vertical, before bool) {
 		"layout": shell(a.currentDir(), cols, rows), "focus": true,
 	}, nil)
 	a.sync()
+	a.autobalance()
+}
+
+// autobalance makes the tab's panes the same size after one opened or
+// closed, as Autobalance Splits does.
+// shortcut: Rex keeps the dividers a person dragged, and balances after a
+// program's exit closes a pane too; GoRex balances them all, on its own
+// splits and closes only. Upgrade when it matters.
+func (a *App) autobalance() {
+	if prefs.Autobalance {
+		a.equalize()
+	}
 }
 
 func direction(vertical bool) string {
@@ -1008,6 +1041,7 @@ func (a *App) endPane(p *Pane) {
 	}
 	a.call("block.close", map[string]any{"block_id": p.Block, "undoable": true}, nil)
 	a.sync()
+	a.autobalance()
 }
 
 // closeTab closes a tab and ends the blocks of its panes, asking first
@@ -1183,7 +1217,7 @@ func (p *Pane) label() (name, detail string) {
 		}
 		return name, dir
 	}
-	if t := strings.TrimSpace(p.title); t != "" && !titleOfShell(t, in) {
+	if t := strings.TrimSpace(p.title); t != "" && !prefs.GeneratedTitles && !titleOfShell(t, in) {
 		return t, ""
 	}
 	name = prog.Name

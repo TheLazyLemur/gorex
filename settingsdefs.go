@@ -71,6 +71,9 @@ type setting struct {
 	// unit that brings them.
 	values, labels []string
 	lacks          map[string]string
+	// windowOnly are values the window offers that Rex's action does not
+	// take.
+	windowOnly []string
 	// lo, hi and step bound a number, def its default.
 	lo, hi, step, def float64
 	// later is the unit that brings a setting GoRex does not have yet.
@@ -163,13 +166,15 @@ func later(unit, page, section string, titles ...string) []*setting {
 
 const (
 	needs256      = "it needs MyGo's terminal to take colours 16 to 255 of a theme"
-	unitLook      = "unit 7.3"
+	oneGoTo       = "not needed: GoRex's Go to Anything already lists every session, tab and pane in one list"
 	phaseRemote   = "phase 6"
 	outOfScope    = "out of scope"
 	needsSounds   = "it needs sounds, which MyGo cannot play yet"
 	oneBuildOnly  = "not needed: GoRex's app and server are one build"
 	statusSoundOf = "attention, warning, error, success, ready, loading, tap"
 )
+
+var typography, terminalRest = terminalSettings()
 
 // settingsList are the settings, by page in Rex's order. Within a page a
 // section's settings follow one another, in the order Rex lists them.
@@ -187,8 +192,7 @@ var settingsList = slices.Concat(
 		{page: "general", section: "Client Info", title: "Remote Control", help: "Lets rex do and other clients run actions in this app.", get: func() any { return on(prefs.RemoteControl) },
 			set: func(_ *shared, v any) error { b := v.(bool); prefs.RemoteControl = &b; return nil }},
 	},
-	later(unitLook, "general", "App Icon", "App Icon", "Show app icon"),
-	later(unitLook, "general", "Startup", "Open Rex at login", "Show a window when Rex opens"),
+	generalSettings(),
 	[]*setting{
 		{page: "remoteHosts", section: "Remote hosts", title: "Remote hosts", kind: rowSetting, help: "The hosts the app can switch to.", row: (*settingsWindow).remoteHosts},
 	},
@@ -207,39 +211,11 @@ var settingsList = slices.Concat(
 				return nil
 			}},
 	},
-	later(unitLook, "interface", "Appearance", "Interface style", "Tint with theme"),
-	later(unitLook, "interface", "Advanced Customization", "Enable advanced customization"),
-	later(unitLook, "interface", "Override Window Appearance", "Window transparency", "Background blur", "Background saturation", "Background brightness", "Use system appearance when inactive"),
-	later(unitLook, "interface", "Appearance Effects", "Specular highlights"),
-	[]*setting{
-		{page: "interface", section: "Toolbar", title: "Toolbar layout", key: "interface.toolbar.layout", act: "Toolbar Layout", kind: choiceSetting,
-			help: "Tabs above the panes, or in a sidebar.", values: []string{"above", "left", "right"}, labels: []string{"Above", "Left", "Right"},
-			lacks: map[string]string{"right": unitLook},
-			get:   func() any { return map[bool]string{true: "above", false: "left"}[tabsOnTop()] },
-			set: func(s *shared, v any) error {
-				prefs.TabStyle = map[string]string{"above": "horizontal", "left": "sidebar"}[v.(string)]
-				return nil
-			}},
-	},
-	later(unitLook, "interface", "Toolbar", "Toolbar behavior"),
-	later(unitLook, "interface", "Tab icons", "Use color for tab icons", "Shell icon theme", "Show tab icons"),
-	later(unitLook, "interface", "Closing tabs", "Closing last tab"),
-	later(unitLook, "interface", "Tab behavior", "Tabs fill available space"),
-	later(unitLook, "interface", "Panes", "Pane style", "Pane header behavior"),
-	later(unitLook, "interface", "Window", "Sidebar text size", "Preserve width when resizing sidebar", "Use a gesture to toggle the sidebar"),
-	later(unitLook, "interface", "Undo Close", "Time limit"),
-	later(unitLook, "interface", "Padding", "Padding X", "Padding Y", "Fill with program colors", "Include pane header"),
-	later(unitLook, "interface", "Active Pane", "Highlight active pane edges", "Highlight color", "Highlight opacity", "Animate active pane highlight"),
-	later(unitLook, "interface", "Inactive Panes", "Content opacity", "Surface opacity"),
-	later(unitLook, "interface", "Splits & Focus", "Autobalance splits", "Focus follows mouse"),
-	later(unitLook, "interface", "Floating Windows", "Minimized floating windows"),
-	later(unitLook, "interface", "Keyboard and Trackpad", "Vim motions in list search fields", "Use trackpad gestures"),
-	later(unitLook, "interface", "Animation", "Animation style"),
+	interfaceSettings(),
 	[]*setting{
 		{page: "interface", section: "Quick Terminal", title: "Shortcut", kind: rowSetting, help: "Shows or hides the quick terminal from any app.", row: (*settingsWindow).quickTerminalKey},
 	},
-	later(unitLook, "interface", "Quick Terminal", "Host", "Close when focus is lost"),
-	later(unitLook, "interface", "Quick Terminal Window", "Open on", "Toolbar", "Pin to", "Width", "Height", "Hide during screen sharing", "Style", "Pane style", "Transparency"),
+	quickSettings(),
 	[]*setting{themeSetting(false)},
 	later(needs256, "themes", "Light Mode", "Use extended theme palette"),
 	[]*setting{themeSetting(true)},
@@ -248,29 +224,18 @@ var settingsList = slices.Concat(
 		{page: "themes", section: "Import Theme", title: "Import Theme File", kind: rowSetting, help: "Adds a Ghostty theme or an iTerm colour file to the custom themes, and chooses it for the appearance its background suits.",
 			row: (*settingsWindow).importControl},
 	},
-	later(unitLook, "terminal", "Typography", "Terminal font"),
+	typography,
 	[]*setting{
 		{page: "terminal", section: "Typography", title: "Font size", key: "terminal.typography.size", act: "Terminal Font Size", kind: numberSetting,
 			help: "The size of terminal text, in points, that Reset Font Size returns a pane to.", lo: 6, hi: 40, step: 1, def: defaultFontSize,
 			get: func() any { return float64(prefs.FontSize) },
 			set: func(s *shared, v any) error {
 				prefs.FontSize = float32(v.(float64))
-				termFont.Size = prefs.FontSize
+				termFont = terminalFont()
 				return nil
 			}},
 	},
-	later(unitLook, "terminal", "Typography", "Font style", "Font weight", "Line height"),
-	later(unitLook, "terminal", "Advanced Font Settings", "Character spacing", "Ligatures", "Render bold and italic", "Bold face", "Italic face", "Bold italic face", "Force bold and italic styles", "Font smoothing", "Fallback fonts"),
-	later(unitLook, "terminal", "Colors", "Improve text contrast", "Force theme palette for text", "Use Display P3 color space"),
-	later(unitLook, "terminal", "Cursor", "Blink speed", "Blink interval", "Cursor style", "Force style", "Cursor shaders", "Shader"),
-	later(unitLook, "terminal", "Keyboard", "Show key sequence hints", "Option key"),
-	later(unitLook, "terminal", "Scrolling", "Smooth scrolling"),
-	later(unitLook, "terminal", "Resizing", "Smooth terminal resizing"),
-	later(unitLook, "terminal", "Selection", "Copy on selection", "Play animation on copy", "Selection foreground", "Selection background", "Rounded corners"),
-	later(unitLook, "terminal", "Links", "Links that open apps", "Trusted links"),
-	later(unitLook, "terminal", "Integrated Path Browser", "Show recently used paths"),
-	later(unitLook, "terminal", "Titles", "Prefer generated titles"),
-	later(unitLook, "terminal", "Shell", "Startup command"),
+	terminalRest,
 	[]*setting{
 		{page: "integrations", section: "Coding Agents", title: "Integrate with available agents", help: "Installs GoRex's skill and session hook into Claude Code, Codex, OpenCode and Pi, as rex skill setup does.",
 			get: func() any { return agentState.integrated }, set: func(_ *shared, v any) error { return integrateAgents(v.(bool), agentState.naming) }},
@@ -304,7 +269,9 @@ var settingsList = slices.Concat(
 		{page: "developer", section: "Developer Mode", title: "Developer Mode", help: "Shows the settings below.",
 			get: func() any { return prefs.DeveloperMode }, set: func(_ *shared, v any) error { prefs.DeveloperMode = v.(bool); return nil }},
 	},
-	developerOnly(later(unitLook, "developer", "Experimental Features", "Terminal anchoring", "New quick switcher", "Advanced appearance")),
+	developerOnly(later(needsAnchoring, "developer", "Experimental Features", "Terminal anchoring")),
+	developerOnly(later(oneGoTo, "developer", "Experimental Features", "New quick switcher")),
+	developerOnly(later(needsMaterials, "developer", "Experimental Features", "Advanced appearance")),
 	developerOnly(later(phaseRemote, "developer", "Experimental Features", "Connect through this server’s Tailscale")),
 	developerOnly([]*setting{{page: "developer", section: "Local API", title: "Local API URL", kind: rowSetting, help: "Where GoRex's server listens on this machine.", row: (*settingsWindow).localAPI}}),
 	developerOnly(later(outOfScope, "developer", "Web Client Origins", "Allowed origins", "Origin pattern")),
@@ -447,7 +414,9 @@ func (s *shared) change(st *setting, v any) error {
 }
 
 // settingActions are the actions of the settings GoRex has, in the order
-// of Rex's list of actions, whose settings go notifications first.
+// of Rex's list of actions: notifications first, the interface's sections
+// mostly as its page has them, but for the four named here, and the
+// General page's interface settings last.
 func settingActions() []*action {
 	var out []*action
 	for _, st := range settingsList {
@@ -455,10 +424,17 @@ func settingActions() []*action {
 			out = append(out, st.action())
 		}
 	}
-	order := []string{"notifications", "interface", "themes", "terminal", "remote_hosts", "developer"}
+	order := []string{"notifications", "interface.appearance", "interface.toolbar", "interface.tab_behavior", "interface.tab_closing", "interface",
+		"interface.app_icon", "interface.launch", "themes", "terminal", "remote_hosts", "developer"}
 	rankOf := func(act *action) int {
-		top, _, _ := strings.Cut(strings.TrimPrefix(act.name, "client.setting."), ".")
-		return slices.Index(order, top)
+		key := strings.TrimPrefix(act.name, "client.setting.")
+		rank := -1
+		for i, o := range order {
+			if strings.HasPrefix(key, o+".") && (rank < 0 || len(o) > len(order[rank])) {
+				rank = i
+			}
+		}
+		return rank
 	}
 	slices.SortStableFunc(out, func(x, y *action) int { return rankOf(x) - rankOf(y) })
 	return out
@@ -486,13 +462,14 @@ func (st *setting) action() *action {
 			fail(a, a.change(st, v))
 		}
 	case choiceSetting:
-		act.args = argsOf(map[string]any{"value": map[string]any{"type": "string", "enum": st.values}})
+		values := slices.DeleteFunc(slices.Clone(st.values), func(v string) bool { return slices.Contains(st.windowOnly, v) })
+		act.args = argsOf(map[string]any{"value": map[string]any{"type": "string", "enum": values}})
 		act.run = func(a *App, args map[string]any) {
 			v, ok := args["value"].(string)
 			if !ok {
 				v = st.next()
 			}
-			if unit, lacked := st.lacks[v]; lacked || !slices.Contains(st.values, v) {
+			if unit, lacked := st.lacks[v]; lacked || !slices.Contains(values, v) {
 				fail(a, fmt.Errorf("GoRex has no %q yet (%s)", v, unit))
 				return
 			}
@@ -545,12 +522,13 @@ func (st *setting) action() *action {
 	return act
 }
 
-// next is the choice after the setting's value, of those GoRex has.
+// next is the choice after the setting's value, of those GoRex has and
+// the action takes.
 func (st *setting) next() string {
 	i := slices.Index(st.values, st.get().(string))
 	for {
 		i = (i + 1) % len(st.values)
-		if _, lacked := st.lacks[st.values[i]]; !lacked {
+		if _, lacked := st.lacks[st.values[i]]; !lacked && !slices.Contains(st.windowOnly, st.values[i]) {
 			return st.values[i]
 		}
 	}

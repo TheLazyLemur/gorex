@@ -547,10 +547,12 @@ func (a *App) palette(c *ui.Context, k *colors) {
 			if in.Changed() {
 				a.paletteSel, reveal = 0, true
 			}
-			if in.Shortcut(0, ui.KeyDown) {
+			// Vim Motions in List Search Fields: ⌃J and ⌃K move too.
+			vim := on(prefs.ListVimMotions)
+			if in.Shortcut(0, ui.KeyDown) || vim && in.Shortcut(ui.Ctrl, ui.KeyJ) {
 				a.paletteSel, reveal = min(a.paletteSel+1, len(items)-1), true
 			}
-			if in.Shortcut(0, ui.KeyUp) {
+			if in.Shortcut(0, ui.KeyUp) || vim && in.Shortcut(ui.Ctrl, ui.KeyK) {
 				a.paletteSel, reveal = max(a.paletteSel-1, 0), true
 			}
 			a.pathKeys(c, in, items)

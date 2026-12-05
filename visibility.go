@@ -88,12 +88,6 @@ func (a *App) toggleVisibility() {
 	}
 }
 
-// quickHeight is the share of the display's height the quick terminal
-// takes; it spans the display's width at its top.
-// shortcut: Rex's Quick Terminal settings (edge, width, height, display,
-// style, keeping it on top) are phase 7's; these are GoRex's defaults.
-const quickHeight = 0.4
-
 // toggleQuickTerminal shows the quick terminal over any app, at the top
 // of the display with the pointer, or hides it, as Toggle Quick Terminal
 // does. It shows a session of its own, kept across launches.
@@ -104,7 +98,7 @@ func (a *App) toggleQuickTerminal() {
 			q.win.Hide()
 			return
 		}
-		q.win.SetBounds(quickBounds())
+		s.placeQuick()
 		q.win.Show()
 		q.win.Focus()
 		mygo.App.Focus()
@@ -127,18 +121,59 @@ func (a *App) toggleQuickTerminal() {
 	}
 }
 
-// quickBounds are where the quick terminal shows: the top of the display
-// with the pointer, its whole width.
-func quickBounds() mygo.Rectangle {
-	wa := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()).WorkArea
-	return mygo.Rectangle{X: wa.X, Y: wa.Y, Width: wa.Width, Height: int(float64(wa.Height) * quickHeight)}
+// quickBounds are where the quick terminal shows, as its Open on, Pin to,
+// Width and Height settings say.
+func (s *shared) quickBounds() mygo.Rectangle {
+	var d mygo.Display
+	switch prefs.QuickDisplay {
+	case "menu_bar":
+		d = mygo.Screen.PrimaryDisplay()
+	case "active_window":
+		if w := s.front(); w != nil && w.win != nil && !w.quick {
+			d = mygo.Screen.DisplayMatching(w.win.Bounds())
+			break
+		}
+		fallthrough
+	default:
+		d = mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
+	}
+	return quickRect(d.WorkArea)
+}
+
+// quickRect is the quick terminal's place in a display's work area:
+// against the edge it is pinned to, centred along it, its share of the
+// display's width and height.
+func quickRect(wa mygo.Rectangle) mygo.Rectangle {
+	w := int(float64(wa.Width) * num(prefs.QuickWidth, 100) / 100)
+	h := int(float64(wa.Height) * num(prefs.QuickHeight, 40) / 100)
+	r := mygo.Rectangle{X: wa.X + (wa.Width-w)/2, Y: wa.Y + (wa.Height-h)/2, Width: w, Height: h}
+	switch cmpOr(prefs.QuickPin, "top") {
+	case "top":
+		r.Y = wa.Y
+	case "bottom":
+		r.Y = wa.Y + wa.Height - h
+	case "left":
+		r.X = wa.X
+	case "right":
+		r.X = wa.X + wa.Width - w
+	}
+	return r
+}
+
+// placeQuick puts the quick terminal where its settings say, kept out of
+// screen sharing or not.
+func (s *shared) placeQuick() {
+	if q := s.quickWin; q != nil && q.win != nil {
+		q.win.SetBounds(s.quickBounds())
+		q.win.SetContentProtection(prefs.QuickHidesInShares)
+	}
 }
 
 // makeQuickWindow gives the quick terminal its window: above other apps'
 // windows, on every space, out of the Dock's and taskbar's lists, hidden
 // once another window takes the focus.
 func (a *App) makeQuickWindow() {
-	r := quickBounds()
+	r := a.shared.quickBounds()
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title: "Quick Terminal", X: r.X, Y: r.Y, Width: r.Width, Height: r.Height, MinWidth: 400, MinHeight: 160,
 		TitleBarStyle: mygo.TitleBarHidden, TrafficLightPosition: &mygo.Point{X: 16, Y: 15},
@@ -147,8 +182,9 @@ func (a *App) makeQuickWindow() {
 		Content:         ui.View(a.view),
 	})
 	win.SetVisibleOnAllWorkspaces(true)
+	win.SetContentProtection(prefs.QuickHidesInShares)
 	win.OnBlur(func() {
-		if win.IsVisible() {
+		if win.IsVisible() && on(prefs.QuickHidesOnBlur) {
 			win.Hide()
 		}
 	})

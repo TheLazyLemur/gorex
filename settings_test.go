@@ -21,10 +21,11 @@ func init() { themeSource = func(mygo.ThemeSource) {} }
 // as it ends.
 func keepPrefs(t *testing.T) {
 	t.Helper()
-	saved, size := prefs, termFont.Size
+	saved, font := prefs, termFont
 	prefs = settings{FontSize: defaultFontSize}
+	termFont = terminalFont()
 	t.Cleanup(func() {
-		prefs, termFont.Size = saved, size
+		prefs, termFont = saved, font
 		applyAppearance()
 	})
 }
@@ -56,7 +57,7 @@ func TestSettingsSearch(t *testing.T) {
 	st.Frame()
 
 	// then
-	// ... the pages are Rex's, and Terminal's Typography holds Font size and its Advanced Font Settings Ligatures, which unit 7.3 brings
+	// ... the pages are Rex's, and Terminal's Typography holds Font size and its Advanced Font Settings Ligatures, and Character spacing, which needs MyGo
 	var titles []string
 	for _, p := range settingsPages {
 		titles = append(titles, p.title)
@@ -64,7 +65,7 @@ func TestSettingsSearch(t *testing.T) {
 	pages := slices.DeleteFunc(st.Texts(), func(s string) bool { return !slices.Contains(titles, s) })
 	want := []string{"Server", "General", "Remote Hosts", "Interface", "Themes", "Terminal", "Shortcuts", "Integrations", "Notifications", "Developer"}
 	if !slices.Equal(pages, want) || !shows(st, "Terminal › Typography") || !shows(st, "Font size") || !shows(st, "Ligatures") ||
-		!shows(st, "Not in GoRex yet: unit 7.3 brings it.") || shows(st, "Badge Dock icon") {
+		!shows(st, "Not in GoRex: "+needsCellWidth+".") || shows(st, "Badge Dock icon") {
 		t.Errorf("query %q; pages %q; texts %q", a.settings.query, pages, st.Texts())
 	}
 }
@@ -111,9 +112,17 @@ func TestSettingActions(t *testing.T) {
 		{"notifications.activity.status_working", nil, func() any { return statusOf("working").Enabled }, false, "programActivityStatusPreferences"},
 		{"terminal.typography.size", map[string]any{"increase": float64(2)}, func() any { return prefs.FontSize }, float32(defaultFontSize + 2), "fontSize"},
 		{"terminal.typography.size", map[string]any{"reset": true, "decrease": float64(100)}, func() any { return prefs.FontSize }, float32(6), "fontSize"},
-		{"interface.toolbar.layout", nil, func() any { return tabsOnTop() }, true, "tabStyle"},
-		{"interface.toolbar.layout", map[string]any{"value": "right"}, func() any { return tabsOnTop() }, true, "tabStyle"},
+		{"interface.toolbar.layout", nil, func() any { return toolbarLayout() }, "right", "sidebarPosition"},
+		{"interface.toolbar.layout", map[string]any{"value": "above"}, func() any { return toolbarLayout() }, "above", "tabStyle"},
+		{"interface.toolbar.auto_hide_toolbar", map[string]any{"value": "hidden"}, func() any { return prefs.ToolbarBehavior }, "hidden", "toolbarBehavior"},
+		{"interface.tab_closing.last_tab", nil, func() any { return prefs.LastTab }, "keep_session", "lastTabClosing"},
+		{"interface.panes.headers", nil, func() any { return prefs.PaneHeaders }, "on_hover", "paneHeaderVisibility"},
+		{"interface.pane_padding.horizontal", map[string]any{"increase": float64(2)}, func() any { return num(prefs.PaddingX, 0) }, float64(defaultPadX + 2), "terminalPaddingX"},
+		{"terminal.typography.line_height", map[string]any{"value": float64(10)}, func() any { return termFont.LineHeight }, float32(1.1), "terminalCellHeightPercent"},
+		{"terminal.shell.command", map[string]any{"value": "htop -d 10"}, func() any { return prefs.StartupCommand }, "htop -d 10", "terminalStartupCommand"},
 		{"interface.appearance.scheme", map[string]any{"value": "dark"}, func() any { return prefs.Appearance }, "dark", "appearance"},
+		{"terminal.cursor.blink", map[string]any{"value": "off"}, func() any { return prefs.CursorBlink }, "off", "terminalCursorBlink"},
+		{"terminal.cursor.blink", map[string]any{"value": "fast"}, func() any { return prefs.CursorBlink }, "off", "terminalCursorBlink"},
 	}
 
 	// when
@@ -138,7 +147,7 @@ func TestSettingActions(t *testing.T) {
 			t.Errorf("%s %v: got %v, want %v; in settings.json %v", c.action, c.args, got[i], c.want, kept[i])
 		}
 	}
-	if !strings.Contains(a.err, `"right"`) {
+	if !strings.Contains(a.err, `"fast"`) {
 		t.Errorf("error %q", a.err)
 	}
 }

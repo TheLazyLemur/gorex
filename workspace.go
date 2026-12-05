@@ -36,9 +36,12 @@ func (a *App) sidebarWidth() float32 {
 
 // sidebarEdge draws the edge between the sidebar and the panes, whose
 // drag sets the sidebar's width; a double click gives the default back.
-func (a *App) sidebarEdge(c *ui.Context) {
-	e := ui.Box(c.Key("sidebar edge")).Width(gap).Shrink(0).Role(ui.RoleSplitter).Label("Sidebar Edge").Cursor(ui.CursorResizeColumn)
+func (a *App) sidebarEdge(c *ui.Context, right bool) {
+	e := ui.Box(c.Key("sidebar edge")).Width(a.paneGap()).Shrink(0).Role(ui.RoleSplitter).Label("Sidebar Edge").Cursor(ui.CursorResizeColumn)
 	if dx, _, ok := e.Dragged(); ok {
+		if right {
+			dx = -dx
+		}
 		a.width = min(max(a.sidebarWidth()+dx, minSidebarW), maxSidebarW)
 	}
 	if e.DoubleClicked() {

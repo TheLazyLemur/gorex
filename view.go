@@ -45,34 +45,53 @@ func (a *App) view(c *ui.Context) {
 	a.seeFocused()
 	a.badge()
 	c.Root().Background(k.bgBottom)
-	// The sidebar layout's sidebar takes the title bar's place, and its top
-	// row the title bar's controls, where the window's own controls leave
-	// the panes room beside it.
-	inSidebar := !tabsOnTop() && !a.noSidebar && c.TitleBar().Right == 0 && !ownControls
+	// The sidebar layout's sidebar on the left takes the title bar's place,
+	// and its top row the title bar's controls, where the window's own
+	// controls leave the panes room beside it.
+	right := !tabsOnTop() && prefs.SidebarPosition == "right"
+	inSidebar := !tabsOnTop() && !right && !a.noSidebar && c.TitleBar().Right == 0 && !ownControls
+	below := tabsOnTop() && prefs.TabBarEdge == "bottom"
+	// A toolbar that hides shows while the pointer is in the strip at the
+	// top of the window, or over the toolbar.
+	toolbar := a.toolbarShown(a.toolbarHot)
+	a.toolbarHot = false
+	g := a.paneGap()
 	ui.Column(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) { paintBackground(p, r, k) }).Children(func() {
-		if !inSidebar {
-			a.titleBar(c, k)
+		switch {
+		case !toolbar:
+			a.toolbarHot = ui.Box(c.Key("toolbar strip")).Height(g).Shrink(0).DragWindow().Hovered()
+		case !inSidebar:
+			bar := a.titleBar(c, k, !below)
+			a.toolbarHot = bar.Hovered()
 		}
-		ui.Row(c).Grow(1).MinHeight(0).Padding(0, gap, gap, gap).AlignItems(ui.Stretch).Children(func() {
-			if !a.noSidebar {
-				a.sidebarView(c, k, inSidebar)
-				a.sidebarEdge(c)
+		ui.Row(c).Grow(1).MinHeight(0).Padding(0, g, g, g).AlignItems(ui.Stretch).Children(func() {
+			if !a.noSidebar && !right {
+				a.sidebarView(c, k, inSidebar && toolbar)
+				a.sidebarEdge(c, false)
 			}
 			content := ui.Column(c).Grow(1).MinWidth(0).MinHeight(0)
-			if inSidebar {
-				content.Padding(gap, 0, 0, 0)
+			if inSidebar && toolbar {
+				content.Padding(g, 0, 0, 0)
 			}
 			content.Children(func() {
 				if t := a.tab(); t != nil {
 					a.tabContent(c, k, t)
 				}
 			})
+			if !a.noSidebar && right {
+				a.sidebarEdge(c, true)
+				a.sidebarView(c, k, false)
+			}
 		})
+		if below && toolbar {
+			ui.Row(c).Height(titleH).Shrink(0).Padding(0, g, 0, g).AlignItems(ui.Center).Children(func() { a.tabStrip(c, k) })
+		}
 	})
 	if a.err != "" {
 		a.errorBanner(c, k)
 	}
 	a.noticeBanner(c, k)
+	a.keyHints(c, k)
 	if a.recording == nil {
 		a.shortcuts(c)
 		a.catchKeys(c)
@@ -99,9 +118,9 @@ func (a *App) view(c *ui.Context) {
 var ownControls = runtime.GOOS == "windows"
 
 // titleBar draws the title bar under the window's controls: the host,
-// the tabs when they are on top, and the buttons of the command palette
-// and a new tab.
-func (a *App) titleBar(c *ui.Context, k *colors) {
+// the tabs when they are on top and above the panes, and the buttons of
+// the command palette and a new tab.
+func (a *App) titleBar(c *ui.Context, k *colors, tabs bool) ui.Element {
 	bar := c.TitleBar()
 	left := bar.Left
 	if left == 0 {
@@ -109,10 +128,11 @@ func (a *App) titleBar(c *ui.Context, k *colors) {
 	} else {
 		left += 14
 	}
-	ui.Row(c).Height(titleH).Padding(0, max(bar.Right, 10), 0, left).Gap(14).AlignItems(ui.Center).DragWindow().Children(func() {
+	row := ui.Row(c).Height(titleH).Padding(0, max(bar.Right, 10), 0, left).Gap(14).AlignItems(ui.Center).DragWindow()
+	row.Children(func() {
 		a.sidebarToggle(c, k)
 		a.hostChip(c, k)
-		if tabsOnTop() {
+		if tabsOnTop() && tabs {
 			a.tabStrip(c, k)
 		}
 		// The title bar between the tabs and the buttons, which drags the
@@ -121,6 +141,7 @@ func (a *App) titleBar(c *ui.Context, k *colors) {
 		a.toolbarButtons(c, k)
 		a.windowControls(c, k)
 	})
+	return row
 }
 
 // sidebarTitleRow is the sidebar layout's title bar: the sidebar's top
@@ -131,11 +152,13 @@ func (a *App) sidebarTitleRow(c *ui.Context, k *colors) {
 	if bar := c.TitleBar(); bar.Left > 0 {
 		left = bar.Left + 14 - gap
 	}
-	ui.Row(c).Height(titleH).Shrink(0).Padding(0, 0, 0, left).AlignItems(ui.Center).DragWindow().Children(func() {
+	row := ui.Row(c).Height(titleH).Shrink(0).Padding(0, 0, 0, left).AlignItems(ui.Center).DragWindow()
+	row.Children(func() {
 		a.sidebarToggle(c, k)
 		ui.Spacer(c)
 		a.toolbarButtons(c, k)
 	})
+	a.toolbarHot = a.toolbarHot || row.Hovered()
 }
 
 // toolbarButtons are the buttons of the command palette and a new tab.
@@ -269,17 +292,18 @@ func (a *App) node(c *ui.Context, k *colors, t *Tab, n *Node) ui.Element {
 	first, second, ratio := n.A, n.B, n.Ratio
 	box.Children(func() {
 		a.node(c, k, t, first).Grow(ratio).Basis(0).MinWidth(0).MinHeight(0)
+		g := a.paneGap()
 		div := ui.Box(c.Key("divider")).Role(ui.RoleSplitter).Label("Divider")
 		if n.Vertical {
-			div.Height(gap).Cursor(ui.CursorResizeRow)
+			div.Height(g).Cursor(ui.CursorResizeRow)
 		} else {
-			div.Width(gap).Cursor(ui.CursorResizeColumn)
+			div.Width(g).Cursor(ui.CursorResizeColumn)
 		}
 		if dx, dy, ok := div.Dragged(); ok {
-			total := bounds.W - gap
+			total := bounds.W - g
 			d := dx
 			if n.Vertical {
-				total, d = bounds.H-gap, dy
+				total, d = bounds.H-g, dy
 			}
 			if total > 0 {
 				a.setRatio(n, min(max(n.Ratio+d/total, 0.08), 0.92))
@@ -305,19 +329,54 @@ func (a *App) node(c *ui.Context, k *colors, t *Tab, n *Node) ui.Element {
 // paneCard draws a pane: a card with a header over its terminal.
 func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 	focused := t.Focus == p
-	card := ui.Column(c.Key(p.ID)).Radius(cardR).Clip().MinWidth(0).MinHeight(0)
+	card := ui.Column(c.Key(p.ID)).Radius(a.cardRadius()).Clip().MinWidth(0).MinHeight(0)
 	bg, border, shadow := k.card, k.cardBorder, k.shadow
 	if focused {
 		bg, border, shadow = k.cardFocused, k.cardBorderFocused, k.shadowFocused
+	} else {
+		// Inactive Panes' Surface opacity fades the card of a pane without
+		// the focus.
+		bg = bg.Alpha(float32(num(prefs.InactiveSurface, 100) / 100))
+	}
+	if col, ok := a.highlight(k); ok && focused {
+		border = col
 	}
 	card.Background(bg).Border(1, border).
 		Shadow(0, 1, 2, 0, shadow).
 		Shadow(0, 6, 22, -2, shadow)
-	card.Transition(ui.ElementTransition{Colors: true, Duration: 160 * time.Millisecond})
+	fade := motion(160 * time.Millisecond)
+	if prefs.ActiveBorder && prefs.ActiveBorderMotion == "off" {
+		fade = 0
+	}
+	card.Transition(ui.ElementTransition{Colors: true, Duration: fade})
 	hovered := card.Hovered()
+	// Focus Follows Mouse focuses the pane the pointer moves onto.
+	if prefs.FocusFollowsMouse && hovered && !focused && p.hoverFocus != hovered {
+		a.focus(p)
+		a.focusReq = p
+	}
+	p.hoverFocus = hovered
+	// A header that hides shows over the pane's text, which keeps its
+	// size.
+	always, header := a.headerShown(hovered, focused)
+	padX, padY := float32(num(prefs.PaddingX, defaultPadX)), float32(num(prefs.PaddingY, defaultPadY))
 	card.Children(func() {
-		a.paneHeader(c, k, t, p, focused, hovered)
-		body := ui.Box(c).Grow(1).MinHeight(0).Padding(0, 5, 6, 5)
+		top := padY
+		if always {
+			a.paneHeader(c, k, t, p, focused, hovered)
+			top = 0
+		}
+		defer func() {
+			if header && !always {
+				ui.Box(c.Key("header")).Absolute().Left(0).Top(0).Right(0).Background(k.cardFocused).Children(func() {
+					a.paneHeader(c, k, t, p, focused, hovered)
+				})
+			}
+		}()
+		body := ui.Box(c).Grow(1).MinHeight(0).Padding(top, padX, padY, padX)
+		if !focused {
+			body.Opacity(float32(num(prefs.InactiveContent, 100) / 100))
+		}
 		body.Children(func() {
 			if p.Creator != rex.TerminalCreator {
 				ui.Text(c, "GoRex cannot show "+p.Creator+" blocks.").FontSize(12.5).TextColor(k.text.Alpha(0.6)).Margin(10)
@@ -364,7 +423,7 @@ func (a *App) paneHeader(c *ui.Context, k *colors, t *Tab, p *Pane, focused, hov
 	if p.info.Idle || p.info.Program == "" {
 		prog = programOf(p.info.Shell)
 	}
-	h := ui.Row(c).Height(headerH).Padding(0, 8, 0, 12).Gap(7).AlignItems(ui.Center).MinWidth(0)
+	h := ui.Row(c).Height(a.headerHeight()).Padding(0, 8, 0, 12).Gap(7).AlignItems(ui.Center).MinWidth(0)
 	// A floating pane's header moves its layer.
 	if dx, dy, ok := h.Dragged(); ok && p.Float != nil {
 		a.moveFloat(p.Float, dx, dy, 0, 0)

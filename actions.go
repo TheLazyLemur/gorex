@@ -147,6 +147,8 @@ func actionList() []*action {
 		{name: "client.sidebar.activity.by_priority", title: "Show Activity by Priority", group: "View", run: func(a *App, _ map[string]any) { a.showActivity(false) }},
 		{name: "client.sidebar.filter.focus", title: "Focus Tab Filter", group: "View", run: func(a *App, _ map[string]any) { a.focusFilter() }},
 		{name: "client.tab_style.toggle", title: "Toggle Toolbar Layout", group: "View", run: func(a *App, _ map[string]any) { a.toggleTabStyle() }},
+		{name: "client.toolbar.reveal", title: "Reveal Toolbar", group: "View", run: func(a *App, _ map[string]any) { a.revealToolbar() }},
+		{name: "client.pane_header.reveal", title: "Reveal Pane Header", group: "View", run: func(a *App, _ map[string]any) { a.revealPaneHeader() }},
 		{name: "client.theme.change", title: "Change Theme…", group: "View", args: argsOf(map[string]any{"name": map[string]any{"type": "string"}}), run: func(a *App, args map[string]any) { a.changeTheme(args) }},
 		{name: "client.theme.import", title: "Import Theme File", group: "View", args: argsOf(map[string]any{"path": map[string]any{"type": "string"}}, "path"), bare: true, run: func(a *App, args map[string]any) { a.importThemeAction(args) }},
 		{name: "client.appearance.switch_mode", title: "Switch Appearance Mode", group: "View", args: argsOf(map[string]any{"mode": map[string]any{"type": "string", "enum": []string{"light", "dark", "toggle"}}}, "mode"), bare: true, run: func(a *App, args map[string]any) { a.switchMode(args) }},
@@ -235,6 +237,8 @@ var bindings = append([]binding{
 	{mac: "cmd+[Digit0]", other: "ctrl+0", action: "client.font.reset"},
 	{mac: "cmd+/", action: "client.sidebar.toggle"},
 	{mac: "shift+cmd+s", action: "client.tab_style.toggle"},
+	{mac: "alt+cmd+t", action: "client.toolbar.reveal"},
+	{mac: "alt+shift+cmd+t", action: "client.pane_header.reveal"},
 	{mac: "cmd+.", action: "client.sidebar.activity.toggle"},
 	{mac: "alt+cmd+f", action: "client.sidebar.filter.focus"},
 }...)...)

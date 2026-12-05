@@ -1,0 +1,592 @@
+package main
+
+import (
+	"fmt"
+	"log"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
+)
+
+// The Interface, General and Terminal settings of unit 7.3: their keys,
+// titles and values are Rex's, from its Mac Settings and Mac Actions
+// pages; defaults Rex does not publish are GoRex's, inferred from its
+// binary where it names them. A setting MyGo cannot do yet is listed,
+// disabled, saying what MyGo lacks.
+
+const (
+	needsMaterials = "it needs MyGo to give windows and panes Rex's glass and backdrop materials, whose blur, saturation and brightness it cannot set"
+	needsGestures  = "it needs MyGo to report trackpad pinches and swipes, which it reads only as scrolling"
+	needsPadColour = "it needs MyGo's terminal to tell the background colour a program paints, which GoRex cannot read"
+	needsFaces     = "it needs MyGo's terminal to take a font's faces by name and draw bold and italic its own way"
+	needsCellWidth = "it needs MyGo's terminal to widen or narrow its cells"
+	needsSmoothing = "it needs MyGo's terminal to turn font smoothing off"
+	needsColours   = "it needs MyGo's terminal to correct contrast, map colours to the theme and read colours as Display P3"
+	needsBlinkRate = "it needs MyGo's terminal to blink at a rate other than its own 600 ms"
+	needsCursorFix = "it needs MyGo's terminal to keep its cursor's shape when a program asks for another"
+	needsShaders   = "it needs MyGo's terminal to draw shaders"
+	needsSmooth    = "it needs MyGo's terminal to scroll and reflow by pixels"
+	needsSelection = "it needs MyGo's terminal to tell when a selection ends, and to animate and round it"
+	needsSelColour = "it needs MyGo's terminal to colour a selection with its cells' colours"
+	needsLinkHook  = "it needs MyGo's terminal to let the app decide before it opens a link"
+	needsAnchoring = "it needs MyGo's terminal to place its grid at the top or bottom of its view"
+	needsOptionKey = "it needs MyGo's terminal to tell the left and right Option keys apart, and the keyboard layout"
+	needsIcons     = "Rex's alternate app icons are its artwork"
+	needsQuickBlur = "it needs MyGo to blur the quick terminal's backdrop"
+	undoUnknown    = "Rex's time limits are published neither on its Settings page nor in its app"
+)
+
+// choiceOf reads and writes a choice kept in p, def when unset.
+func choiceOf(p *string, def string) (func() any, func(*shared, any) error) {
+	return func() any { return cmpOr(*p, def) }, func(_ *shared, v any) error {
+		*p = v.(string)
+		if *p == def {
+			*p = ""
+		}
+		return nil
+	}
+}
+
+// numberOf reads and writes a number kept in p, def when unset.
+func numberOf(p **float64, def float64) (func() any, func(*shared, any) error) {
+	return func() any { return num(*p, def) }, func(_ *shared, v any) error {
+		f := v.(float64)
+		*p = &f
+		return nil
+	}
+}
+
+// flagOf reads and writes a setting that is off unless set on.
+func flagOf(p *bool) (func() any, func(*shared, any) error) {
+	return func() any { return *p }, func(_ *shared, v any) error { *p = v.(bool); return nil }
+}
+
+// num is a number setting's value, def when unset.
+func num(p *float64, def float64) float64 {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
+func cmpOr(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}
+
+// bind gives a setting its get and set.
+func bind(st *setting, get func() any, set func(*shared, any) error) *setting {
+	st.get, st.set = get, set
+	return st
+}
+
+// then runs after a setting's set, as a change that needs more than its
+// value kept.
+func then(st *setting, after func(s *shared)) *setting {
+	set := st.set
+	st.set = func(s *shared, v any) error {
+		err := set(s, v)
+		after(s)
+		return err
+	}
+	return st
+}
+
+// choice is a choice setting of Rex's, kept in p with default def.
+func choice(page, section, title, key, act, help string, p *string, def string, values, labels []string) *setting {
+	g, s := choiceOf(p, def)
+	return bind(&setting{page: page, section: section, title: title, key: key, act: act, help: help, kind: choiceSetting, values: values, labels: labels}, g, s)
+}
+
+// number is a number setting of Rex's, kept in p.
+func number(page, section, title, key, act, help string, p **float64, lo, hi, step, def float64) *setting {
+	g, s := numberOf(p, def)
+	return bind(&setting{page: page, section: section, title: title, key: key, act: act, help: help, kind: numberSetting, lo: lo, hi: hi, step: step, def: def}, g, s)
+}
+
+// toggle is a toggle setting kept in p, off unless set.
+func toggle(page, section, title, key, act, help string, p *bool) *setting {
+	g, s := flagOf(p)
+	return bind(&setting{page: page, section: section, title: title, key: key, act: act, help: help}, g, s)
+}
+
+// toggleOn is a toggle setting kept in p, on unless set off.
+func toggleOn(page, section, title, key, act, help string, p **bool) *setting {
+	g, s := boolOf(p)
+	return bind(&setting{page: page, section: section, title: title, key: key, act: act, help: help}, g, s)
+}
+
+// text is a setting of text kept in p, set from a field; with key, its
+// action takes the text.
+func text(page, section, title, key, act, help, placeholder string, p *string) *setting {
+	st := &setting{page: page, section: section, title: title, key: key, act: act, help: help, kind: textSetting,
+		get: func() any { return *p }, set: func(_ *shared, v any) error { *p = strings.TrimSpace(v.(string)); return nil }}
+	if key == "" {
+		st.kind = rowSetting
+	}
+	st.row = func(w *settingsWindow, c *ui.Context, k *colors) {
+		v := *p
+		if ui.TextInput(c, &v).Width(240).Placeholder(placeholder).Label(title).Changed() {
+			w.apply(st, v)
+		}
+	}
+	return st
+}
+
+var (
+	showsLabels    = []string{"Always Show", "Show on Hover", "Hidden"}
+	showsValues    = []string{"always_show", "on_hover", "hidden"}
+	densityValues  = []string{"comfortable", "compact"}
+	densityLabels  = []string{"Comfortable", "Compact"}
+	cornerValues   = []string{"top_left", "top_right", "bottom_left", "bottom_right"}
+	cornerLabels   = []string{"Top Left", "Top Right", "Bottom Left", "Bottom Right"}
+	borderColours  = []string{"accent", "red", "blue", "green", "yellow", "cyan", "magenta", "text"}
+	borderLabels   = []string{"Accent", "Red", "Blue", "Green", "Yellow", "Cyan", "Magenta", "Text"}
+	selColourVals  = []string{"theme", "cell_foreground", "cell_background"}
+	selColourLabel = []string{"Theme", "Cell Foreground", "Cell Background"}
+)
+
+// interfaceSettings are the Interface page's settings of unit 7.3, from
+// its Appearance section's after Color scheme.
+func interfaceSettings() []*setting {
+	const pg = "interface"
+	return slices.Concat(
+		[]*setting{
+			{page: pg, section: "Appearance", title: "Interface style", later: needsMaterials},
+			toggle(pg, "Appearance", "Tint with theme", "interface.appearance.tint", "Tint with Theme",
+				"The window and sidebar take the colours of the theme's background.", &prefs.TintWithTheme),
+		},
+		later(needsMaterials, pg, "Advanced Customization", "Enable advanced customization"),
+		later(needsMaterials, pg, "Override Window Appearance", "Window transparency", "Background blur", "Background saturation", "Background brightness", "Use system appearance when inactive"),
+		later(needsMaterials, pg, "Appearance Effects", "Specular highlights"),
+		[]*setting{
+			bind(&setting{page: pg, section: "Toolbar", title: "Toolbar layout", key: "interface.toolbar.layout", act: "Toolbar Layout", kind: choiceSetting,
+				help: "The tabs above or below the panes, or in a sidebar on the left or right.", values: []string{"above", "below", "left", "right"},
+				labels: []string{"Above", "Below", "Left", "Right"}, windowOnly: []string{"below"}}, func() any { return toolbarLayout() }, setToolbarLayout),
+			choice(pg, "Toolbar", "Toolbar behavior", "interface.toolbar.auto_hide_toolbar", "Toolbar Behavior",
+				"Hidden, the tab bar, or the sidebar's top row, shows while the pointer is at the top of the window, or until Reveal Toolbar.",
+				&prefs.ToolbarBehavior, "always_show", showsValues, showsLabels),
+			choice(pg, "Tab icons", "Use color for tab icons", "interface.tabs.color", "Use Color for Tab Icons",
+				"Which tabs' program icons keep their colours; the others are grey.", &prefs.TabIconColor, "always",
+				[]string{"always", "active_panes", "active_tabs", "never"}, []string{"Always", "For Active Panes", "For Active Tabs", "Never"}),
+			choice(pg, "Tab icons", "Shell icon theme", "interface.tabs.shell_icon_theme", "Shell Icon Theme",
+				"How a shell's icon is coloured: GoRex's own, the theme's background and text, or the theme's blue.", &prefs.ShellIconTheme, "default",
+				[]string{"default", "theme", "theme_accent"}, []string{"Default", "Theme", "Theme Accent"}),
+			number(pg, "Tab icons", "Show tab icons", "interface.tabs.count", "Tab Icon Count",
+				"How many pane icons a tab shows: up to three in the sidebar, five on top.", &prefs.TabIconCount, 0, 5, 1, 3),
+			choice(pg, "Closing tabs", "Closing last tab", "interface.tab_closing.last_tab", "Closing Last Tab",
+				"Closing a session's last tab, or its program ending, closes the session, or keeps it with no tabs.", &prefs.LastTab, "close_session",
+				[]string{"close_session", "keep_session"}, []string{"Close Session", "Keep Session"}),
+			toggle(pg, "Tab behavior", "Tabs fill available space", "interface.tab_behavior.fill", "Tabs Fill Available Space",
+				"Tabs on top share the tab bar's width equally.", &prefs.TabsFill),
+			choice(pg, "Panes", "Pane style", "interface.panes.density", "Pane Style",
+				"Compact panes have smaller headers, corners and gaps.", &prefs.PaneDensity, "comfortable", densityValues, densityLabels),
+			choice(pg, "Panes", "Pane header behavior", "interface.panes.headers", "Pane Header Behavior",
+				"Hidden, a pane's header shows under the pointer or after Reveal Pane Header.", &prefs.PaneHeaders, "always_show", showsValues, showsLabels),
+			number(pg, "Window", "Sidebar text size", "interface.window.sidebar_text_size", "Sidebar Text Size",
+				"The size of the sidebar's session and tab names, in points.", &prefs.SidebarTextSize, 10, 18, 1, defaultSidebarText),
+			toggleOn(pg, "Window", "Preserve width when resizing sidebar", "interface.window.window_width", "Preserve Width When Resizing Sidebar",
+				"Showing or hiding the sidebar resizes the panes; off, the window grows or shrinks instead.", &prefs.KeepWindowWidth),
+			{page: pg, section: "Window", title: "Use a gesture to toggle the sidebar", later: needsGestures},
+			{page: pg, section: "Undo Close", title: "Time limit", later: undoUnknown},
+			number(pg, "Padding", "Padding X", "interface.pane_padding.horizontal", "Padding X",
+				"The space left and right of terminal text, in points.", &prefs.PaddingX, 0, 40, 1, defaultPadX),
+			number(pg, "Padding", "Padding Y", "interface.pane_padding.vertical", "Padding Y",
+				"The space below terminal text, and above it while the pane's header is hidden, in points.", &prefs.PaddingY, 0, 40, 1, defaultPadY),
+			{page: pg, section: "Padding", title: "Fill with program colors", later: needsPadColour},
+			{page: pg, section: "Padding", title: "Include pane header", later: needsPadColour},
+			toggle(pg, "Active Pane", "Highlight active pane edges", "interface.active_panes.active_border", "Highlight Active Pane Edges",
+				"The focused pane's edges are drawn in the highlight colour.", &prefs.ActiveBorder),
+			choice(pg, "Active Pane", "Highlight color", "interface.active_panes.active_border_color", "Active Pane Highlight Color",
+				"The accent, a colour of the theme, or its text colour.", &prefs.ActiveBorderColor, "accent", borderColours, borderLabels),
+			number(pg, "Active Pane", "Highlight opacity", "interface.active_panes.active_border_opacity", "Active Pane Highlight Opacity",
+				"How strongly the highlight draws, in percent.", &prefs.ActiveBorderAlpha, 10, 100, 10, 80),
+			withLacks(choice(pg, "Active Pane", "Animate active pane highlight", "interface.active_panes.active_border_animation", "Animate Active Pane Highlight",
+				"The highlight fades to the pane focused, or switches at once.", &prefs.ActiveBorderMotion, "fade",
+				[]string{"fade", "move", "off"}, []string{"Fade", "Move", "Off"}), map[string]string{"move": "GoRex has no moving highlight yet"}),
+			number(pg, "Inactive Panes", "Content opacity", "interface.inactive_panes.content_opacity", "Inactive Pane Content Opacity",
+				"How opaque the text of panes without the focus draws, in percent.", &prefs.InactiveContent, 20, 100, 5, 100),
+			number(pg, "Inactive Panes", "Surface opacity", "interface.inactive_panes.surface_opacity", "Inactive Pane Surface Opacity",
+				"How strongly the card of panes without the focus draws, in percent.", &prefs.InactiveSurface, 0, 100, 5, 100),
+			toggle(pg, "Splits & Focus", "Autobalance splits", "interface.splits_focus.autobalance", "Autobalance Splits",
+				"Opening or closing a pane makes the tab's panes the same size.", &prefs.Autobalance),
+			toggle(pg, "Splits & Focus", "Focus follows mouse", "interface.splits_focus.focus_follows_mouse", "Focus Follows Mouse",
+				"The pane under the pointer takes the focus, without a click.", &prefs.FocusFollowsMouse),
+			choice(pg, "Floating Windows", "Minimized floating windows", "", "",
+				"The corner of the tab where minimized floating windows line up.", &prefs.MinimizedCorner, "bottom_right", cornerValues, cornerLabels),
+			toggleOn(pg, "Keyboard and Trackpad", "Vim motions in list search fields", "", "",
+				"⌃J and ⌃K move through the command palette's list; off, ⌃K deletes to the end of the line.", &prefs.ListVimMotions),
+			{page: pg, section: "Keyboard and Trackpad", title: "Use trackpad gestures", later: needsGestures},
+			choice(pg, "Animation", "Animation style", "interface.animation.style", "Animation Style",
+				"How fast panes, highlights and the sidebar change: quickly, slower, or at once.", &prefs.AnimationStyle, "snappy",
+				[]string{"snappy", "natural", "off"}, []string{"Snappy", "Natural", "Off"}),
+		},
+	)
+}
+
+// quickSettings are the Interface page's Quick Terminal settings after its
+// Shortcut.
+func quickSettings() []*setting {
+	const pg = "interface"
+	place := func(st *setting) *setting { return then(st, func(s *shared) { s.placeQuick() }) }
+	return []*setting{
+		{page: pg, section: "Quick Terminal", title: "Host", later: phaseRemote},
+		toggleOn(pg, "Quick Terminal", "Close when focus is lost", "", "", "The quick terminal hides once another window takes the focus.", &prefs.QuickHidesOnBlur),
+		place(choice(pg, "Quick Terminal Window", "Open on", "", "", "The display the quick terminal opens on.", &prefs.QuickDisplay, "mouse",
+			[]string{"mouse", "active_window", "menu_bar"}, []string{"Display with Mouse", "Display with Active Window", "Display with Menu Bar"})),
+		choice(pg, "Quick Terminal Window", "Toolbar", "", "", "Its pane header always shows, under the pointer, or never.", &prefs.QuickToolbar, "always_show", showsValues, showsLabels),
+		place(choice(pg, "Quick Terminal Window", "Pin to", "", "", "The edge of the display it opens against.", &prefs.QuickPin, "top",
+			[]string{"top", "left", "right", "bottom"}, []string{"Top", "Left", "Right", "Bottom"})),
+		place(number(pg, "Quick Terminal Window", "Width", "", "", "The share of the display's width it takes, in percent.", &prefs.QuickWidth, 20, 100, 5, 100)),
+		place(number(pg, "Quick Terminal Window", "Height", "", "", "The share of the display's height it takes, in percent.", &prefs.QuickHeight, 20, 100, 5, 40)),
+		then(toggle(pg, "Quick Terminal Window", "Hide during screen sharing", "", "", "Screen sharing, recordings and screenshots leave it out.", &prefs.QuickHidesInShares),
+			func(s *shared) { s.placeQuick() }),
+		choice(pg, "Quick Terminal Window", "Style", "", "", "Its panes as the workspace windows', or a pane style of its own.", &prefs.QuickStyle, "workspace",
+			[]string{"workspace", "custom"}, []string{"Match Workspace", "Custom"}),
+		withShown(choice(pg, "Quick Terminal Window", "Pane style", "", "", "The quick terminal's own pane style.", &prefs.QuickDensity, "comfortable", densityValues, densityLabels),
+			func() bool { return prefs.QuickStyle == "custom" }),
+		{page: pg, section: "Quick Terminal Window", title: "Transparency", later: needsQuickBlur},
+	}
+}
+
+// generalSettings are the General page's App Icon and Startup settings.
+func generalSettings() []*setting {
+	const pg = "general"
+	return []*setting{
+		{page: pg, section: "App Icon", title: "App Icon", later: needsIcons},
+		then(choice(pg, "App Icon", "Show app icon", "interface.app_icon.show_app_icon", "Show App Icon",
+			"In the Dock and the menu bar, the Dock only, or the menu bar only while no window is open.", &prefs.AppIconPlace, "dock_only",
+			[]string{"dock_and_menu_bar", "dock_only", "menu_bar_only"}, []string{"Dock and Menu Bar", "Dock Only", "Menu Bar Only"}),
+			func(s *shared) { s.placeAppIcon() }),
+		bind(&setting{page: pg, section: "Startup", title: "Open Rex at login", help: "GoRex opens when you log in."},
+			func() any { return openAtLogin() }, func(_ *shared, v any) error { return setOpenAtLogin(v.(bool)) }),
+		toggleOn(pg, "Startup", "Show a window when Rex opens", "interface.launch.show_window", "Show a Window When Rex Opens",
+			"Launching opens the windows open when GoRex last quit; off, none until you ask.", &prefs.ShowWindowOnLaunch),
+	}
+}
+
+// terminalSettings are the Terminal page's settings but Font size.
+func terminalSettings() (typography, rest []*setting) {
+	const pg = "terminal"
+	fonts := func(st *setting) *setting { return then(st, func(s *shared) { s.fontsChanged() }) }
+	typography = []*setting{
+		fonts(text(pg, "Typography", "Terminal font", "terminal.typography.font", "Terminal Font",
+			"The family of terminal text; left empty, GoRex's JetBrains Mono.", "JetBrains Mono", &prefs.FontName)),
+	}
+	rest = slices.Concat(
+		[]*setting{
+			{page: pg, section: "Typography", title: "Font style", later: needsFaces},
+			fonts(number(pg, "Typography", "Font weight", "", "", "How heavy terminal text is, of the weights its font has.", &prefs.FontWeight, 100, 900, 100, 400)),
+			fonts(number(pg, "Typography", "Line height", "terminal.typography.line_height", "Line Height",
+				"Space added between terminal lines, in percent of the font's own line height.", &prefs.LineHeight, -20, 100, 5, 0)),
+			{page: pg, section: "Advanced Font Settings", title: "Character spacing", later: needsCellWidth},
+			fonts(toggleOn(pg, "Advanced Font Settings", "Ligatures", "terminal.advanced_fonts.ligatures", "Ligatures",
+				"Characters such as -> and != join into one symbol where the font has one.", &prefs.Ligatures)),
+		},
+		later(needsFaces, pg, "Advanced Font Settings", "Render bold and italic", "Bold face", "Italic face", "Bold italic face", "Force bold and italic styles"),
+		[]*setting{
+			{page: pg, section: "Advanced Font Settings", title: "Font smoothing", later: needsSmoothing},
+			fonts(text(pg, "Advanced Font Settings", "Fallback fonts", "terminal.advanced_fonts.fallback_fonts", "Fallback Fonts",
+				"Families, separated by commas, for characters the terminal font lacks, in order.", "SF Mono, Menlo", &prefs.FallbackFonts)),
+		},
+		later(needsColours, pg, "Colors", "Improve text contrast", "Force theme palette for text", "Use Display P3 color space"),
+		[]*setting{
+			withLacks(choice(pg, "Cursor", "Blink speed", "terminal.cursor.blink", "Cursor Blink Speed",
+				"Whether the cursor blinks; for panes opened after the change.", &prefs.CursorBlink, "normal",
+				[]string{"off", "slow", "normal", "fast", "custom"}, []string{"Off", "Slow", "Normal", "Fast", "Custom"}),
+				map[string]string{"slow": needsBlinkRate, "fast": needsBlinkRate, "custom": needsBlinkRate}),
+			{page: pg, section: "Cursor", title: "Blink interval", later: needsBlinkRate},
+			choice(pg, "Cursor", "Cursor style", "terminal.cursor.style", "Cursor Style",
+				"The cursor's shape until a program asks for another; for panes opened after the change.", &prefs.CursorStyle, "block",
+				[]string{"block", "bar", "underline"}, []string{"Block", "Bar", "Underline"}),
+			{page: pg, section: "Cursor", title: "Force style", later: needsCursorFix},
+		},
+		later(needsShaders, pg, "Cursor", "Cursor shaders", "Shader"),
+		[]*setting{
+			toggleOn(pg, "Keyboard", "Show key sequence hints", "terminal.keyboard.sequence_hints", "Show Key Sequence Hints",
+				"After the first key of a sequence, the keys that can come next show with what they do.", &prefs.KeyHints),
+			withLacks(choice(pg, "Keyboard", "Option key", "terminal.keyboard.option", "Option Key",
+				"Whether Option types special characters or is programs' Alt; for panes opened after the change.", &prefs.OptionKey, "composes_characters",
+				[]string{"automatic", "composes_characters", "sends_alt", "left_sends_alt", "right_sends_alt"},
+				[]string{"Automatic", "Composes Characters", "Sends Alt", "Left Sends Alt", "Right Sends Alt"}),
+				map[string]string{"automatic": needsOptionKey, "left_sends_alt": needsOptionKey, "right_sends_alt": needsOptionKey}),
+			{page: pg, section: "Scrolling", title: "Smooth scrolling", later: needsSmooth},
+			{page: pg, section: "Resizing", title: "Smooth terminal resizing", later: needsSmooth},
+			{page: pg, section: "Selection", title: "Copy on selection", later: needsSelection},
+			{page: pg, section: "Selection", title: "Play animation on copy", later: needsSelection},
+			withLacks(choice(pg, "Selection", "Selection foreground", "terminal.selection.foreground", "Selection Foreground",
+				"The colour of selected text.", &prefs.SelectionFG, "theme", selColourVals, selColourLabel),
+				map[string]string{"cell_foreground": needsSelColour, "cell_background": needsSelColour}),
+			withLacks(choice(pg, "Selection", "Selection background", "terminal.selection.background", "Selection Background",
+				"The colour behind selected text.", &prefs.SelectionBG, "theme", selColourVals, selColourLabel),
+				map[string]string{"cell_foreground": needsSelColour, "cell_background": needsSelColour}),
+			{page: pg, section: "Selection", title: "Rounded corners", later: needsSelection},
+			{page: pg, section: "Links", title: "Links that open apps", later: needsLinkHook},
+			{page: pg, section: "Links", title: "Trusted links", later: needsLinkHook},
+			toggleOn(pg, "Integrated Path Browser", "Show recently used paths", "terminal.path_browser.recent_paths", "Show Recently Used Paths",
+				"Insert Path lists the paths chosen last first.", &prefs.ShowRecentPaths),
+			toggle(pg, "Titles", "Prefer generated titles", "terminal.titles.prefer_generated", "Prefer Generated Titles",
+				"Tabs and headers name the running program and its directory, not the titles programs set.", &prefs.GeneratedTitles),
+			text(pg, "Shell", "Startup command", "terminal.shell.command", "Startup Command",
+				"The program and arguments new panes run; left empty, your login shell.", "Login shell", &prefs.StartupCommand),
+		},
+	)
+	return typography, rest
+}
+
+// withLacks marks values of a choice GoRex has not, saying why.
+func withLacks(st *setting, lacks map[string]string) *setting {
+	st.lacks = lacks
+	return st
+}
+
+// withShown shows a setting only while shown says.
+func withShown(st *setting, shown func() bool) *setting {
+	st.shown = shown
+	return st
+}
+
+// toolbarLayout is where the toolbar and its tabs are.
+func toolbarLayout() string {
+	switch {
+	case tabsOnTop() && prefs.TabBarEdge == "bottom":
+		return "below"
+	case tabsOnTop():
+		return "above"
+	case prefs.SidebarPosition == "right":
+		return "right"
+	}
+	return "left"
+}
+
+func setToolbarLayout(_ *shared, v any) error {
+	l := v.(string)
+	prefs.TabStyle = map[bool]string{true: "horizontal", false: "sidebar"}[l == "above" || l == "below"]
+	prefs.TabBarEdge = map[bool]string{true: "bottom"}[l == "below"]
+	prefs.SidebarPosition = map[bool]string{true: "right"}[l == "right"]
+	return nil
+}
+
+// Defaults of numbers GoRex had before they were settings.
+const (
+	defaultSidebarText = 13
+	defaultPadX        = 5
+	defaultPadY        = 6
+)
+
+// compact reports whether a window's panes are compact: the quick
+// terminal's by its own style when it has one.
+func (a *App) compact() bool {
+	if a.quick && prefs.QuickStyle == "custom" {
+		return prefs.QuickDensity == "compact"
+	}
+	return prefs.PaneDensity == "compact"
+}
+
+// paneGap is the gap between panes and around them, and the panes'
+// corners and headers, as the pane style has them.
+func (a *App) paneGap() float32 { return map[bool]float32{false: gap, true: 4}[a.compact()] }
+
+func (a *App) cardRadius() float32 { return map[bool]float32{false: cardR, true: 8}[a.compact()] }
+
+func (a *App) headerHeight() float32 { return map[bool]float32{false: headerH, true: 26}[a.compact()] }
+
+// headerShown reports whether a pane's header always shows, as Pane
+// Header Behavior says, and whether it shows now: under the pointer, or
+// the focused pane's while revealed. The quick terminal's are as its
+// Toolbar says.
+func (a *App) headerShown(hovered, focused bool) (always, now bool) {
+	mode := prefs.PaneHeaders
+	if a.quick {
+		mode = prefs.QuickToolbar
+	}
+	revealed := focused && time.Now().Before(a.headerRevealed)
+	switch mode {
+	case "on_hover":
+		return false, hovered || revealed
+	case "hidden":
+		return false, revealed
+	}
+	return true, true
+}
+
+// toolbarShown reports whether the tab bar, or the sidebar's top row,
+// shows: as Toolbar Behavior says, while the pointer is at the top of the
+// window or for a while after Reveal Toolbar when it hides.
+func (a *App) toolbarShown(pointerAtTop bool) bool {
+	switch prefs.ToolbarBehavior {
+	case "on_hover":
+		return pointerAtTop || time.Now().Before(a.toolbarRevealed)
+	case "hidden":
+		return time.Now().Before(a.toolbarRevealed)
+	}
+	return true
+}
+
+// revealFor is how long Reveal Toolbar and Reveal Pane Header show what
+// they reveal: "a few seconds", as Rex's say.
+const revealFor = 3 * time.Second
+
+// revealToolbar shows a hidden toolbar for a few seconds, as Reveal
+// Toolbar does.
+func (a *App) revealToolbar() {
+	a.toolbarRevealed = time.Now().Add(revealFor)
+	a.wakeAt(a.toolbarRevealed)
+}
+
+// revealPaneHeader shows the focused pane's hidden header for a few
+// seconds, as Reveal Pane Header does.
+func (a *App) revealPaneHeader() {
+	a.headerRevealed = time.Now().Add(revealFor)
+	a.wakeAt(a.headerRevealed)
+}
+
+// wakeAt draws the window again at t, for what shows until then.
+func (a *App) wakeAt(t time.Time) {
+	time.AfterFunc(time.Until(t)+10*time.Millisecond, func() { a.update(func() {}) })
+}
+
+// motion is how long a change animates for under Animation Style: as
+// GoRex had it when snappy, longer when natural, not at all when off.
+func motion(d time.Duration) time.Duration {
+	switch prefs.AnimationStyle {
+	case "natural":
+		return d * 2
+	case "off":
+		return 0
+	}
+	return d
+}
+
+// highlight is the colour of the focused pane's edges, or none.
+func (a *App) highlight(k *colors) (ui.Color, bool) {
+	if !prefs.ActiveBorder {
+		return ui.Color{}, false
+	}
+	th := themeOf(a.dark)
+	i := slices.Index(borderColours, cmpOr(prefs.ActiveBorderColor, "accent"))
+	var col ui.Color
+	switch {
+	case i == 0:
+		col = k.working
+	case i == len(borderColours)-1:
+		col = ui.Hex(th.Foreground)
+	default:
+		// red, blue, green, yellow, cyan and magenta: their ANSI colours.
+		col = ui.Hex(th.ANSI[[]int{1, 4, 2, 3, 6, 5}[i-1]])
+	}
+	return col.Alpha(float32(num(prefs.ActiveBorderAlpha, 80) / 100)), true
+}
+
+// fontsChanged gives every pane's terminal the font the settings make.
+func (s *shared) fontsChanged() {
+	termFont = terminalFont()
+	s.eachWindow(func(a *App) {
+		for _, t := range a.tabs {
+			for _, p := range t.panes() {
+				if p.term != nil {
+					p.term.SetFont(p.font())
+				}
+			}
+		}
+	})
+}
+
+// gorexFamily is the terminal's family when Terminal font names none,
+// the fallbacks after it.
+const gorexFamily = "JetBrains Mono, SF Mono, Menlo, monospace"
+
+// terminalFont is the terminals' font as the settings make it.
+func terminalFont() terminal.Font {
+	family := gorexFamily
+	if prefs.FontName != "" {
+		family = prefs.FontName + ", " + gorexFamily
+	}
+	if prefs.FallbackFonts != "" {
+		// The fallbacks before GoRex's own, after the font chosen.
+		head, tail, _ := strings.Cut(family, ", ")
+		family = head + ", " + prefs.FallbackFonts + ", " + tail
+	}
+	f := terminal.Font{Family: family, Size: prefs.FontSize, Weight: int(num(prefs.FontWeight, 400)), LineHeight: float32(1 + num(prefs.LineHeight, 0)/100)}
+	if !on(prefs.Ligatures) {
+		f.Features = []string{"-calt", "-liga"}
+	}
+	return f
+}
+
+// cursorOptions are the cursor's shape and blinking for a new terminal.
+func cursorOptions() (terminal.CursorStyle, bool) {
+	style := map[string]terminal.CursorStyle{"bar": terminal.CursorBar, "underline": terminal.CursorUnderline}[prefs.CursorStyle]
+	return style, prefs.CursorBlink == "off"
+}
+
+// optionAsAlt reports whether Option is programs' Alt in new terminals.
+func optionAsAlt() bool { return prefs.OptionKey == "sends_alt" }
+
+// openAtLogin and setOpenAtLogin read and set whether the app opens at
+// login; tests, which must not register a login item, replace them.
+var (
+	openAtLogin    = func() bool { return mygo.App.IsReady() && mygo.App.OpenAtLogin() }
+	setOpenAtLogin = func(v bool) error { return mygo.App.SetOpenAtLogin(v) }
+)
+
+// commandWords splits a command line into its words as a POSIX shell
+// would, for quotes and backslashes only: no variables, globs or
+// operators.
+func commandWords(line string) ([]string, error) {
+	var words []string
+	var w strings.Builder
+	in, quote, escaped := false, rune(0), false
+	for _, r := range line {
+		switch {
+		case escaped:
+			w.WriteRune(r)
+			escaped = false
+		case quote == '\'' && r != '\'', quote == '"' && r != '"' && r != '\\':
+			w.WriteRune(r)
+		case r == '\\' && quote != '\'':
+			escaped, in = true, true
+		case r == '\'' || r == '"':
+			quote = map[bool]rune{true: 0, false: r}[quote == r]
+			in = true
+		case r == ' ' || r == '\t' || r == '\n':
+			if in {
+				words = append(words, w.String())
+				w.Reset()
+			}
+			in = false
+		default:
+			w.WriteRune(r)
+			in = true
+		}
+	}
+	if quote != 0 || escaped {
+		return nil, fmt.Errorf("%q has a quote or backslash that does not end", line)
+	}
+	if in {
+		words = append(words, w.String())
+	}
+	return words, nil
+}
+
+// startupCommand is the program and arguments new panes run, as Startup
+// Command names them, run by the user's shell after its startup files;
+// none for the shell itself, as when the command does not parse.
+func startupCommand() []string {
+	words, err := commandWords(prefs.StartupCommand)
+	if err != nil {
+		log.Printf("Startup Command: %v", err)
+		return nil
+	}
+	return words
+}
+
+// sideName is the size of the sidebar's session names, as Sidebar Text
+// Size says.
+func sideName() float32 { return float32(num(prefs.SidebarTextSize, defaultSidebarText)) }
