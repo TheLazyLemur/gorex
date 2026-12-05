@@ -235,9 +235,11 @@ type App struct {
 	// prompt is the question of a script's the palette asks.
 	prompt    *shownPrompt
 	recording *recording
-	// pending are the keys of a sequence pressed so far, and entered the
-	// modes entered, the latest last.
+	// pending are the keys of a sequence pressed so far, hinting whether
+	// Show Key Hints showed its hints, and entered the modes entered, the
+	// latest last.
 	pending []string
+	hinting bool
 	entered []activeMode
 	// caught is whether catchKeys keeps the keyboard, and held whether a
 	// key it took is still down.

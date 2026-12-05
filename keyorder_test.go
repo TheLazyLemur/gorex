@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -75,3 +76,40 @@ rex.bind("ctrl+y", function(ctx, ev) ` + mark("b") + ` return true end)
 	}
 }
 
+// TestShowKeyHints checks that Show Key Hints bound inside a sequence
+// lists the keys that can come next in it, though Show Key Sequence Hints
+// is off, and that the sequence goes on waiting for them.
+func TestShowKeyHints(t *testing.T) {
+	// given
+	// ... an app whose configuration file binds ⌃B then C to an action that
+	// opens a tab and ⌃B then H to Show Key Hints, with key sequence hints
+	// off
+	off := false
+	prefs.KeyHints = &off
+	t.Cleanup(func() { prefs.KeyHints = nil })
+	a, tt := newConfiguredApp(t, func(string) string {
+		return `rex.action{ name = "hinted_tab", title = "Hinted Tab", run = function() rex.client.queue("client.tab.new") end }
+rex.bind("ctrl+b>c", "hinted_tab")
+rex.bind("ctrl+b>h", "client.key_hints.show")
+`
+	})
+	waitFor(t, tt, "the keymap and the tab", func() bool { return a.bound != nil && len(a.tabs) == 1 })
+
+	// when
+	// ... ⌃B is pressed, then H, then C
+	tt.TypeKey(ui.Ctrl, ui.KeyB, "")
+	tt.Frame()
+	hiddenBefore := !slices.Contains(tt.Texts(), "Hinted Tab")
+	tt.TypeKey(0, ui.KeyH, "h")
+	tt.Frame()
+	tt.Frame()
+	shown := slices.Contains(tt.Texts(), "Hinted Tab")
+	tt.TypeKey(0, ui.KeyC, "c")
+	waitFor(t, tt, "the second tab", func() bool { return len(a.tabs) == 2 })
+
+	// then
+	// ... the hints showed only after H, listing the action, and C then ran it
+	if !hiddenBefore || !shown || len(a.tabs) != 2 || slices.Contains(tt.Texts(), "Hinted Tab") {
+		t.Errorf("hidden before H %v, shown after %v, %d tabs, texts at the end %q", hiddenBefore, shown, len(a.tabs), tt.Texts())
+	}
+}

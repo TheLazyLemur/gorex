@@ -176,6 +176,9 @@ func actionList() []*action {
 		{name: "client.mode.enter", title: "Enter Mode", group: "Keys", args: argsOf(map[string]any{"name": map[string]any{"type": "string"}, "once": map[string]any{"type": "boolean"}}, "name"), run: func(a *App, args map[string]any) { a.enterMode(args) }},
 		{name: "client.mode.exit", title: "Exit Mode", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(false) }},
 		{name: "client.mode.exit_all", title: "Exit All Modes", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(true) }},
+		// Bound inside a sequence, press shows its hints; elsewhere it has
+		// no sequence to list.
+		{name: "client.key_hints.show", title: "Show Key Hints", group: "Keys", run: func(*App, map[string]any) {}},
 		{name: "client.find.open", title: "Find…", group: "Find", run: func(a *App, _ map[string]any) { a.openFind() }},
 		{name: "client.find.next", title: "Find Next", group: "Find", repeats: true, when: (*App).findOpen, run: func(a *App, _ map[string]any) { a.findStep(1) }},
 		{name: "client.find.previous", title: "Find Previous", group: "Find", repeats: true, when: (*App).findOpen, run: func(a *App, _ map[string]any) { a.findStep(-1) }},

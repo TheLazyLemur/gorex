@@ -90,7 +90,7 @@ func (a *App) loadKeymap() {
 		for _, m := range km.Modes {
 			a.keyModes[m.Name] = m
 		}
-		a.pending = nil
+		a.pending, a.hinting = nil, false
 		a.entered = slices.DeleteFunc(a.entered, func(m activeMode) bool { _, ok := a.keyModes[m.name]; return !ok })
 		a.keysChanged()
 	})
@@ -191,8 +191,12 @@ func (a *App) press(k combo) {
 			a.pending = append(slices.Clone(a.pending), next)
 			return
 		}
+		if b.Action == "client.key_hints.show" && len(a.pending) > 0 {
+			a.hinting = true // the sequence waits on
+			return
+		}
 		prefix := a.pending
-		a.pending = nil
+		a.pending, a.hinting = nil, false
 		if top := len(a.entered) - 1; top >= 0 && a.entered[top].once && b.Mode == a.entered[top].name {
 			a.entered = a.entered[:top]
 		}
@@ -209,7 +213,7 @@ func (a *App) press(k combo) {
 	})
 	switch {
 	case len(a.pending) > 0:
-		a.pending = nil
+		a.pending, a.hinting = nil, false
 	case k == combo{0, ui.KeyEscape} && len(a.entered) > 0 && a.entered[len(a.entered)-1].name == copyModeName:
 		a.exitCopyMode()
 	case k == combo{0, ui.KeyEscape} && len(a.entered) > 0:
@@ -570,9 +574,10 @@ func clientKeyName(k ui.Key) (string, int) {
 }
 
 // keyHints shows, while a sequence waits, the keys that can come next and
-// what each runs, as Show Key Sequence Hints does.
+// what each runs, as Show Key Sequence Hints does, or Show Key Hints bound
+// inside the sequence with the setting off.
 func (a *App) keyHints(c *ui.Context, k *colors) {
-	if len(a.pending) == 0 || !on(prefs.KeyHints) {
+	if len(a.pending) == 0 || !on(prefs.KeyHints) && !a.hinting {
 		return
 	}
 	cands, _, _ := a.candidates()

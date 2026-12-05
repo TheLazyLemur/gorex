@@ -83,7 +83,9 @@ began), and follow it as it is updated.
   minutes, and Change Undo Close Time (phase 7); outbound embedded
   Tailscale and the Pair from Another Device sheet (phase 6, with 83);
   `client.key_hints.show` bound inside a sequence opens the full panel and
-  the sequence waits on (phase 4). From the Windows notes, client
+  the sequence waits on (phase 4; done, `TestShowKeyHints`: GoRex's one
+  hints panel, the keys that can come next, shows at once, setting on or
+  off). From the Windows notes, client
   behaviour that also applies on macOS: Disconnect and Connect Host,
   remembered (phase 6 app); cursor Underline, Force style and blink speed
   (phase 7, MyGo); AltGr dead keys (4.6j); init.lua shortcuts editable

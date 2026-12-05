@@ -49,7 +49,9 @@ func TestActionTable(t *testing.T) {
 	// ... the table's rows for what GoRex has
 	var want []tableRow
 	for _, r := range tableRows(t) {
-		if r.mark == "" {
+		// That Rex's installed app lacks an action is no mark of GoRex's.
+		if r.mark == "" || r.mark == "not in the installed Rex" {
+			r.mark = ""
 			want = append(want, r)
 		}
 	}
