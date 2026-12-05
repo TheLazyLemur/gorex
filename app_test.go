@@ -425,6 +425,21 @@ func TestCloseButtons(t *testing.T) {
 	if !ok {
 		t.Fatal("no tab bar")
 	}
+	// The second tab slides right, for 160 ms, as the first's label widens
+	// with its shell: until it is past the first, it lies over the first's
+	// close button, and takes the press.
+	find := func(tab *Tab) ui.Rect {
+		name, detail := tab.label()
+		r, ok := tt.Find(name + " " + detail)
+		if !ok {
+			t.Fatalf("no tab %q; texts %q", name+" "+detail, tt.Texts())
+		}
+		return r
+	}
+	waitFor(t, tt, "the second tab to slide past the first", func() bool {
+		r1, r2 := find(first), find(second)
+		return r2.X >= r1.X+r1.W
+	})
 	// The pointer over the first tab shows its close button.
 	tt.Move(track.X+40, track.Y+track.H/2)
 	tt.Frame()
