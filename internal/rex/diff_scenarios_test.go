@@ -129,16 +129,18 @@ var scenarios = []scenario{
 	// A block given no directory starts in the home directory, whatever
 	// directory the block it splits, or the focused one, started in, moved
 	// to or reported.
+	// A process mid-exec has its new name before its arguments, in Rex
+	// as in GoRex: a block's process is waited for until its argv0 shows.
 	{"a block given no directory", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + movedBlock + `}`},
 		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + noDir + `}`},
-		{actor, tm("process") + " until name:sleep", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, tm("process") + " until argv0:sleep", `{"session_id":"session#1","block_id":"block#2"}`},
 		{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"block#1","direction":"vertical","side":"after","layout":` + noDir + `}`},
-		{actor, tm("process") + " until name:sleep", `{"session_id":"session#1","block_id":"block#3"}`},
+		{actor, tm("process") + " until argv0:sleep", `{"session_id":"session#1","block_id":"block#3"}`},
 		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + noDir + `}`},
-		{actor, tm("process") + " until name:sleep", `{"session_id":"session#1","block_id":"block#4"}`},
+		{actor, tm("process") + " until argv0:sleep", `{"session_id":"session#1","block_id":"block#4"}`},
 	}},
 	{"windows and splits", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
