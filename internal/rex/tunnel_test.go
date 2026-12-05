@@ -157,9 +157,13 @@ func tunnelTranscript(t *testing.T, c *Client, dir, target string) string {
 	fmt.Fprintf(&log, "the connection heard %s\n", <-said)
 	must(t, c, "session.disown_block", map[string]any{"session_id": sid.ID, "block_ids": []string{listen}}, nil)
 	info(listen)
-	if conn, err = net.Dial("tcp", addr); err == nil {
-		fmt.Fprintf(&log, "with no owner: %s\n", talk(conn, "x"))
+	// The tunnel resets the connection at once: the dial may hear it first.
+	conn, err = net.Dial("tcp", addr)
+	noOwner := fmt.Sprint(err)
+	if err == nil {
+		noOwner = talk(conn, "x")
 	}
+	fmt.Fprintf(&log, "with no owner: reset %t\n", strings.HasSuffix(noOwner, "connection reset by peer"))
 	newBlock("listen", map[string]any{"address": "nope"})
 	newBlock("listen", map[string]any{"path": "rel"})
 	// a listen tunnel on a Unix socket, and its close
