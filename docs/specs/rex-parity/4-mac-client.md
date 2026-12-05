@@ -140,3 +140,10 @@ as they come up.
   (TestPanesAndTabs). Checked in a built scratch app: both layouts, `⌘/`
   in each, the layout kept across a relaunch, and Rename Tab with the
   sidebar hidden.
+
+- A tab's close button can miss for 160 ms after a tab's label changes: the
+  tab to its right slides (tabs.go's `Position` transition) over the
+  button, and mygo's hit test gives the press to the sliding tab, drawn
+  later. Found by TestCloseButtons (d50f285 makes the test wait); not seen
+  in the real app. Fix when mygo can be changed (hit test by settled
+  bounds), or drop the slide.
