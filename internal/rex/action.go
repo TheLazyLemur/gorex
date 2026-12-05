@@ -77,21 +77,6 @@ func keyNames() []any {
 	return out
 }
 
-// ordered are the methods a connection runs in the order they came,
-// whose last one before it a client.action names in ordered_after.
-var ordered = map[string]bool{}
-
-func init() {
-	for _, m := range strings.Fields(`block.close block.event client.action client.key client.undo_close focus_history.reverse
-		session.close_layer session.close_window session.detach_block session.disown_block session.float_block session.focus_block
-		session.focus_direction session.focus_next_pane session.focus_next_window session.focus_previous_pane
-		session.focus_previous_window session.focus_window session.move_block session.move_window session.new_layer
-		session.new_split session.new_window session.own_block session.set_layer_state session.swap_blocks
-		session.transfer_window session.zoom_block`) {
-		ordered[m] = true
-	}
-}
-
 func actionMethods() []*method {
 	return []*method{
 		def("client.action", "Perform a block's action or method, or one the configuration file defines, as this client.", (*Server).clientAction).

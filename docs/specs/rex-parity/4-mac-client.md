@@ -186,4 +186,7 @@ as they come up.
   (keys, text, pastes, mouse, wheel, focus) to the app as events on the UI
   thread (`terminal.Options.Input`), and the app sends each as
   `block.event` in turn (`InOrder`); the server encodes it as the
-  program's modes ask (`TestTypedOrder`).
+  program's modes ask (`TestTypedOrder`). And the app's focus and layout
+  calls, made with `Client.Call` on the UI thread, could go out before a
+  key's call sent before them: every method the server orders now takes
+  its turn as `InOrder`'s do (`TestFocusOrder`).

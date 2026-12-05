@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -262,9 +263,30 @@ func (c *Client) Call(method string, params any, out any) error {
 	return c.CallContext(ctx, method, params, out)
 }
 
-// CallContext is Call, giving up when ctx ends.
+// CallContext is Call, giving up when ctx ends. One of the methods the
+// server runs in order goes out after the calls InOrder returned before
+// it, as InOrder's own.
 func (c *Client) CallContext(ctx context.Context, method string, params any, out any) error {
+	if ordered[method] {
+		return c.InOrder()(ctx, method, params, out)
+	}
 	return c.call(ctx, method, params, out, nil, nil)
+}
+
+// ordered are the methods a connection runs in the order they came,
+// whose last one before it a client.action names in ordered_after; a
+// client sends them in the order they are called.
+var ordered = map[string]bool{}
+
+func init() {
+	for _, m := range strings.Fields(`block.close block.event client.action client.key client.undo_close focus_history.reverse
+		session.close_layer session.close_window session.detach_block session.disown_block session.float_block session.focus_block
+		session.focus_direction session.focus_next_pane session.focus_next_window session.focus_previous_pane
+		session.focus_previous_window session.focus_window session.move_block session.move_window session.new_layer
+		session.new_split session.new_window session.own_block session.set_layer_state session.swap_blocks
+		session.transfer_window session.zoom_block`) {
+		ordered[m] = true
+	}
 }
 
 // InOrder returns a call, as CallContext, whose request goes out after

@@ -133,6 +133,54 @@ rex.bind("ctrl+e", "type_a")
 	}
 }
 
+// TestFocusOrder presses a key bound to an action that notes the block it
+// runs on, then focuses another pane, as a click does, while the action's
+// call is held before it is sent, and checks that the action ran on the
+// pane focused when its key was pressed.
+func TestFocusOrder(t *testing.T) {
+	// given
+	// ... an app of two panes whose configuration file binds ⌃E to an
+	// action noting its block, and every client.action held before it is
+	// sent until the focus call after it has had its chance to go first
+	focusChecked := make(chan struct{})
+	checked := sync.OnceFunc(func() { close(focusChecked) })
+	guard := rex.CheckCall
+	rex.CheckCall = func(c *rex.Client, method string, params json.RawMessage) error {
+		switch method {
+		case "client.action":
+			<-focusChecked
+		case "session.focus_block":
+			checked()
+		}
+		return guard(c, method, params)
+	}
+	t.Cleanup(func() { rex.CheckCall = guard })
+	noted := ""
+	a, tt := newConfiguredApp(t, func(dir string) string {
+		noted = filepath.Join(dir, "noted")
+		return `rex.action{ name = "note_block", title = "Note Block", run = function(ctx) local f = io.open(` + strconv.Quote(noted) + `, "w") f:write(ctx.block_id) f:close() end }
+rex.bind("ctrl+e", "note_block")
+`
+	})
+	waitFor(t, tt, "the keymap", func() bool { return a.bound != nil })
+	a.split(false)
+	pressedOn := a.tab().Focus
+	other := a.tab().panes()[0]
+
+	// when
+	// ... ⌃E is pressed, then the other pane focused
+	tt.TypeKey(ui.Ctrl, ui.KeyE, "")
+	a.focus(other)
+	got := ""
+	waitFor(t, tt, "the note", func() bool { b, _ := os.ReadFile(noted); got = string(b); return got != "" })
+
+	// then
+	// ... the action ran on the pane focused when ⌃E was pressed
+	if other == pressedOn || got != pressedOn.Block {
+		t.Errorf("noted %s, want %s (the other pane %s)", got, pressedOn.Block, other.Block)
+	}
+}
+
 // TestShowKeyHints checks that Show Key Hints bound inside a sequence
 // lists the keys that can come next in it, though Show Key Sequence Hints
 // is off, and that the sequence goes on waiting for them.
