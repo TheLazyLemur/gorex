@@ -91,8 +91,11 @@ var statusScenarios = []scenario{
 	// is neither the foreground nor one of its parents: after Ctrl+C, and
 	// as a command ends, but not while its parent waits in the foreground
 	// or for the shell's own. Each step waits for the removal it expects,
-	// and a parent ends when a line is typed, not after a while: each
-	// server sees the foreground as it polls, later under load.
+	// and a program ends when a line is typed, not after a while: each
+	// server sees the foreground as it polls, later under load, and takes
+	// a report's owner to be the foreground as it reads the report, so a
+	// program that ended before a busy server read its report would leave
+	// it to the next one.
 	{"program status leaves the foreground", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + bashBlock + `}`},
 		typed(`printf '\033]7501;state=working:id=sh\007'` + "\n"),
@@ -106,7 +109,9 @@ var statusScenarios = []scenario{
 		statusList,
 		typed("\n"),
 		{observer, "events.block until ids:[w]", statusEvents},
-		typed(`sh -c "printf '\033]7501;state=working:id=w2\007'; sleep 0.5"; sleep 600` + "\n"),
+		typed(`sh -c "printf '\033]7501;state=working:id=w2\007'; read x"; sleep 600` + "\n"),
+		{observer, "events.block until id:w2", statusEvents},
+		typed("\n"),
 		{observer, "events.block until ids:[w2]", statusEvents},
 		statusList,
 	}},
