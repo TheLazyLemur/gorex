@@ -234,11 +234,11 @@ Settings	client.setting.terminal.keyboard.sequence_hints	Show Key Sequence Hints
 Settings	client.setting.terminal.keyboard.option	Option Key
 Settings	client.setting.terminal.scrolling.smooth	Smooth Scrolling  # phase 7, needs MyGo's terminal to scroll by pixels
 Settings	client.setting.terminal.resizing.smooth	Smooth Terminal Resizing  # phase 7, needs MyGo's terminal to reflow by pixels
-Settings	client.setting.terminal.selection.copy_on_select	Copy on Selection  # phase 7, needs MyGo's terminal to tell when a selection ends
-Settings	client.setting.terminal.selection.play_animation_on_copy	Play Animation on Copy  # phase 7, needs MyGo's terminal to animate a selection
+Settings	client.setting.terminal.selection.copy_on_select	Copy on Selection
+Settings	client.setting.terminal.selection.play_animation_on_copy	Play Animation on Copy
 Settings	client.setting.terminal.selection.foreground	Selection Foreground
 Settings	client.setting.terminal.selection.background	Selection Background
-Settings	client.setting.terminal.selection.corners	Rounded Selection Corners  # phase 7, needs MyGo's terminal to round a selection
+Settings	client.setting.terminal.selection.corners	Rounded Selection Corners
 Settings	client.setting.terminal.links.custom_schemes	Links That Open Apps  # phase 7, needs MyGo's terminal to let the app decide before it opens a link
 Settings	client.setting.terminal.path_browser.recent_paths	Show Recently Used Paths
 Settings	client.setting.terminal.titles.prefer_generated	Prefer Generated Titles

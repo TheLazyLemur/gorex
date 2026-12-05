@@ -89,8 +89,10 @@ type view struct {
 	blinkStart time.Time
 	blink      time.Duration   // how long the cursor shows, and hides
 	forced     *vt.CursorStyle // the shape ForceCursor keeps
-	rightAlt   bool            // the key last pressed came with the right Option
-	caretCell  [2]int          // the cursor's cell, for input methods
+	sel        Selection
+	shineAt    time.Time // when a copy last shone
+	rightAlt   bool      // the key last pressed came with the right Option
+	caretCell  [2]int    // the cursor's cell, for input methods
 	// selecting tells that the primary button selects; reporting that a
 	// press went to the program, which gets the release too.
 	selecting, reporting bool
@@ -130,7 +132,7 @@ func (v *view) build(c *ui.Context, e ui.Element) {
 			v.applied = theme
 		}
 		t.curTheme = theme
-		v.blink, v.forced = cmp.Or(t.opts.BlinkInterval, blinkPeriod), nil
+		v.blink, v.forced, v.sel = cmp.Or(t.opts.BlinkInterval, blinkPeriod), nil, t.opts.Selection
 		if t.opts.ForceCursor {
 			s := vtCursor(t.opts.Cursor)
 			v.forced = &s
@@ -168,6 +170,9 @@ func (v *view) build(c *ui.Context, e ui.Element) {
 	}
 	if v.ticking {
 		c.After(40 * time.Millisecond)
+	}
+	if !v.shineAt.IsZero() && c.Now().Sub(v.shineAt) < shineTime {
+		c.After(16 * time.Millisecond)
 	}
 }
 
@@ -457,7 +462,7 @@ func (v *view) copy() {
 	}
 	t.mu.Unlock()
 	if ok && text != "" {
-		v.services.WriteClipboard(text)
+		v.copied(text)
 	}
 }
 
@@ -567,6 +572,9 @@ func (v *view) pointerEvent(ev ui.InputEvent) bool {
 			v.gesture.Release(t.term, &ref)
 		} else {
 			v.gesture.Release(t.term, nil)
+		}
+		if text, ok := t.term.SelectionText(); v.sel.Copy && ok && text != "" {
+			v.copied(text)
 		}
 		return true
 	}

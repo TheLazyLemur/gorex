@@ -33,8 +33,6 @@ const (
 	needsColours   = "it needs MyGo's terminal to correct contrast, map colours to the theme and read colours as Display P3"
 	needsShaders   = "it needs MyGo's terminal to draw shaders"
 	needsSmooth    = "it needs MyGo's terminal to scroll and reflow by pixels"
-	needsSelection = "it needs MyGo's terminal to tell when a selection ends, and to animate and round it"
-	needsSelColour = "it needs MyGo's terminal to colour a selection with its cells' colours"
 	needsLinkHook  = "it needs MyGo's terminal to let the app decide before it opens a link"
 	needsAnchoring = "it needs MyGo's terminal to place its grid at the top or bottom of its view"
 	needsOptionKey = "it needs MyGo to tell which keyboard layouts' Option keys type characters"
@@ -278,6 +276,9 @@ func generalSettings() []*setting {
 func terminalSettings() (typography, rest []*setting) {
 	const pg = "terminal"
 	fonts := func(st *setting) *setting { return then(st, func(s *shared) { s.fontsChanged() }) }
+	selection := func(st *setting) *setting {
+		return then(st, func(s *shared) { s.eachTerm(func(t *terminal.Terminal) { t.SetSelection(selectionOptions()) }) })
+	}
 	cursor := func(st *setting) *setting {
 		return then(st, func(s *shared) { s.eachTerm(func(t *terminal.Terminal) { t.SetCursor(cursorOptions()) }) })
 	}
@@ -327,15 +328,16 @@ func terminalSettings() (typography, rest []*setting) {
 				map[string]string{"automatic": needsOptionKey}),
 			{page: pg, section: "Scrolling", title: "Smooth scrolling", later: needsSmooth},
 			{page: pg, section: "Resizing", title: "Smooth terminal resizing", later: needsSmooth},
-			{page: pg, section: "Selection", title: "Copy on selection", later: needsSelection},
-			{page: pg, section: "Selection", title: "Play animation on copy", later: needsSelection},
-			withLacks(choice(pg, "Selection", "Selection foreground", "terminal.selection.foreground", "Selection Foreground",
-				"The colour of selected text.", &prefs.SelectionFG, "theme", selColourVals, selColourLabel),
-				map[string]string{"cell_foreground": needsSelColour, "cell_background": needsSelColour}),
-			withLacks(choice(pg, "Selection", "Selection background", "terminal.selection.background", "Selection Background",
-				"The colour behind selected text.", &prefs.SelectionBG, "theme", selColourVals, selColourLabel),
-				map[string]string{"cell_foreground": needsSelColour, "cell_background": needsSelColour}),
-			{page: pg, section: "Selection", title: "Rounded corners", later: needsSelection},
+			selection(toggle(pg, "Selection", "Copy on selection", "terminal.selection.copy_on_select", "Copy on Selection",
+				"Text you select with the pointer is copied as you let go.", &prefs.CopyOnSelect)),
+			selection(toggleOn(pg, "Selection", "Play animation on copy", "terminal.selection.play_animation_on_copy", "Play Animation on Copy",
+				"A light crosses the selection as it is copied.", &prefs.CopyAnimation)),
+			selection(choice(pg, "Selection", "Selection foreground", "terminal.selection.foreground", "Selection Foreground",
+				"The colour of selected text: the theme's, or each cell's own text or background colour.", &prefs.SelectionFG, "theme", selColourVals, selColourLabel)),
+			selection(choice(pg, "Selection", "Selection background", "terminal.selection.background", "Selection Background",
+				"The colour behind selected text: the theme's, or each cell's own text or background colour.", &prefs.SelectionBG, "theme", selColourVals, selColourLabel)),
+			selection(toggleOn(pg, "Selection", "Rounded corners", "terminal.selection.corners", "Rounded Selection Corners",
+				"The selection's rows have rounded corners.", &prefs.RoundedSelection)),
 			{page: pg, section: "Links", title: "Links that open apps", later: needsLinkHook},
 			{page: pg, section: "Links", title: "Trusted links", later: needsLinkHook},
 			toggleOn(pg, "Integrated Path Browser", "Show recently used paths", "terminal.path_browser.recent_paths", "Show Recently Used Paths",
@@ -561,6 +563,15 @@ var systemBlink = sync.OnceValue(func() float64 {
 	}
 	return ms
 })
+
+// selectionOptions are how selecting behaves and looks, as the settings
+// have it. Play Animation on Copy and Rounded Corners are on by default,
+// inferred: Rex does not publish its defaults.
+func selectionOptions() terminal.Selection {
+	from := map[string]terminal.SelectionColor{"cell_foreground": terminal.CellForeground, "cell_background": terminal.CellBackground}
+	return terminal.Selection{Copy: prefs.CopyOnSelect, Shine: on(prefs.CopyAnimation), Rounded: on(prefs.RoundedSelection),
+		Foreground: from[prefs.SelectionFG], Background: from[prefs.SelectionBG]}
+}
 
 // optionAsAlt is which Option keys are programs' Alt.
 func optionAsAlt() terminal.OptionAsAlt {

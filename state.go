@@ -919,6 +919,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		BlinkInterval: interval,
 		ForceCursor:   force,
 		OptionAsAlt:   optionAsAlt(),
+		Selection:     selectionOptions(),
 		Theme:         lightTerm,
 		DarkTheme:     darkTerm,
 		Transparent:   true,

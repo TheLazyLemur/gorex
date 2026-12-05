@@ -24,6 +24,9 @@ type rowCache struct {
 	selB  int
 	sel   bool
 	wide  []int16 // the columns of wide characters
+	// fgs and bgcs are each column's text and background colors, for a
+	// selection of the cells' colors.
+	fgs, bgcs []ui.Color
 }
 
 type bgSpan struct {
@@ -184,10 +187,14 @@ func (v *view) resolve(s vt.Style) resolved {
 
 // buildRow makes the cache of the render state's current row.
 func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cols int) {
-	*line = rowCache{ok: true, bgs: line.bgs[:0], runs: line.runs[:0], decos: line.decos[:0], boxes: line.boxes[:0], wide: line.wide[:0]}
+	*line = rowCache{ok: true, bgs: line.bgs[:0], runs: line.runs[:0], decos: line.decos[:0], boxes: line.boxes[:0], wide: line.wide[:0],
+		fgs: line.fgs[:0], bgcs: line.bgcs[:0]}
 	cells := rs.RowCells()
 	line.selA, line.selB, line.sel = rs.RowSelection()
 	def := resolved{fg: color(v.colors.Foreground), bg: color(v.colors.Background)}
+	for range cols {
+		line.fgs, line.bgcs = append(line.fgs, def.fg), append(line.bgcs, def.bg)
+	}
 	var styles []struct {
 		id uint16
 		r  resolved
@@ -237,6 +244,9 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cols int) {
 				bg = v.colors.Palette[c.Background.R]
 			}
 			st.bg, st.hasBg = color(bg), true
+		}
+		for i := x; i < x+w && i < cols; i++ {
+			line.fgs[i], line.bgcs[i] = st.fg, st.bg
 		}
 		if st.hasBg && st.bg != def.bg {
 			if n := len(line.bgs); n > 0 && line.bgs[n-1].x1 == x && line.bgs[n-1].c == st.bg {
@@ -410,7 +420,7 @@ func (v *view) draw(p *ui.Painter, r ui.Rect) {
 			p.Fill(ui.Rect{X: ox + float32(b.x0)*cw, Y: ry, W: float32(b.x1-b.x0) * cw, H: ch}, b.c, 0)
 		}
 		if line.sel {
-			p.Fill(ui.Rect{X: ox + float32(line.selA)*cw, Y: ry, W: float32(line.selB-line.selA+1) * cw, H: ch}, selection, 0)
+			v.drawSelection(p, line, ox, ry, cw, ch, selection)
 		}
 	}
 	cur, curColor, curText, block := v.cursorRect(ox, oy, cw, ch)
@@ -421,16 +431,26 @@ func (v *view) draw(p *ui.Painter, r ui.Rect) {
 		line := &v.lines[y]
 		ry := oy + float32(y)*ch
 		text := func(over ui.Color) { v.drawText(p, line, ox, ry, cw, ch, base, over) }
-		if !line.sel || v.theme.SelectionText.A == 0 {
-			text(ui.Color{})
-			continue
+		var colors []bgSpan
+		if line.sel {
+			colors = v.selectedText(line)
 		}
-		// The selected text takes the selection's color in its cells,
-		// as far as its glyphs reach.
-		a, b := ox+float32(line.selA)*cw, ox+float32(line.selB+1)*cw
-		p.Clip(ui.Rect{X: r.X, Y: r.Y, W: a - r.X, H: r.H}, 0, func() { text(ui.Color{}) })
-		p.Clip(ui.Rect{X: a, Y: r.Y, W: b - a, H: r.H}, 0, func() { text(v.theme.SelectionText) })
-		p.Clip(ui.Rect{X: b, Y: r.Y, W: r.X + r.W - b, H: r.H}, 0, func() { text(ui.Color{}) })
+		if len(colors) == 0 {
+			text(ui.Color{})
+		} else {
+			// The selected text takes the selection's colors in its
+			// cells, as far as its glyphs reach.
+			a, b := ox+float32(line.selA)*cw, ox+float32(line.selB+1)*cw
+			p.Clip(ui.Rect{X: r.X, Y: r.Y, W: a - r.X, H: r.H}, 0, func() { text(ui.Color{}) })
+			for _, s := range colors {
+				x0, x1 := ox+float32(s.x0)*cw, ox+float32(s.x1)*cw
+				p.Clip(ui.Rect{X: x0, Y: r.Y, W: x1 - x0, H: r.H}, 0, func() { text(s.c) })
+			}
+			p.Clip(ui.Rect{X: b, Y: r.Y, W: r.X + r.W - b, H: r.H}, 0, func() { text(ui.Color{}) })
+		}
+		if line.sel && !v.shineAt.IsZero() {
+			v.drawShine(p, line, ox, ry, cw, ch)
+		}
 	}
 	if cur.W > 0 && !block {
 		if v.focused || v.cursor.Style != vt.CursorBlock {

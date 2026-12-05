@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
 )
 
 // TestTabPlacement checks that Toolbar Layout puts the sidebar right of
@@ -148,5 +150,62 @@ func TestQuickTerminalPlacement(t *testing.T) {
 	// ... it is against the right edge, centred down it
 	if want := (mygo.Rectangle{X: 800, Y: 225, Width: 300, Height: 400}); r != want {
 		t.Errorf("placed at %+v, want %+v", r, want)
+	}
+}
+
+// TestCopyOnSelection checks that with Copy on Selection on, text dragged
+// over in a pane is copied as the pointer lets go.
+func TestCopyOnSelection(t *testing.T) {
+	// given
+	// ... a pane whose shell printed a word, Copy on Selection turned on
+	keepPrefs(t)
+	a, tt := newTestApp(t)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	tt.Type("clear; echo selectme")
+	tt.Key(0, ui.KeyEnter)
+	waitFor(t, tt, "the word", func() bool { return strings.Count(p.term.Text(), "selectme") == 1 && !strings.Contains(p.term.Text(), "echo") })
+	run(a, "client.setting.terminal.selection.copy_on_select", nil)
+	tt.SetClipboard("")
+	tt.Frame()
+	r, _ := tt.Find("Terminal")
+
+	// when
+	// ... the pointer drags across the first row
+	tt.Press(r.X+2, r.Y+12)
+	tt.Move(r.X+r.W-4, r.Y+12)
+	tt.Release(r.X+r.W-4, r.Y+12)
+
+	// then
+	// ... the word is on the clipboard
+	if got := tt.Clipboard(); !strings.Contains(got, "selectme") {
+		t.Errorf("clipboard %q", got)
+	}
+}
+
+// TestSelectionCellColours checks that with Selection Background Cell
+// Foreground, a selection is filled with its cells' text colour.
+func TestSelectionCellColours(t *testing.T) {
+	// given
+	// ... a pane with all of it selected, and Selection Background Cell Foreground
+	keepPrefs(t)
+	a, tt := newTestApp(t)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	tt.Frame()
+	r, _ := tt.Find("Terminal")
+	p.term.Select(&terminal.Span{Row: 0, Col: 0, EndRow: 0, EndCol: 10}, false)
+
+	// when
+	// ... the selection takes the cells' colours
+	run(a, "client.setting.terminal.selection.background", map[string]any{"value": "cell_foreground"})
+	tt.Frame()
+
+	// then
+	// ... the top of the selection's first row is the text's colour
+	got := tt.Image().RGBAAt(int(r.X+20), int(r.Y+5)) // the Tester draws at scale 1
+	want := ui.Hex(themeOf(a.dark).Foreground)
+	if got.R != want.R || got.G != want.G || got.B != want.B {
+		t.Errorf("selection drawn %v, want %v", got, want)
 	}
 }

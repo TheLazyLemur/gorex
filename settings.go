@@ -123,6 +123,9 @@ type settings struct {
 	OptionKey          string   `json:"terminalOptionKeyBehavior,omitempty"`
 	SelectionFG        string   `json:"terminalSelectionForeground,omitempty"`
 	SelectionBG        string   `json:"terminalSelectionBackground,omitempty"`
+	CopyOnSelect       bool     `json:"terminalCopyOnSelect,omitempty"`
+	CopyAnimation      *bool    `json:"terminalCopyAnimation,omitempty"`
+	RoundedSelection   *bool    `json:"terminalSelectionRoundedCorners,omitempty"`
 	ShowRecentPaths    *bool    `json:"insertPathShowsRecentPaths,omitempty"`
 	GeneratedTitles    bool     `json:"prefersGeneratedTitles,omitempty"`
 	StartupCommand     string   `json:"terminalStartupCommand,omitempty"`

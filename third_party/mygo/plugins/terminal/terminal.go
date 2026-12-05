@@ -83,6 +83,8 @@ type Options struct {
 	// the Alt key of programs (Meta), rather than the key that types
 	// accented letters and symbols, as Ghostty's macos-option-as-alt.
 	OptionAsAlt OptionAsAlt
+	// Selection is how selecting text behaves and looks.
+	Selection Selection
 	// Transparent leaves the terminal's background undrawn, so that what
 	// is under the view shows through, as the window's material or an
 	// element's translucent background, as Ghostty's background-opacity
