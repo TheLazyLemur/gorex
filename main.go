@@ -118,6 +118,10 @@ func (s *shared) open() {
 		a.update(func() { s.host = h })
 	}()
 	go s.watchConnection(client)
+	if prefs.ClientLabel != "" {
+		go labelClient(client, prefs.ClientLabel)
+	}
+	go s.watchSettings()
 	s.registerGlobals()
 	a.debugHook()
 }

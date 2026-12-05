@@ -53,6 +53,17 @@ func (a *App) debug(dir, line string) {
 			}
 			os.WriteFile(filepath.Join(dir, name), png, 0o644)
 		}
+	case "settings":
+		// "settings PAGE" shows a page of the open Settings window and
+		// captures it into settings-PAGE.png.
+		if w := a.settings; w != nil && w.win != nil {
+			w.win.Focus()
+			w.win.Update(func() { w.page = arg })
+			time.Sleep(300 * time.Millisecond)
+			if png, err := w.win.CapturePage(); err == nil {
+				os.WriteFile(filepath.Join(dir, "settings-"+arg+".png"), png, 0o644)
+			}
+		}
 	case "sleep":
 		d, _ := time.ParseDuration(arg)
 		time.Sleep(d)

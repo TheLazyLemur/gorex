@@ -1,8 +1,6 @@
 package main
 
 import (
-	"cmp"
-	"fmt"
 	"log"
 	"maps"
 	"slices"
@@ -223,7 +221,7 @@ func (a *App) sees(block string) bool {
 // looking at, and a muted tab, say nothing.
 func (a *App) announce(block string, rec *statusRecord, title, body string) {
 	session, wid := a.world.whereIs(block)
-	if muted(wid) || a.sees(block) {
+	if muted(wid) || a.sees(block) || rec != nil && !statusOf(rec.State).Enabled {
 		return
 	}
 	if p := a.panes[block]; p != nil && rec == nil {
@@ -241,6 +239,9 @@ func (a *App) announce(block string, rec *statusRecord, title, body string) {
 		title = name
 	}
 	if !a.focusedWin {
+		if rec != nil && !notifies(rec.State) {
+			return
+		}
 		s := a.shared
 		desktop.show(id, title, body, func() {
 			if w := s.front(); w != nil {
@@ -280,7 +281,7 @@ func (a *App) goTo(block string) {
 // desktopNotification takes a notification a program sent, on the
 // client's goroutine, to the front window.
 func (s *shared) desktopNotification(block, title, body string) {
-	if w := s.front(); w != nil {
+	if w := s.front(); w != nil && on(prefs.TerminalNotices) {
 		w.update(func() { w.announce(block, nil, title, body) })
 	}
 }
@@ -322,7 +323,7 @@ func (a *App) attentionCount() int {
 			if muted(t.WID) {
 				continue
 			}
-			if r, ok := a.world.tabStatus(t); ok && rank(r.State) <= rank("done") || t.unread() || t.attention() {
+			if r, ok := a.world.tabStatus(t); ok && rank(r.State) <= rank("done") && onDock(r.State) || t.unread() || t.attention() {
 				n++
 			}
 		}
@@ -332,7 +333,11 @@ func (a *App) attentionCount() int {
 
 // badge shows on the Dock how many tabs need the user.
 func (a *App) badge() {
-	if n := a.attentionCount(); n != a.badged {
+	n := a.attentionCount()
+	if !on(prefs.ActivityDockBadge) {
+		n = 0
+	}
+	if n != a.badged {
 		a.badged = n
 		desktop.badge(n)
 	}
@@ -360,7 +365,15 @@ func (a *App) noticeBanner(c *ui.Context, k *colors) {
 		return
 	}
 	ui.Overlay(c, func() {
-		ui.Row(c).Absolute().Top(titleH + 6).Left(0).Right(0).Justify(ui.Center).PassThrough().Children(func() {
+		// Notification Position places it.
+		vert, side, _ := strings.Cut(noticePosition(), "_")
+		place := ui.Row(c).Absolute().Left(12).Right(12).Justify(map[string]ui.Align{"left": ui.Start, "center": ui.Center, "right": ui.End}[side]).PassThrough()
+		if vert == "top" {
+			place.Top(titleH + 6)
+		} else {
+			place.Bottom(12)
+		}
+		place.Children(func() {
 			row := ui.Row(c).Gap(10).Padding(8, 10, 8, 12).Radius(12).Background(k.panel).Border(1, k.panelBorder).
 				Shadow(0, 8, 24, 0, k.shadowFocused).AlignItems(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Notice")
 			row.Children(func() {
@@ -407,20 +420,9 @@ func (a *App) installForAgents() {
 		a.err = "Install Rex for Agents: " + err.Error()
 		return
 	}
-	var done, failed []string
-	for _, st := range r.Steps {
-		for _, id := range st.Harnesses {
-			name := agentskill.Name(id)
-			switch {
-			case st.Change == agentskill.Failed || st.Change == agentskill.Conflict:
-				failed = append(failed, fmt.Sprintf("%s's %s: %s", name, st.Kind, cmp.Or(st.Error, "another skill called rex is there")))
-			case !slices.Contains(done, name):
-				done = append(done, name)
-			}
-		}
-	}
-	if len(failed) > 0 {
-		a.err = "Install Rex for Agents: " + strings.Join(failed, "; ")
+	done, err := stepsDone(r)
+	if err != nil {
+		a.err = "Install Rex for Agents: " + err.Error()
 		return
 	}
 	a.say("Installed for agents", strings.Join(done, ", "))

@@ -243,7 +243,7 @@ func (a *App) sessionHeader(c *ui.Context, k *colors, ss sessionInfo, tabs []*Ta
 					best = &r
 				}
 			}
-			if best != nil && best.State != "idle" {
+			if best != nil && best.State != "idle" && inTabs(best.State) {
 				statusIcon(c, k, *best, 13)
 			}
 			ui.Text(c, fmt.Sprint(len(tabs))).FontSize(11.5).TextColor(k.textFaint).Padding(0, 4)
@@ -430,7 +430,7 @@ func (a *App) activityRows(keep func(ss sessionInfo, p *Pane, r statusRecord) bo
 		tabs, _ := a.sessionTabs(ss.ID)
 		for _, t := range tabs {
 			for _, p := range t.panes() {
-				if r, ok := a.world.blockStatus(p.Block); ok && keep(ss, p, r) {
+				if r, ok := a.world.blockStatus(p.Block); ok && inActivity(r.State) && keep(ss, p, r) {
 					rows = append(rows, activityRow{ss, t, p, r})
 				}
 			}
@@ -513,7 +513,7 @@ func (a *App) activityItem(c *ui.Context, k *colors, r activityRow) {
 // unread, else the pulse of one printing, else that the tab is muted.
 func (a *App) tabIndicator(c *ui.Context, k *colors, t *Tab) {
 	switch r, ok := a.world.tabStatus(t); {
-	case ok && r.State != "idle":
+	case ok && r.State != "idle" && inTabs(r.State):
 		e := statusIcon(c, k, r, 13).Margin(0, 3, 0, 0)
 		// Animate Blocked Tabs: a blocked tab's hand pulses.
 		if r.State == "blocked" && !prefs.StillBlockedTabs {

@@ -46,12 +46,13 @@ var actions []*action
 func init() { actions = actionList() }
 
 func actionList() []*action {
-	return []*action{
+	return append([]*action{
 		{name: "client.window.new", title: "New Window", group: "Window", run: func(a *App, _ map[string]any) { a.newAppWindow() }},
 		{name: "client.window.close", title: "Close Window", group: "Window", run: func(a *App, _ map[string]any) { a.closeWindowNow() }},
 		{name: "client.window.fullscreen.toggle", title: "Toggle Full Screen", group: "Window", run: func(a *App, _ map[string]any) { a.toggleFullScreen() }},
 		{name: "client.close", title: "Close", group: "Window", run: func(a *App, _ map[string]any) { a.closeAny() }},
 		{name: "client.palette.toggle", title: "Command Palette…", group: "App", run: func(a *App, _ map[string]any) { a.togglePalette(paletteActions) }},
+		{name: "client.settings", title: "Settings…", group: "App", run: func(a *App, _ map[string]any) { a.showSettings() }},
 		{name: "client.diagnostics", title: "Rex Diagnostics", group: "App", run: func(a *App, _ map[string]any) { a.showDiagnostics() }},
 		{name: "client.visibility.toggle", title: "Toggle Visibility", group: "App", run: func(a *App, _ map[string]any) { a.toggleVisibility() }},
 		{name: "client.quick_terminal.toggle", title: "Toggle Quick Terminal", group: "App", run: func(a *App, _ map[string]any) { a.toggleQuickTerminal() }},
@@ -143,8 +144,9 @@ func actionList() []*action {
 		{name: "client.sidebar.activity.by_priority", title: "Show Activity by Priority", group: "View", run: func(a *App, _ map[string]any) { a.showActivity(false) }},
 		{name: "client.sidebar.filter.focus", title: "Focus Tab Filter", group: "View", run: func(a *App, _ map[string]any) { a.focusFilter() }},
 		{name: "client.tab_style.toggle", title: "Toggle Toolbar Layout", group: "View", run: func(a *App, _ map[string]any) { a.toggleTabStyle() }},
+		{name: "client.config.copy_path", title: "Copy Config File Path", group: "View", run: func(a *App, _ map[string]any) { a.copyConfigPath() }},
 		{name: "client.config.reload", title: "Reload Config", group: "View", run: func(a *App, _ map[string]any) { a.reloadConfig() }},
-	}
+	}, settingActions()...)
 }
 
 // actionNamed is the action of that name, nil when GoRex lacks it.
@@ -174,6 +176,7 @@ var bindings = append([]binding{
 	{mac: "ctrl+cmd+f", other: "f11", action: "client.window.fullscreen.toggle"},
 	{mac: "cmd+w", other: "ctrl+shift+w", action: "client.close"},
 	{mac: "shift+cmd+p", other: "ctrl+shift+p", action: "client.palette.toggle"},
+	{mac: "cmd+,", other: "ctrl+,", action: "client.settings"},
 	{mac: "shift+cmd+,", action: "client.diagnostics"},
 	{mac: "shift+cmd+.", other: "ctrl+shift+.", action: "client.notice.dismiss"},
 	{mac: "cmd+n", other: "ctrl+shift+n", action: "session.new"},
@@ -323,6 +326,11 @@ func (a *App) perform(payload json.RawMessage) {
 		}
 	}
 	act := actionNamed(req.Action)
+	if !on(prefs.RemoteControl) {
+		// Rex's error code for it is unpublished.
+		go reply(map[string]any{"error": map[string]any{"code": "refused", "message": "GoRex is not accepting actions. Turn on Remote Control in its Settings under General."}})
+		return
+	}
 	if act == nil {
 		go reply(map[string]any{"error": map[string]any{"code": "not_supported", "message": fmt.Sprintf("GoRex has no action %q", req.Action)}})
 		return

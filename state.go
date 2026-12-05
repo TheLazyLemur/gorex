@@ -139,6 +139,8 @@ type shared struct {
 	// server and connects to a new one, Client.Restart but in tests.
 	diag    *diagnostics
 	restart func(c *rex.Client, pid int) (*rex.Client, error)
+	// settings is the Settings window, nil when closed.
+	settings *settingsWindow
 	// quick is the quick terminal's window, nil until it opens.
 	quickWin *App
 	// appQuitting is set once the app quits, whose windows then close to

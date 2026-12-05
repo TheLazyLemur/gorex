@@ -20,7 +20,7 @@ Window	client.window.close	Close Window	shift+cmd+w
 Window	client.window.fullscreen.toggle	Toggle Full Screen	ctrl+cmd+f
 Window	client.close	Close	cmd+w
 App	client.palette.toggle	Command Palette…	shift+cmd+p
-App	client.settings	Settings…	cmd+,  # phase 7
+App	client.settings	Settings…	cmd+,
 App	client.diagnostics	Rex Diagnostics	shift+cmd+,
 App	client.onboarding	Open Onboarding Session…  # phase 7
 App	client.permissions	Grant System Permissions…  # out of scope
@@ -161,24 +161,24 @@ View	client.pane_header.reveal	Reveal Pane Header	alt+shift+cmd+t  # phase 7
 View	client.theme.change	Change Theme…  # phase 7
 View	client.theme.import	Import Theme File  # phase 7
 View	client.appearance.switch_mode	Switch Appearance Mode  # phase 7
-View	client.config.copy_path	Copy Config File Path  # phase 7
+View	client.config.copy_path	Copy Config File Path
 View	client.config.reload	Reload Config
-Settings	client.setting.notifications.overview.position	Notification Position  # phase 7
-Settings	client.setting.notifications.activity.tab_activity	Show Activity in Tabs  # phase 7
-Settings	client.setting.notifications.activity.idle_in_activity	Include Idle Processes in Activity  # phase 7
-Settings	client.setting.notifications.activity.system_notifications	Show System Notifications  # phase 7
-Settings	client.setting.notifications.activity.dock_badge	Badge Dock Icon  # phase 7
-Settings	client.setting.notifications.activity.sounds	Play Activity Sounds  # phase 7
-Settings	client.setting.notifications.activity.sound_volume	Activity Sound Volume  # phase 7
-Settings	client.setting.notifications.activity.status_working	Working Status Activity  # phase 7
-Settings	client.setting.notifications.activity.status_blocked	Blocked Status Activity  # phase 7
-Settings	client.setting.notifications.activity.status_error	Error Status Activity  # phase 7
-Settings	client.setting.notifications.activity.status_done	Done Status Activity  # phase 7
-Settings	client.setting.notifications.macos.terminal_notifications	Terminal Notifications  # phase 7
-Settings	client.setting.interface.appearance.scheme	Color Scheme  # phase 7
+Settings	client.setting.notifications.overview.position	Notification Position
+Settings	client.setting.notifications.activity.tab_activity	Show Activity in Tabs
+Settings	client.setting.notifications.activity.idle_in_activity	Include Idle Processes in Activity
+Settings	client.setting.notifications.activity.system_notifications	Show System Notifications
+Settings	client.setting.notifications.activity.dock_badge	Badge Dock Icon
+Settings	client.setting.notifications.activity.sounds	Play Activity Sounds  # phase 7, needs MyGo to play sounds
+Settings	client.setting.notifications.activity.sound_volume	Activity Sound Volume  # phase 7, needs MyGo to play sounds
+Settings	client.setting.notifications.activity.status_working	Working Status Activity
+Settings	client.setting.notifications.activity.status_blocked	Blocked Status Activity
+Settings	client.setting.notifications.activity.status_error	Error Status Activity
+Settings	client.setting.notifications.activity.status_done	Done Status Activity
+Settings	client.setting.notifications.macos.terminal_notifications	Terminal Notifications
+Settings	client.setting.interface.appearance.scheme	Color Scheme
 Settings	client.setting.interface.appearance.style	Interface Style  # phase 7
 Settings	client.setting.interface.appearance.tint	Tint with Theme  # phase 7
-Settings	client.setting.interface.toolbar.layout	Toolbar Layout  # phase 7
+Settings	client.setting.interface.toolbar.layout	Toolbar Layout
 Settings	client.setting.interface.toolbar.auto_hide_toolbar	Toolbar Behavior  # phase 7
 Settings	client.setting.interface.tab_behavior.fill	Tabs Fill Available Space  # phase 7
 Settings	client.setting.interface.tabs.color	Use Color for Tab Icons  # phase 7
@@ -211,7 +211,7 @@ Settings	client.setting.themes.light.extended_palette	Use Extended Light Theme P
 Settings	client.setting.themes.dark.palette	Dark Theme  # phase 7
 Settings	client.setting.themes.dark.extended_palette	Use Extended Dark Theme Palette  # phase 7
 Settings	client.setting.terminal.typography.font	Terminal Font  # phase 7
-Settings	client.setting.terminal.typography.size	Terminal Font Size  # phase 7
+Settings	client.setting.terminal.typography.size	Terminal Font Size
 Settings	client.setting.terminal.typography.style	Terminal Font Style  # phase 7
 Settings	client.setting.terminal.typography.line_height	Line Height  # phase 7
 Settings	client.setting.terminal.advanced_fonts.character_spacing	Character Spacing  # phase 7

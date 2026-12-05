@@ -551,7 +551,7 @@ func TestUnknownCreator(t *testing.T) {
 func TestPerform(t *testing.T) {
 	// given
 	// ... the app with a second tab, and another client asking it to split
-	// its pane right, then to go to the first tab, then for Settings…,
+	// its pane right, then to go to the first tab, then for Open Onboarding Session…,
 	// then to go to a tab it does not name
 	a, tt := newTestApp(t)
 	a.newTab(os.TempDir())
@@ -586,7 +586,7 @@ func TestPerform(t *testing.T) {
 			return false
 		}
 	})
-	lacks := other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.settings"}, nil)
+	lacks := other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.onboarding"}, nil)
 	noIndex := other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.tab.goto"}, nil)
 
 	// then
@@ -598,7 +598,7 @@ func TestPerform(t *testing.T) {
 		t.Errorf("actions %+v, split and go to tab %v, %d panes in the second tab, tab %d shown", inspected.Actions, errs, len(a.tabs[1].panes()), a.active)
 	}
 	if !errors.As(lacks, &lacksErr) || lacksErr.Code != rex.CodeNotSupported || !errors.As(noIndex, &noIndexErr) || noIndexErr.Code != rex.CodeBadRequest {
-		t.Errorf("settings %v, go to tab without an index %v", lacks, noIndex)
+		t.Errorf("onboarding %v, go to tab without an index %v", lacks, noIndex)
 	}
 }
 

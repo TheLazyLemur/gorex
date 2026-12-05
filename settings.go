@@ -45,7 +45,23 @@ type settings struct {
 	// Windows are the app's windows as the next launch opens them again
 	// (workspace.go).
 	Windows []savedWindow `json:"windows,omitempty"`
+	// The settings of the Settings window (settingsdefs.go), named after
+	// the keys Rex's app keeps them under. A nil one is at its default,
+	// on.
+	NotificationPosition string                `json:"notificationPosition,omitempty"`
+	StatusInTabs         *bool                 `json:"showsProgramStatusInTabs,omitempty"`
+	IdleInActivity       *bool                 `json:"showsIdleProgramsInActivity,omitempty"`
+	ActivityNotices      *bool                 `json:"showsProgramActivityNotifications,omitempty"`
+	ActivityDockBadge    *bool                 `json:"showsProgramActivityDockBadge,omitempty"`
+	StatusPrefs          map[string]statusPref `json:"programActivityStatusPreferences,omitempty"`
+	TerminalNotices      *bool                 `json:"allowsTerminalNotifications,omitempty"`
+	ClientLabel          string                `json:"clientLabel,omitempty"`
+	RemoteControl        *bool                 `json:"remoteControl,omitempty"`
+	DeveloperMode        bool                  `json:"developerMode,omitempty"`
 }
+
+// on is a setting that is on unless set off.
+func on(b *bool) bool { return b == nil || *b }
 
 const defaultFontSize = 11.6
 
@@ -57,6 +73,7 @@ func loadSettings() {
 	if b, err := os.ReadFile(settingsPath()); err == nil {
 		json.Unmarshal(b, &prefs)
 	}
+	settingsWritten.Store(modTime(settingsPath()))
 	if prefs.FontSize < 6 || prefs.FontSize > 40 {
 		prefs.FontSize = defaultFontSize
 	}
@@ -68,16 +85,21 @@ func saveSettings() {
 	b, _ := json.MarshalIndent(prefs, "", "  ")
 	os.MkdirAll(rex.Dir(), 0o700)
 	os.WriteFile(settingsPath(), b, 0o600)
+	settingsWritten.Store(modTime(settingsPath()))
 }
+
+// themeSource sets the app's theme; tests, which have no main loop to
+// set it on, replace it.
+var themeSource = mygo.Theme.SetSource
 
 func applyAppearance() {
 	switch prefs.Appearance {
 	case "light":
-		mygo.Theme.SetSource(mygo.ThemeLight)
+		themeSource(mygo.ThemeLight)
 	case "dark":
-		mygo.Theme.SetSource(mygo.ThemeDark)
+		themeSource(mygo.ThemeDark)
 	default:
-		mygo.Theme.SetSource(mygo.ThemeSystem)
+		themeSource(mygo.ThemeSystem)
 	}
 }
 

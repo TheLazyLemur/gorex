@@ -208,6 +208,9 @@ func (s *shared) reconnect(c *rex.Client) {
 	}
 	go s.watch()
 	go s.watchConnection(c)
+	if prefs.ClientLabel != "" {
+		go labelClient(c, prefs.ClientLabel)
+	}
 	s.winMu.Lock()
 	ws := slices.Clone(s.windows)
 	s.winMu.Unlock()

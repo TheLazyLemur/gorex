@@ -64,7 +64,13 @@ func (a *App) menu() *mygo.Menu {
 		}}
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{Role: mygo.RoleAppMenu},
+		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleAbout}, mygo.Separator(),
+			item("client.settings", "", nil), mygo.Separator(),
+			{Role: mygo.RoleServices}, mygo.Separator(),
+			{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(),
+			{Role: mygo.RoleQuit},
+		}},
 		{Label: "Shell", Submenu: []*mygo.MenuItem{
 			item("client.window.new", "", nil),
 			item("client.tab.new", "", nil),
