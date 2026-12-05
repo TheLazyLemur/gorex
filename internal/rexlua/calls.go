@@ -162,9 +162,14 @@ func (r *run) invoke(L *lua.LState) int {
 		if r.ctx == configLater {
 			origin = r.origin
 		}
-		res, _, err := r.act(L, a, raw, r.scope, origin)
+		res, queued, err := r.act(L, a, raw, r.scope, origin)
 		if err != nil {
 			return failed(L, err.Error())
+		}
+		// What it queued the client performs after the action invoking it,
+		// as Rex's.
+		if r.queued != nil {
+			*r.queued = append(*r.queued, queued...)
 		}
 		L.Push(res)
 		return 1

@@ -49,6 +49,15 @@ rex.action{
   end,
 }
 rex.action{
+  name = "invq",
+  title = "Invoke Queue",
+  run = function(ctx, args)
+    local r = rex.invoke("queue")
+    rex.client.queue("client.mode.exit_all")
+    return r
+  end,
+}
+rex.action{
   name = "invbad",
   title = "Invoke Bad",
   run = function(ctx, args)

@@ -96,6 +96,7 @@ var actionConfigSteps = []call{
 	{actor, "client.action", `{"action":"nothing"}`},
 	{actor, "client.action", `{"action":"rets"}`},
 	{actor, "client.action", `{"action":"inv"}`},
+	{actor, "client.action", `{"action":"invq","session_id":"session#1"}`},
 	{actor, "client.action", `{"action":"invbad"}`},
 	{actor, "client.action", `{"action":"calls"}`},
 	{actor, "client.action", `{"action":"calls","session_id":"session#1"}`},

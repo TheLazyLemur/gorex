@@ -211,6 +211,14 @@ as they come up.
   prompt ends) back at the start of each marked row's line
   (`TestPromptJumpsRestored`: a second app on the same server jumps to
   the prompts printed before it attached).
+- The user's init.lua `pane/n` and `pane/w` did nothing: `then_normal`
+  runs its action with `rex.invoke`, and `new_pane` and
+  `toggle_floating` ask the app for a split or a floating pane with
+  `rex.client.queue`, which an invoked action's run kept to itself. A
+  throwaway Rex returns what the invoked action queued, then what the
+  invoking one queues after it, in `client.action`'s `client_actions`
+  (TestDifferential's "configuration actions", `invq`). Fixed (unit 4.7,
+  internal/rexlua). Found by 4.7's key check.
 - Two bound keys pressed quickly could reach the server in either order:
   the app sent `client.key` and `client.action` each from a goroutine of
   its own, and the server runs them in the order they arrive. Fixed (lane
