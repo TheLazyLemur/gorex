@@ -68,6 +68,26 @@ one before it.
 | [6](6-remote.md) | Remote: listeners, hosts, Tailscale, `rex server install` over SSH, `ssh://` hosts and their logins in the app, links and files between machines, port forwarding from links, Linux and FreeBSD servers | Not started |
 | [7](7-look-settings.md) | Look and settings: themes, imports and the theme editor, typography, cursor, padding, toolbar layouts and tab placement, the Shortcuts page, settings search, onboarding | Not started |
 
+## Rex releases after the baseline
+
+Parity is measured against the Rex installed when the plan began (app 1.0.0
+build 2275, server 1.0.1), which every differential test runs. Each later
+Rex release is folded in as a delta: its items land in the phase that owns
+them as they are reached.
+
+- Rex for Mac 1.0.1-preview.1 (build 2304, server 1.0.2-preview.1, 5 Dec
+  2026): Open at login's "needs approval" row and Login Items button
+  (phase 7); Closing last tab also on a program's exit, and a kept
+  session's New Tab button (phase 7); Undo Close's time limit, Off to 5
+  minutes, and Change Undo Close Time (phase 7); outbound embedded
+  Tailscale and the Pair from Another Device sheet (phase 6, with 83);
+  `client.key_hints.show` bound inside a sequence opens the full panel and
+  the sequence waits on (phase 4). From the Windows notes, client
+  behaviour that also applies on macOS: Disconnect and Connect Host,
+  remembered (phase 6 app); cursor Underline, Force style and blink speed
+  (phase 7, MyGo); AltGr dead keys (4.6j); init.lua shortcuts editable
+  and listed once on the Shortcuts page (phase 7, check).
+
 ## Implementation Decisions
 
 These hold for every phase. Decisions that only one phase uses are in that
