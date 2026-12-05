@@ -91,6 +91,19 @@ func (a appController) OpenAtLogin(appID, name, arg string) bool {
 	return ok
 }
 
+func (a appController) OpenAtLoginNeedsApproval() bool {
+	ok := false
+	withPool(func() {
+		if _, err := bundlePath(); err != nil {
+			return
+		}
+		if svc := mainAppService(); svc != 0 {
+			ok = sendInt(svc, "status") == smRequiresApproval
+		}
+	})
+	return ok
+}
+
 // OpenedAtLogin reports whether the launch Apple Event said the app was
 // started as a login item, recorded in applicationWillFinishLaunching:.
 func (a appController) OpenedAtLogin() bool { return a.b.openedAtLogin }

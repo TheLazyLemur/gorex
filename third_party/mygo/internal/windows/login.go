@@ -45,6 +45,8 @@ func (a appController) SetOpenAtLogin(open bool, id, name, arg string) error {
 	return regDeleteValue(hkeyCurrentUser, approvedKey, id)
 }
 
+func (a appController) OpenAtLoginNeedsApproval() bool { return false }
+
 func (a appController) OpenAtLogin(id, name, arg string) bool {
 	cmd, err := loginCommand(arg)
 	if err != nil {

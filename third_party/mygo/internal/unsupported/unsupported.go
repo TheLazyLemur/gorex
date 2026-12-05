@@ -72,6 +72,7 @@ func (app) UnregisterURLScheme(string, string, string) error  { return errUnsupp
 func (app) IsURLSchemeRegistered(string, string, string) bool { return false }
 func (app) SetOpenAtLogin(bool, string, string, string) error { return errUnsupported }
 func (app) OpenAtLogin(string, string, string) bool           { return false }
+func (app) OpenAtLoginNeedsApproval() bool                    { return false }
 func (app) OpenedAtLogin() bool                               { return false }
 func (app) SetDockMenu(*platform.Menu)                        {}
 func (app) ClearBrowsingData(done func(error))                { done(errUnsupported) }

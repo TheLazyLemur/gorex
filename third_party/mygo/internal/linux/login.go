@@ -37,6 +37,8 @@ func (a appController) SetOpenAtLogin(open bool, id, name, arg string) error {
 	return writeFileAtomic(path, []byte(entry))
 }
 
+func (a appController) OpenAtLoginNeedsApproval() bool { return false }
+
 func (a appController) OpenAtLogin(id, name, arg string) bool {
 	data, err := os.ReadFile(autostartEntry(id))
 	if err != nil {

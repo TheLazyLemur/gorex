@@ -46,6 +46,13 @@ func (a *Application) OpenAtLogin() bool {
 	return onMainValue(func() bool { return backend().App().OpenAtLogin(id, name, loginArg) })
 }
 
+// OpenAtLoginNeedsApproval reports that the app is set to start at login
+// but the user has yet to allow it, in System Settings > General > Login
+// Items on macOS 13 and later; never elsewhere.
+func (a *Application) OpenAtLoginNeedsApproval() bool {
+	return onMainValue(func() bool { return backend().App().OpenAtLoginNeedsApproval() })
+}
+
 // WasOpenedAtLogin reports whether the system started the app because the
 // user logged in, e.g. to start it in the background:
 //

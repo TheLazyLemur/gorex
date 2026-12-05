@@ -168,6 +168,9 @@ type AppController interface {
 	SetOpenAtLogin(open bool, id, name, arg string) error
 	OpenAtLogin(id, name, arg string) bool
 	OpenedAtLogin() bool
+	// OpenAtLoginNeedsApproval reports that the app is set to start at
+	// login but waits for the user to allow it (macOS login items).
+	OpenAtLoginNeedsApproval() bool
 	// Package describes the application bundle the process runs from; ok
 	// is false for a plain executable (e.g. `go run`). Safe to call from
 	// any goroutine, before Init too.

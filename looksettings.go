@@ -263,7 +263,14 @@ func generalSettings() []*setting {
 			[]string{"dock_and_menu_bar", "dock_only", "menu_bar_only"}, []string{"Dock and Menu Bar", "Dock Only", "Menu Bar Only"}),
 			func(s *shared) { s.placeAppIcon() }),
 		bind(&setting{page: pg, section: "Startup", title: "Open Rex at login", help: "GoRex opens when you log in."},
-			func() any { return openAtLogin() }, func(_ *shared, v any) error { return setOpenAtLogin(v.(bool)) }),
+			func() any { return openAtLogin() || loginNeedsApproval() }, func(_ *shared, v any) error {
+				if err := setOpenAtLogin(v.(bool)); err != nil && !loginNeedsApproval() {
+					return err
+				}
+				return nil
+			}),
+		{page: pg, section: "Startup", title: "Needs approval", kind: rowSetting, shown: func() bool { return loginNeedsApproval() }, row: (*settingsWindow).loginItems,
+			help: "macOS waits for you to allow GoRex in Login Items before it opens GoRex at login."},
 		toggleOn(pg, "Startup", "Show a window when Rex opens", "interface.launch.show_window", "Show a Window When Rex Opens",
 			"Launching opens the windows open when GoRex last quit; off, none until you ask.", &prefs.ShowWindowOnLaunch),
 	}
@@ -639,11 +646,27 @@ func (s *shared) eachTerm(fn func(t *terminal.Terminal)) {
 }
 
 // openAtLogin and setOpenAtLogin read and set whether the app opens at
-// login; tests, which must not register a login item, replace them.
+// login, loginNeedsApproval whether macOS waits for the user to allow
+// it, and openLoginItems opens System Settings' Login Items; tests, which
+// must not register a login item, replace them.
 var (
-	openAtLogin    = func() bool { return mygo.App.IsReady() && mygo.App.OpenAtLogin() }
-	setOpenAtLogin = func(v bool) error { return mygo.App.SetOpenAtLogin(v) }
+	openAtLogin        = func() bool { return mygo.App.IsReady() && mygo.App.OpenAtLogin() }
+	setOpenAtLogin     = func(v bool) error { return mygo.App.SetOpenAtLogin(v) }
+	loginNeedsApproval = func() bool { return mygo.App.IsReady() && mygo.App.OpenAtLoginNeedsApproval() }
+	openLoginItems     = func() error {
+		return mygo.Shell.OpenExternal("x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
+	}
 )
+
+// loginItems is the row saying Open Rex at login waits for approval, with
+// the button that opens Login Items.
+func (w *settingsWindow) loginItems(c *ui.Context, k *colors) {
+	if ui.Button(c, "Open Login Items").Clicked() {
+		if err := openLoginItems(); err != nil {
+			w.err = "Open Login Items: " + err.Error()
+		}
+	}
+}
 
 // commandWords splits a command line into its words as a POSIX shell
 // would, for quotes and backslashes only: no variables, globs or

@@ -595,6 +595,8 @@ func (a app) OpenAtLogin(id, name, arg string) bool {
 
 func (app) OpenedAtLogin() bool { return false }
 
+func (app) OpenAtLoginNeedsApproval() bool { return false }
+
 func (a app) SetDockMenu(m *platform.Menu) { a.b.mu.Lock(); a.b.DockMenu = m; a.b.mu.Unlock() }
 
 func (a app) ClearBrowsingData(done func(error)) {
