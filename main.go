@@ -47,6 +47,8 @@ func main() {
 	loadSettings()
 	s := &shared{makeWindow: (*App).makeWindow}
 	mygo.App.SetMenu((&App{shared: s}).menu())
+	mygo.App.Dock.SetMenuFunc(s.dockMenu)
+	s.handleSystem()
 	mygo.App.WhenReady(func() {
 		// With Show a Window When Rex Opens off, the app waits for the Dock,
 		// the menu bar's icon or a global shortcut to open its windows.
@@ -145,6 +147,7 @@ func (s *shared) open() {
 	}
 	go s.watchSettings()
 	s.registerGlobals()
+	s.refreshStatusMenu()
 	a.debugHook()
 }
 

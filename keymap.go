@@ -310,8 +310,18 @@ func (a *App) serverAction(name string) *serverAction {
 // session's focused block, sent after the keys before it, then the client
 // actions it queued, in order.
 func (a *App) runAction(name string, args map[string]any, origin string) {
+	a.runActionThen(name, args, origin, nil)
+}
+
+// runActionThen runs an action as runAction does, then calls done, if
+// set, on the main thread, with the server's error for one of its own.
+func (a *App) runActionThen(name string, args map[string]any, origin string, done func(error)) {
+	if done == nil {
+		done = func(error) {}
+	}
 	if act := actionNamed(name); act != nil {
 		act.run(a, args)
+		done(nil)
 		return
 	}
 	in := map[string]any{"action": name, "origin": origin}
@@ -334,6 +344,7 @@ func (a *App) runAction(name string, args map[string]any, origin string) {
 		defer cancel()
 		if err := call(ctx, "client.action", in, &out); err != nil {
 			log.Printf("%s: %v", name, err)
+			a.update(func() { done(err) })
 			return
 		}
 		a.update(func() {
@@ -344,6 +355,7 @@ func (a *App) runAction(name string, args map[string]any, origin string) {
 					log.Printf("%s: GoRex has no action %s", name, q.Action)
 				}
 			}
+			done(nil)
 		})
 	}()
 }

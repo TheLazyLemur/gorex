@@ -258,6 +258,7 @@ func registerAppDelegate() {
 			send(aem, "setEventHandler:andSelector:forEventClass:andEventID:", uintptr(self),
 				uintptr(sel("mygoHandleQuitEvent:withReplyEvent:")), kCoreEventClass, kAEQuitApplication)
 			theBackend.openedAtLogin = launchedAsLoginItem()
+			installServices(theBackend.app)
 		}),
 		method("applicationDidFinishLaunching:", func(self id, _ objc.SEL, n id) {
 			b := theBackend
@@ -300,6 +301,9 @@ func registerAppDelegate() {
 			theBackend.h.Terminating()
 		}),
 		method("applicationDockMenu:", func(self id, _ objc.SEL, app id) id {
+			if m := theBackend.h.DockMenu(); m != nil {
+				appController{theBackend}.SetDockMenu(m)
+			}
 			return theBackend.dockMenu
 		}),
 		method("applicationShouldHandleReopen:hasVisibleWindows:", func(self id, _ objc.SEL, app id, visible bool) bool {
@@ -327,6 +331,16 @@ func registerAppDelegate() {
 			if len(links) > 0 {
 				theBackend.h.OpenURLs(links)
 			}
+		}),
+		// The application's AppleScript keys the app answers (SetScripting).
+		method("application:delegateHandlesKey:", func(self id, _ objc.SEL, app, key id) bool {
+			return scriptHandlesKey(goString(key))
+		}),
+		method("valueForUndefinedKey:", func(self id, cmd objc.SEL, key id) id {
+			if k := goString(key); scriptHandlesKey(k) {
+				return toObjC(scripting.Value(nil, k))
+			}
+			return sendSuper(self, "MyGoAppDelegate", cmd, uintptr(key))
 		}),
 		method("applicationSupportsSecureRestorableState:", func(self id, _ objc.SEL, app id) bool { return true }),
 		method("applicationShouldTerminateAfterLastWindowClosed:", func(self id, _ objc.SEL, app id) bool { return false }),

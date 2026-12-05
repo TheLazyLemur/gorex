@@ -128,6 +128,9 @@ type AppHandler interface {
 	DidResignActive()
 	OpenURLs(urls []string)
 	OpenFiles(paths []string)
+	// DockMenu makes the Dock menu as the Dock shows it (macOS), nil to
+	// keep the one SetDockMenu set.
+	DockMenu() *Menu
 	MenuItemClicked(id int)
 	ThemeChanged()
 	DisplaysChanged()
@@ -135,6 +138,48 @@ type AppHandler interface {
 	PowerEvent(event string)
 	HotkeyPressed(id int)
 	NotificationClicked(id string)
+}
+
+// ScriptObject is an object of an app's AppleScript dictionary (macOS):
+// one of the class whose Objective-C name the dictionary's cocoa class
+// element gives, told apart from the others by ID.
+type ScriptObject struct{ Class, ID string }
+
+// ScriptCommand is an AppleScript command an app performs (macOS).
+type ScriptCommand struct {
+	// Name is the command's name in the dictionary, such as "make".
+	Name string
+	// Receivers are the objects a command their class responds to was
+	// sent to, in order; none for a command the app performs itself.
+	Receivers []ScriptObject
+	// Direct is the direct parameter, and Args the others by their
+	// cocoa keys: strings, booleans, float64s, file paths, ScriptObjects,
+	// []any of them, or nil.
+	Direct any
+	Args   map[string]any
+}
+
+// Scripting is how an app answers AppleScript (macOS), through the
+// dictionary its Info.plist names in OSAScriptingDefinition.
+type Scripting struct {
+	// Classes maps the Objective-C name of each of the dictionary's
+	// classes to the application's key that lists its objects, as its
+	// element's cocoa key gives it.
+	Classes map[string]string
+	// Commands are the Objective-C names of the dictionary's commands
+	// that the app performs (their cocoa class elements).
+	Commands []string
+	// Keys are the application's keys that Value answers: its elements'
+	// and its own properties' cocoa keys.
+	Keys []string
+	// Value answers a key of an object, or of the application when obj is
+	// nil, on the main thread: a string, a bool, a number, a
+	// ScriptObject, a []ScriptObject, or nil for missing value.
+	Value func(obj *ScriptObject, key string) any
+	// Command performs a command, on the main thread, calling done once
+	// with its result, as Value gives one, or an error, then or later
+	// from any goroutine. The script waits until it does.
+	Command func(c ScriptCommand, done func(result any, err error))
 }
 
 // AppController exposes application level native features.

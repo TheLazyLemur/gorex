@@ -23,8 +23,9 @@ type settingsWindow struct {
 	// filter the Shortcuts page's filter; findReq and filterReq ask the
 	// two fields for the focus.
 	page, query, filter string
-	// shown is the page the last frame showed.
-	shown              string
+	// shown is the page the last frame showed, and mark the key of the
+	// settings a link marks there (goTo).
+	shown, mark        string
 	findReq, filterReq bool
 	// recording is the action the window records a key for.
 	recording *recording
@@ -101,7 +102,7 @@ func (w *settingsWindow) view(c *ui.Context) {
 	}
 	// Choosing a page ends a search.
 	if w.page != w.shown {
-		w.shown, w.query = w.page, ""
+		w.shown, w.query, w.mark = w.page, "", ""
 	}
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		ui.Column(c).Width(210).Padding(14, 10).Gap(8).Background(k.card).Children(func() {
@@ -142,6 +143,24 @@ func (w *settingsWindow) view(c *ui.Context) {
 		})
 	})
 	w.themeEditor(c, k)
+}
+
+// goTo shows what a settings link names, its path after settings: a
+// page, as server, or a group or a setting by its key's parts, as
+// terminal/cursor, whose rows it marks, as Rex's links do.
+func (w *settingsWindow) goTo(path string) {
+	key := strings.ReplaceAll(path, "/", ".")
+	w.query, w.mark = "", ""
+	if slices.ContainsFunc(settingsPages, func(p settingsPage) bool { return p.id == key }) {
+		w.page, w.shown = key, key
+		return
+	}
+	for _, st := range settingsList {
+		if key != "" && (st.key == key || strings.HasPrefix(st.key, key+".")) {
+			w.page, w.shown, w.mark = st.page, st.page, key
+			return
+		}
+	}
 }
 
 // settingsOf are the settings keep holds that show now.
@@ -196,6 +215,9 @@ func (w *settingsWindow) results(c *ui.Context, k *colors) {
 // the unit that brings it.
 func (w *settingsWindow) settingRow(c *ui.Context, k *colors, st *setting) {
 	row := ui.Row(c).Gap(16).Padding(10, 0).AlignItems(ui.Center)
+	if w.mark != "" && (st.key == w.mark || strings.HasPrefix(st.key, w.mark+".")) {
+		row.Padding(10, 8).Radius(8).Background(k.panelSel)
+	}
 	if st.later != "" {
 		row.Opacity(0.55)
 	}

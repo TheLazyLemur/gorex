@@ -110,15 +110,31 @@ func (a *App) view(c *ui.Context) {
 	if !a.quick {
 		a.keepWorkspace()
 	}
-	// The window's title, which the Window menu and Mission Control show,
-	// is the active tab's.
-	if t := a.tab(); t != nil && a.win != nil {
-		name, detail := t.label()
-		if title := strings.TrimSpace(name + " " + detail); title != a.title {
-			a.title = title
-			a.win.SetTitle(title)
+	if title := a.windowTitle(); a.win != nil && title != "" && title != a.title {
+		a.title = title
+		a.win.SetTitle(title)
+	}
+}
+
+// windowTitle is the window's title, which the Dock, the Window menu and
+// the window switchers show: the selected tab's and the session's names,
+// as Rex's windows' are ("tab - session", read from Rex's windows).
+func (a *App) windowTitle() string {
+	t := a.tab()
+	if t == nil {
+		return ""
+	}
+	name, detail := t.label()
+	title := strings.TrimSpace(name + " " + detail)
+	if a.world == nil {
+		return title
+	}
+	for _, ss := range a.worldSessions() {
+		if ss.ID == a.session && ss.Label != "" {
+			return title + " - " + ss.Label
 		}
 	}
+	return title
 }
 
 // ownControls tells that the title bar draws the window's controls: on

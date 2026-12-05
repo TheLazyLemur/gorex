@@ -505,6 +505,8 @@ func (a *Application) ClearBrowsingData() error {
 type Dock struct {
 	mu   sync.Mutex
 	menu *Menu
+	// menuFunc makes the menu each time the Dock shows it (SetMenuFunc).
+	menuFunc func() *Menu
 }
 
 // SetMenu sets the menu the Dock icon shows above the standard items, e.g.
@@ -520,6 +522,35 @@ func (d *Dock) SetMenu(m *Menu) {
 			backend().App().SetDockMenu(d.Menu().snapshot())
 		}
 	})
+}
+
+// SetMenuFunc sets a function that makes the menu each time the Dock
+// shows it, on the main thread, in place of a menu set with SetMenu: for
+// a menu of what changes as the app runs, such as its windows' activity.
+// nil goes back to SetMenu's.
+func (d *Dock) SetMenuFunc(fn func() *Menu) {
+	d.mu.Lock()
+	d.menuFunc = fn
+	d.mu.Unlock()
+}
+
+// shownMenu is the menu the Dock shows now: menuFunc's, kept so that its
+// items stay reachable for clicks, or nil for SetMenu's.
+func (d *Dock) shownMenu() *platform.Menu {
+	d.mu.Lock()
+	fn := d.menuFunc
+	d.mu.Unlock()
+	if fn == nil {
+		return nil
+	}
+	m := fn()
+	if m == nil {
+		m = NewMenu(nil)
+	}
+	d.mu.Lock()
+	d.menu = m
+	d.mu.Unlock()
+	return m.snapshot()
 }
 
 // Menu returns the menu set with SetMenu.
@@ -588,6 +619,7 @@ func (appHandler) OpenFiles(paths []string) {
 		fire1(&App.onOpenFile, p)
 	}
 }
+func (appHandler) DockMenu() *platform.Menu      { return App.Dock.shownMenu() }
 func (appHandler) MenuItemClicked(id int)        { menuItemClicked(id, FocusedWindow()) }
 func (appHandler) ThemeChanged()                 { updateBackgrounds(); contentThemeChanged(); Theme.changed() }
 func (appHandler) DisplaysChanged()              { Screen.changed() }

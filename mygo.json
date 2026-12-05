@@ -5,5 +5,19 @@
   "copyright": "A replica of Superlogical's Rex, built with MyGo",
   "out": "build",
   "buildCommand": "go run ./tools/mkrex",
-  "macos": { "minimumSystemVersion": "13.0" }
+  "urlSchemes": ["gorex"],
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "NSAppleScriptEnabled": true,
+      "OSAScriptingDefinition": "GoRex.sdef",
+      "CFBundleDocumentTypes": [
+        {"CFBundleTypeName": "Files and Folders", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.item"]}
+      ],
+      "NSServices": [
+        {"NSMenuItem": {"default": "New GoRex Tab at Folder"}, "NSMessage": "newTabAtFolder", "NSPortName": "GoRex", "NSRequiredContext": {}, "NSSendFileTypes": ["public.folder"]},
+        {"NSMenuItem": {"default": "New GoRex Session at Folder"}, "NSMessage": "newSessionAtFolder", "NSPortName": "GoRex", "NSRequiredContext": {}, "NSSendFileTypes": ["public.folder"]}
+      ]
+    }
+  }
 }

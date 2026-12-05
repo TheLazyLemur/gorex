@@ -2,12 +2,16 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
 	"log"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
+
+	"gorex/internal/rex"
 )
 
 // placeAppIcon shows the app's icon where Show App Icon says: in the
@@ -31,17 +35,53 @@ func (s *shared) placeAppIcon() {
 		s.tray.Destroy()
 		s.tray = nil
 	case place != "dock_only" && s.tray == nil:
-		t, err := mygo.NewTray(mygo.TrayOptions{Icon: trayIcon(), IconIsTemplate: true, ToolTip: "GoRex", Menu: mygo.NewMenu([]*mygo.MenuItem{
-			{Label: "Show GoRex", Click: func(*mygo.MenuItem, *mygo.Window) { s.showApp() }},
-			mygo.Separator(),
-			{Label: "Quit GoRex", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
-		})})
+		t, err := mygo.NewTray(mygo.TrayOptions{Icon: trayIcon(), IconIsTemplate: true, ToolTip: "GoRex", Menu: s.statusMenu(serverReport{err: errNotAsked})})
 		if err != nil {
 			log.Printf("menu bar icon: %v", err)
 			return
 		}
 		s.tray = t
+		s.refreshStatusMenu()
 	}
+}
+
+// errNotAsked is the status menu's server until the server is asked.
+var errNotAsked = errors.New("not asked yet")
+
+// refreshStatusMenu asks this machine's server for its version and shows
+// what it says in the status menu, off the main thread. The app asks as
+// the icon shows and as it connects to the server and lets it go.
+func (s *shared) refreshStatusMenu() {
+	t := s.tray
+	if t == nil {
+		return
+	}
+	go func() {
+		var r serverReport
+		r.err = ownServer(func(c *rex.Client) error { return c.Call("server.version", map[string]any{}, &r.Version) })
+		t.SetMenu(s.statusMenu(r))
+	}()
+}
+
+// statusMenu is the menu of the app's icon in the menu bar, as Rex's
+// status menu is: whether the server runs, the app's and the server's
+// versions, which a click copies as Copy Version Info does (Rex's row has
+// a copy button), Open GoRex, and Quit.
+func (s *shared) statusMenu(r serverReport) *mygo.Menu {
+	state, versions := "GoRex Server running", "GoRex "+rex.Version+" · Server "+r.Version.RexVersion
+	if r.err != nil {
+		state, versions = "GoRex Server stopped", "GoRex "+rex.Version
+	}
+	return mygo.NewMenu([]*mygo.MenuItem{
+		{Label: state, Disabled: true},
+		{Label: versions, ToolTip: "Copy Version Info", Click: func(*mygo.MenuItem, *mygo.Window) {
+			mygo.Clipboard.Write(transfer.New(transfer.NewItem(transfer.Bytes(transfer.Text, []byte(r.versionInfo())))))
+		}},
+		mygo.Separator(),
+		{Label: "Open GoRex", Click: func(*mygo.MenuItem, *mygo.Window) { s.showApp() }},
+		mygo.Separator(),
+		{Label: "Quit GoRex", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+	})
 }
 
 // showApp brings the app to the front, opening its windows when none is
