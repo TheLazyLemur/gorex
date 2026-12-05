@@ -124,8 +124,9 @@ func TestRestartStartsShells(t *testing.T) {
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 
 	// then
-	// ... the block runs the account's shell, in that directory
-	waitForeground(t, c, sid, blocks[0], shellKind(loginShell()))
+	// ... the block runs the account's shell, named after its executable, in that directory
+	shell, _ := filepath.EvalSymlinks(loginShell())
+	waitForeground(t, c, sid, blocks[0], filepath.Base(shell))
 	var p processOut
 	must(t, c, TerminalCreator+".process", map[string]any{"session_id": sid, "block_id": blocks[0]}, &p)
 	if p.Foreground.CWD != work {

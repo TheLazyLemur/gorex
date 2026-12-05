@@ -24,7 +24,7 @@ type procInfo struct {
 // the program better than they do: node …/codex.js is codex.
 var interpreters = map[string]bool{
 	"node": true, "bun": true, "deno": true, "python": true, "python3": true,
-	"ruby": true, "perl": true, "php": true, "sh": true, "bash": true,
+	"ruby": true, "perl": true, "php": true, "sh": true, "bash": true, "dash": true,
 }
 
 // programName returns the name a process is best known by.
