@@ -159,13 +159,13 @@ as they come up.
   session, each with its state and age ("Done 22h", "Idle 1m"); GoRex's
   is one flat list. `developer.experimental.new_quick_switcher` is a real
   setting, not "not needed". Unit 4.4d, the user's find (5 Dec). Fixed
-  (story 66).
+  in 84d4e7a (story 66).
 
 - A session renamed by another client (an agent's `rex session rename`)
   kept its old name in the sidebar and the lists until a session was
   created or closed: the app heard `session_label_changed` as a server
   event, where the server sends it, as Rex's does, inside
-  `session_event`. Found by 4.4d's tests; fixed with it.
+  `session_event`. Found by 4.4d's tests; fixed in 84d4e7a.
 
 - A pane the app takes from the server's snapshot when it attaches (after
   the app restarts) has no prompt marks, so Jump to Prompt finds none
