@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -24,6 +25,7 @@ type headless struct {
 	clipboard string
 	cursor    Cursor
 	ime       platform.TextInputState
+	focusKeys []platform.KeyCombo
 	opened    []string
 	openErr   error
 	// pointerHidden tells that the view hid the pointer until it moves;
@@ -70,6 +72,7 @@ func (h *headless) framePath() string                          { return "drawn i
 func (h *headless) requestFrame()                              { h.requested.Store(true) }
 func (h *headless) setCursor(c Cursor)                         { h.cursor = c }
 func (h *headless) setTextInput(t platform.TextInputState)     { h.ime = t }
+func (h *headless) setFocusKeys(k []platform.KeyCombo)         { h.focusKeys = k }
 func (h *headless) updateAccessibility(t *platform.AccessTree) { h.keepAccess(t) }
 func (h *headless) writeClipboard(s string)                    { h.clipboard = s }
 func (h *headless) hidePointer()                               { h.pointerHidden = true }
@@ -466,6 +469,13 @@ func (t *Tester) Command(name string) {
 func (t *Tester) TextCaret() (Rect, bool) {
 	c := t.h.ime.Caret
 	return Rect{float32(c.X), float32(c.Y), float32(c.W), float32(c.H)}, t.h.ime.Active
+}
+
+// FocusKey reports whether the element with the keyboard, or one around
+// it, takes mods+key as a shortcut, which macOS offers it before the menu
+// bar's key equivalents.
+func (t *Tester) FocusKey(mods Modifiers, key Key) bool {
+	return slices.Contains(t.h.focusKeys, platform.KeyCombo{Mods: platform.Modifiers(mods), Key: platform.Key(key)})
 }
 
 // Clipboard returns the text the view copied; SetClipboard sets the text

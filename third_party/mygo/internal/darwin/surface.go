@@ -7,6 +7,7 @@ import (
 	"image"
 	pngenc "image/png"
 	"runtime"
+	"slices"
 	"structs"
 	"sync"
 	"time"
@@ -118,6 +119,7 @@ type surface struct {
 	// input is the state of the text input with the keyboard; marked is
 	// the input method's composition and markedSel its selection in it.
 	input     platform.TextInputState
+	focusKeys []platform.KeyCombo // the focus's shortcuts, before the menus'
 	marked    string
 	markedSel nsRange
 	keyDown   bool // in interpretKeyEvents: text typed with the key
@@ -391,6 +393,8 @@ func (s *surface) SetCursor(c platform.Cursor) {
 		s.applyCursor()
 	}
 }
+
+func (s *surface) SetFocusKeys(keys []platform.KeyCombo) { s.focusKeys = keys }
 
 func (s *surface) SetTextInput(t platform.TextInputState) {
 	if s.input.Client != t.Client && s.input.Active {
@@ -743,6 +747,18 @@ func registerSurfaceClass() {
 				send(self, "interpretKeyEvents:", uintptr(nsArray(ev)))
 				s.keyDown = false
 			}
+		}),
+		// AppKit offers a key with Command or Control to the key window's
+		// views before the menu bar: the focus's own shortcuts are its
+		// first, as a palette's ⌘↩ while a menu item has ⌘↩ or ⇧⌘↩ (a
+		// menu takes an item's Shift-added key when none matches).
+		method("performKeyEquivalent:", func(self id, _ objc.SEL, ev id) bool {
+			s := b().surfaceOf(self)
+			if s == nil || send(send(self, "window"), "firstResponder") != self || !slices.Contains(s.focusKeys, platform.KeyCombo{Mods: eventMods(ev), Key: eventKey(ev)}) {
+				return false
+			}
+			send(self, "keyDown:", uintptr(ev))
+			return true
 		}),
 		method("keyUp:", func(self id, _ objc.SEL, ev id) {
 			if s := b().surfaceOf(self); s != nil {

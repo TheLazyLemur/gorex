@@ -803,6 +803,23 @@ func (rt *engine) updateTextInput() {
 	}
 }
 
+// updateFocusKeys tells the host the keys the elements around the focus
+// take as shortcuts, which macOS offers them before the menu bar.
+func (rt *engine) updateFocusKeys() {
+	var keys []platform.KeyCombo
+	chain := rt.focusChain()
+	for _, r := range rt.regs {
+		k := platform.KeyCombo{Mods: platform.Modifiers(r.mods), Key: platform.Key(r.key)}
+		if r.id != 0 && !r.overlay && slices.Contains(chain, r.id) && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	if !slices.Equal(keys, rt.focusKeys) {
+		rt.focusKeys = keys
+		rt.host.setFocusKeys(keys)
+	}
+}
+
 // replaced makes an edit replace the runes an input method named, from
 // the text it was last given, rather than the selection.
 func (rt *engine) replaced(ev editEvent, sev platform.SurfaceEvent) editEvent {

@@ -26,6 +26,7 @@ type host interface {
 	requestFrame()
 	setCursor(Cursor)
 	setTextInput(t platform.TextInputState)
+	setFocusKeys(keys []platform.KeyCombo)
 	updateAccessibility(tree *platform.AccessTree)
 	readClipboard() string
 	writeClipboard(string)
@@ -130,6 +131,7 @@ type engine struct {
 	downs     []uint64
 	regs      []shortcutReg
 	nextRegs  []shortcutReg
+	focusKeys []platform.KeyCombo // as the host was last told
 	delivered []shortcutReg
 
 	// trans are the transitions of the elements given one, by ID
@@ -455,6 +457,7 @@ func (rt *engine) runFrame() {
 	rt.text.EndFrame()
 	rt.regs, rt.nextRegs = rt.nextRegs, rt.regs
 	rt.updateTextInput()
+	rt.updateFocusKeys()
 	rt.updateCursor()
 	if rt.access {
 		rt.host.updateAccessibility(rt.accessTree())

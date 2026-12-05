@@ -33,6 +33,11 @@ type Surface interface {
 	// element, telling input methods where its caret is and the text
 	// around it, or off.
 	SetTextInput(t TextInputState)
+	// SetFocusKeys gives the keys the element with the keyboard, or one
+	// around it, takes as shortcuts. macOS offers them to it before the
+	// menu bar's key equivalents, as AppKit asks a window's views first;
+	// elsewhere the menus take no key before the focus, and it is unused.
+	SetFocusKeys(keys []KeyCombo)
 	// UpdateAccessibility gives assistive technology the content's
 	// elements. The content calls it after every frame once the surface
 	// sent AccessibilityOn.
@@ -242,6 +247,12 @@ const (
 	// ModSuper is Command on macOS and the Windows key elsewhere.
 	ModSuper
 )
+
+// KeyCombo is a key with exactly the modifiers held.
+type KeyCombo struct {
+	Mods Modifiers
+	Key  Key
+}
 
 // Key identifies a key. Letter and digit keys follow the keyboard layout:
 // KeyA is the key that types an a.

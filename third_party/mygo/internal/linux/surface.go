@@ -446,6 +446,8 @@ func (s *surface) SetCursor(c platform.Cursor) {
 	gdkWindowSetCursor(win, cur)
 }
 
+func (s *surface) SetFocusKeys([]platform.KeyCombo) {}
+
 func (s *surface) SetTextInput(t platform.TextInputState) {
 	active, caret := t.Active, t.Caret
 	if s.textInput && (!active || s.input.Client != t.Client) {

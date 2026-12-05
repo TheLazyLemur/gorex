@@ -160,6 +160,22 @@ as they come up.
   setting, not "not needed". Unit 4.4d, the user's find (5 Dec). Fixed
   in 84d4e7a (story 66).
 
+- ⌘↩ in the command palette split the pane behind it instead of
+  changing the selected command's keybinding (installed ab271e8): ⌘↩ is
+  also Split Pane Best Fit's menu key, and AppKit offers a Command key to
+  the menu bar before the window's keyDown. Taking Split's key away while
+  the palette is open is not enough: AppKit then runs Zoom Pane, whose
+  ⇧⌘↩ it takes for ⌘↩ when no item shows ⌘↩ (seen in a built scratch
+  app). AppKit asks the key window's views first (performKeyEquivalent:),
+  as Rex's palette gets the key: MyGo's view now answers there for the
+  shortcuts of the element with the keyboard and those around it
+  (`SetFocusKeys`), and the palette's field takes ⌘↩ as its shortcut.
+  The user's find (5 Dec); `TestChangeKeybindingMenuKey` presses the key
+  as macOS delivers it (the focus's shortcuts, then the menus, Shift
+  added, then the window). The view's answer in a running app is
+  unchecked: the scratch app's window, kept off the user's screen, draws
+  no frames.
+
 - A session renamed by another client (an agent's `rex session rename`)
   kept its old name in the sidebar and the lists until a session was
   created or closed: the app heard `session_label_changed` as a server

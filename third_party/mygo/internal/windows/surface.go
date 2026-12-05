@@ -291,6 +291,8 @@ func cursorHandle(c platform.Cursor) uintptr {
 	return h
 }
 
+func (s *surface) SetFocusKeys([]platform.KeyCombo) {}
+
 func (s *surface) SetTextInput(t platform.TextInputState) {
 	active, caret := t.Active, t.Caret
 	if s.input.Active && s.input.Client != t.Client {

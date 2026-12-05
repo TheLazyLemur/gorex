@@ -862,6 +862,8 @@ func (s *Surface) SetCursor(c platform.Cursor) {
 	s.mu.Unlock()
 }
 
+func (s *Surface) SetFocusKeys([]platform.KeyCombo) {}
+
 func (s *Surface) SetTextInput(t platform.TextInputState) {
 	s.mu.Lock()
 	s.textInput = t

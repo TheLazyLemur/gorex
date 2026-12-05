@@ -291,20 +291,15 @@ func cmdEnter() string {
 }
 
 // bindKey has ⌘↩ in the command palette change the selected action's
-// shortcut, as Change Shortcut… would once that action is chosen.
+// shortcut, as Change Shortcut… would once that action is chosen. It is
+// the field's shortcut, which macOS gives it before Split Pane Best
+// Fit's ⌘↩ on the menus.
 func (a *App) bindKey(c *ui.Context, in ui.Element, it paletteItem) {
-	if it.bind == nil {
-		return
-	}
-	in.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputKeyDown || ev.Mods != ui.Cmd || ev.Key != ui.KeyEnter {
-			return false
-		}
+	if it.bind != nil && in.Shortcut(ui.Cmd, ui.KeyEnter) {
 		a.paletteOpen = false
 		it.bind()
 		c.Invalidate()
-		return true
-	})
+	}
 }
 
 // paletteFooter draws the command palette's keys for the selected row:

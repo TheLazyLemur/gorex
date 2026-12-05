@@ -399,6 +399,7 @@ func (h *windowHost) uiFont() {
 func (h *windowHost) setCursor(c Cursor) { h.conn.Surface.SetCursor(platform.Cursor(c)) }
 
 func (h *windowHost) setTextInput(t platform.TextInputState) { h.conn.Surface.SetTextInput(t) }
+func (h *windowHost) setFocusKeys(k []platform.KeyCombo)     { h.conn.Surface.SetFocusKeys(k) }
 
 func (h *windowHost) hidePointer() {
 	if k, ok := h.conn.Surface.(platform.KeyboardSurface); ok {
