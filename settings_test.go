@@ -353,3 +353,39 @@ func TestRemoteControlOff(t *testing.T) {
 		t.Errorf("perform %v, %d panes", perr, len(a.tab().panes()))
 	}
 }
+
+// TestShortcutsPageConfigKeys checks, as Rex's build 2304 fixed, that a
+// key init.lua binds is listed once on the Shortcuts page, from the file,
+// and that removing it there takes it off the keymap.
+func TestShortcutsPageConfigKeys(t *testing.T) {
+	// given
+	// ... a configuration file binding ⌃⌥X to New Tab, and Settings on Shortcuts filtered to New Tab
+	keepPrefs(t)
+	a, tt := newConfiguredApp(t, func(string) string { return `rex.bind("ctrl+alt+x", "client.tab.new")` + "\n" })
+	a.loadKeymap()
+	tt.Frame()
+	st := openSettings(t, a)
+	a.settings.page = "shortcuts"
+	a.settings.filter = "new tab"
+	st.Frame()
+	label := keyLabel("ctrl+alt+x")
+	listed := 0
+	for _, s := range st.Texts() {
+		if s == label {
+			listed++
+		}
+	}
+
+	// when
+	// ... its remove button is clicked
+	if err := st.Click("Remove " + label); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, tt, "the key off the keymap", func() bool { return !slices.Contains(a.keysOf("client.tab.new", nil), "ctrl+alt+x") })
+
+	// then
+	// ... it was listed once, from init.lua
+	if listed != 1 || !shows(st, "init.lua") {
+		t.Errorf("listed %d times; texts %q", listed, st.Texts())
+	}
+}

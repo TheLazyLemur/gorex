@@ -78,9 +78,10 @@ began), and follow it as it is updated.
 
 - Rex for Mac 1.0.1-preview.1 (build 2304, server 1.0.2-preview.1, 5 Dec
   2026): Open at login's "needs approval" row and Login Items button
-  (phase 7); Closing last tab also on a program's exit, and a kept
-  session's New Tab button (phase 7); Undo Close's time limit, Off to 5
-  minutes, and Change Undo Close Time (phase 7); outbound embedded
+  (phase 7; done, unit 7.5); Closing last tab also on a program's exit, and a kept
+  session's New Tab button (phase 7; done, unit 7.5); Undo Close's time limit, Off to 5
+  minutes, and Change Undo Close Time (phase 7; unit 7.5 has the limit
+  up to the server's minute, not the action); outbound embedded
   Tailscale and the Pair from Another Device sheet (phase 6, with 83);
   `client.key_hints.show` bound inside a sequence opens the full panel and
   the sequence waits on (phase 4; done, `TestShowKeyHints`: GoRex's one
@@ -88,8 +89,8 @@ began), and follow it as it is updated.
   off). From the Windows notes, client
   behaviour that also applies on macOS: Disconnect and Connect Host,
   remembered (phase 6 app); cursor Underline, Force style and blink speed
-  (phase 7, MyGo); AltGr dead keys (4.6j); init.lua shortcuts editable
-  and listed once on the Shortcuts page (phase 7, check).
+  (phase 7, MyGo; done, unit 7.5); AltGr dead keys (4.6j); init.lua shortcuts editable
+  and listed once on the Shortcuts page (phase 7, checked in unit 7.5).
 
 ## Implementation Decisions
 
