@@ -147,6 +147,10 @@ type block struct {
 	// them.
 	pipes   map[string]pipe
 	uploads map[string]*uploadBatch
+	// tun is a tunnel block's state, nil for a terminal, which has p and
+	// vt; lastOwner, the server's, is the client that owned it last.
+	tun       *tun
+	lastOwner string
 }
 
 func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, error) {
@@ -682,6 +686,11 @@ func (s *block) resizeMsg() resizeMsg {
 // waits a little for it to end, then frees it; one that takes longer is
 // freed by its watch.
 func (s *block) kill() {
+	if s.tun != nil {
+		s.tun.close()
+		s.end()
+		return
+	}
 	s.mu.Lock()
 	exited := s.exited
 	s.mu.Unlock()
@@ -713,6 +722,9 @@ func (s *block) end() {
 	close(s.ended)
 	for st := range s.streams {
 		st.finish(4000, "block closed", true)
+	}
+	if s.tun != nil {
+		return
 	}
 	if s.gesture != nil {
 		s.gesture.Close(s.vt)

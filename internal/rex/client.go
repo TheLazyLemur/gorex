@@ -110,8 +110,13 @@ func DialURL(ctx context.Context, base string) (*Client, error) {
 // nowhere.
 const socketBase = "http://rex"
 
+// CLILabel is the label the rex command line's connections give their
+// client: the machine's name, for rex forward, whose forwards list it,
+// as Rex's; none for the rest.
+var CLILabel string
+
 func cliInfo() clientInfo {
-	return clientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: Version}
+	return clientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: Version, Label: CLILabel}
 }
 
 // sayHello connects through hc, says hello as info, continuing the
@@ -442,13 +447,33 @@ func (e *rejectError) Error() string {
 	return fmt.Sprintf("rex: data connection rejected, reason %#x", e.reason)
 }
 
-// dialData opens a data connection to c's server with a HELLO or a
-// RESUME, returning the WELCOME's token and nonce.
+// OpenBytes opens the rex.data.bytes.v1 stream ref of a block, as a
+// tunnel's connection: a ticket from data.connect, then its HELLO.
+func (c *Client) OpenBytes(ctx context.Context, session, block, ref string) (*websocket.Conn, error) {
+	var t dataConnectOut
+	if err := c.CallContext(ctx, "data.connect", dataConnectIn{SessionID: session, BlockID: block, DataRefID: ref, Subprotocol: bytesProtocol}, &t); err != nil {
+		return nil, err
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(t.Ticket)
+	if err != nil {
+		return nil, err
+	}
+	ws, _, _, err := c.dialDataOf(bytesProtocol, append([]byte{msgHello}, raw...))
+	return ws, err
+}
+
+// dialData opens a terminal's data connection to c's server with a
+// HELLO or a RESUME, returning the WELCOME's token and nonce.
 func (c *Client) dialData(handshake []byte) (*websocket.Conn, []byte, uint64, error) {
+	return c.dialDataOf(terminalProtocol, handshake)
+}
+
+// dialDataOf is dialData for a data connection of a subprotocol.
+func (c *Client) dialDataOf(sub string, handshake []byte) (*websocket.Conn, []byte, uint64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
 	defer cancel()
 	ws, _, err := websocket.Dial(ctx, c.base+"/api/data", &websocket.DialOptions{
-		HTTPClient: c.hc, Subprotocols: []string{terminalProtocol}, CompressionMode: websocket.CompressionDisabled,
+		HTTPClient: c.hc, Subprotocols: []string{sub}, CompressionMode: websocket.CompressionDisabled,
 	})
 	if err != nil {
 		return nil, nil, 0, err

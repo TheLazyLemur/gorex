@@ -21,9 +21,8 @@ type blockCreator struct {
 	actions []clientAction
 }
 
-// creators are the creators GoRex has, sorted by name. The terminal is
-// the one so far; Rex has more.
-var creators = []*blockCreator{terminal}
+// creators are the creators GoRex has, sorted by name; Rex has more.
+var creators = []*blockCreator{terminal, tunnel}
 
 var terminal = &blockCreator{
 	name: TerminalCreator, title: "Terminal", description: "A terminal that runs a shell, or a program of your choosing.",
@@ -68,11 +67,10 @@ func (s *Server) startBlock(id, flavor string, o BlockOptions) (*block, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The terminal is the one creator that makes blocks so far: a block is
-	// a terminal, and the server's streams, sizes and process watch are a
-	// terminal's. A second creator starts its blocks here.
+	// A tunnel starts from its own options, with session.new_block.
 	if c != terminal {
-		panic("rex: GoRex cannot start a block of " + c.name)
+		// shortcut: a tunnel in a layout, and one kept to start again with its session, are not GoRex's; the CLI's forwards make them detached. Start them here when a client places one.
+		return nil, apiErr(CodeBadRequest, "a %s block is made with session.new_block", c.name)
 	}
 	if o.Shell == "" {
 		o.Shell = s.opts.Shell

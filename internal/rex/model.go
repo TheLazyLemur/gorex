@@ -179,9 +179,12 @@ func (s *Server) adopt(rs *rsession, started []*block, c *ctrl) {
 			b.inLine(c, true)
 			s.setOwner(rs, b, c, "create")
 		}
-		// As Rex: the program starts with no foreground yet to tell.
-		b.procGen, b.procLast = 1, "null"
-		b.send("process_changed", processChanged{Generation: 1})
+		// As Rex: the program starts with no foreground yet to tell. A
+		// tunnel runs none.
+		if b.tun == nil {
+			b.procGen, b.procLast = 1, "null"
+			b.send("process_changed", processChanged{Generation: 1})
+		}
 		go s.watch(b)
 	}
 }
@@ -199,7 +202,9 @@ func (s *Server) watch(b *block) {
 			s.sendEvents(b)
 			continue
 		case <-tick.C:
-			b.pollProcess(b.reprocess.Swap(false))
+			if b.tun == nil {
+				b.pollProcess(b.reprocess.Swap(false))
+			}
 			continue
 		case <-b.done:
 		}
@@ -769,6 +774,12 @@ func (s *Server) save() {
 			if blk == nil {
 				continue
 			}
+			// A tunnel, which runs no program, keeps its flavor alone: it
+			// does not start again.
+			st.Sessions[i].Flavors[id] = blk.flavor
+			if blk.tun != nil {
+				continue
+			}
 			o := blk.opts
 			dir, cols, rows := blk.dir()
 			if dir != "" {
@@ -783,7 +794,6 @@ func (s *Server) save() {
 				}
 				st.Sessions[i].Resume[id] = *r
 			}
-			st.Sessions[i].Flavors[id] = blk.flavor
 		}
 	}
 	b, _ = json.Marshal(st)

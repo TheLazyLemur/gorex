@@ -510,7 +510,7 @@ func TestHelp(t *testing.T) {
 	err := c.Call("help.all", map[string]any{}, &help)
 
 	// then
-	// ... the methods are sorted and documented, help.all, block.method and session.help without a result's schema, and the terminal's block methods are listed
+	// ... the methods are sorted and documented, help.all, block.method and session.help without a result's schema, and the terminal's and the tunnel's block methods are listed
 	undocumented := slices.ContainsFunc(help.Methods, func(m MethodHelp) bool {
 		schemas := m.InputSchema != nil && m.OutputSchema != nil && m.RequestExample != "" && m.ResponseExample != ""
 		return m.Description == "" || m.Invoke.Method != m.Name || len(m.ValidationNotes) == 0 || schemas == (m.Name == "help.all" || m.Name == "block.method" || m.Name == "session.help")
@@ -519,7 +519,8 @@ func TestHelp(t *testing.T) {
 	if err != nil || len(help.Methods) != len(methods) || undocumented || !sorted {
 		t.Errorf("help %+v: %v", help, err)
 	}
-	if len(help.BlockTypes) != 1 || help.BlockTypes[0].Creator != TerminalCreator || len(help.BlockTypes[0].Methods) != len(terminalMethods) {
+	if len(help.BlockTypes) != 2 || help.BlockTypes[0].Creator != TerminalCreator || len(help.BlockTypes[0].Methods) != len(terminalMethods) ||
+		help.BlockTypes[1].Creator != TunnelCreator || len(help.BlockTypes[1].Methods) != len(tunnel.methods) {
 		t.Errorf("block types %+v", help.BlockTypes)
 	}
 }

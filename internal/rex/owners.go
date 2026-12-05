@@ -89,7 +89,7 @@ func (s *Server) setOwner(rs *rsession, b *block, c *ctrl, reason string) bool {
 	}
 	b.owner, b.lostBy, b.lostTo = c, nil, nil
 	if c != nil {
-		ev.Owner = c.id
+		ev.Owner, b.lastOwner = c.id, c.id
 		if sz, ok := b.desired[c]; ok {
 			b.applySize(sz, c.id, c.id, nil)
 		} else if reason == "create" {

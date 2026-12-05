@@ -60,6 +60,9 @@ func (b *block) takePipe(ref string) pipe {
 		delete(b.pipes, ref)
 		return p
 	}
+	if b.tun != nil {
+		return b.tun.pipe(ref)
+	}
 	return nil
 }
 
