@@ -69,21 +69,50 @@ func (h actionHost) Prompt(ctx context.Context, action string, p rexlua.Prompt, 
 type clientHost struct{ luaHost }
 
 // eventQueue holds the events a client's scripts have still to handle,
-// and whether a goroutine handles them.
-// shortcut: the queue has no bound, so client_script_events_dropped is
-// never sent; bound it, and send that, if scripts fall behind in use.
+// and whether a goroutine handles them; missing, since the scripts fell
+// behind and missed one, until they catch up.
 type eventQueue struct {
 	mu      sync.Mutex
 	events  []rexlua.Event
 	running bool
+	missing bool
+}
+
+// maxScriptEvents is how many events a client's scripts may fall behind,
+// not counting the one they handle, as Rex's.
+const maxScriptEvents = 64
+
+// scriptEventsDropped is the payload of client_script_events_dropped.
+type scriptEventsDropped struct {
+	SessionID string `json:"session_id"`
+	ClientID  string `json:"client_id"`
+	EventName string `json:"event_name"`
 }
 
 // handleScripts gives an event to the handlers of a client's scripts,
-// which run in turn, off the server's lock.
+// which run in turn, off the server's lock. An event they set no handler
+// for is not theirs; one that finds them too far behind is missed, and
+// the first missed is told the client and the connections that hear
+// every event, under the server's lock.
 func (s *Server) handleScripts(c *ctrl, e rexlua.Event) {
+	if !c.scripts.Lua.ListensTo(e.Names) {
+		return
+	}
 	q := &c.scriptEvents
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if len(q.events) == maxScriptEvents {
+		if !q.missing {
+			q.missing = true
+			p := scriptEventsDropped{SessionID: e.SessionID, ClientID: c.id, EventName: e.Names[0]}
+			s.serverEvent("client_script_events_dropped", p, "all")
+			if c.conn != nil && c.scope != "all" {
+				b, _ := json.Marshal(p)
+				c.conn.event(Event{Type: "client_script_events_dropped", Payload: b}, dropped{EventType: "client_script_events_dropped"})
+			}
+		}
+		return
+	}
 	q.events = append(q.events, e)
 	if q.running {
 		return
@@ -93,7 +122,7 @@ func (s *Server) handleScripts(c *ctrl, e rexlua.Event) {
 		for {
 			q.mu.Lock()
 			if len(q.events) == 0 {
-				q.running = false
+				q.running, q.missing = false, false
 				q.mu.Unlock()
 				return
 			}

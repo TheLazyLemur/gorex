@@ -298,3 +298,14 @@ func (k *Runtime) Handle(e Event, host Host) []error {
 
 // Listens reports whether the file set handlers with rex.on.
 func (k *Runtime) Listens() bool { return k != nil && k.r.nListen > 0 }
+
+// ListensTo reports whether the file set a handler for an event known by
+// names.
+func (k *Runtime) ListensTo(names []string) bool {
+	for _, name := range names {
+		if len(k.r.listeners[name]) > 0 {
+			return true
+		}
+	}
+	return false
+}

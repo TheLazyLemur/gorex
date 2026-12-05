@@ -52,7 +52,9 @@ end }
 	defer app.Close()
 	must(t, app, "server.config_reload", map[string]any{}, nil)
 	acted := make(chan error, 1)
-	go func() { acted <- app.Call("client.action", map[string]any{"action": "slow", "args": map[string]any{"marker": marker}}, nil) }()
+	go func() {
+		acted <- app.Call("client.action", map[string]any{"action": "slow", "args": map[string]any{"marker": marker}}, nil)
+	}()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if _, err := os.Stat(marker); err == nil {
 			break

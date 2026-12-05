@@ -212,10 +212,14 @@ fail the call with `bad_request` and leave those before. The
 differential test's "client scripts" scenario compares each step with a
 throwaway Rex.
 
+Their handlers fall behind by 64 events at most, counting only events
+they handle, as Rex's: the first event that finds them further behind is
+missed and told in `client_script_events_dropped`, to the client and to
+connections hearing every event, once until they catch up
+(`TestDifferentialScriptsFallBehind`).
+
 Known differences in client scripts: `rex.host` and `rex.set` do nothing
-without Rex's warnings, until phases 5 and 6 bring them;
-`client_script_events_dropped` is never sent, as the handlers' queue has
-no bound.
+without Rex's warnings, until phases 5 and 6 bring them.
 
 Left: `rex.set` and `rex.match` with phase 5; `rex.host` with phase 6.
 
