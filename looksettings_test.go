@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
@@ -165,7 +166,9 @@ func TestCopyOnSelection(t *testing.T) {
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
 	tt.Type("clear; echo selectme")
 	tt.Key(0, ui.KeyEnter)
-	waitFor(t, tt, "the word", func() bool { return strings.Count(p.term.Text(), "selectme") == 1 && !strings.Contains(p.term.Text(), "echo") })
+	waitFor(t, tt, "the word", func() bool {
+		return strings.Count(p.term.Text(), "selectme") == 1 && !strings.Contains(p.term.Text(), "echo")
+	})
 	run(a, "client.setting.terminal.selection.copy_on_select", nil)
 	tt.SetClipboard("")
 	tt.Frame()
@@ -223,7 +226,9 @@ func TestLinksThatOpenApps(t *testing.T) {
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
 	tt.Type("clear; echo ssh://host.invalid")
 	tt.Key(0, ui.KeyEnter)
-	waitFor(t, tt, "the link", func() bool { return strings.Count(p.term.Text(), "ssh://") == 1 && !strings.Contains(p.term.Text(), "echo") })
+	waitFor(t, tt, "the link", func() bool {
+		return strings.Count(p.term.Text(), "ssh://") == 1 && !strings.Contains(p.term.Text(), "echo")
+	})
 	tt.Frame()
 	r, _ := tt.Find("Terminal")
 
@@ -291,5 +296,36 @@ func TestTerminalAnchoring(t *testing.T) {
 	// ... the cursor's row is lower
 	if bottom, _ := tt.TextCaret(); bottom.Y <= top.Y {
 		t.Errorf("cursor at %v, then %v", top, bottom)
+	}
+}
+
+// TestKeptSessionNewTab checks that with Closing Last Tab Keep Session,
+// the last tab's program exiting keeps the session, which shows a New
+// Tab button that opens a tab in it.
+func TestKeptSessionNewTab(t *testing.T) {
+	// given
+	// ... Keep Session, and a session of one tab whose shell is ready
+	keepPrefs(t)
+	prefs.LastTab = "keep_session"
+	a, tt := newTestApp(t)
+	session := a.session
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	time.Sleep(300 * time.Millisecond) // a login shell that ends sooner counts as failing, and stays
+
+	// when
+	// ... the shell exits, and New Tab is clicked
+	p.term.Send([]byte("exit\r"))
+	waitFor(t, tt, "the tab gone", func() bool { tt.Frame(); return len(a.tabs) == 0 })
+	empty := tt.HasText("This session has no tabs.")
+	if err := tt.Click("New Tab in This Session"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, tt, "a new tab", func() bool { tt.Frame(); return len(a.tabs) == 1 })
+
+	// then
+	// ... the window showed the session empty, and still shows it
+	if !empty || a.session != session {
+		t.Errorf("empty shown %v; session %s, was %s", empty, a.session, session)
 	}
 }

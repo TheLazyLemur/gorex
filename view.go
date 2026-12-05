@@ -81,6 +81,8 @@ func (a *App) view(c *ui.Context) {
 			content.Children(func() {
 				if t := a.tab(); t != nil {
 					a.tabContent(c, k, t)
+				} else if !a.quick {
+					a.emptySession(c, k)
 				}
 			})
 			if !a.noSidebar && right {

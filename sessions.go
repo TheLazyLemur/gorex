@@ -3,6 +3,8 @@ package main
 import (
 	"log"
 	"slices"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // newSession makes a session and shows it in the window, with a tab in
@@ -89,6 +91,17 @@ func (a *App) lastTabClosed() {
 		return
 	}
 	a.endSession()
+}
+
+// emptySession is what a session kept without tabs shows: a New Tab
+// button, as Rex's build 2304 has it.
+func (a *App) emptySession(c *ui.Context, k *colors) {
+	ui.Column(c).Grow(1).Center().Gap(10).Children(func() {
+		ui.Text(c, "This session has no tabs.").FontSize(13).TextColor(k.textMuted)
+		if ui.Button(c, "New Tab").Label("New Tab in This Session").Clicked() {
+			a.newTab(a.currentDir())
+		}
+	})
 }
 
 func (a *App) endSession() {

@@ -31,5 +31,7 @@ func TestOptionKeySides(t *testing.T) {
 	// then
 	// ... the line echoed and cat's show Escape and x, then the yen sign
 	// without an Escape, and the left Option's ≈ nowhere
-	waitFor(t, tt, "cat's line", func() bool { return strings.Count(p.term.Text(), "^[x¥") == 2 && !strings.Contains(p.term.Text(), "≈") })
+	waitFor(t, tt, "cat's line", func() bool {
+		return strings.Count(p.term.Text(), "^[x¥") == 2 && !strings.Contains(p.term.Text(), "≈")
+	})
 }

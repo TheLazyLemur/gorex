@@ -23,7 +23,9 @@ func init() {
 	desktop.show = func(id, _, body string, _ func()) { posted.shown = append(posted.shown, id+" "+body) }
 	desktop.close = func(id string) { posted.closed = append(posted.closed, id) }
 	desktop.badge = func(n int) { posted.badge = n }
-	desktop.sound = func(name string, volume float64) { posted.sounds = append(posted.sounds, fmt.Sprint(name, " ", volume)) }
+	desktop.sound = func(name string, volume float64) {
+		posted.sounds = append(posted.sounds, fmt.Sprint(name, " ", volume))
+	}
 }
 
 // inBackground has the app in the background, or back in front, for the
