@@ -873,12 +873,16 @@ func TestBlocksListInTheOrderMade(t *testing.T) {
 	// ... a session on a GoRex server
 	c, _ := serveAt(t, testDir(t))
 	defer c.Shutdown()
-	session, first := catSession(t, c, "w")
+	var created struct {
+		SessionID string `json:"session_id"`
+	}
+	must(t, c, "session.create", map[string]any{"label": "w"}, &created)
+	session := created.SessionID
 	must(t, c, "session.attach", map[string]any{"session_id": session}, nil)
 
 	// when
 	// ... forty forwards are made one after another, many within a millisecond
-	made := []string{first}
+	var made []string
 	for range 40 {
 		var b struct {
 			BlockID string `json:"block_id"`
