@@ -66,6 +66,9 @@ var eventScenarios = []scenario{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`kill -TERM $$`, "") + `}`},
 		{observer, "events.block until signal", `{"names":["child_exited"]}`},
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`sleep 0.2; exit 5`, `,"exit":{"quick_exit_threshold_ms":0}`) + `}`},
+		// Its window closes before the next is made, however slowly the
+		// next request comes under load.
+		{actor, "session.view until revision:6", `{"session_id":"session#1"}`},
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`sleep 0.35; exit 0`, "") + `}`},
 		{actor, "session.view until revision:8", `{"session_id":"session#1"}`},
 		// A quick failure stays open; a long threshold keeps its exit
