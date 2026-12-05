@@ -20,6 +20,9 @@ type Theme struct {
 	// Palette holds the 16 colors of programs: black, red, green, yellow,
 	// blue, magenta, cyan and white, then their bright kinds.
 	Palette [16]ui.Color
+	// Extended holds colors 16 to 255 of programs, as many as it has, in
+	// place of xterm's 6×6×6 cube and 24 grays.
+	Extended []ui.Color
 }
 
 // DarkTheme returns the colors of terminals in dark windows: the window's
@@ -67,8 +70,8 @@ func (th *Theme) dark() bool {
 	return 299*int(b.R)+587*int(b.G)+114*int(b.B) < 128*1000
 }
 
-// palette returns the 256 colors of the theme: its 16, the 6×6×6 cube and
-// the 24 grays of xterm.
+// palette returns the 256 colors of the theme: its 16, then its Extended
+// or the 6×6×6 cube and the 24 grays of xterm.
 func (th *Theme) palette() *[256]vt.RGB {
 	var p [256]vt.RGB
 	for i, c := range th.Palette {
@@ -81,6 +84,9 @@ func (th *Theme) palette() *[256]vt.RGB {
 	for i := range 24 {
 		v := uint8(8 + 10*i)
 		p[232+i] = vt.RGB{R: v, G: v, B: v}
+	}
+	for i, c := range th.Extended[:min(len(th.Extended), 240)] {
+		p[16+i] = rgb(c)
 	}
 	return &p
 }

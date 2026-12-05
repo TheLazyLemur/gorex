@@ -54,7 +54,7 @@ var (
 )
 
 // The terminals' colours, of the themes chosen for light and dark.
-var lightTerm, darkTerm = defaultLight.term(), defaultDark.term()
+var lightTerm, darkTerm = defaultLight.term(false), defaultDark.term(false)
 
 // builtIns are the built-in themes: those Ghostty ships, which MyGo's
 // terminal carries, by name, which is their ID. Rex's own built-in themes
@@ -101,8 +101,9 @@ func (t theme) dark() bool {
 	return 299*int(b.R)+587*int(b.G)+114*int(b.B) < 128*1000
 }
 
-// term is the theme as the terminals take it.
-func (t theme) term() *terminal.Theme {
+// term is the theme as the terminals take it: with its colours 16 to 255
+// when extended, else xterm's.
+func (t theme) term(extended bool) *terminal.Theme {
 	sel := ui.RGBA(46, 111, 208, 0.2)
 	if t.dark() {
 		sel = ui.RGBA(108, 178, 255, 0.28)
@@ -112,6 +113,12 @@ func (t theme) term() *terminal.Theme {
 		Selection: colour(t.SelectionBackground, sel), SelectionText: colour(t.SelectionForeground, ui.Color{})}
 	for i, s := range t.ANSI {
 		th.Palette[i] = ui.Hex(s)
+	}
+	if extended {
+		pal := t.palette()
+		for _, s := range pal[16:] {
+			th.Extended = append(th.Extended, ui.Hex(s))
+		}
 	}
 	return th
 }
@@ -285,7 +292,21 @@ func (s *shared) themesChanged() {
 }
 
 // applyThemes makes the terminals' colours those of the themes chosen.
-func applyThemes() { lightTerm, darkTerm = themeOf(false).term(), themeOf(true).term() }
+func applyThemes() {
+	lightTerm, darkTerm = themeOf(false).term(prefs.LightExtended), themeOf(true).term(prefs.DarkExtended)
+}
+
+// extendedSetting is a Themes page's Use Extended Theme Palette of an
+// appearance: its theme's colours 16 to 255 in terminals, else xterm's.
+// Off by default, inferred: Rex's page does not say.
+func extendedSetting(dark bool) *setting {
+	mode, title, p := "light", "Light", &prefs.LightExtended
+	if dark {
+		mode, title, p = "dark", "Dark", &prefs.DarkExtended
+	}
+	return then(toggle("themes", title+" Mode", "Use extended theme palette", "themes."+mode+".extended_palette", "Use Extended "+title+" Theme Palette",
+		"Terminals take the theme's colours 16 to 255; off, xterm's standard ones.", p), applyThemesTo)
+}
 
 // themeSetting is a Themes page's setting of the theme of an appearance,
 // whose action takes a theme's name or ID.

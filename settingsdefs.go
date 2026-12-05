@@ -165,7 +165,6 @@ func later(unit, page, section string, titles ...string) []*setting {
 }
 
 const (
-	needs256      = "it needs MyGo's terminal to take colours 16 to 255 of a theme"
 	phaseRemote   = "phase 6"
 	outOfScope    = "out of scope"
 	needsSounds   = "it needs sounds, which MyGo cannot play yet"
@@ -215,10 +214,7 @@ var settingsList = slices.Concat(
 		{page: "interface", section: "Quick Terminal", title: "Shortcut", kind: rowSetting, help: "Shows or hides the quick terminal from any app.", row: (*settingsWindow).quickTerminalKey},
 	},
 	quickSettings(),
-	[]*setting{themeSetting(false)},
-	later(needs256, "themes", "Light Mode", "Use extended theme palette"),
-	[]*setting{themeSetting(true)},
-	later(needs256, "themes", "Dark Mode", "Use extended theme palette"),
+	[]*setting{themeSetting(false), extendedSetting(false), themeSetting(true), extendedSetting(true)},
 	[]*setting{
 		{page: "themes", section: "Import Theme", title: "Import Theme File", kind: rowSetting, help: "Adds a Ghostty theme or an iTerm colour file to the custom themes, and chooses it for the appearance its background suits.",
 			row: (*settingsWindow).importControl},

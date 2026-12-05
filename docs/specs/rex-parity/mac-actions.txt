@@ -208,9 +208,9 @@ Settings	client.setting.interface.app_icon.selection	App Icon  # phase 7, out of
 Settings	client.setting.interface.app_icon.show_app_icon	Show App Icon
 Settings	client.setting.interface.launch.show_window	Show a Window When Rex Opens
 Settings	client.setting.themes.light.palette	Light Theme
-Settings	client.setting.themes.light.extended_palette	Use Extended Light Theme Palette  # phase 7, needs MyGo's terminal to take a theme's colours 16 to 255
+Settings	client.setting.themes.light.extended_palette	Use Extended Light Theme Palette
 Settings	client.setting.themes.dark.palette	Dark Theme
-Settings	client.setting.themes.dark.extended_palette	Use Extended Dark Theme Palette  # phase 7, needs MyGo's terminal to take a theme's colours 16 to 255
+Settings	client.setting.themes.dark.extended_palette	Use Extended Dark Theme Palette
 Settings	client.setting.terminal.typography.font	Terminal Font
 Settings	client.setting.terminal.typography.size	Terminal Font Size
 Settings	client.setting.terminal.typography.style	Terminal Font Style  # phase 7, needs MyGo's terminal to take a font's faces by name

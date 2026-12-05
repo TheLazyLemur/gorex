@@ -66,6 +66,9 @@ type settings struct {
 	LightThemeID string  `json:"lightThemeID,omitempty"`
 	DarkThemeID  string  `json:"darkThemeID,omitempty"`
 	CustomThemes []theme `json:"customThemes,omitempty"`
+	// Use Extended Theme Palette, of each appearance.
+	LightExtended bool `json:"lightUsesExtendedThemePalette,omitempty"`
+	DarkExtended  bool `json:"darkUsesExtendedThemePalette,omitempty"`
 	// The look of the window and its panes, and of its terminals
 	// (looksettings.go): "" is a choice's default, nil a number's or a
 	// toggle's. Those the binary of Rex's app names no key for (inferred

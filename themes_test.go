@@ -39,6 +39,30 @@ func TestThemeSettings(t *testing.T) {
 	}
 }
 
+// TestExtendedPalette checks that Use Extended Dark Theme Palette gives
+// dark terminals the theme's colours 16 to 255, light ones keeping
+// xterm's.
+func TestExtendedPalette(t *testing.T) {
+	// given
+	// ... a dark custom theme that sets colour 100, chosen for dark
+	keepPrefs(t)
+	t.Cleanup(applyThemes)
+	a, _ := newTestApp(t)
+	custom := defaultDark
+	custom.ID, custom.Name, custom.PaletteGenerate, custom.PaletteOverrides = "custom", "Custom", true, map[int]string{100: "#123456"}
+	prefs.CustomThemes, prefs.DarkThemeID = []theme{custom}, "custom"
+
+	// when
+	// ... the dark appearance's extended palette is turned on
+	run(a, "client.setting.themes.dark.extended_palette", nil)
+
+	// then
+	// ... dark terminals take colour 100 from the theme, light ones none
+	if len(darkTerm.Extended) != 240 || darkTerm.Extended[100-16] != ui.Hex("#123456") || lightTerm.Extended != nil || !prefs.DarkExtended {
+		t.Errorf("dark extended %d colours, light %d, setting %v", len(darkTerm.Extended), len(lightTerm.Extended), prefs.DarkExtended)
+	}
+}
+
 // TestChangeTheme checks that Change Theme… lists the themes of the
 // appearance shown under Rex's groups and chooses the one picked for it.
 func TestChangeTheme(t *testing.T) {

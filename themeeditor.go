@@ -298,7 +298,7 @@ func (w *settingsWindow) editorExtended(c *ui.Context, k *colors, d *themeDraft)
 			t.PaletteOverrides = nil
 		}
 	})
-	ui.Text(c, "Panes still show xterm's colours 16 to 255: GoRex's terminal view takes 16 colours of a theme until MyGo's can take them all.").FontSize(11.5).TextColor(k.textFaint)
+	ui.Text(c, "Panes show these colours while Use Extended Theme Palette is on for the appearance; off, xterm's.").FontSize(11.5).TextColor(k.textFaint)
 	if !d.extended {
 		return
 	}

@@ -866,7 +866,7 @@ func (a *App) setTheme(p *Pane, dark bool) {
 	}
 	hex := func(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 	var palette []string
-	for i, c := range th.Palette {
+	for i, c := range append(th.Palette[:], th.Extended...) {
 		palette = append(palette, fmt.Sprintf("%d=%s", i, hex(c)))
 	}
 	args := map[string]any{"foreground": hex(th.Foreground), "background": hex(th.Background), "cursor": hex(th.Cursor), "palette": palette, "scheme": scheme}
