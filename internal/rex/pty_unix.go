@@ -94,6 +94,13 @@ func onFD(f *os.File, fn func(fd int) error) error {
 	return ferr
 }
 
+// canEnter reports whether the server may make dir a program's working
+// directory.
+func canEnter(dir string) bool {
+	st, err := os.Stat(dir)
+	return err == nil && st.IsDir() && unix.Access(dir, unix.X_OK) == nil
+}
+
 func clamp(v int) int { return max(1, min(v, 0xFFFF)) }
 
 // foreground returns the process group in the foreground of the terminal.

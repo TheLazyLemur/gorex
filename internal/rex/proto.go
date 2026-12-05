@@ -12,7 +12,9 @@ package rex
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
@@ -248,16 +250,45 @@ func newToken() []byte {
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
-// Dir returns the directory of the server's socket, log and state.
+// Dir returns the directory of the server's socket, log and state, this
+// machine's own when another machine uses GoRex's (MachineDir).
 func Dir() string {
 	if d := os.Getenv("GOREX_DIR"); d != "" {
-		return d
+		return MachineDir(d)
 	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		base = os.TempDir()
 	}
-	return filepath.Join(base, "GoRex")
+	return MachineDir(filepath.Join(base, "GoRex"))
+}
+
+// MachineDir is the directory this machine keeps a server's state in,
+// given dir, as Rex keeps its state on a home that several machines
+// share, over NFS say: dir, which the first machine to look claims in its
+// machine-owner file, and for any other machine machines/<its ID> in it.
+// An ID is a hash of the machine's own, which is not kept; with none to
+// read it is dir.
+func MachineDir(dir string) string {
+	id := machineID()
+	if id == "" || dir == "" {
+		return dir
+	}
+	sum := sha256.Sum256([]byte("gorex machine " + id))
+	mine := hex.EncodeToString(sum[:16])
+	owner := filepath.Join(dir, "machine-owner")
+	if os.MkdirAll(dir, 0o700) == nil {
+		// Exclusively, as two machines may look first at once.
+		if f, err := os.OpenFile(owner, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
+			f.WriteString(mine + "\n")
+			f.Close()
+		}
+	}
+	b, err := os.ReadFile(owner)
+	if got := strings.TrimSpace(string(b)); err != nil || got == "" || got == mine {
+		return dir
+	}
+	return filepath.Join(dir, "machines", mine)
 }
 
 // SocketPath returns where the server listens: its Unix socket, in Dir

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -110,6 +111,50 @@ func defaultLang() string {
 		}
 	}
 	return ""
+}
+
+// machineID is the machine's own ID, systemd's or D-Bus's, "" when it has
+// none.
+func machineID() string {
+	for _, f := range []string{"/etc/machine-id", "/var/lib/dbus/machine-id"} {
+		if b, err := os.ReadFile(f); err == nil && len(bytes.TrimSpace(b)) > 0 {
+			return string(bytes.TrimSpace(b))
+		}
+	}
+	return ""
+}
+
+// systemEnv is what /etc/environment sets, read anew for each terminal.
+func systemEnv() []string {
+	b, _ := os.ReadFile("/etc/environment")
+	return parseEnvironment(string(b))
+}
+
+// envName is a variable's name as /etc/environment may set it.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// parseEnvironment reads /etc/environment's NAME=value lines as Rex does:
+// comments and lines that are not one are skipped, a leading export goes,
+// a value's quotes go, or, unquoted, a comment after it; nothing is
+// expanded.
+// shortcut: an unquoted value with spaces but no comment is kept whole, unprobed against Rex.
+func parseEnvironment(s string) []string {
+	var out []string
+	for line := range strings.Lines(s) {
+		line = strings.TrimSpace(line)
+		line = strings.TrimSpace(strings.TrimPrefix(line, "export "))
+		name, value, ok := strings.Cut(line, "=")
+		if !ok || !envName.MatchString(name) {
+			continue
+		}
+		if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
+			value = value[1 : len(value)-1]
+		} else if i := strings.Index(value, " #"); i >= 0 {
+			value = strings.TrimSpace(value[:i])
+		}
+		out = append(out, name+"="+value)
+	}
+	return out
 }
 
 func sysctlString(string) string { return "" }

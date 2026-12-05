@@ -170,9 +170,9 @@ func DetachedLog(stateDir, sock string) string {
 
 func serversDir(stateDir string) string {
 	if stateDir == "" {
-		stateDir = Dir()
+		return filepath.Join(Dir(), "servers")
 	}
-	return filepath.Join(stateDir, "servers")
+	return filepath.Join(MachineDir(stateDir), "servers")
 }
 
 func endpointHash(sock string) string {
@@ -198,6 +198,9 @@ func DiscardSessions(dir string) (bool, error) {
 // error at once when another server already runs in o.Dir.
 func ServeWith(o ServeOptions) error {
 	dir := o.Dir
+	if filepath.Base(filepath.Dir(o.StateDir)) == "machines" {
+		log.Printf("rex: another machine uses %s, so this machine keeps its state in %s", filepath.Dir(filepath.Dir(o.StateDir)), o.StateDir)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}

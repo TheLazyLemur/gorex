@@ -172,7 +172,9 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 		}
 	}
 	dir := o.Dir
-	if st, err := os.Stat(dir); dir == "" || err != nil || !st.IsDir() {
+	// As Rex's: home, for a folder the server may not enter, as well as
+	// one that is not there.
+	if dir == "" || !canEnter(dir) {
 		dir, _ = os.UserHomeDir()
 	}
 	// SHELL is the account's login shell whatever the block runs, as in Rex.
@@ -440,6 +442,13 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 	for _, kv := range os.Environ() {
 		k, v, _ := strings.Cut(kv, "=")
 		set(k, v)
+	}
+	// As Rex's on Linux: what /etc/environment sets and the server lacks.
+	for _, kv := range systemEnv() {
+		k, v, _ := strings.Cut(kv, "=")
+		if _, ok := vars[k]; !ok {
+			set(k, v)
+		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(o.Env)) {
 		if v := o.Env[k]; v != nil {

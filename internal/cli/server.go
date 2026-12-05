@@ -96,7 +96,7 @@ func serverRunCmd() *cobra.Command {
 				Dir: rex.ServerDir(r.stateDir, sock), Socket: sock, Restore: r.restore, Config: r.config,
 				ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode),
 				MaxSessions: r.maxSessions, MaxBlocks: r.maxBlocks, MaxWindows: r.maxWindows, MaxPanes: r.maxPanes,
-				BinDir: binDir(), Extra: extra, StateDir: cmp.Or(r.stateDir, rex.Dir()),
+				BinDir: binDir(), Extra: extra, StateDir: cmp.Or(rex.MachineDir(r.stateDir), rex.Dir()),
 			})
 			if err != nil {
 				return fail(exitFailed, "%v", err)

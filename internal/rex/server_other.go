@@ -17,3 +17,5 @@ func processAlive(int) bool { return false }
 func hostInfo() HostInfo { return HostInfo{} }
 
 func inspect(int) procInfo { return procInfo{} }
+
+func machineID() string { return "" }

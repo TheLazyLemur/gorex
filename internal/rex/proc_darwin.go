@@ -170,3 +170,11 @@ func ctimeOf(fi os.FileInfo) time.Time {
 
 // defaultLang is the LANG a terminal gets when the server has no locale.
 func defaultLang() string { return "en_US.UTF-8" }
+
+// machineID is the machine's own ID; none on macOS, whose homes are
+// seldom shared, so its state is never kept per machine.
+// shortcut: no ID on macOS (Rex's source for one is unprobed); read IOPlatformUUID if a shared Mac home needs it.
+func machineID() string { return "" }
+
+// systemEnv is what the system sets for every login; Rex reads none here.
+func systemEnv() []string { return nil }

@@ -276,3 +276,10 @@ func processAlive(pid int) bool {
 	ev, err := windows.WaitForSingleObject(h, 0)
 	return err == nil && ev == uint32(windows.WAIT_TIMEOUT)
 }
+
+// canEnter reports whether the server may make dir a program's working
+// directory.
+func canEnter(dir string) bool {
+	st, err := os.Stat(dir)
+	return err == nil && st.IsDir()
+}
