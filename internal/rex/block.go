@@ -53,6 +53,7 @@ type block struct {
 	vt      *libghostty.Terminal
 	holding bool
 	heldVT  []byte
+	kitty   kittyRewriter
 	streams map[*stream]struct{}
 	resync  *time.Timer
 	closed  bool
@@ -405,11 +406,19 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 
 // newVT makes a terminal of the server's.
 func newVT(cols, rows int) (*libghostty.Terminal, error) {
-	return libghostty.NewTerminal(libghostty.WithSize(uint16(cols), uint16(rows)),
+	t, err := libghostty.NewTerminal(libghostty.WithSize(uint16(cols), uint16(rows)),
 		libghostty.WithMaxScrollbackBytes(scrollback), libghostty.WithContinuationMaxBytes(maxContinuation),
 		// Rex's terminals cluster graphemes from the start, and answer
 		// XTGETTCAP's TN with xterm-256color.
 		libghostty.WithModeDefault(libghostty.NewMode(2027, false), true), libghostty.WithTerminfoName("xterm-256color"))
+	if err != nil {
+		return nil, err
+	}
+	if err := setKittyGraphics(t); err != nil {
+		t.Close()
+		return nil, err
+	}
+	return t, nil
 }
 
 // foregroundRef names the process in the terminal's foreground.
@@ -514,7 +523,13 @@ func (s *block) read() {
 			data := append([]byte(nil), buf[:n]...)
 			s.mu.Lock()
 			s.scanResume(data)
-			s.feed(data)
+			for _, seg := range s.kitty.rewrite(data) {
+				if seg.out == nil {
+					s.feed(seg.vt)
+				} else {
+					s.feedApart(seg.vt, seg.out)
+				}
+			}
 			s.mu.Unlock()
 		}
 		if err != nil {
@@ -546,6 +561,22 @@ func (s *block) feed(p []byte) {
 		for st := range s.streams {
 			st.push(p)
 		}
+	}
+	s.evMu.Lock()
+	s.flushClearing()
+	s.evMu.Unlock()
+}
+
+// feedApart gives the terminal vt and the streams out, one whole Kitty
+// graphics command each (kittyRewriter), after which the terminal is at
+// ground.
+func (s *block) feedApart(vt, out []byte) {
+	s.vt.VTWrite(vt)
+	for st := range s.streams {
+		st.push(out)
+	}
+	if s.holding {
+		s.release()
 	}
 	s.evMu.Lock()
 	s.flushClearing()

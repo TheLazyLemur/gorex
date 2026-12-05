@@ -131,9 +131,10 @@ func NewTerminal(cols, rows int, effects Effects) (*Terminal, error) {
 	t.setValue(optDeviceAttributes, cbDeviceAttributes)
 	t.setValue(optDesktopNotification, cbDesktopNotification)
 	t.setValue(optProgressReport, cbProgressReport)
-	// Images of the Kitty graphics protocol are not drawn: refuse them,
-	// so that programs fall back to something else.
-	var limit uint64
+	// The terminal keeps the images of the Kitty graphics protocol, which
+	// its view draws. Files and shared memory stay refused: the server
+	// sends what a client can show in the command (Rex's rewrite).
+	limit := uint64(ImageBytes)
 	t.set(optKittyImageLimit, unsafe.Pointer(&limit))
 	return t, nil
 }

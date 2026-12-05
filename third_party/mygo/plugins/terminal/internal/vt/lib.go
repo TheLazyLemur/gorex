@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 	"unsafe"
 )
@@ -172,7 +173,7 @@ func load(path string) error {
 	registerFunc(&selectionFormatAlloc, fnSelectionFormatAlloc)
 	registerFunc(&formatterTerminalNew, fnFormatterTerminalNew)
 	makeCallbacks()
-	return nil
+	return setDecodePNG()
 }
 
 // Loaded reports whether Load succeeded.
@@ -349,7 +350,9 @@ func (m *manifest) check() error {
 	if m.ABI.PointerSize != int(unsafe.Sizeof(uintptr(0))) {
 		return fmt.Errorf("built for %d-byte pointers", m.ABI.PointerSize)
 	}
-	for name, want := range layouts() {
+	all := layouts()
+	maps.Copy(all, kittyLayouts())
+	for name, want := range all {
 		t, ok := m.Types[name]
 		if !ok {
 			return fmt.Errorf("no type %s", name)

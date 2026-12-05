@@ -27,6 +27,8 @@ type rowCache struct {
 	// fgs and bgcs are each column's text and background colors, for a
 	// selection of the cells' colors.
 	fgs, bgcs []ui.Color
+	// holes are the runs of cells that show an image by placeholder.
+	holes []placeholderRun
 }
 
 type bgSpan struct {
@@ -125,6 +127,7 @@ func (v *view) paint(p *ui.Painter, r ui.Rect) {
 	}
 	v.scrollbar = t.term.Scrollbar()
 	v.marks = t.marks
+	t.images.update(t.term)
 	t.mu.Unlock()
 	rs := t.rs
 	if !held {
@@ -232,6 +235,7 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cols int) {
 		run.text, run.cols, run.widths = run.text[:0], run.cols[:0], run.widths[:0]
 	}
 	var buf []rune
+	var holes []placeholder
 	for x := 0; x < len(cells) && x < cols; x++ {
 		c := cells[x]
 		if c.Wide == vt.SpacerTail || c.Wide == vt.SpacerHead {
@@ -270,6 +274,10 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cols int) {
 			v.addDeco(line, x, x+w, decoOverline, st.fg)
 		}
 		cp := c.Codepoint
+		if cp == placeholderRune {
+			holes = append(holes, readPlaceholder(rs, x, buf))
+			cp = ' '
+		}
 		if cp == 0 || st.invisible {
 			cp = ' '
 		}
@@ -306,6 +314,7 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cols int) {
 		}
 	}
 	flush()
+	line.holes = placeholderRuns(holes)
 }
 
 func (r resolved) ulColor() ui.Color {
@@ -417,6 +426,12 @@ func (v *view) draw(p *ui.Painter, r ui.Rect) {
 	if !v.t.opts.Transparent {
 		p.Fill(r, color(v.colors.Background), 0)
 	}
+	// The images draw in the grid, in three layers about the cells'
+	// backgrounds and the text, as their z says.
+	grid := ui.Rect{X: ox, Y: oy, W: float32(v.cols) * cw, H: float32(v.rows) * ch}
+	images := &v.t.images
+	images.draw(p, grid, cw, ch, s, belowBackground)
+	v.drawPlaceholders(p, grid, cw, ch, belowBackground)
 	selection := v.theme.Selection
 	if selection.A == 0 {
 		selection = color(v.colors.Foreground).Alpha(0.3)
@@ -431,6 +446,8 @@ func (v *view) draw(p *ui.Painter, r ui.Rect) {
 			v.drawSelection(p, line, ox, ry, cw, ch, selection)
 		}
 	}
+	images.draw(p, grid, cw, ch, s, belowText)
+	v.drawPlaceholders(p, grid, cw, ch, belowText)
 	cur, curColor, curText, block := v.cursorRect(ox, oy, cw, ch)
 	if block {
 		p.Fill(cur, curColor, 0)
@@ -460,6 +477,8 @@ func (v *view) draw(p *ui.Painter, r ui.Rect) {
 			v.drawShine(p, line, ox, ry, cw, ch)
 		}
 	}
+	images.draw(p, grid, cw, ch, s, aboveText)
+	v.drawPlaceholders(p, grid, cw, ch, aboveText)
 	if cur.W > 0 && !block {
 		if v.focused || v.cursor.Style != vt.CursorBlock {
 			p.Fill(cur, curColor, 0)

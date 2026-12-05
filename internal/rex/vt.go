@@ -43,6 +43,9 @@ func restoreScreen(r io.Reader) (n uint, screen []byte, err error) {
 	if err := d.SetRetainContinuation(true); err != nil {
 		return 0, nil, err
 	}
+	if err := d.SetKittyImageStorageLimit(kittyImageBytes); err != nil {
+		return 0, nil, err
+	}
 	t, err := d.Decode()
 	if err != nil {
 		return 0, nil, fmt.Errorf("rex: a terminal stream's snapshot: %w", err)
@@ -63,10 +66,69 @@ func restoreScreen(r io.Reader) (n uint, screen []byte, err error) {
 	if screen, _ := t.ActiveScreen(); screen == libghostty.ScreenAlternate {
 		// Its format switches to it; the primary screen goes first. CAN
 		// ends the escape sequence the terminal may be in.
-		alt = formatVT(t)
+		alt = append(formatVT(t), formatImages(t)...)
 		t.VTWrite([]byte("\x18\x1b[?1049l"))
 	}
 	out = append(out, formatVT(t)...)
+	out = append(out, formatImages(t)...)
 	out = append(out, alt...)
 	return n, append(out, cont...), nil
+}
+
+// formatImages returns Kitty graphics commands that show the images of
+// the terminal's active screen where they show, in a terminal its
+// formatVT drew: each image once, then each placement at its cell, as
+// the program gave it (the cells a size in cells takes are the other
+// terminal's), the cursor put back after.
+// shortcut: placements starting above the screen or in the scrollback, and images not placed, are left out; send them as the snapshot holds them if reconnecting loses one a program needs.
+func formatImages(t *libghostty.Terminal) []byte {
+	kg, err := t.KittyGraphics()
+	if err != nil {
+		return nil
+	}
+	it, err := libghostty.NewKittyGraphicsPlacementIterator()
+	if err != nil {
+		return nil
+	}
+	defer it.Close()
+	if kg.PlacementIterator(it) != nil {
+		return nil
+	}
+	var out []byte
+	sent := map[uint32]bool{}
+	for it.Next() {
+		p, err := it.Info()
+		if err != nil {
+			continue
+		}
+		img := kg.Image(p.ImageID)
+		r, err := it.RenderInfo(img, t)
+		if !p.IsVirtual && (err != nil || !r.ViewportVisible || r.ViewportRow < 0) {
+			continue
+		}
+		if !sent[p.ImageID] {
+			info, err := img.Info()
+			f := map[libghostty.KittyImageFormat]string{libghostty.KittyImageFormatRGB: "24", libghostty.KittyImageFormatRGBA: "32"}[info.Format]
+			if err != nil || info.PixelsPending || f == "" {
+				continue
+			}
+			sent[p.ImageID] = true
+			out = append(out, kittyDirect([][2]string{{"a", "t"}, {"f", f}, {"s", fmt.Sprint(info.Width)},
+				{"v", fmt.Sprint(info.Height)}, {"i", fmt.Sprint(p.ImageID)}, {"q", "2"}}, info.Pixels)...)
+		}
+		if p.IsVirtual {
+			// It shows in its placeholder cells, which formatVT drew.
+			out = fmt.Appendf(out, "\x1b_Ga=p,U=1,i=%d,p=%d,c=%d,r=%d,z=%d,q=2\x1b\\", p.ImageID, p.PlacementID, p.Columns, p.Rows, p.Z)
+			continue
+		}
+		out = fmt.Appendf(out, "\x1b[%d;%dH\x1b_Ga=p,i=%d,p=%d,x=%d,y=%d,w=%d,h=%d,X=%d,Y=%d,c=%d,r=%d,z=%d,C=1,q=2\x1b\\",
+			r.ViewportRow+1, r.ViewportCol+1, p.ImageID, p.PlacementID, p.SourceX, p.SourceY, p.SourceWidth, p.SourceHeight,
+			p.XOffset, p.YOffset, p.Columns, p.Rows, p.Z)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	x, _ := t.CursorX()
+	y, _ := t.CursorY()
+	return fmt.Appendf(out, "\x1b[%d;%dH", y+1, x+1)
 }

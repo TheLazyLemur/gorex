@@ -252,6 +252,9 @@ type Terminal struct {
 	v        *view
 	// marks are the spans the app highlights, under t.mu.
 	marks []Mark
+	// images are what the view shows of the program's images; the view
+	// reads them from the emulator, on the main thread.
+	images images
 }
 
 // gridSize is the size of the screen in cells and of a cell in pixels.
