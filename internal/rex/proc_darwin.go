@@ -167,3 +167,6 @@ func ctimeOf(fi os.FileInfo) time.Time {
 	}
 	return time.Unix(st.Ctimespec.Unix())
 }
+
+// defaultLang is the LANG a terminal gets when the server has no locale.
+func defaultLang() string { return "en_US.UTF-8" }

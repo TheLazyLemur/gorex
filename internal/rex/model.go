@@ -9,6 +9,7 @@ import (
 	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -179,9 +180,14 @@ func (s *Server) adopt(rs *rsession, started []*block, c *ctrl) {
 			b.inLine(c, true)
 			s.setOwner(rs, b, c, "create")
 		}
-		// As Rex: the program starts with no foreground yet to tell. A
-		// tunnel and an onboarding block run none.
-		if b.p != nil {
+		// As Rex: on macOS the program starts with no foreground yet to
+		// tell, on Linux with its own; the watch, not yet running, polls
+		// from then on. A tunnel and an onboarding block run none.
+		switch {
+		case b.p == nil:
+		case runtime.GOOS == "linux":
+			b.pollProcess(true)
+		default:
 			b.procGen, b.procLast = 1, "null"
 			b.send("process_changed", processChanged{Generation: 1})
 		}

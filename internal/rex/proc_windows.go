@@ -245,3 +245,6 @@ func terminalOf(int) string { return "" }
 // ctimeOf is when a file last changed: Windows keeps no ctime, so
 // its modification time.
 func ctimeOf(fi os.FileInfo) time.Time { return fi.ModTime() }
+
+// defaultLang is the LANG a terminal gets when the server has no locale.
+func defaultLang() string { return "en_US.UTF-8" }

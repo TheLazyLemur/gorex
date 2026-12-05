@@ -463,8 +463,8 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 			delete(vars, k)
 		}
 	}
-	if vars["LANG"] == "" && vars["LC_ALL"] == "" && vars["LC_CTYPE"] == "" {
-		set("LANG", "en_US.UTF-8")
+	if lang := defaultLang(); lang != "" && vars["LANG"] == "" && vars["LC_ALL"] == "" && vars["LC_CTYPE"] == "" {
+		set("LANG", lang)
 	}
 	set("TERM", term)
 	set("COLORTERM", "truecolor")

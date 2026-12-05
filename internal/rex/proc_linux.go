@@ -1,9 +1,12 @@
 package rex
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -28,6 +31,12 @@ func inspect(pid int) (p procInfo) {
 	}
 	p.dir, _ = os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
 	p.path, _ = os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	if p.path != "" {
+		// As Rex's: the executable's file name, dash for /bin/sh, rather
+		// than comm, which keeps the name it was started by.
+		p.name = filepath.Base(p.path)
+		p.invoked = execFn(pid)
+	}
 	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
 		// The name, in parentheses, may hold spaces; the state and the
 		// parent's ID follow it.
@@ -41,6 +50,68 @@ func inspect(pid int) (p procInfo) {
 	return p
 }
 
+// execFn is the path a process's program was started through, before
+// links were followed, as Rex reads it: AT_EXECFN of its auxiliary vector,
+// a string in its memory; "" unless absolute.
+func execFn(pid int) string {
+	aux, err := os.ReadFile(fmt.Sprintf("/proc/%d/auxv", pid))
+	if err != nil {
+		return ""
+	}
+	const atExecfn, word = 31, strconv.IntSize / 8
+	var addr uint64
+	for i := 0; i+2*word <= len(aux); i += 2 * word {
+		if readWord(aux[i:]) == atExecfn {
+			addr = readWord(aux[i+word:])
+			break
+		}
+	}
+	mem, err := os.Open(fmt.Sprintf("/proc/%d/mem", pid))
+	if addr == 0 || err != nil {
+		return ""
+	}
+	defer mem.Close()
+	// Page by page, as the string may end where the stack does.
+	var path []byte
+	for len(path) < 4096 {
+		buf := make([]byte, 4096-addr%4096)
+		n, _ := mem.ReadAt(buf, int64(addr))
+		if i := bytes.IndexByte(buf[:n], 0); i >= 0 {
+			path = append(path, buf[:i]...)
+			if filepath.IsAbs(string(path)) {
+				return string(path)
+			}
+			return ""
+		}
+		if n < len(buf) {
+			return ""
+		}
+		path, addr = append(path, buf...), addr+uint64(n)
+	}
+	return ""
+}
+
+// readWord reads a word of the machine's size in its byte order.
+func readWord(b []byte) uint64 {
+	if strconv.IntSize == 32 {
+		return uint64(binary.NativeEndian.Uint32(b))
+	}
+	return binary.NativeEndian.Uint64(b)
+}
+
+// defaultLang is the LANG a terminal gets when the server has no locale,
+// as Rex's on Linux: C.UTF-8, else en_US.UTF-8, whichever the system has
+// compiled, else none.
+// shortcut: a locale only in /usr/lib/locale/locale-archive is not seen (Rex's reading of the archive is unprobed); read the archive if a system without C.utf8 needs it.
+func defaultLang() string {
+	for _, l := range [][2]string{{"C.utf8", "C.UTF-8"}, {"en_US.utf8", "en_US.UTF-8"}} {
+		if _, err := os.Stat(filepath.Join("/usr/lib/locale", l[0], "LC_CTYPE")); err == nil {
+			return l[1]
+		}
+	}
+	return ""
+}
+
 func sysctlString(string) string { return "" }
 
 func sysctlUint64(string) uint64 { return 0 }
@@ -52,6 +123,10 @@ func peerPrincipal(c net.Conn) principal {
 	uc, ok := c.(*net.UnixConn)
 	if !ok {
 		panic("rex: a connection that is not the Unix socket's")
+	}
+	// As Rex's on Linux: an unbound client's address, "@".
+	if a := uc.RemoteAddr(); a != nil {
+		p.RemoteAddr = a.String()
 	}
 	raw, err := uc.SyscallConn()
 	if err != nil {
