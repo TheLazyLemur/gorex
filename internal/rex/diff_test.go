@@ -868,32 +868,17 @@ func TestDifferentialLimits(t *testing.T) {
 // step that differs.
 func differ(t *testing.T, sc scenario, flags ...string) {
 	// given
-	// ... a throwaway Rex and a GoRex server, each with three connections
+	// ... the scenario's steps after the prologue
 	steps := append(slices.Clone(prologue), sc.steps...)
-	rexDir, ourDir := startRex(t, flags...), testDir(t)
-	rexConns := dialThree(t, filepath.Join(rexDir, "server.sock"))
-	c, _ := serveAt(t, ourDir)
-	ourConns := dialThree(t, socketIn(ourDir))
-	defer ourConns[actor].Shutdown()
-	// The client serve made leaves, so that each server has the three
-	// alone, as target.resolve lists them. The observer asks, so that the
-	// actor's request ids, which client.action's ordered_after gives, are
-	// the same on each server.
-	c.Close()
-	for list, deadline := (clientListOut{}), time.Now().Add(5*time.Second); len(list.Clients) != 3; time.Sleep(5 * time.Millisecond) {
-		if err := ourConns[observer].Call("client.list", map[string]any{}, &list); err != nil || time.Now().After(deadline) {
-			t.Fatalf("the server kept the first client: %v %+v", err, list)
-		}
-	}
 
 	// when
-	// ... the scenario runs against GoRex, then against Rex
-	ours := run(t, ourConns, ourDir, steps, nil)
-	want := make([]int, len(ours))
-	for i, o := range ours {
-		want[i] = len(o.Events)
+	// ... it runs against GoRex, then against Rex, each new, and again
+	// while Rex raced its own start
+	ours, theirs := runPair(t, steps, flags)
+	for try := 1; try < 3 && rexRaced(theirs); try++ {
+		t.Logf("Rex named its own process as a block's; running %s again", sc.name)
+		ours, theirs = runPair(t, steps, flags)
 	}
-	theirs := run(t, rexConns, rexDir, steps, want)
 
 	// then
 	// ... each step gives the same result, error and events
@@ -917,6 +902,47 @@ func differ(t *testing.T, sc scenario, flags ...string) {
 				sc.name, i, steps[i].method, steps[i].args, strings.Join(diffs, "\n  "), rb, ob)
 		}
 	}
+}
+
+// rexRaced reports whether Rex named its own server as a block's
+// foreground: it looks at a new block's process as it starts, and when
+// it looks twice before the program has replaced the copy of Rex it
+// starts as, it keeps that description of the process, and the block's
+// events are of its start, not of the scenario.
+func rexRaced(theirs []outcome) bool {
+	bin, _ := exec.LookPath("rex")
+	bin, _ = filepath.EvalSymlinks(bin)
+	b, _ := json.Marshal(theirs)
+	path, _ := json.Marshal(bin)
+	return bin != "" && bytes.Contains(b, []byte(`"path":`+string(path)))
+}
+
+// runPair runs the steps against a GoRex server, then against a
+// throwaway Rex started with flags, each new with three connections,
+// and returns what each step gave on each.
+func runPair(t *testing.T, steps []call, flags []string) (ours, theirs []outcome) {
+	t.Helper()
+	rexDir, ourDir := startRex(t, flags...), testDir(t)
+	rexConns := dialThree(t, filepath.Join(rexDir, "server.sock"))
+	c, _ := serveAt(t, ourDir)
+	ourConns := dialThree(t, socketIn(ourDir))
+	defer ourConns[actor].Shutdown()
+	// The client serve made leaves, so that each server has the three
+	// alone, as target.resolve lists them. The observer asks, so that the
+	// actor's request ids, which client.action's ordered_after gives, are
+	// the same on each server.
+	c.Close()
+	for list, deadline := (clientListOut{}), time.Now().Add(5*time.Second); len(list.Clients) != 3; time.Sleep(5 * time.Millisecond) {
+		if err := ourConns[observer].Call("client.list", map[string]any{}, &list); err != nil || time.Now().After(deadline) {
+			t.Fatalf("the server kept the first client: %v %+v", err, list)
+		}
+	}
+	ours = run(t, ourConns, ourDir, steps, nil)
+	want := make([]int, len(ours))
+	for i, o := range ours {
+		want[i] = len(o.Events)
+	}
+	return ours, run(t, rexConns, rexDir, steps, want)
 }
 
 // sortUnordered sorts each run of client_disconnected events by client,
