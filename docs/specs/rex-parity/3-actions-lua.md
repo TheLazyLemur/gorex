@@ -217,7 +217,8 @@ throwaway Rex.
 Their handlers fall behind by 64 events at most, counting only events
 they handle, as Rex's: the first event that finds them further behind is
 missed and told in `client_script_events_dropped`, to the client and to
-connections hearing every event, once until they catch up
+connections hearing every event, once until an event finds room again,
+so scripts that catch up by one and fall behind again are told again
 (`TestDifferentialScriptsFallBehind`).
 
 Known differences in client scripts: `rex.host` and `rex.set` do nothing

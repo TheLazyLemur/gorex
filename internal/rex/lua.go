@@ -70,7 +70,7 @@ type clientHost struct{ luaHost }
 
 // eventQueue holds the events a client's scripts have still to handle,
 // and whether a goroutine handles them; missing, since the scripts fell
-// behind and missed one, until they catch up.
+// behind and missed one, until an event finds room again.
 type eventQueue struct {
 	mu      sync.Mutex
 	events  []rexlua.Event
@@ -92,8 +92,8 @@ type scriptEventsDropped struct {
 // handleScripts gives an event to the handlers of a client's scripts,
 // which run in turn, off the server's lock. An event they set no handler
 // for is not theirs; one that finds them too far behind is missed, and
-// the first missed is told the client and the connections that hear
-// every event, under the server's lock.
+// the first missed since one found room, as in Rex, is told the client
+// and the connections that hear every event, under the server's lock.
 func (s *Server) handleScripts(c *ctrl, e rexlua.Event) {
 	if !c.scripts.Lua.ListensTo(e.Names) {
 		return
@@ -113,7 +113,7 @@ func (s *Server) handleScripts(c *ctrl, e rexlua.Event) {
 		}
 		return
 	}
-	q.events = append(q.events, e)
+	q.events, q.missing = append(q.events, e), false
 	if q.running {
 		return
 	}
@@ -122,7 +122,7 @@ func (s *Server) handleScripts(c *ctrl, e rexlua.Event) {
 		for {
 			q.mu.Lock()
 			if len(q.events) == 0 {
-				q.running, q.missing = false, false
+				q.running = false
 				q.mu.Unlock()
 				return
 			}
