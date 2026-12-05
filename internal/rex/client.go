@@ -104,6 +104,14 @@ func DialCLI(ctx context.Context, sock string) (*Client, error) {
 	return sayHello(ctx, socketClient(sock), socketBase, cliInfo(), "")
 }
 
+// DialCLIVia connects as DialCLI does, through dial, which opens a new
+// connection to the server each time it is called: through an ssh
+// forward, say.
+func DialCLIVia(ctx context.Context, dial func(context.Context) (net.Conn, error)) (*Client, error) {
+	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}}
+	return sayHello(ctx, hc, socketBase, cliInfo(), "")
+}
+
 // DialURL connects, as DialCLI does, to the server whose TCP endpoint is
 // base, an http:// or https:// URL with no path.
 func DialURL(ctx context.Context, base string) (*Client, error) {

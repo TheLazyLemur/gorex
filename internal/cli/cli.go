@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"text/tabwriter"
@@ -36,6 +37,11 @@ const (
 // Main runs the command line args, without the program's name, and
 // returns the exit status.
 func Main(args []string) int {
+	// Run by ssh as its SSH_ASKPASS, rex asks the question it is given.
+	if sock := os.Getenv(askSocketVar); sock != "" && len(args) == 1 && strings.ContainsAny(args[0], " :?") {
+		return askpass(sock, args[0])
+	}
+	defer closeRoutes()
 	g := &globals{}
 	// As Rex's, an interrupted command says so and exits with status 130.
 	interrupts := make(chan os.Signal, 1)
@@ -49,6 +55,7 @@ func Main(args []string) int {
 			return
 		}
 		fmt.Fprintf(os.Stderr, "%s interrupted\n", g.errorLabel())
+		closeRoutes()
 		os.Exit(exitInterrupted)
 	}()
 	root := newRoot(g)
@@ -108,7 +115,7 @@ func newRoot(g *globals) *cobra.Command {
 	root.AddCommand(newCmd(g), lsCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g), killCmd(g),
 		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"), doCmd(g), openCmd(g), forwardCmd(g),
 		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), eventsCmd(g), waitCmd(g), apiCmd(g), actionsCmd(g),
-		serverCmd(g), configCmd(g), keymapCmd(g), hostsCmd(g), whoamiCmd(g), homeCmd(g), completionCmd(), terminfoCmd(), skillCmd(), versionCmd(), internalCmd())
+		serverCmd(g), configCmd(g), keymapCmd(g), hostsCmd(g), whoamiCmd(g), homeCmd(g), completionCmd(), terminfoCmd(), skillCmd(), versionCmd(), internalCmd(g))
 	asRex(root)
 	return root
 }
@@ -221,6 +228,10 @@ func (g *globals) target() (target, error) {
 	}
 	if err := checkScheme(addr); err != nil {
 		return target{}, err
+	}
+	// A path is a socket's, as rex __internal dial-stdio is given it.
+	if filepath.IsAbs(addr) && !strings.Contains(addr, "://") {
+		addr = rex.Endpoint(addr)
 	}
 	if !isSocket(addr) {
 		return target{endpoint: addr, addr: addr}, nil

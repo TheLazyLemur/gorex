@@ -318,7 +318,7 @@ func printSkillSteps(w io.Writer, home string, r agentskill.Result) {
 // internalCmd is rex __internal: the commands the files rex skill setup
 // installs run. Hidden, and silent for a command it does not have, as
 // Rex's.
-func internalCmd() *cobra.Command {
+func internalCmd(g *globals) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:    "__internal",
 		Short:  "Commands the files rex skill setup installs run",
@@ -353,6 +353,6 @@ func internalCmd() *cobra.Command {
 		},
 	}
 	skill.Flags().BoolVar(&guideNaming, "feature-session-naming", true, "tell the agent to label the session after its task")
-	cmd.AddCommand(start, skill)
+	cmd.AddCommand(start, skill, dialStdioCmd(g), askpassCmd(), sshTunnelCmd())
 	return cmd
 }

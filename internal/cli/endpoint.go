@@ -29,11 +29,8 @@ func isSocket(endpoint string) bool {
 func checkScheme(endpoint string) error {
 	scheme, _, ok := strings.Cut(endpoint, "://")
 	switch {
-	case !ok, slices.Contains([]string{"unix", "npipe", "http", "https"}, scheme):
+	case !ok, slices.Contains([]string{"unix", "npipe", "http", "https", "ssh"}, scheme):
 		return nil
-	case scheme == "ssh":
-		// shortcut: ssh:// servers come with unit 6.2 (stories 80, 110), which reaches other machines.
-		return usageError{fmt.Sprintf("GoRex does not reach ssh:// servers yet: %q", endpoint)}
 	}
 	return usageError{fmt.Sprintf("unsupported server endpoint scheme %q", scheme)}
 }
@@ -75,6 +72,13 @@ type dialed struct {
 // starting none, and returns the attempts that failed, each as Rex words
 // it.
 func dialEndpoint(ctx context.Context, endpoint string) (dialed, []string) {
+	if strings.HasPrefix(endpoint, "ssh://") {
+		d, err := dialSSH(ctx, endpoint)
+		if err != nil {
+			return dialed{}, []string{"connecting to Rex server " + endpoint + ": " + err.Error()}
+		}
+		return d, nil
+	}
 	if isSocket(endpoint) {
 		sock, err := socketPath(endpoint)
 		if err != nil {
@@ -118,6 +122,21 @@ func (g *globals) dialAddress(ctx context.Context, addr string) (dialed, error) 
 		if h, ok := g.findHost(addr); ok {
 			return g.dialHost(ctx, h)
 		}
+	}
+	if strings.HasPrefix(addr, "ssh://") {
+		d, err := dialSSH(ctx, addr)
+		var se *sshError
+		switch {
+		case errors.As(err, &se):
+			e := fail(exitUnreachable, "connecting to Rex server %s: %s", addr, se.msg)
+			e.lines = se.lines
+			return dialed{}, e
+		case ctx.Err() != nil:
+			return dialed{}, fail(exitUnreachable, "connecting to Rex server %s timed out after %s; increase --timeout: %v", addr, g.timeout, ctx.Err())
+		case err != nil:
+			return dialed{}, fail(exitUnreachable, "connecting to Rex server %s: %v", addr, err)
+		}
+		return d, nil
 	}
 	d, failed := dialEndpoint(ctx, addr)
 	if d.Client != nil {

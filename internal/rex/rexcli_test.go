@@ -5,6 +5,7 @@ package rex
 import (
 	"bytes"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"net"
@@ -157,6 +158,9 @@ func guardedCLI(t *testing.T, bin, sock string, env []string, stdin string, args
 func guardedCmd(t *testing.T, bin, sock string, env []string, args ...string) *exec.Cmd {
 	t.Helper()
 	for i, a := range args {
+		if strings.HasPrefix(a, "ssh://") && !fakeSSHFirst(env) {
+			t.Fatalf("refusing to run rex %s: an ssh:// address must reach a fake ssh's host", strings.Join(args, " "))
+		}
 		if a == "-S" && i+1 < len(args) && testServerArg(args[i+1], env) {
 			continue
 		}
@@ -252,6 +256,9 @@ var testAddrs sync.Map
 // server listens on, as host:port or a URL of it, or a host's label,
 // which the test's own home resolves, the case giving REX_HOME.
 func testServerArg(v string, env []string) bool {
+	if strings.HasPrefix(v, "ssh://") {
+		return fakeSSHFirst(env)
+	}
 	if _, rest, ok := strings.Cut(v, "://"); ok {
 		v = rest
 	}
@@ -533,6 +540,11 @@ func serveProcess(t *testing.T, dir string) chan error {
 // TestMain makes the ssh testSSH is, and removes it and the GoRex CLI
 // gorexCLI built.
 func TestMain(m *testing.M) {
+	// Run as fakeSSH's ssh, the test binary is that ssh alone.
+	if remote := os.Getenv(fakeSSHEnv); remote != "" {
+		flag.Parse()
+		os.Exit(fakeSSHMain(remote, os.Getenv("GOREX_FAKE_SSH_LOG"), flag.Args()))
+	}
 	dir, err := os.MkdirTemp("", "gorex-ssh")
 	if err != nil {
 		panic(err)

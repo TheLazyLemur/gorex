@@ -482,23 +482,29 @@ func hostsAddCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if i := slices.IndexFunc(v.hosts, func(h listedHost) bool { return strings.EqualFold(h.Label, label) }); i >= 0 {
-				o := v.hosts[i]
-				e := fail(exitFailed, "a host named %q already exists (%s).", o.Label, strings.Join(o.Endpoints, ", "))
-				e.lines = []string{fmt.Sprintf("Rename it, or use: rex hosts edit %s --endpoint %s", o.Label, strings.Join(endpoints, " --endpoint "))}
-				return e
-			}
-			added, _ := os.Hostname()
-			host := fields{{"id", quote(rex.NewHostID())}, {"label", quote(label)}, {"endpoints", jsonOf(endpoints)}}
-			if icon != "" {
-				host = append(host, hostField{"icon", quote(icon)})
-			}
-			host = append(host, hostField{"added_from", quote(added)})
-			return g.change(cmd.OutOrStdout(), v, "home", host.json(), "", label, fmt.Sprintf("Added %s", label))
+			return g.addHost(cmd.OutOrStdout(), v, label, endpoints, icon)
 		},
 	}
 	cmd.Flags().StringVar(&icon, "icon", "", "show the icon `NAME` beside the host")
 	return cmd
+}
+
+// addHost adds a host to the view's home, labelled label and reached at
+// endpoints, unless another has the label.
+func (g *globals) addHost(w io.Writer, v hostsView, label string, endpoints []string, icon string) error {
+	if i := slices.IndexFunc(v.hosts, func(h listedHost) bool { return strings.EqualFold(h.Label, label) }); i >= 0 {
+		o := v.hosts[i]
+		e := fail(exitFailed, "a host named %q already exists (%s).", o.Label, strings.Join(o.Endpoints, ", "))
+		e.lines = []string{fmt.Sprintf("Rename it, or use: rex hosts edit %s --endpoint %s", o.Label, strings.Join(endpoints, " --endpoint "))}
+		return e
+	}
+	added, _ := os.Hostname()
+	host := fields{{"id", quote(rex.NewHostID())}, {"label", quote(label)}, {"endpoints", jsonOf(endpoints)}}
+	if icon != "" {
+		host = append(host, hostField{"icon", quote(icon)})
+	}
+	host = append(host, hostField{"added_from", quote(added)})
+	return g.change(w, v, "home", host.json(), "", label, fmt.Sprintf("Added %s", label))
 }
 
 // change sends a host to put, or the ID of one to remove, to the server
@@ -656,7 +662,18 @@ func (g *globals) check(h listedHost) checked {
 	ctx, cancel := context.WithTimeout(context.Background(), g.timeout)
 	defer cancel()
 	for _, e := range rememberedFirst(h) {
-		d, failed := dialEndpoint(ctx, e)
+		var d dialed
+		var failed []string
+		var se *sshError
+		if strings.HasPrefix(e, "ssh://") {
+			var err error
+			if d, err = dialSSH(ctx, e); err != nil {
+				failed = []string{"connecting to Rex server " + e + ": " + err.Error()}
+				errors.As(err, &se)
+			}
+		} else {
+			d, failed = dialEndpoint(ctx, e)
+		}
 		if d.Client != nil {
 			c.Status, c.Endpoint, c.Detail = "reachable", e, ""
 			c.Attempts = append(c.Attempts, attempt{Endpoint: e})
@@ -674,6 +691,10 @@ func (g *globals) check(h listedHost) checked {
 		c.Attempts = append(c.Attempts, attempt{Endpoint: e, Error: msg})
 		status, detail := "unreachable_from_here", msg
 		switch {
+		case se != nil && (se.kind == "rex_not_found" || se.kind == "no_server"):
+			status, detail = "down", se.detail
+		case se != nil:
+			detail = se.detail
 		case isSocket(e) && noSocket(e):
 			detail = "no socket at this path"
 		case strings.Contains(msg, "connection refused"):
