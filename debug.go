@@ -22,7 +22,8 @@ import (
 // theme editor on a copy of that theme, its extended palette on and shown.
 // "link TEXT" ⌘-clicks the first TEXT on the focused pane's screen, and
 // "preview TEXT" ⇧⌘-clicks it; what the app would open with the system,
-// or show in Finder, it writes to opened.txt instead.
+// or show in Finder, it writes to opened.txt instead. "tear N" tears the
+// Nth tab off into a window of its own, and "restore N" puts it back.
 func (a *App) debugHook() {
 	dir := os.Getenv("GOREX_DEBUG")
 	if dir == "" {
@@ -182,6 +183,25 @@ func (a *App) debug(dir, line string) {
 			win.Update(func() {
 				if t := a.tab(); t != nil {
 					a.setTabName(t, arg)
+				}
+			})
+		case "tear":
+			// It tears the tab off as a drag out of the window at its left
+			// edge would; "restore" puts it back.
+			win.Update(func() {
+				if i := atoi(arg) - 1; i >= 0 && i < len(a.tabs) {
+					a.tearOff(a.tabs[i], -40, 60)
+				}
+			})
+		case "restore":
+			// From a torn-off tab's window, it acts on the window it tore off from.
+			win.Update(func() {
+				w := a
+				if from := a.tornFrom(); from != nil {
+					w = from
+				}
+				if i := atoi(arg) - 1; i >= 0 && i < len(w.tabs) {
+					w.restoreTorn(w.tabs[i].WID)
 				}
 			})
 		case "close":
