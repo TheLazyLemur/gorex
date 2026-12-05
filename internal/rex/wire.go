@@ -92,8 +92,14 @@ type wsConn struct {
 	// order, and orderedAfter the one before it, which client.action
 	// gives.
 	lastOrdered, orderedAfter string
-	closed                    bool
-	wake                      chan struct{}
+	// free frees the line of requests of the client.action that runs,
+	// which a question it asks does; prompt is the question the
+	// connection shows, as promptCall.
+	free       func()
+	prompt     *openPrompt
+	promptCall string
+	closed     bool
+	wake       chan struct{}
 	// done is closed once the connection has ended.
 	done chan struct{}
 }
@@ -328,7 +334,22 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 				conn.orderedAfter, conn.lastOrdered = conn.lastOrdered, req.ID
 				s.mu.Unlock()
 			}
-			s.serveRequest(c, conn, req)
+			if req.Method != "client.action" {
+				s.serveRequest(c, conn, req)
+				continue
+			}
+			// An action that asks the person a question lets the
+			// requests after it run while the question waits.
+			freed := make(chan struct{})
+			free := sync.OnceFunc(func() { close(freed) })
+			s.mu.Lock()
+			conn.free = free
+			s.mu.Unlock()
+			go func() {
+				s.serveRequest(c, conn, req)
+				free()
+			}()
+			<-freed
 		}
 	}()
 	err = s.readRequests(ctx, c, conn, reqs)
@@ -492,6 +513,9 @@ func (s *Server) leave(c *ctrl, conn *wsConn, dropped bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dropRequests(c, conn)
+	if conn.prompt != nil {
+		s.leavePrompt(conn, nil)
+	}
 	if c.conn != conn {
 		return // a reconnection took the client over
 	}

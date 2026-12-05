@@ -441,6 +441,9 @@ func (s *Server) clientReply(c *ctrl, in replyIn) (struct{}, error) {
 	if c.conn != nil {
 		cl = c.conn.calls[in.CallID]
 	}
+	if cl == nil && c.conn != nil && c.conn.prompt != nil && c.conn.promptCall == in.CallID {
+		return struct{}{}, s.replyPrompt(c.conn, in)
+	}
 	if cl == nil {
 		return struct{}{}, apiErr(CodeNotFound, "no call %q is waiting for a reply: it was never made, was already answered, or timed out", in.CallID)
 	}

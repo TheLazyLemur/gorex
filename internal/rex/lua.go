@@ -44,6 +44,25 @@ func (h luaHost) Perform(action string, _ json.RawMessage) error {
 	return apiErr(CodeConflict, "no client to perform %q", action)
 }
 
+// Prompt is never reached but for an action, whose host is an
+// actionHost: rex.ui fails elsewhere before it asks.
+func (h luaHost) Prompt(context.Context, string, rexlua.Prompt, time.Duration) rexlua.Answer {
+	return rexlua.Answer{Reason: "unsupported"}
+}
+
+// actionHost is what an action of the configuration file calls: a
+// luaHost, whose questions the apps answer. asker is the connection the
+// action was asked on, and free frees its line of requests.
+type actionHost struct {
+	luaHost
+	asker *wsConn
+	free  func()
+}
+
+func (h actionHost) Prompt(ctx context.Context, action string, p rexlua.Prompt, timeout time.Duration) rexlua.Answer {
+	return h.s.prompt(ctx, h.asker, h.free, action, p, timeout)
+}
+
 // clientHost is what a client's scripts call: the server's methods, as
 // that client. As Rex's, they invoke their own actions alone, which run
 // nowhere yet, not the configuration file's.
@@ -104,9 +123,10 @@ func (s *Server) configAction(c *ctrl, in actionIn) (actionOut, error) {
 	cfg := s.keyConfig
 	known := cfg != nil && cfg.Lua != nil && hasAction(cfg.Actions, in.Action)
 	scope := rexlua.Scope{SessionID: in.SessionID, BlockID: in.BlockID, ClientID: c.id}
+	host := actionHost{luaHost: luaHost{s, c}, asker: c.conn}
 	after := ""
 	if c.conn != nil {
-		after = c.conn.orderedAfter
+		after, host.free = c.conn.orderedAfter, c.conn.free
 	}
 	var err error
 	if known && in.SessionID != "" {
@@ -126,7 +146,7 @@ func (s *Server) configAction(c *ctrl, in actionIn) (actionOut, error) {
 	if origin != "key" && origin != "palette" {
 		origin = "api"
 	}
-	res, queued, err := s.runConfigAction(c, in.Action, in.Args, scope, origin)
+	res, queued, err := s.runConfigAction(host, in.Action, in.Args, scope, origin)
 	if err != nil {
 		return actionOut{}, err
 	}
@@ -138,20 +158,21 @@ func (s *Server) configAction(c *ctrl, in actionIn) (actionOut, error) {
 }
 
 // runConfigAction runs an action of the configuration file for scope, as
-// client c, for 30 seconds at most.
-func (s *Server) runConfigAction(c *ctrl, name string, args json.RawMessage, scope rexlua.Scope, origin string) (json.RawMessage, []rexlua.Queued, error) {
+// host's client, for 30 seconds at most, the time its questions wait
+// apart.
+func (s *Server) runConfigAction(host actionHost, name string, args json.RawMessage, scope rexlua.Scope, origin string) (json.RawMessage, []rexlua.Queued, error) {
 	s.mu.Lock()
 	cfg := s.keyConfig
 	s.mu.Unlock()
 	if cfg == nil || cfg.Lua == nil || !hasAction(cfg.Actions, name) {
 		return nil, nil, apiErr(CodeNotFound, "the configuration file defines no action %q", name)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), actionTimeout)
-	defer cancel()
-	res, queued, err := cfg.Lua.Act(ctx, name, args, scope, origin, luaHost{s, c})
+	res, queued, err := cfg.Lua.Act(context.Background(), actionTimeout, name, args, scope, origin, host)
 	switch {
-	case ctx.Err() != nil:
+	case errors.Is(err, context.DeadlineExceeded):
 		return nil, nil, apiErr(CodeTimeout, "action %q ran for more than %s", name, actionTimeout)
+	case errors.Is(err, rexlua.ErrClosed):
+		return nil, nil, apiErr(CodeConflict, "action %q: %v", name, err)
 	case err != nil:
 		return nil, nil, apiErr(CodeInternal, "%v", err)
 	}

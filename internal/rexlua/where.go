@@ -75,6 +75,7 @@ var where = []struct {
 	{[]string{"layout.*", "json.*", "log"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"sleep", "wait", "stop", "after", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
 	{[]string{"args", "session_id", "block_id"}, [6]rule{missing, missing, works, works, missing, missing}},
+	{[]string{"ui.*"}, [6]rule{works, works, works, works, missing, missing}},
 }
 
 // bodies are the functions that do each one's work, by name. A function
@@ -135,6 +136,10 @@ type run struct {
 	// they came, nListen of them.
 	listeners map[string][]*lua.LFunction
 	nListen   int
+	// thread is the coroutine of the action Act runs, which rex.ui may
+	// yield, and asked the question it yields.
+	thread *lua.LState
+	asked  *asked
 }
 
 // state is a Lua state for the run: the standard library, but what would

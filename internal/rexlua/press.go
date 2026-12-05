@@ -3,6 +3,7 @@ package rexlua
 import (
 	gocontext "context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -59,6 +60,8 @@ type Runtime struct {
 	// loaded are the keys bound to a function as the file loaded, which
 	// alone reach a function bound later.
 	loaded map[string]bool
+	// closed is closed as the state closes.
+	closed chan struct{}
 }
 
 // newRuntime keeps the state of a file that loaded in r, its rex table
@@ -66,7 +69,7 @@ type Runtime struct {
 func newRuntime(L *lua.LState, r *run, later context) *Runtime {
 	r.ctx = later
 	L.SetGlobal("rex", r.rexTable(L))
-	rt := &Runtime{L: L, r: r, loaded: map[string]bool{}}
+	rt := &Runtime{L: L, r: r, loaded: map[string]bool{}, closed: make(chan struct{})}
 	for _, b := range r.keys.bindings {
 		if b.fn != nil && b.Mode == "" {
 			rt.loaded[strings.Join(b.Keys, " ")] = true
@@ -85,6 +88,7 @@ func (k *Runtime) close() {
 	k.r.endWork(0)
 	k.L.Close()
 	k.L = nil
+	close(k.closed)
 }
 
 // Press runs the functions bound to keys, each a sequence that may end
@@ -124,33 +128,111 @@ func (k *Runtime) Press(ctx gocontext.Context, keys [][]string, ctxJSON, evJSON 
 	return false, nil
 }
 
+// ErrClosed is Act's error when the file's Lua closes, as a reload
+// closes it, while the action waits for an answer.
+var ErrClosed = errors.New("the configuration file was reloaded while the action ran")
+
 // Act runs the action name for scope, as origin asks, its calls reaching
 // host, and returns its result as JSON, nil for none, and the client
-// actions it queued. It fails with a *LuaError when the action raises
-// one, and when ctx ends while it runs.
-// shortcut: an action holds the file's Lua until it returns, so keys bound
-// to functions and other actions wait while one waits for rex.exec, and a
-// reload waits for it rather than failing it with conflict, as Rex's
-// does; run actions in coroutines if a slow action holds keys up.
-func (k *Runtime) Act(ctx gocontext.Context, name string, args json.RawMessage, scope Scope, origin string, host Host) (json.RawMessage, []Queued, error) {
+// actions it queued. The action runs in a coroutine, for limit at most
+// apart from the time a question rex.ui asks waits for its answer, while
+// which the file's Lua is free for other work. It fails with a *LuaError
+// when the action raises one, gocontext.DeadlineExceeded past limit,
+// ctx's error when ctx ends, and ErrClosed when the file's Lua closes
+// while a question waits.
+// shortcut: an action holds the file's Lua between questions, so keys
+// bound to functions and other actions wait while one waits for
+// rex.exec, and a reload waits for it rather than failing it with
+// conflict, as Rex's does; yield there too if a slow action holds keys up.
+func (k *Runtime) Act(ctx gocontext.Context, limit time.Duration, name string, args json.RawMessage, scope Scope, origin string, host Host) (json.RawMessage, []Queued, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	a := k.r.actions.find(name)
 	if a == nil || k.L == nil {
 		return nil, nil, fmt.Errorf("unknown action %q", name)
 	}
-	L := k.L
-	L.SetContext(ctx)
-	defer L.RemoveContext()
-	k.r.host = host
-	defer k.r.endWork(0)
-	res, queued, err := k.r.act(L, a, args, scope, origin)
-	if err != nil {
-		if ctx.Err() != nil {
+	L, r := k.L, k.r
+	co, _ := L.NewThread()
+	ctxT, argsT := r.actArgs(L, args, scope, origin)
+	queued := []Queued{}
+	w := work{host: host, scope: scope, origin: origin, queued: &queued, depth: 1, thread: co}
+	w.restore(r)
+	defer work{}.restore(r)
+	defer r.endWork(0)
+	fn, in, left := a.run, []lua.LValue{ctxT, argsT}, limit
+	for {
+		seg, cancel := gocontext.WithTimeout(ctx, left)
+		co.SetContext(seg)
+		began := time.Now()
+		st, err, out := L.Resume(co, fn, in...)
+		left -= time.Since(began)
+		segErr := seg.Err()
+		cancel()
+		switch {
+		case st == lua.ResumeError && ctx.Err() != nil:
 			return nil, nil, ctx.Err()
+		case st == lua.ResumeError && segErr != nil:
+			return nil, nil, gocontext.DeadlineExceeded
+		case st == lua.ResumeError:
+			return nil, nil, r.luaError(err)
+		case st == lua.ResumeOK:
+			return actResult(out[0], queued)
 		}
-		return nil, nil, err
+		q := r.asked
+		r.asked = nil
+		if q == nil {
+			return nil, nil, &LuaError{Message: "attempt to yield from outside a coroutine"}
+		}
+		w = r.save()
+		k.mu.Unlock()
+		ans := k.ask(ctx, host, name, q)
+		k.mu.Lock()
+		w.restore(r)
+		if k.L == nil {
+			return nil, nil, ErrClosed
+		}
+		fn, in = nil, answerValues(co, q, ans)
 	}
+}
+
+// ask puts an action's question to host, until ctx ends or the file's
+// Lua closes.
+func (k *Runtime) ask(ctx gocontext.Context, host Host, action string, q *asked) Answer {
+	ctx, cancel := gocontext.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-k.closed:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return host.Prompt(ctx, action, q.prompt, q.timeout)
+}
+
+// work is what the run keeps for the work that runs in it, which an
+// action that waits for an answer sets aside for the work that runs
+// meanwhile.
+type work struct {
+	host    Host
+	scope   Scope
+	origin  string
+	queued  *[]Queued
+	depth   int
+	started []*command
+	thread  *lua.LState
+}
+
+func (r *run) save() work {
+	return work{r.host, r.scope, r.origin, r.queued, r.depth, r.started, r.thread}
+}
+
+func (w work) restore(r *run) {
+	r.host, r.scope, r.origin, r.queued, r.depth, r.started, r.thread = w.host, w.scope, w.origin, w.queued, w.depth, w.started, w.thread
+}
+
+// actResult is an action's result as JSON, nil for nothing or true.
+func actResult(res lua.LValue, queued []Queued) (json.RawMessage, []Queued, error) {
 	if res == lua.LNil || res == lua.LTrue {
 		return nil, queued, nil
 	}

@@ -252,7 +252,7 @@ func (f *doFlags) runAction(s *conn, w io.Writer, name string, values map[string
 		Result        json.RawMessage `json:"result"`
 		ClientActions []rexlua.Queued `json:"client_actions"`
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), s.g.timeout+30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), actionWait(s.g.timeout))
 	defer cancel()
 	err = s.CallContext(ctx, "client.action", in, &out)
 	var api *rex.APIError
@@ -595,7 +595,7 @@ func (h *cliHost) Invoke(name string, args json.RawMessage, scope rexlua.Scope) 
 		Result        json.RawMessage `json:"result"`
 		ClientActions []rexlua.Queued `json:"client_actions"`
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), h.s.g.timeout+30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), actionWait(h.s.g.timeout))
 	defer cancel()
 	err := h.s.CallContext(ctx, "client.action", in, &out)
 	var api *rex.APIError
@@ -609,6 +609,17 @@ func (h *cliHost) Invoke(name string, args json.RawMessage, scope rexlua.Scope) 
 		return nil, errors.New(err.(*exitError).msg)
 	}
 	return out.Result, nil
+}
+
+// actionWait is how long the CLI waits for a client.action: the
+// server's 30 seconds for the action, the hour its questions may wait for
+// the person, and timeout for the rest.
+func actionWait(timeout time.Duration) time.Duration { return timeout + 30*time.Second + time.Hour }
+
+// Prompt is never reached: a script's rex.ui answers unsupported before
+// it asks.
+func (h *cliHost) Prompt(context.Context, string, rexlua.Prompt, time.Duration) rexlua.Answer {
+	return rexlua.Answer{Reason: "unsupported"}
 }
 
 // Perform asks a client to perform its action at once.

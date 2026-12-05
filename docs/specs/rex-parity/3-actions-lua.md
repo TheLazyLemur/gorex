@@ -76,8 +76,8 @@ Known differences from Rex:
   required.
 - `rex config check` shows Rex's built-in Program Resume rules alone, and
   no settings: `rex.set` comes with phase 5.
-- Rex's `rex.ui` (its Custom UI page; story 105, phase 4) and
-  `rex.servers`/`rex.server` (phase 6) are not in the rex table.
+- `rex.servers`/`rex.server` (phase 6) are not in the rex table;
+  `rex.ui` came with phase 4 (story 105).
 - Rex's changelog showed that Rex's fork of gopher-lua fixes some 45 of
   stock gopher-lua's departures from Lua 5.1, which the tests above
   predate, and that `os.exit` ends a `rex do` script: phase 4's unit 4.8
@@ -185,9 +185,11 @@ sentences of its own (a call's server message within Rex's frame, a
 program that cannot start, a mistake in `rex.action`, `rex.exec`'s
 options, a timer's or `rex.stop`'s arguments) are GoRex's own words;
 `rex.match` (phase 5), `rex.server` and `rex.servers` (phase 6) and
-`rex.ui` (Rex's Custom UI) are not in the rex table. An action holds the
+`rex.ui` (Rex's Custom UI, phase 4) are not in the rex table. An action holds the
 file's Lua while it runs, so keys bound to functions wait on one waiting
-for a program, and a reload waits for it rather than failing it. Output
+for a program, and a reload waits for it rather than failing it (since
+phase 4, an action waiting for a `rex.ui` answer lets the file's Lua go,
+and a reload then fails it). Output
 given to an `rex.exec.start` function arrives while `h:wait` waits.
 Which app performs a client's action when several are connected, and a
 block event's `ev`, are unprobed guesses.

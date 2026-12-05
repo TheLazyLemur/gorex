@@ -53,6 +53,7 @@ local calls = {
   { "args" },
   { "session_id" },
   { "block_id" },
+  { "ui.input", function(f) return f{ title = "probe" } end },
 }
 
 return function(skip)

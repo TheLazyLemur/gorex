@@ -177,16 +177,7 @@ func argsSchema(v lua.LValue) (json.RawMessage, error) {
 // returned, nil for nothing or true, and the client actions it queued.
 // An error is where it happened, as init.lua:4: and what happened.
 func (r *run) act(L *lua.LState, a *Action, args json.RawMessage, scope Scope, origin string) (lua.LValue, []Queued, error) {
-	ctx := L.NewTable()
-	for k, v := range map[string]string{"session_id": scope.SessionID, "block_id": scope.BlockID, "client_id": scope.ClientID, "origin": origin} {
-		if v != "" {
-			ctx.RawSetString(k, lua.LString(v))
-		}
-	}
-	argsT := fromJSON(L, args)
-	if _, ok := argsT.(*lua.LTable); !ok {
-		argsT = L.NewTable()
-	}
+	ctx, argsT := r.actArgs(L, args, scope, origin)
 	saved, savedQueue, savedOrigin := r.scope, r.queued, r.origin
 	queued := []Queued{}
 	r.scope, r.queued, r.origin = scope, &queued, origin
@@ -198,6 +189,22 @@ func (r *run) act(L *lua.LState, a *Action, args json.RawMessage, scope Scope, o
 	res := L.Get(-1)
 	L.Pop(1)
 	return res, queued, nil
+}
+
+// actArgs are an action's ctx, which names scope and origin, and args,
+// the table of the JSON object args.
+func (r *run) actArgs(L *lua.LState, args json.RawMessage, scope Scope, origin string) (*lua.LTable, lua.LValue) {
+	ctx := L.NewTable()
+	for k, v := range map[string]string{"session_id": scope.SessionID, "block_id": scope.BlockID, "client_id": scope.ClientID, "origin": origin} {
+		if v != "" {
+			ctx.RawSetString(k, lua.LString(v))
+		}
+	}
+	argsT := fromJSON(L, args)
+	if _, ok := argsT.(*lua.LTable); !ok {
+		argsT = L.NewTable()
+	}
+	return ctx, argsT
 }
 
 // luaError is an error Lua raised, as its message alone, a place in the

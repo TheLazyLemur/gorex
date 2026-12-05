@@ -1,8 +1,10 @@
 package rexlua
 
 import (
+	gocontext "context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -22,6 +24,9 @@ type Host interface {
 	// Perform asks a client to perform one of its own actions at once,
 	// for rex.client.queue in a script.
 	Perform(action string, args json.RawMessage) error
+	// Prompt asks the person the question an action's rex.ui asks, for
+	// timeout at most, until ctx ends, and returns how it ended.
+	Prompt(ctx gocontext.Context, action string, p Prompt, timeout time.Duration) Answer
 }
 
 // Scope is the session and block calls fill in when they are left out,
