@@ -131,6 +131,9 @@ type outcome struct {
 //     out, and so is the other's when it names the process before the
 //     program; the block's generations are then compared counting from
 //     its first compared event.
+//   - A program_resume_changed the same as the block's one before it is
+//     left out: it carries the whole list, which a client replaces, and
+//     a Rex under load has once sent one report's twice.
 var (
 	idPattern   = regexp.MustCompile(`^([a-z_]+):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	timePattern = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$`)
@@ -682,6 +685,25 @@ func alignStarts(rex, ours *outcome) {
 	}
 }
 
+// dropRepeats leaves out of an events.block result each
+// program_resume_changed the same as the one before it for its block.
+func dropRepeats(o *outcome) {
+	events, _ := o.Result.([]any)
+	last := map[any]any{}
+	o.Result = slices.DeleteFunc(slices.Clone(events), func(e any) bool {
+		ev := e.(map[string]any)
+		if ev["name"] != "program_resume_changed" {
+			return false
+		}
+		repeat := reflect.DeepEqual(last[ev["block_id"]], ev)
+		last[ev["block_id"]] = ev
+		return repeat
+	})
+	if events == nil {
+		o.Result = nil
+	}
+}
+
 // renumber numbers a block's process_changed generations from 1 at its
 // first.
 func renumber(events []any, block any) {
@@ -878,6 +900,8 @@ func differ(t *testing.T, sc scenario, flags ...string) {
 	for i := range steps {
 		if strings.HasPrefix(steps[i].method, "events.block") {
 			alignStarts(&theirs[i], &ours[i])
+			dropRepeats(&theirs[i])
+			dropRepeats(&ours[i])
 		}
 		rb, _ := json.Marshal(theirs[i])
 		// A client that leaves as soon as it is asked to perform has,
