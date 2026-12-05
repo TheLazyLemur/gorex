@@ -125,6 +125,9 @@ func TestOwnerLost(t *testing.T) {
 	json.Unmarshal(b, &welcome)
 	window, _ := json.Marshal(map[string]any{"session_id": sess.ID, "layout": shellBlock()})
 	send(t, ws, fmt.Sprintf(`{"type":"request","id":"1","method":"session.attach","payload":{"session_id":%q}}`, sess.ID))
+	// Only ordered methods keep their order: the window waits for the attach.
+	for m := readMsg(t, ws); string(m["type"]) != `"response"` || string(m["id"]) != `"1"`; m = readMsg(t, ws) {
+	}
 	send(t, ws, fmt.Sprintf(`{"type":"request","id":"2","method":"session.new_window","payload":%s}`, window))
 	var created ownerChanged
 	events.next(t, "block_owner_changed", &created)
