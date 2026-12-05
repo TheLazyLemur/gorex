@@ -1,0 +1,23 @@
+{
+  "name": "GoRex",
+  "identifier": "dev.gorex.app",
+  "version": "0.1.0",
+  "copyright": "© 2026 GoRex contributors. Not affiliated with Superlogical or Rex.",
+  "out": "build",
+  "buildCommand": "go run ./tools/mkrex",
+  "urlSchemes": ["gorex"],
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "NSAppleScriptEnabled": true,
+      "OSAScriptingDefinition": "GoRex.sdef",
+      "CFBundleDocumentTypes": [
+        {"CFBundleTypeName": "Files and Folders", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.item"]}
+      ],
+      "NSServices": [
+        {"NSMenuItem": {"default": "New GoRex Tab at Folder"}, "NSMessage": "newTabAtFolder", "NSPortName": "GoRex", "NSRequiredContext": {}, "NSSendFileTypes": ["public.folder"]},
+        {"NSMenuItem": {"default": "New GoRex Session at Folder"}, "NSMessage": "newSessionAtFolder", "NSPortName": "GoRex", "NSRequiredContext": {}, "NSSendFileTypes": ["public.folder"]}
+      ]
+    }
+  }
+}

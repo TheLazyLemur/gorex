@@ -1,0 +1,5 @@
+rex.bind("cmd+a", "pane.split", {})
+rex.bind("cmd+b", "pane.split", { 1, 2 })
+rex.bind("cmd+c", "pane.split", { direction = "right", n = 15, f = 1.5, t = true, nested = { a = { 1, 2 } }, e = {} })
+rex.bind("cmd+d", "pane.split", { [1] = "a", x = 2 })
+rex.bind("cmd+f", "pane.split", { [true] = 1 })

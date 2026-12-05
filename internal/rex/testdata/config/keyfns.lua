@@ -1,0 +1,30 @@
+local function dump(t)
+  if type(t) ~= "table" then return tostring(t) end
+  local keys = {}
+  for k, v in pairs(t) do
+    local s = tostring(k) .. "=" .. (type(v) == "table" and ("{" .. dump(v) .. "}") or (type(v) .. ":" .. tostring(v)))
+    table.insert(keys, s)
+  end
+  table.sort(keys)
+  return table.concat(keys, ",")
+end
+rex.bind("ctrl+g", function(ctx, ev) error("CTX " .. dump(ctx) .. " EV " .. dump(ev) .. " N " .. select("#", ctx, ev)) end)
+rex.bind("ctrl+t", function() return true end)
+rex.bind("ctrl+f", function() return false end)
+rex.bind("ctrl+n", function() return nil end)
+rex.bind("ctrl+o", function() return 1 end)
+rex.bind("ctrl+p", function() return "yes" end)
+rex.bind("ctrl+b>x", function(ctx, ev) error("SEQ EV " .. dump(ev)) end)
+rex.bind("ctrl+[KeyQ]", function(ctx, ev) error("PHYS EV " .. dump(ev)) end)
+rex.bind("shift+cmd+d", function(ctx, ev) error("SHIFT EV " .. dump(ev)) end)
+rex.bind("ctrl+e", function() return false end)
+rex.bind("ctrl+e", function() return true end)
+rex.bind("ctrl+h", function() return true end)
+rex.bind("ctrl+h", function() return false end)
+rex.bind("ctrl+y", function() error({ code = 1 }) end)
+rex.bind("ctrl+u", function() error("plain") end)
+rex.bind("ctrl+k", function() rex.bind("ctrl+j", function() return true end); return true end)
+rex.bind("ctrl+w", function() return rex.bind("ctrl+t", "pane.zoom") end)
+rex.bind("ctrl+v", function() rex.mode("x") return true end)
+rex.bind("ctrl+a", function(ctx, ev) error("A " .. ev.keybinding) end)
+rex.bind("1", function(ctx, ev) error("ONE " .. ev.keybinding) end)

@@ -1,0 +1,13 @@
+{"server_actions":"none","defaults":[{"name":"default","bindings":[
+   {"keys":["cmd+k"],"action":"pane.zoom"},
+   {"keys":["cmd+k","s"],"action":"pane.zoom"},
+   {"keys":["cmd+j","s"],"action":"pane.zoom"},
+   {"keys":["cmd+y"],"action":"pane.zoom"},
+   {"keys":["cmd+y"],"action":"pane.zoom"}
+ ]},{"name":"d2","bindings":[
+   {"keys":["cmd+j"],"action":"pane.zoom"}
+ ]}],
+ "overrides":[{"name":"settings","bindings":[
+   {"keys":["cmd+k"],"action":"pane.split"},
+   {"keys":["cmd+y","z"],"action":"pane.split"}
+ ]}]}

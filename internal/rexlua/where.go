@@ -1,0 +1,481 @@
+package rexlua
+
+import (
+	"bytes"
+	"fmt"
+	"hash"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	lua "github.com/yuin/gopher-lua"
+)
+
+// context is where Lua runs, as Rex's "Where Each Function Works" table
+// names the places: the configuration file while it loads and later,
+// inside an action, a function bound to a key or an event handler, and
+// a script run with rex do, at its top level and later. A client's
+// scripts, which client.set_script loads into the server, are two more
+// places the table leaves out, which Rex treats as below.
+type context int
+
+const (
+	configLoad context = iota
+	configLater
+	scriptLoad
+	scriptLater
+	clientLoad
+	clientLater
+)
+
+// rule is what a function does in a context.
+type rule uint8
+
+const (
+	works rule = iota
+	// noEffect accepts the call and does nothing.
+	noEffect
+	// warns accepts the call with a warning and does nothing.
+	warns
+	// fails returns nil and an error message, with a warning.
+	fails
+	// raises raises an error.
+	raises
+	// missing leaves the name nil.
+	missing
+	// functionsOnly works for a key bound to a Lua function alone.
+	functionsOnly
+	// actionsOnly works inside an action alone.
+	actionsOnly
+)
+
+// where is Rex's "Where Each Function Works" table: the rule of each
+// function of the rex table in each context, in context order. A name
+// ending in .* stands for every member of its table. Where Rex's table says
+// rex.bind and rex.unbind have no effect in a script, they work on keys of
+// the script's own, which reach no keymap: rex.unbind counts what it took
+// off them, as Rex's does.
+var where = []struct {
+	names []string
+	rules [6]rule
+}{
+	{[]string{"bind"}, [6]rule{works, functionsOnly, works, functionsOnly, works, functionsOnly}},
+	{[]string{"unbind"}, [6]rule{works, functionsOnly, works, works, works, functionsOnly}},
+	{[]string{"mode", "bindings", "modes"}, [6]rule{works, raises, works, raises, works, raises}},
+	{[]string{"action"}, [6]rule{works, raises, works, raises, works, raises}},
+	{[]string{"host"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
+	{[]string{"set"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
+	{[]string{"match.*"}, [6]rule{works, works, works, works, works, works}},
+	{[]string{"on"}, [6]rule{warns, raises, works, raises, works, raises}},
+	{[]string{"call", "session.*", "block.call"}, [6]rule{fails, works, works, works, works, works}},
+	{[]string{"invoke"}, [6]rule{warns, works, works, works, warns, works}},
+	// Not in Rex's table: rex.server raises while the file loads, and
+	// elsewhere for a server the request did not list.
+	{[]string{"server", "servers"}, [6]rule{works, works, works, works, works, works}},
+	{[]string{"client.queue"}, [6]rule{raises, actionsOnly, works, works, works, actionsOnly}},
+	{[]string{"exec", "exec.start"}, [6]rule{works, works, works, works, missing, missing}},
+	{[]string{"layout.*", "json.*", "log"}, [6]rule{works, works, works, works, works, works}},
+	{[]string{"sleep", "wait", "stop", "after", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
+	{[]string{"args", "session_id", "block_id"}, [6]rule{missing, missing, works, works, missing, missing}},
+	{[]string{"ui.*"}, [6]rule{works, works, works, works, missing, missing}},
+}
+
+// bodies are the functions that do each one's work, by name. A function
+// without one is left out where it works. rex.match is a table of
+// values, made apart.
+var bodies = map[string]func(*run, *lua.LState) int{}
+
+// members are the names a table of the rex table whose members where
+// names with .* has: the session methods rex.session calls.
+var members = map[string][]string{
+	"session": {"view", "list_blocks", "list_clients", "describe_block", "new_window", "new_split", "new_block", "new_layer",
+		"close_window", "close_layer", "move_block", "swap_blocks", "detach_block", "float_block", "zoom_block", "resize_pane",
+		"resize_layer", "set_layer_state", "raise_layer", "lower_layer", "own_block", "disown_block", "move_window",
+		"focus_block", "focus_window", "focus_direction", "focus_next_pane", "focus_previous_pane", "focus_next_window", "focus_previous_window", "set_label",
+		"set_window_label", "set_block_label", "attach", "detach", "help"},
+	"json": {"encode", "decode"},
+}
+
+// run is one run of Lua: a file and the modules it requires, in one
+// context, and what it reports.
+type run struct {
+	ctx context
+	// main is the file run first, and dir its directory, where modules
+	// are found and from which sources are named.
+	main, dir string
+	hash      hash.Hash
+	diags     []Diagnostic
+	// handlers counts the rex.on handlers the configuration file set
+	// while it loaded, which do nothing.
+	handlers int
+	// keys is what the file binds, removes and declares, and actions the
+	// actions it defines.
+	keys    layer
+	actions actions
+	// settings are the file's calls of rex.set, in order.
+	settings []setting
+	// hosts are the hosts rex.host declared, in order.
+	hosts []DeclaredHost
+	// named keeps the names of files as given in the places it reports,
+	// as a script's are, rather than from dir.
+	named bool
+	// out, when set, is where diagnostics and logs go as they come, as a
+	// script's do, rather than to diags.
+	out io.Writer
+	// host is what calls reach, scope the session and block they fill
+	// in, and origin what started the action that runs.
+	host   Host
+	scope  Scope
+	origin string
+	// queued are the client actions the running action queued, nil
+	// outside an action; depth how deep actions nest.
+	queued *[]Queued
+	depth  int
+	// started are the programs the running work started, which end with
+	// it.
+	started []*command
+	// script is the script rex do runs, nil for the others.
+	script *Script
+	// listeners are the handlers rex.on set, by event name, in the order
+	// they came, nListen of them.
+	listeners map[string][]listener
+	nListen   int
+	// thread is the coroutine of the action Act runs, which rex.ui may
+	// yield, and asked the question it yields.
+	thread *lua.LState
+	asked  *asked
+}
+
+// state is a Lua state for the run: the standard library, but what would
+// start or end programs outside rex.exec, modules from the file's
+// directory alone, and the rex table its context has.
+func (r *run) state() *lua.LState {
+	L := lua.NewState()
+	pkg := L.GetGlobal("package").(*lua.LTable)
+	L.SetField(pkg, "path", lua.LString(filepath.Join(r.dir, "?.lua")+";"+filepath.Join(r.dir, "?", "init.lua")))
+	L.SetField(pkg, "cpath", lua.LString(""))
+	loaders := L.GetField(pkg, "loaders").(*lua.LTable)
+	loaders.RawSetInt(2, L.NewFunction(r.loadModule))
+	loaders.Append(L.NewFunction(func(L *lua.LState) int {
+		L.Push(lua.LString("modules are found where package.path says alone, never in the working directory or LUA_PATH: add a directory to package.path to load modules from it"))
+		return 1
+	}))
+	for _, f := range []string{"io.popen", "os.execute"} {
+		lib, name, _ := strings.Cut(f, ".")
+		L.SetField(L.GetGlobal(lib), name, L.NewFunction(func(L *lua.LState) int {
+			L.RaiseError("%s is not available: run programs with rex.exec, which takes the program and its arguments as a table, as rex.exec{ \"git\", \"status\" }", f)
+			return 0
+		}))
+	}
+	if r.script != nil {
+		L.SetField(L.GetGlobal("os"), "exit", L.NewFunction(func(L *lua.LState) int { return r.exit(L, "os.exit") }))
+	} else {
+		L.SetField(L.GetGlobal("os"), "exit", L.NewFunction(func(L *lua.LState) int {
+			L.RaiseError("os.exit: Lua here cannot end the program it runs in; return, or call error(), instead")
+			return 0
+		}))
+		noStdin(L)
+	}
+	if r.ctx == clientLoad {
+		// A client's scripts run in the server, with none of what reaches
+		// its files, programs or the Lua state itself.
+		for _, name := range []string{"print", "require", "io", "os", "dofile", "loadfile", "loadstring", "load", "coroutine",
+			"debug", "package", "module", "collectgarbage", "newproxy", "gcinfo"} {
+			L.SetGlobal(name, lua.LNil)
+		}
+	}
+	L.SetGlobal("rex", r.rexTable(L))
+	return L
+}
+
+// noStdin makes what would read stdin fail, as in Rex's configuration
+// file, where nothing could answer it: io.read and the stdin file's read
+// and lines while stdin is the input, and io.lines, dofile and loadfile
+// given no file.
+func noStdin(L *lua.LState) {
+	io := L.GetGlobal("io").(*lua.LTable)
+	stdin := L.GetField(io, "stdin")
+	wrap := func(t *lua.LTable, name string, refuse func(L *lua.LState) bool, why string) {
+		// The function's own body, in its own frame with its upvalues,
+		// so that its errors name it as before.
+		f := L.GetField(t, name).(*lua.LFunction)
+		ups := make([]lua.LValue, len(f.Upvalues))
+		for i, u := range f.Upvalues {
+			ups[i] = u.Value()
+		}
+		L.SetField(t, name, L.NewClosure(func(L *lua.LState) int {
+			if refuse(L) {
+				L.RaiseError("%s", why)
+			}
+			return f.GFunction(L)
+		}, ups...))
+	}
+	isStdin := func(L *lua.LState) bool { return L.Get(1) == stdin }
+	noArgs := func(L *lua.LState) bool { return L.GetTop() == 0 }
+	inputIsStdin := func(L *lua.LState) bool {
+		L.Push(L.GetField(io, "input"))
+		L.Call(0, 1)
+		in := L.Get(-1)
+		L.Pop(1)
+		return in == stdin
+	}
+	methods := L.GetField(L.GetMetatable(stdin), "__index").(*lua.LTable)
+	wrap(methods, "read", isStdin, "io.stdin:read: GoRex's configuration cannot read stdin")
+	wrap(methods, "lines", isStdin, "io.stdin:lines: GoRex's configuration cannot read stdin")
+	wrap(io, "read", inputIsStdin, "io.read: GoRex's configuration cannot read stdin; open a file with io.open or io.input first")
+	wrap(io, "lines", noArgs, "io.lines: GoRex's configuration cannot read stdin, so name a file")
+	wrap(L.G.Global, "dofile", func(L *lua.LState) bool { return L.Get(1) == lua.LNil }, "dofile: GoRex's configuration cannot read stdin, so name a file")
+	wrap(L.G.Global, "loadfile", noArgs, "loadfile: GoRex's configuration cannot read stdin, so name a file")
+}
+
+// loadModule is require's loader of Lua files: package.path's, as
+// gopher-lua's, with each module it loads counted in the hash.
+func (r *run) loadModule(L *lua.LState) int {
+	name := L.CheckString(1)
+	path, ok := L.GetField(L.GetGlobal("package"), "path").(lua.LString)
+	if !ok {
+		L.RaiseError("package.path must be a string")
+	}
+	var tried []string
+	for _, pattern := range strings.Split(string(path), ";") {
+		file := strings.ReplaceAll(pattern, "?", strings.ReplaceAll(name, ".", string(os.PathSeparator)))
+		if _, err := os.Stat(file); err != nil {
+			tried = append(tried, err.Error())
+			continue
+		}
+		src, err := os.ReadFile(file)
+		if err != nil {
+			L.RaiseError("%s", err)
+		}
+		fn, err := L.Load(bytes.NewReader(src), file)
+		if err != nil {
+			L.RaiseError("%s", err)
+		}
+		r.hash.Write(src)
+		L.Push(fn)
+		return 1
+	}
+	L.Push(lua.LString(strings.Join(tried, "\n\t")))
+	return 1
+}
+
+// rexTable is the rex table of the run's context: each function as
+// where's rule for the context has it.
+func (r *run) rexTable(L *lua.LState) *lua.LTable {
+	rex := L.NewTable()
+	for _, row := range where {
+		ru := row.rules[r.ctx]
+		for _, name := range row.names {
+			if base, ok := strings.CutSuffix(name, ".*"); ok {
+				if base == "match" && ru != missing {
+					L.SetField(rex, "match", matchTable(L))
+					continue
+				}
+				if ru != missing && len(members[base]) > 0 {
+					r.membersOf(L, tableAt(L, rex, base), base, ru)
+				}
+				continue
+			}
+			if value, ok := values[name]; ok {
+				if ru != missing && r.script != nil {
+					L.SetField(rex, name, value(r.script, L))
+				}
+				continue
+			}
+			if fn := r.function(L, "rex."+name, ru); fn != nil {
+				path := strings.Split(name, ".")
+				parent, last := tableAt(L, rex, strings.Join(path[:len(path)-1], ".")), path[len(path)-1]
+				if t, ok := L.GetField(parent, last).(*lua.LTable); ok {
+					callable(L, t, fn)
+					continue
+				}
+				L.SetField(parent, last, fn)
+			}
+		}
+	}
+	return rex
+}
+
+// values are the members of the rex table that are values, not
+// functions: a script's.
+var values = map[string]func(*Script, *lua.LState) lua.LValue{
+	"args": func(s *Script, L *lua.LState) lua.LValue {
+		t, ok := fromJSON(L, s.opts.Args).(*lua.LTable)
+		if !ok {
+			return L.NewTable()
+		}
+		return t
+	},
+	"session_id": func(s *Script, L *lua.LState) lua.LValue { return orNil(s.opts.SessionID) },
+	"block_id":   func(s *Script, L *lua.LState) lua.LValue { return orNil(s.opts.BlockID) },
+}
+
+func orNil(s string) lua.LValue {
+	if s == "" {
+		return lua.LNil
+	}
+	return lua.LString(s)
+}
+
+// callable makes a table that holds other functions callable as fn too,
+// as rex.exec is, which holds rex.exec.start.
+func callable(L *lua.LState, t *lua.LTable, fn lua.LValue) {
+	meta := L.NewTable()
+	L.SetField(meta, "__call", L.NewFunction(func(L *lua.LState) int {
+		args := make([]lua.LValue, 0, L.GetTop()-1)
+		for i := 2; i <= L.GetTop(); i++ {
+			args = append(args, L.Get(i))
+		}
+		top := L.GetTop()
+		L.Push(fn)
+		for _, a := range args {
+			L.Push(a)
+		}
+		L.Call(len(args), lua.MultRet)
+		return L.GetTop() - top
+	}))
+	L.SetMetatable(t, meta)
+}
+
+// membersOf gives the table t, rex's table named base, its members, each
+// with the rule ru.
+func (r *run) membersOf(L *lua.LState, t *lua.LTable, base string, ru rule) {
+	for _, key := range members[base] {
+		if fn := r.function(L, "rex."+base+"."+key, ru); fn != nil {
+			L.SetField(t, key, fn)
+		}
+	}
+}
+
+// tableAt returns the table of rex at a dotted path, made as needed.
+func tableAt(L *lua.LState, rex *lua.LTable, path string) *lua.LTable {
+	t := rex
+	for _, name := range strings.Split(path, ".") {
+		if name == "" {
+			continue
+		}
+		existing := L.GetField(t, name)
+		next, ok := existing.(*lua.LTable)
+		if !ok {
+			next = L.NewTable()
+			if fn, isFn := existing.(*lua.LFunction); isFn {
+				callable(L, next, fn)
+			}
+			L.SetField(t, name, next)
+		}
+		t = next
+	}
+	return t
+}
+
+// function is the function named name as the rule ru has it, or nil
+// where the name is nil: missing, or working with no body yet.
+func (r *run) function(L *lua.LState, name string, ru rule) lua.LValue {
+	switch ru {
+	case works, functionsOnly, actionsOnly:
+		if body := bodies[name]; body != nil {
+			return L.NewFunction(func(L *lua.LState) int { return body(r, L) })
+		}
+		return nil
+	case noEffect:
+		return L.NewFunction(func(*lua.LState) int { return 0 })
+	case warns:
+		return L.NewFunction(func(L *lua.LState) int { return r.warning(L, name) })
+	case fails:
+		return L.NewFunction(func(L *lua.LState) int {
+			msg := "nothing can be called while the configuration file loads, as no client is asking; call it from an action"
+			r.warn(r.where(L), name+": "+msg)
+			L.Push(lua.LNil)
+			L.Push(lua.LString(msg))
+			return 2
+		})
+	case raises:
+		return L.NewFunction(func(L *lua.LState) int {
+			L.RaiseError("%s: %s", name, raised[r.ctx])
+			return 0
+		})
+	}
+	return nil
+}
+
+// raised is why a function raises an error in each context.
+var raised = [6]string{
+	configLoad:  "there is no client to ask while the configuration file loads, as nothing is being invoked",
+	configLater: "this works only while the file loads",
+	scriptLater: "this works only while the script first runs",
+	clientLater: "this works only while the scripts load",
+}
+
+// warning is what a function that warns does: rex.on counts a handler
+// for a warning at the end of the file, and rex.invoke warns and fails.
+func (r *run) warning(L *lua.LState, name string) int {
+	if name == "rex.on" {
+		r.handlers++
+		return 0
+	}
+	msg := fmt.Sprintf("%q cannot run while the file loads, only once it has loaded", L.CheckString(1))
+	r.warn(r.where(L), name+": "+msg)
+	L.Push(lua.LNil)
+	L.Push(lua.LString(msg))
+	return 2
+}
+
+// handlersWarning says that n rex.on handlers do nothing.
+func handlersWarning(n int) string {
+	if n == 1 {
+		return "1 rex.on handler is set here, and does nothing: handlers run in scripts alone"
+	}
+	return fmt.Sprintf("%d rex.on handlers are set here, and do nothing: handlers run in scripts alone", n)
+}
+
+// warn reports a warning at source.
+func (r *run) warn(source, msg string) {
+	r.report(Diagnostic{Severity: "warning", Source: source, Message: msg})
+}
+
+// report reports a diagnostic: printed as it comes in a script, kept
+// for the file's report otherwise.
+func (r *run) report(d Diagnostic) {
+	if r.out == nil {
+		r.diags = append(r.diags, d)
+		return
+	}
+	if d.Source != "" {
+		fmt.Fprintf(r.out, "%s %s: %s\n", d.Severity, d.Source, d.Message)
+	} else {
+		fmt.Fprintf(r.out, "%s: %s\n", d.Severity, d.Message)
+	}
+}
+
+// where is the source of the Lua code that called the running function.
+func (r *run) where(L *lua.LState) string {
+	w := luaWhere(L)
+	i := strings.LastIndexByte(w, ':')
+	if i < 0 {
+		return ""
+	}
+	return r.source(w[:i], w[i+1:])
+}
+
+// luaWhere is the file and line of the Lua code nearest the running
+// function on the stack, past a Go function such as pcall that called it.
+func luaWhere(L *lua.LState) string {
+	for level := 1; ; level++ {
+		if _, ok := L.GetStack(level); !ok {
+			return ""
+		}
+		if w := strings.TrimSuffix(L.Where(level), ":"); w != "" && !strings.HasPrefix(w, "[G]") {
+			return w
+		}
+	}
+}
+
+// source is a file and line as a diagnostic names them: the file from
+// the run's directory, as keys.lua:3.
+func (r *run) source(file, line string) string {
+	if rel, err := filepath.Rel(r.dir, file); err == nil && !r.named && !strings.HasPrefix(rel, "..") {
+		file = rel
+	}
+	return file + ":" + line
+}

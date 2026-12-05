@@ -1,0 +1,248 @@
+# Rex's Mac actions: phase 0's action table (see 0-checklist.md).
+#
+# Transcribed from Rex's Mac Actions page
+# (https://www.superlogical.com/rex/docs/reference/mac-actions.md, fetched
+# 4 December 2026) and checked against the Rex app installed then (1.0.0,
+# build 2275), whose binary names every action but the one the page tags
+# Bleeding Edge. Group, name, title and default macOS shortcuts only, none
+# of Rex's prose. TestActionTableRex checks the names against an installed
+# Rex app; TestActionTable checks GoRex's action registry against the table.
+#
+# Each line is the action's group, name, title and default shortcuts in
+# Rex's spelling, separated by tabs, the shortcuts by spaces. An action
+# GoRex does not have yet ends with "  # " and the unit or phase that
+# brings it; one GoRex leaves out says so.
+
+Window	client.window.new	New Window	shift+cmd+n
+Window	client.window.close	Close Window	shift+cmd+w
+Window	client.window.fullscreen.toggle	Toggle Full Screen	ctrl+cmd+f
+Window	client.close	Close	cmd+w
+App	client.palette.toggle	Command Palette…	shift+cmd+p
+App	client.settings	Settings…	cmd+,
+App	client.diagnostics	Rex Diagnostics	shift+cmd+,
+App	client.onboarding	Open Onboarding Session…
+App	client.permissions	Grant System Permissions…  # out of scope
+App	client.visibility.toggle	Toggle Visibility
+App	client.quick_terminal.toggle	Toggle Quick Terminal
+App	client.version.copy	Copy Version Info
+App	client.debug.copy	Copy Debug Info
+App	client.pair_device	Pair Device with QR Code…  # out of scope
+App	client.update.accept	Install Update	shift+cmd+u  # out of scope
+App	client.update.accept_when_idle	Relaunch when Idle	alt+shift+cmd+u  # out of scope
+App	client.update.check	Check for Updates in Background  # out of scope
+App	client.update.status	Report Update Status  # out of scope
+App	client.update.install	Install Update and Relaunch  # out of scope
+App	client.update.set_automation	Set Update Automation  # out of scope
+App	client.update.set_channel	Set Update Channel  # out of scope
+App	client.notice.dismiss	Dismiss Notice	shift+cmd+.
+App	client.shortcuts.edit	Change Shortcut…
+App	client.agents.setup	Install Rex for Agents
+App	client.server.restart	Restart Server…
+App	client.url.open	Open URL
+Session	session.new	New Session	cmd+n
+Session	session.new.on_host	New Session on Host…	alt+cmd+n
+Session	session.switch	Change Session…	cmd+k
+Session	session.select	Go to Session
+Session	session.next	Next Session
+Session	session.previous	Previous Session
+Session	session.rename	Rename Session
+Session	session.close	Close Session
+Session	session.undo_close	Undo Close	shift+cmd+t
+Session	session.refresh	Refresh Sessions	cmd+r
+Session	session.collapse	Collapse Session
+Session	session.expand	Expand Session
+Session	session.collapse_others	Collapse Other Sessions
+Host	client.host.switch	Switch Host
+Host	client.host.add	Add Remote Host…
+Host	client.host.remove	Remove Host…
+Host	client.host.disconnect	Disconnect Host…
+Host	client.host.connect	Connect Host…
+Host	client.host.forward_port	Forward Port…
+Tab	client.tab.new	New Tab	cmd+t
+Tab	client.tab.close	Close Tab	alt+cmd+w
+Tab	client.tab.close_others	Close Other Tabs
+Tab	client.tab.rename	Rename Tab
+Tab	client.tab.next	Show Next Tab	ctrl+tab shift+cmd+]
+Tab	client.tab.previous	Show Previous Tab	ctrl+shift+tab shift+cmd+[
+Tab	client.tab.goto	Go to Tab	cmd+[Digit1] cmd+[Digit2] cmd+[Digit3] cmd+[Digit4] cmd+[Digit5] cmd+[Digit6] cmd+[Digit7] cmd+[Digit8] cmd+[Digit9]
+Tab	client.tab.move	Move Tab
+Tab	client.tab.move.backward	Move Tab Backward	ctrl+shift+up
+Tab	client.tab.move.forward	Move Tab Forward	ctrl+shift+down
+Tab	client.tab.move_to_new_window	Move Tab to New Window
+Tab	client.tab.move_to_previous_session	Move Tab to Previous Session
+Tab	client.tab.move_to_next_session	Move Tab to Next Session
+Tab	client.tab.mute	Mute Tab
+Tab	client.tab.unread	Mark as Unread	alt+cmd+u
+Pane	pane.split	Split Pane
+Pane	pane.split.left	Split Pane Left	shift+cmd+left
+Pane	pane.split.right	Split Pane Right	cmd+d shift+cmd+right
+Pane	pane.split.up	Split Pane Up	shift+cmd+up
+Pane	pane.split.down	Split Pane Down	shift+cmd+d shift+cmd+down
+Pane	pane.split.auto	Split Pane Best Fit	cmd+enter
+Pane	pane.focus	Focus Pane
+Pane	pane.focus.left	Focus Pane Left	alt+cmd+left
+Pane	pane.focus.right	Focus Pane Right	alt+cmd+right
+Pane	pane.focus.up	Focus Pane Up	alt+cmd+up
+Pane	pane.focus.down	Focus Pane Down	alt+cmd+down
+Pane	pane.focus_next	Focus Next Pane	cmd+]
+Pane	pane.focus_previous	Focus Previous Pane	cmd+[
+Pane	client.navigate.back	Navigate Back	alt+cmd+[
+Pane	client.navigate.forward	Navigate Forward	alt+cmd+]
+Pane	pane.move	Move Pane
+Pane	pane.move.left	Move Pane Left	alt+shift+cmd+left
+Pane	pane.move.right	Move Pane Right	alt+shift+cmd+right
+Pane	pane.move.up	Move Pane Up	alt+shift+cmd+up
+Pane	pane.move.down	Move Pane Down	alt+shift+cmd+down
+Pane	pane.float	Float Pane	alt+cmd+enter
+Pane	pane.new_floating	New Floating Pane
+Pane	pane.minimize_floating	Minimize Floating Window	alt+cmd+m
+Pane	pane.minimize_all_floating	Minimize All Floating Windows	alt+shift+cmd+enter
+Pane	pane.zoom	Zoom Pane	shift+cmd+enter
+Pane	pane.close	Close Pane	cmd+w
+Pane	pane.close_others	Close Other Panes
+Pane	pane.balance	Balance Splits
+Pane	pane.resize	Resize Pane
+Pane	pane.move_to_new_tab	Move Pane to New Tab
+Pane	pane.move_to_tab	Move Pane to Tab…
+Pane	pane.go_to_directory	Go to Directory…	shift+cmd+g
+Pane	pane.go_to	Go to Anything…	cmd+p
+Pane	pane.view_activity	View Activity…
+Pane	pane.insert_path	Insert Path…	ctrl+cmd+i
+Pane	pane.insert_photo	Insert Photo…  # 4.6c
+Pane	pane.insert_file	Insert File…
+Pane	pane.copy_id	Copy Block ID
+Pane	pane.rename	Rename Pane
+Pane	pane.paste	Paste into Pane
+Pane	pane.copy	Copy from Pane
+Pane	pane.select_all	Select All in Pane
+Pane	pane.copy_mode.enter	Enter Copy Mode	shift+cmd+c
+Pane	pane.copy_mode.exit	Exit Copy Mode	esc q
+Pane	pane.copy_mode.move	Move Copy Mode Cursor	h left l right k up j down w b e shift+w shift+b shift+e 0 home shift+6 shift+4 end shift+h shift+m shift+l ctrl+u ctrl+d ctrl+b pageup ctrl+f pagedown ctrl+y ctrl+e g shift+g shift+[ shift+] shift+left shift+right shift+up shift+down alt+shift+left alt+shift+right shift+cmd+left shift+cmd+right shift+home shift+end shift+pageup shift+pagedown shift+cmd+up shift+cmd+down
+Pane	pane.copy_mode.select	Select in Copy Mode	v shift+v ctrl+v
+Pane	pane.copy_mode.swap_ends	Swap Copy Mode Selection Ends	o
+Pane	pane.copy_mode.yank	Yank Copy Mode Selection	y enter
+Pane	pane.copy_mode.copy_to_line_end	Yank to End of Line in Copy Mode	shift+d
+Pane	pane.copy_mode.search	Search in Copy Mode	/ shift+/
+Pane	pane.copy_mode.search_again	Repeat Copy Mode Search	n shift+n
+Pane	pane.copy_mode.find	Find Character in Copy Mode	f shift+f t shift+t
+Pane	pane.copy_mode.find_again	Repeat Copy Mode Character Find	; ,
+Pane	pane.copy_mode.count	Type Copy Mode Count	0 1 2 3 4 5 6 7 8 9
+Pane	pane.send_key	Send Key	cmd+backspace cmd+left cmd+right alt+left alt+right
+Pane	client.key.forward	Send Key to Server  # 3.3
+Pane	client.prompt.previous	Jump to Previous Prompt	cmd+up
+Pane	client.prompt.next	Jump to Next Prompt	cmd+down
+Pane	client.scroll.page_up	Scroll Page Up	cmd+pageup
+Pane	client.scroll.page_down	Scroll Page Down	cmd+pagedown
+Pane	client.scroll.lines	Scroll by Lines
+Pane	client.scroll.pages	Scroll by Pages
+Pane	client.scroll.top	Scroll to Top	cmd+home
+Pane	client.scroll.bottom	Scroll to Bottom	cmd+end
+Pane	client.quick_look	Quick Look	cmd+y
+Keys	client.mode.enter	Enter Mode
+Keys	client.mode.exit	Exit Mode
+Keys	client.mode.exit_all	Exit All Modes
+Keys	client.key_hints.show	Show Key Hints  # not in the installed Rex
+Find	client.find.open	Find…	cmd+f
+Find	client.find.next	Find Next	cmd+g
+Find	client.find.previous	Find Previous	shift+cmd+g
+View	client.font.increase	Increase Font Size	shift+cmd+= cmd+=
+View	client.font.decrease	Decrease Font Size	cmd+-
+View	client.font.reset	Reset Font Size	cmd+[Digit0]
+View	client.sidebar.toggle	Toggle Sidebar	cmd+/
+View	client.sidebar.activity.toggle	Toggle Activity	cmd+.
+View	client.sidebar.activity.by_session	Show Activity by Session
+View	client.sidebar.activity.by_priority	Show Activity by Priority
+View	client.sidebar.filter.focus	Focus Tab Filter	alt+cmd+f
+View	client.tab_style.toggle	Toggle Toolbar Layout	shift+cmd+s
+View	client.toolbar.reveal	Reveal Toolbar	alt+cmd+t
+View	client.pane_header.reveal	Reveal Pane Header	alt+shift+cmd+t
+View	client.theme.change	Change Theme…
+View	client.theme.import	Import Theme File
+View	client.appearance.switch_mode	Switch Appearance Mode
+View	client.config.copy_path	Copy Config File Path
+View	client.config.reload	Reload Config
+Settings	client.setting.notifications.overview.position	Notification Position
+Settings	client.setting.notifications.activity.tab_activity	Show Activity in Tabs
+Settings	client.setting.notifications.activity.idle_in_activity	Include Idle Processes in Activity
+Settings	client.setting.notifications.activity.system_notifications	Show System Notifications
+Settings	client.setting.notifications.activity.dock_badge	Badge Dock Icon
+Settings	client.setting.notifications.activity.sounds	Play Activity Sounds
+Settings	client.setting.notifications.activity.sound_volume	Activity Sound Volume
+Settings	client.setting.notifications.activity.status_working	Working Status Activity
+Settings	client.setting.notifications.activity.status_blocked	Blocked Status Activity
+Settings	client.setting.notifications.activity.status_error	Error Status Activity
+Settings	client.setting.notifications.activity.status_done	Done Status Activity
+Settings	client.setting.notifications.macos.terminal_notifications	Terminal Notifications
+Settings	client.setting.interface.appearance.scheme	Color Scheme
+Settings	client.setting.interface.appearance.style	Interface Style
+Settings	client.setting.interface.appearance.tint	Tint with Theme
+Settings	client.setting.interface.toolbar.layout	Toolbar Layout
+Settings	client.setting.interface.toolbar.auto_hide_toolbar	Toolbar Behavior
+Settings	client.setting.interface.tab_behavior.fill	Tabs Fill Available Space
+Settings	client.setting.interface.tab_closing.last_tab	Closing Last Tab
+Settings	client.setting.interface.tabs.color	Use Color for Tab Icons
+Settings	client.setting.interface.tabs.shell_icon_theme	Shell Icon Theme
+Settings	client.setting.interface.tabs.count	Tab Icon Count
+Settings	client.setting.interface.panes.density	Pane Style
+Settings	client.setting.interface.panes.headers	Pane Header Behavior
+Settings	client.setting.interface.window.sidebar_text_size	Sidebar Text Size
+Settings	client.setting.interface.window.window_width	Preserve Width When Resizing Sidebar
+Settings	client.setting.interface.window.sidebar_swipe	Sidebar Swipe Gesture
+Settings	client.setting.interface.pane_padding.horizontal	Padding X
+Settings	client.setting.interface.pane_padding.vertical	Padding Y
+Settings	client.setting.interface.pane_padding.color	Fill Padding with Program Colors
+Settings	client.setting.interface.pane_padding.program_background	Include Pane Header in Program Colors
+Settings	client.setting.interface.active_panes.active_border	Highlight Active Pane Edges
+Settings	client.setting.interface.active_panes.active_border_color	Active Pane Highlight Color
+Settings	client.setting.interface.active_panes.active_border_opacity	Active Pane Highlight Opacity
+Settings	client.setting.interface.active_panes.active_border_animation	Animate Active Pane Highlight
+Settings	client.setting.interface.inactive_panes.content_opacity	Inactive Pane Content Opacity
+Settings	client.setting.interface.inactive_panes.surface_opacity	Inactive Pane Surface Opacity
+Settings	client.setting.interface.splits_focus.autobalance	Autobalance Splits
+Settings	client.setting.interface.splits_focus.focus_follows_mouse	Focus Follows Mouse
+Settings	client.setting.interface.keyboard_trackpad.use_gestures	Use Trackpad Gestures
+Settings	client.setting.interface.animation.style	Animation Style
+Settings	client.setting.interface.app_icon.selection	App Icon  # phase 7, out of scope: Rex's alternate icons are its artwork
+Settings	client.setting.interface.app_icon.show_app_icon	Show App Icon
+Settings	client.setting.interface.launch.show_window	Show a Window When Rex Opens
+Settings	client.setting.themes.light.palette	Light Theme
+Settings	client.setting.themes.light.extended_palette	Use Extended Light Theme Palette
+Settings	client.setting.themes.dark.palette	Dark Theme
+Settings	client.setting.themes.dark.extended_palette	Use Extended Dark Theme Palette
+Settings	client.setting.terminal.typography.font	Terminal Font
+Settings	client.setting.terminal.typography.size	Terminal Font Size
+Settings	client.setting.terminal.typography.style	Terminal Font Style
+Settings	client.setting.terminal.typography.line_height	Line Height
+Settings	client.setting.terminal.advanced_fonts.character_spacing	Character Spacing
+Settings	client.setting.terminal.advanced_fonts.ligatures	Ligatures
+Settings	client.setting.terminal.advanced_fonts.bold_italic	Render Bold and Italic
+Settings	client.setting.terminal.advanced_fonts.synthesize	Force Bold and Italic Styles
+Settings	client.setting.terminal.advanced_fonts.smoothing	Font Smoothing
+Settings	client.setting.terminal.advanced_fonts.fallback_fonts	Fallback Fonts
+Settings	client.setting.terminal.colors.contrast	Improve Text Contrast
+Settings	client.setting.terminal.colors.palette	Force Theme Palette for Text
+Settings	client.setting.terminal.colors.display_p3	Use Display P3 Color Space
+Settings	client.setting.terminal.cursor.blink	Cursor Blink Speed
+Settings	client.setting.terminal.cursor.interval	Cursor Blink Interval
+Settings	client.setting.terminal.cursor.style	Cursor Style
+Settings	client.setting.terminal.cursor.force	Force Cursor Style
+Settings	client.setting.terminal.cursor.shaders	Cursor Shaders  # phase 7, needs MyGo's terminal to draw shaders
+Settings	client.setting.terminal.cursor.shader	Cursor Shader  # phase 7, needs MyGo's terminal to draw shaders
+Settings	client.setting.terminal.keyboard.sequence_hints	Show Key Sequence Hints
+Settings	client.setting.terminal.keyboard.option	Option Key
+Settings	client.setting.terminal.scrolling.smooth	Smooth Scrolling  # phase 7, needs MyGo's terminal to scroll by pixels
+Settings	client.setting.terminal.resizing.smooth	Smooth Terminal Resizing  # phase 7, needs MyGo's terminal to reflow by pixels
+Settings	client.setting.terminal.selection.copy_on_select	Copy on Selection
+Settings	client.setting.terminal.selection.play_animation_on_copy	Play Animation on Copy
+Settings	client.setting.terminal.selection.foreground	Selection Foreground
+Settings	client.setting.terminal.selection.background	Selection Background
+Settings	client.setting.terminal.selection.corners	Rounded Selection Corners
+Settings	client.setting.terminal.links.custom_schemes	Links That Open Apps
+Settings	client.setting.terminal.path_browser.recent_paths	Show Recently Used Paths
+Settings	client.setting.terminal.titles.prefer_generated	Prefer Generated Titles
+Settings	client.setting.terminal.shell.command	Startup Command
+Settings	client.setting.remote_hosts.ssh.agent	SSH Agent  # phase 7
+Settings	client.setting.remote_hosts.ssh.custom_path	SSH Agent Socket  # phase 7
+Settings	client.setting.developer.mode.enabled	Developer Mode  # phase 7
+Settings	client.setting.developer.experimental.terminal_anchor	Terminal Anchoring
+Settings	client.setting.developer.experimental.new_quick_switcher	New Quick Switcher

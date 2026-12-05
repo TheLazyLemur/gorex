@@ -1,0 +1,462 @@
+//go:build darwin || freebsd || linux || windows
+
+package rex
+
+import (
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// rejectStatus is the status a data connection closes with after each
+// REJECT.
+var rejectStatus = map[byte]websocket.StatusCode{
+	rejectUnknown:     websocket.StatusPolicyViolation,
+	rejectConnected:   websocket.StatusPolicyViolation,
+	rejectUnavailable: websocket.StatusTryAgainLater,
+	rejectLimit:       websocket.StatusTryAgainLater,
+	rejectMalformed:   websocket.StatusProtocolError,
+	rejectFailed:      websocket.StatusInternalError,
+	rejectSubprotocol: websocket.StatusPolicyViolation,
+}
+
+// ticket is what data.connect issued: a data connection's HELLO uses it
+// once.
+type ticket struct {
+	client      *ctrl
+	who         string
+	session     string
+	block       string
+	ref         string
+	subprotocol string
+	expires     time.Time
+}
+
+// key tells principals apart, for what only the same one may use.
+func (p principal) key() string { return p.Kind + "/" + p.Display }
+
+type dataConnectIn struct {
+	SessionID   string `json:"session_id" jsonschema:"The session of the block, which the connection attached to with session.attach."`
+	BlockID     string `json:"block_id" jsonschema:"The block whose data to stream."`
+	DataRefID   string `json:"data_ref_id" jsonschema:"The block's data source, terminal for a terminal's output."`
+	Subprotocol string `json:"subprotocol,omitempty" jsonschema:"The subprotocol the data connection will ask for; the ticket then works with that one only."`
+}
+
+type dataConnectOut struct {
+	Ticket      string `json:"ticket" jsonschema:"The ticket for the data connection's HELLO, good once, from the same user only."`
+	ExpiresInMS uint32 `json:"expires_in_ms" jsonschema:"How long the ticket is good for, in milliseconds."`
+}
+
+func dataMethods() []*method {
+	return []*method{
+		def("data.connect", "Issue a ticket to open a data connection that streams a block's data.", (*Server).dataConnect).readsOnly().optional("session_id", "block_id", "data_ref_id").
+			example(dataConnectIn{SessionID: exSession, BlockID: exBlock, DataRefID: terminalDataRef, Subprotocol: terminalProtocol},
+				dataConnectOut{Ticket: "AAECAwQFBgcICQoLDA0ODw", ExpiresInMS: uint32(ticketLife / time.Millisecond)}).
+			note("The connection must have attached to the session with session.attach; otherwise the call fails with conflict.",
+				"Send the ticket, decoded from base64url, in the HELLO of a WebSocket to /api/data. It works once, even when the handshake fails, and only for the user who asked for it.",
+				"With a subprotocol, a data connection of another subprotocol is refused with REJECT 0x07. A data source the block lacks closes the connection with status 1008 after the WELCOME.",
+				"An empty data_ref_id fails with bad_request; a block not in the session, with not_found."),
+	}
+}
+
+// As in Rex, the session is looked for before the rest is read.
+func (s *Server) dataConnect(c *ctrl, in dataConnectIn) (dataConnectOut, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rs, err := s.rsession(in.SessionID)
+	if err != nil {
+		return dataConnectOut{}, err
+	}
+	if in.DataRefID == "" {
+		return dataConnectOut{}, apiErr(CodeBadRequest, "data_ref_id is empty")
+	}
+	if _, ok := c.sessions[in.SessionID]; !ok {
+		return dataConnectOut{}, apiErr(CodeConflict, "attach to session %s with session.attach first", in.SessionID)
+	}
+	if !rs.hasBlock(in.BlockID) || s.blocks[in.BlockID] == nil {
+		return dataConnectOut{}, apiErr(CodeNotFound, "no block %q in the session", in.BlockID)
+	}
+	return s.issueTicket(c, in.SessionID, in.BlockID, in.DataRefID, in.Subprotocol), nil
+}
+
+// issueTicket issues a ticket for a data connection to a block.
+func (s *Server) issueTicket(c *ctrl, session, block, ref, sub string) dataConnectOut {
+	now := time.Now()
+	for k, t := range s.tickets {
+		if now.After(t.expires) {
+			delete(s.tickets, k)
+		}
+	}
+	raw := newToken()
+	s.tickets[string(raw)] = &ticket{
+		client: c, who: c.principal.key(), session: session, block: block,
+		ref: ref, subprotocol: sub, expires: now.Add(ticketLife),
+	}
+	return dataConnectOut{Ticket: b64(raw), ExpiresInMS: uint32(ticketLife / time.Millisecond)}
+}
+
+// stream is a block's data streamed to a client: it outlives its
+// connection, for a while, to be resumed on another. Its fields are the
+// block's to change, under the block's lock.
+type stream struct {
+	b      *block
+	client *ctrl
+	who    string
+	ref    string
+	sub    string
+	nonce  uint64
+	token  string
+	// buf holds the stream from offset start: what was sent, as far back
+	// as keepBehind, and what waits to be. sent is the offset the
+	// connection reached.
+	buf   []byte
+	start uint64
+	sent  uint64
+	// held is what waits for the terminal to reach ground: Rex's
+	// messages, which must not land inside a program's escape sequence.
+	held []byte
+	conn *websocket.Conn
+	wake chan struct{}
+	// ended, with the status and reason to close with; drain sends what
+	// is left first.
+	ended  bool
+	drain  bool
+	code   websocket.StatusCode
+	reason string
+	expire *time.Timer
+}
+
+func (st *stream) end() uint64 { return st.start + uint64(len(st.buf)) }
+
+// push adds to the stream.
+func (st *stream) push(p []byte) {
+	if st.ended {
+		return
+	}
+	st.buf = append(st.buf, p...)
+	if behind := st.sent - st.start; behind > keepBehind {
+		st.buf = st.buf[behind-keepBehind:]
+		st.start += behind - keepBehind
+	}
+	if st.end()-st.sent > maxAhead {
+		st.finish(websocket.StatusTryAgainLater, "data reconnect required", false)
+		return
+	}
+	st.poke()
+}
+
+// message adds one of Rex's messages, marked with the stream's nonce.
+func (st *stream) message(v any) {
+	j, _ := json.Marshal(v)
+	st.insert(fmt.Appendf(nil, "\x1b_rex1;%d;%s\x1b\\", st.nonce, j))
+}
+
+// insert adds what is not the program's output where the terminal is at
+// ground: now, or once the program's output reaches it.
+func (st *stream) insert(p []byte) {
+	if st.b.atGround() {
+		st.push(p)
+		return
+	}
+	st.held = append(st.held, p...)
+	st.b.holding = true
+}
+
+func (st *stream) poke() {
+	select {
+	case st.wake <- struct{}{}:
+	default:
+	}
+}
+
+// finish ends the stream: its connection closes with code, once what is
+// left is sent when drain is set.
+func (st *stream) finish(code websocket.StatusCode, reason string, drain bool) {
+	if st.ended {
+		return
+	}
+	st.ended, st.code, st.reason, st.drain = true, code, reason, drain
+	if st.expire != nil {
+		st.expire.Stop()
+	}
+	delete(st.b.streams, st)
+	st.poke()
+}
+
+// resizeMsg and exitMsg are Rex's messages of a terminal stream.
+type resizeMsg struct {
+	Type  string  `json:"type"`
+	Cols  int     `json:"cols"`
+	Rows  int     `json:"rows"`
+	CellW int     `json:"cell_width_px"`
+	CellH int     `json:"cell_height_px"`
+	Owner *string `json:"owner"`
+}
+
+type exitMsg struct {
+	Type     string `json:"type"`
+	ExitCode int    `json:"exit_code"`
+}
+
+// endStreams ends the block's streams that match.
+func (b *block) endStreams(match func(*stream) bool, code websocket.StatusCode, reason string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for st := range b.streams {
+		if match(st) {
+			st.finish(code, reason, false)
+		}
+	}
+}
+
+// serveData serves a data connection: its handshake, then its stream.
+func (s *Server) serveData(w http.ResponseWriter, r *http.Request) {
+	who := peer(r).key()
+	// Compressed for a client that asks, as Rex compresses terminal data,
+	// though its guide says data connections never are.
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalProtocol, bytesProtocol}, CompressionMode: websocket.CompressionNoContextTakeover})
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reject := func(reason byte) {
+		ws.Write(ctx, websocket.MessageBinary, []byte{msgReject, reason})
+		ws.Close(rejectStatus[reason], "data handshake rejected")
+	}
+	late := time.AfterFunc(helloTimeout, func() { reject(rejectMalformed) })
+	typ, msg, err := ws.Read(ctx)
+	if !late.Stop() || err != nil {
+		ws.CloseNow()
+		return
+	}
+	var st *stream
+	var p pipe
+	var reason byte
+	switch {
+	case typ == websocket.MessageBinary && len(msg) >= 17 && msg[0] == msgHello:
+		st, p, reason = s.hello(string(msg[1:17]), who, ws)
+	case typ == websocket.MessageBinary && len(msg) >= 25 && msg[0] == msgResume:
+		st, reason = s.resume(string(msg[1:17]), binary.LittleEndian.Uint64(msg[17:25]), who, ws)
+	default:
+		reason = rejectMalformed
+	}
+	if reason != 0 {
+		reject(reason)
+		return
+	}
+	if p != nil {
+		// shortcut: a byte stream cannot be resumed, though its WELCOME says how long it would wait, as Rex's does; keep one for a resume when a client needs it.
+		if ws.Write(ctx, websocket.MessageBinary, welcomeOf(newToken(), binary.LittleEndian.Uint64(newToken())|1)) != nil {
+			ws.CloseNow()
+			return
+		}
+		go keepalive(ctx, ws)
+		p(ctx, ws)
+		return
+	}
+	if st == nil {
+		// A source the block lacks: a WELCOME, as Rex sends it, then the close.
+		ws.Write(ctx, websocket.MessageBinary, welcomeOf(newToken(), 1))
+		ws.Close(websocket.StatusPolicyViolation, "data provider unavailable")
+		return
+	}
+	b := st.b
+	b.mu.Lock()
+	welcome := welcomeOf([]byte(st.token), st.nonce)
+	wake := st.wake
+	b.mu.Unlock()
+	if ws.Write(ctx, websocket.MessageBinary, welcome) != nil {
+		ws.CloseNow()
+		return
+	}
+	go keepalive(ctx, ws)
+	go st.write(ctx, ws, wake)
+	// What the client sends after the WELCOME is ignored.
+	for {
+		if _, _, err = ws.Read(ctx); err != nil {
+			break
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if st.conn != ws || st.ended {
+		return // a resume took it over, or it ended
+	}
+	st.conn = nil
+	if websocket.CloseStatus(err) == websocket.StatusNormalClosure {
+		st.finish(websocket.StatusNormalClosure, "", false)
+		return
+	}
+	st.expire = time.AfterFunc(reconnectWindow, func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if st.conn == nil {
+			st.finish(websocket.StatusGoingAway, "data provider canceled", false)
+		}
+	})
+}
+
+func welcomeOf(token []byte, nonce uint64) []byte {
+	m := make([]byte, welcomeSize)
+	m[0] = msgWelcome
+	copy(m[1:17], token)
+	binary.LittleEndian.PutUint32(m[20:24], uint32(reconnectWindow/time.Millisecond))
+	binary.LittleEndian.PutUint64(m[24:32], nonce)
+	return m
+}
+
+// hello starts a stream from a ticket, or returns the pipe of a byte
+// stream. Neither, with no reason, is a data source the block lacks.
+func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, pipe, byte) {
+	s.mu.Lock()
+	t := s.tickets[key]
+	delete(s.tickets, key)
+	if t == nil || time.Now().After(t.expires) || t.who != who {
+		s.mu.Unlock()
+		return nil, nil, rejectUnknown
+	}
+	_, live := s.ctrls[t.client]
+	rs, err := s.rsession(t.session)
+	if !live || err != nil {
+		s.mu.Unlock()
+		return nil, nil, rejectUnknown
+	}
+	if t.subprotocol != "" && t.subprotocol != ws.Subprotocol() {
+		s.mu.Unlock()
+		return nil, nil, rejectSubprotocol
+	}
+	b := s.blocks[t.block]
+	inSession := rs.hasBlock(t.block)
+	s.mu.Unlock()
+	if b == nil || !inSession {
+		return nil, nil, rejectUnavailable
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for o := range b.streams {
+		if o.client == t.client && o.ref == t.ref {
+			if o.conn != nil {
+				return nil, nil, rejectConnected
+			}
+			o.finish(websocket.StatusGoingAway, "data provider canceled", false)
+		}
+	}
+	if b.closed {
+		return nil, nil, rejectUnavailable
+	}
+	if ws.Subprotocol() == bytesProtocol {
+		return nil, b.takePipe(t.ref), 0
+	}
+	if t.ref != terminalDataRef || ws.Subprotocol() != terminalProtocol {
+		return nil, nil, 0
+	}
+	nonce := binary.LittleEndian.Uint64(newToken()) | 1
+	st := &stream{b: b, client: t.client, who: who, ref: t.ref, sub: ws.Subprotocol(), nonce: nonce,
+		token: string(newToken()), conn: ws, wake: make(chan struct{}, 1)}
+	// The stream starts with libghostty's snapshot of the terminal, as
+	// Rex's does; one taken inside an escape sequence carries its start.
+	snap, err := b.vt.Snapshot()
+	if err != nil {
+		return nil, nil, rejectFailed
+	}
+	st.push(snap)
+	st.message(b.resizeMsg())
+	if !b.theme.builtIn() {
+		st.message(themeMsg{Type: "theme", Theme: b.theme})
+	}
+	if b.exited {
+		st.message(exitMsg{Type: "child_exited", ExitCode: b.code})
+	}
+	b.streams[st] = struct{}{}
+	b.reprocess.Store(true)
+	return st, nil, 0
+}
+
+// resume continues a stream on a new connection, from the byte the
+// client counted.
+func (s *Server) resume(token string, count uint64, who string, ws *websocket.Conn) (*stream, byte) {
+	s.mu.Lock()
+	var st *stream
+	for _, b := range s.blocks {
+		b.mu.Lock()
+		for o := range b.streams {
+			if o.token == token {
+				st = o
+			}
+		}
+		b.mu.Unlock()
+	}
+	s.mu.Unlock()
+	if st == nil {
+		return nil, rejectUnknown
+	}
+	b := st.b
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch {
+	case st.ended || st.who != who:
+		return nil, rejectUnknown
+	case st.sub != ws.Subprotocol():
+		return nil, rejectSubprotocol
+	case count > st.end():
+		st.finish(websocket.StatusProtocolError, "data handshake rejected", false)
+		return nil, rejectMalformed
+	case count < st.start:
+		st.finish(websocket.StatusTryAgainLater, "data handshake rejected", false)
+		return nil, rejectUnavailable
+	}
+	if old := st.conn; old != nil {
+		go old.CloseNow()
+	}
+	if st.expire != nil {
+		st.expire.Stop()
+	}
+	st.conn, st.sent, st.token, st.wake = ws, count, string(newToken()), make(chan struct{}, 1)
+	return st, 0
+}
+
+// write sends the stream on its connection until the connection ends or
+// another takes it over.
+func (st *stream) write(ctx context.Context, ws *websocket.Conn, wake chan struct{}) {
+	b := st.b
+	for {
+		b.mu.Lock()
+		if st.conn != ws {
+			b.mu.Unlock()
+			return
+		}
+		end := st.end()
+		if st.ended && (!st.drain || st.sent == end) {
+			code, reason := st.code, st.reason
+			b.mu.Unlock()
+			ws.Close(code, reason)
+			return
+		}
+		if st.sent == end {
+			b.mu.Unlock()
+			select {
+			case <-wake:
+				continue
+			case <-ctx.Done():
+				return
+			}
+		}
+		i := st.sent - st.start
+		chunk := append([]byte(nil), st.buf[i:min(uint64(len(st.buf)), i+maxDataMessage)]...)
+		b.mu.Unlock()
+		if ws.Write(ctx, websocket.MessageBinary, chunk) != nil {
+			return
+		}
+		b.mu.Lock()
+		if st.conn == ws {
+			st.sent += uint64(len(chunk))
+		}
+		b.mu.Unlock()
+	}
+}

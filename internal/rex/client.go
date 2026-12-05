@@ -1,0 +1,937 @@
+package rex
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// Client is a control connection to a server.
+type Client struct {
+	ws    *websocket.Conn
+	hc    *http.Client // reaches the same server, for data connections
+	base  string       // socketBase over a socket, else the TCP endpoint's URL
+	token string       // the last welcome's reconnect token
+	info  clientInfo   // what the hello said
+	ID    string       // the client's ID, from the welcome
+
+	mu       sync.Mutex
+	nextID   int64 // the last request ID issued
+	pending  map[string]chan response
+	err      error         // set once the connection is lost
+	closed   chan struct{} // closed once the connection is lost
+	onEvent  func(Event)
+	lastSent chan struct{} // closed once the last InOrder call's request went, or failed first
+}
+
+// httpClient reaches the server on its socket; a URL's host is ignored.
+var httpClient = socketClient("")
+
+// socketClient reaches the server listening on sock, or on SocketPath
+// when sock is empty.
+func socketClient(sock string) *http.Client {
+	return &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			if sock == "" {
+				return dialPath(ctx, SocketPath())
+			}
+			return dialPath(ctx, sock)
+		},
+	}}
+}
+
+// Connect connects to the server, starting one when none runs.
+func Connect() (*Client, error) {
+	if c, err := Dial(); err == nil {
+		return c, nil
+	}
+	if err := launch("-server"); err != nil {
+		return nil, fmt.Errorf("rex: starting the server: %w", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		time.Sleep(30 * time.Millisecond)
+		c, err := Dial()
+		if err == nil {
+			return c, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("rex: connecting to the server: %w", err)
+		}
+	}
+}
+
+// Dial connects to the server that runs, without starting one: it says
+// hello, as GoRex's app, and reads the welcome.
+func Dial() (*Client, error) { return dialApp(httpClient) }
+
+// dialApp connects through hc as GoRex's app.
+func dialApp(hc *http.Client) (*Client, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
+	defer cancel()
+	return sayHello(ctx, hc, socketBase, appInfo(), "")
+}
+
+// DialCLI connects to the server listening on the socket or pipe sock,
+// without starting one, as the rex command line: a client of kind cli,
+// which Rex's client lists leave out unless asked.
+func DialCLI(ctx context.Context, sock string) (*Client, error) {
+	return sayHello(ctx, socketClient(sock), socketBase, cliInfo(), "")
+}
+
+// DialCLIVia connects as DialCLI does, through dial, which opens a new
+// connection to the server each time it is called: through an ssh
+// forward, say.
+func DialCLIVia(ctx context.Context, dial func(context.Context) (net.Conn, error)) (*Client, error) {
+	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}}
+	return sayHello(ctx, hc, socketBase, cliInfo(), "")
+}
+
+// DialURL connects, as DialCLI does, to the server whose TCP endpoint is
+// base, an http:// or https:// URL with no path.
+func DialURL(ctx context.Context, base string) (*Client, error) {
+	return sayHello(ctx, http.DefaultClient, base, cliInfo(), "")
+}
+
+// socketBase is the URL of a server over its socket, as Rex names it,
+// nowhere.
+const socketBase = "http://rex"
+
+// CLILabel is the label the rex command line's connections give their
+// client: the machine's name, for rex forward, whose forwards list it,
+// as Rex's; none for the rest.
+var CLILabel string
+
+func cliInfo() clientInfo {
+	return clientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: Version, Label: CLILabel}
+}
+
+// sayHello opens a control connection to the server at base through hc,
+// says hello as info, with token to reconnect when it is not empty, and
+// reads the welcome.
+func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo, token string) (*Client, error) {
+	ws, _, err := websocket.Dial(ctx, base+"/api/control", &websocket.DialOptions{
+		HTTPClient: hc, Subprotocols: []string{controlProtocol}, CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		return nil, err
+	}
+	ws.SetReadLimit(maxMessageBytes)
+	msg, err := json.Marshal(hello{Type: "hello", APIRevision: apiRevision, APIMinRevision: apiRevision, Client: &info, ReconnectToken: token})
+	if err != nil {
+		ws.CloseNow()
+		return nil, err
+	}
+	if err := ws.Write(ctx, websocket.MessageText, msg); err != nil {
+		ws.CloseNow()
+		return nil, err
+	}
+	_, reply, err := ws.Read(ctx)
+	if err != nil {
+		ws.CloseNow()
+		return nil, err
+	}
+	var w welcomeMsg
+	if json.Unmarshal(reply, &w) != nil || w.Type != "welcome" || w.Protocol != controlProtocol || w.Client == nil {
+		ws.CloseNow()
+		return nil, fmt.Errorf("rex: the server's welcome %.200s", reply)
+	}
+	c := &Client{ws: ws, hc: hc, base: base, token: w.Client.ReconnectToken, info: info, ID: w.Client.ID,
+		pending: map[string]chan response{}, closed: make(chan struct{})}
+	go c.read()
+	return c, nil
+}
+
+// platform is the client's platform, as Rex names them.
+func platform() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "macos"
+	case "linux", "windows", "freebsd":
+		return runtime.GOOS
+	}
+	return "other"
+}
+
+// Executable returns the path of the running executable, links
+// followed, and when it was last modified; "" and the zero time when it
+// cannot be found.
+func Executable() (string, time.Time) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", time.Time{}
+	}
+	if p, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = p
+	}
+	st, err := os.Stat(exe)
+	if err != nil {
+		return exe, time.Time{}
+	}
+	return exe, st.ModTime()
+}
+
+// Restart stops the server, waits up to three seconds for its process
+// pid to go when pid is positive, and connects to a new one.
+func (c *Client) Restart(pid int) (*Client, error) {
+	if err := c.Shutdown(); err != nil {
+		return nil, err
+	}
+	for deadline := time.Now().Add(3 * time.Second); pid > 0 && processAlive(pid) && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	return Connect()
+}
+
+// Help fetches the server's API help document, as GET /api/help serves
+// it.
+func (c *Client) Help(ctx context.Context) (json.RawMessage, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/api/help", nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	if err == nil && res.StatusCode != http.StatusOK {
+		err = fmt.Errorf("rex: GET /api/help: %s", res.Status)
+	}
+	return b, err
+}
+
+// Closed is closed once the connection is lost.
+func (c *Client) Closed() <-chan struct{} { return c.closed }
+
+// read reads the connection's messages until it fails, answering the
+// calls that wait and passing on events.
+func (c *Client) read() {
+	for {
+		_, b, err := c.ws.Read(context.Background())
+		if err != nil {
+			c.mu.Lock()
+			c.err = err
+			for id, ch := range c.pending {
+				ch <- response{ID: id, Error: &wireError{Message: "connection to the server lost"}}
+				delete(c.pending, id)
+			}
+			c.mu.Unlock()
+			close(c.closed)
+			return
+		}
+		var m struct {
+			Type    string          `json:"type"`
+			ID      string          `json:"id"`
+			Payload json.RawMessage `json:"payload"`
+		}
+		if json.Unmarshal(b, &m) != nil {
+			continue
+		}
+		switch m.Type {
+		case "response":
+			var r response
+			if json.Unmarshal(b, &r) != nil {
+				continue
+			}
+			c.mu.Lock()
+			ch, ok := c.pending[r.ID]
+			delete(c.pending, r.ID)
+			c.mu.Unlock()
+			if ok {
+				ch <- r
+			}
+		case "event":
+			var ev Event
+			if json.Unmarshal(m.Payload, &ev) != nil {
+				continue
+			}
+			c.mu.Lock()
+			fn := c.onEvent
+			c.mu.Unlock()
+			if fn != nil {
+				fn(ev)
+			}
+		}
+	}
+}
+
+// Call calls one of Rex's methods with its arguments, decoding its result
+// into out. A failure with Rex's code for it is an *APIError.
+func (c *Client) Call(method string, params any, out any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return c.CallContext(ctx, method, params, out)
+}
+
+// CallContext is Call, giving up when ctx ends. One of the methods the
+// server runs in order goes out after the calls InOrder returned before
+// it, as InOrder's own.
+func (c *Client) CallContext(ctx context.Context, method string, params any, out any) error {
+	if ordered[method] {
+		return c.InOrder()(ctx, method, params, out)
+	}
+	return c.call(ctx, method, params, out, nil, nil)
+}
+
+// ordered are the methods a connection runs in the order they came,
+// whose last one before it a client.action names in ordered_after; a
+// client sends them in the order they are called.
+var ordered = map[string]bool{}
+
+func init() {
+	for _, m := range strings.Fields(`block.close block.event client.action client.key client.undo_close focus_history.reverse
+		session.close_layer session.close_window session.detach_block session.disown_block session.float_block session.focus_block
+		session.focus_direction session.focus_next_pane session.focus_next_window session.focus_previous_pane
+		session.focus_previous_window session.focus_window session.move_block session.move_window session.new_layer
+		session.new_split session.new_window session.own_block session.set_layer_state session.swap_blocks
+		session.transfer_window session.zoom_block`) {
+		ordered[m] = true
+	}
+}
+
+// InOrder returns a call, as CallContext, whose request goes out after
+// those of the calls InOrder returned before it, whichever goroutine
+// makes each, so that the server, which runs client.key, client.action
+// and its other ordered methods in the order they arrive, runs them in
+// the order InOrder was called. Each call it returns must be made once.
+func (c *Client) InOrder() func(ctx context.Context, method string, params any, out any) error {
+	c.mu.Lock()
+	before, sent := c.lastSent, make(chan struct{})
+	c.lastSent = sent
+	c.mu.Unlock()
+	return func(ctx context.Context, method string, params any, out any) error {
+		return c.call(ctx, method, params, out, before, sent)
+	}
+}
+
+// call sends a request and waits for its response. It waits first for
+// before to close, when it is not nil, and closes sent, when it is not
+// nil, once the request is written or the call fails before that.
+func (c *Client) call(ctx context.Context, method string, params any, out any, before, sent chan struct{}) error {
+	var once sync.Once
+	markSent := func() {
+		if sent != nil {
+			once.Do(func() { close(sent) })
+		}
+	}
+	// The calls InOrder returns after this one wait for sent, whichever
+	// way this one ends.
+	defer markSent()
+	var payload json.RawMessage
+	if params != nil {
+		b, err := json.Marshal(params)
+		if err != nil {
+			return err
+		}
+		payload = b
+	}
+	if CheckCall != nil {
+		if err := CheckCall(c, method, payload); err != nil {
+			return err
+		}
+	}
+	if before != nil {
+		select {
+		case <-before:
+		case <-ctx.Done():
+			return fmt.Errorf("rex: %s timed out before it was sent: %w", method, ctx.Err())
+		}
+	}
+	c.mu.Lock()
+	if c.err != nil {
+		c.mu.Unlock()
+		return errors.New("rex: connection to the server lost")
+	}
+	c.nextID++
+	id := strconv.FormatInt(c.nextID, 10)
+	ch := make(chan response, 1)
+	c.pending[id] = ch
+	c.mu.Unlock()
+	msg, err := json.Marshal(request{Type: "request", ID: id, Method: method, Payload: payload})
+	if err != nil {
+		return err
+	}
+	if err := c.ws.Write(ctx, websocket.MessageText, msg); err != nil {
+		return err
+	}
+	markSent()
+	var r response
+	select {
+	case r = <-ch:
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return fmt.Errorf("rex: %s timed out: %w", method, ctx.Err())
+	}
+	if e := r.Error; e != nil {
+		if e.Code == "" {
+			return errors.New(e.Message)
+		}
+		return &APIError{Code: e.Code, Msg: e.Message, Status: e.Status}
+	}
+	if out != nil && len(r.Payload) > 0 {
+		return json.Unmarshal(r.Payload, out)
+	}
+	return nil
+}
+
+// CheckCall, when set, is given each request before it is sent, and a
+// request it fails is not sent. Tests set it, so that nothing they run
+// starts a login program reading the account's own startup files, or
+// types into one.
+var CheckCall func(c *Client, method string, params json.RawMessage) error
+
+// OnEvent sets the function that gets the connection's events, on its
+// reading goroutine.
+func (c *Client) OnEvent(fn func(Event)) {
+	c.mu.Lock()
+	c.onEvent = fn
+	c.mu.Unlock()
+}
+
+// Shutdown stops the server with server.stop, ending every program in
+// its sessions, and closes the connection, which the server waits for.
+func (c *Client) Shutdown() error {
+	err := c.Call("server.stop", map[string]any{}, nil)
+	c.Close()
+	return err
+}
+
+// Close closes the connection, ending the client.
+func (c *Client) Close() error { return c.ws.Close(websocket.StatusNormalClosure, "") }
+
+// BlockInfo is what runs in a terminal block, from Rex's process method.
+type BlockInfo struct {
+	ID string
+	// Shell is the name of the program the block started, and Program
+	// that of the one in the foreground; Idle tells they are the same.
+	Shell   string
+	Program string
+	Args    []string
+	Idle    bool
+	// Dir is the working directory of the program in the foreground.
+	Dir    string
+	Exited bool
+}
+
+// process is the part of a terminal's process method's result a client
+// shows.
+type process struct {
+	LastExit          *lastExitInfo `json:"last_exit"`
+	Child, Foreground *procDesc
+}
+
+type lastExitInfo struct {
+	ExitCode int `json:"exit_code"`
+}
+
+type procDesc struct {
+	PID    int    `json:"pid"`
+	Name   string `json:"name"`
+	Argv0  string `json:"argv0"`
+	Script string `json:"script"`
+	CWD    string `json:"cwd"`
+}
+
+// Blocks describes the terminal blocks of a session.
+func (c *Client) Blocks(session string) ([]BlockInfo, error) {
+	var list struct {
+		Blocks []struct {
+			ID      string `json:"block_id"`
+			Creator string `json:"creator_name"`
+		} `json:"blocks"`
+	}
+	if err := c.Call("session.list_blocks", map[string]any{"session_id": session}, &list); err != nil {
+		return nil, err
+	}
+	out := make([]BlockInfo, 0, len(list.Blocks))
+	for _, b := range list.Blocks {
+		if b.Creator != TerminalCreator {
+			continue
+		}
+		var p process
+		if err := c.Call(TerminalCreator+".process", map[string]any{"session_id": session, "block_id": b.ID}, &p); err != nil {
+			continue // closed meanwhile
+		}
+		out = append(out, p.info(b.ID))
+	}
+	return out, nil
+}
+
+// ProcessChanged is what a block's process_changed event says runs in
+// it, as Blocks says it; it fails for one that names no foreground, as
+// when the foreground has exited and the shell has not yet taken the
+// terminal back, which tells nothing of the block.
+func ProcessChanged(id string, payload json.RawMessage) (BlockInfo, error) {
+	var ev struct {
+		Foreground *procDesc  `json:"foreground"`
+		Ancestors  []procDesc `json:"ancestors"`
+	}
+	if err := json.Unmarshal(payload, &ev); err != nil {
+		return BlockInfo{}, err
+	}
+	if ev.Foreground == nil {
+		return BlockInfo{}, errors.New("no foreground")
+	}
+	// The last ancestor is the terminal's program, or the foreground is.
+	p := process{Child: ev.Foreground, Foreground: ev.Foreground}
+	if n := len(ev.Ancestors); n > 0 {
+		p.Child = &ev.Ancestors[n-1]
+	}
+	return p.info(id), nil
+}
+
+func (p process) info(id string) BlockInfo {
+	in := BlockInfo{ID: id, Exited: p.LastExit != nil}
+	if p.Child == nil || p.Foreground == nil {
+		return in
+	}
+	in.Shell = programName(*p.Child)
+	in.Program, in.Idle, in.Dir = programName(*p.Foreground), p.Foreground.PID == p.Child.PID, p.Foreground.CWD
+	if in.Dir == "" && !in.Idle {
+		in.Dir = p.Child.CWD
+	}
+	// shortcut: Rex never sends a program's arguments, which name an ssh
+	// connection's host; the server is local, so they are read here. A
+	// remote server (phase 6) needs another way, or none.
+	in.Args = inspect(p.Foreground.PID).args
+	return in
+}
+
+// programName names a process as Rex's guide says to, by its script, its
+// first argument or its name, the best known of them.
+func programName(d procDesc) string {
+	p := procInfo{name: d.Name, args: []string{d.Argv0}}
+	if d.Script != "" {
+		p.args = append(p.args, d.Script)
+	}
+	if name := p.programName(); name != "" {
+		return name
+	}
+	return d.Name
+}
+
+// rejectError is a data connection's REJECT, with its reason.
+type rejectError struct{ reason byte }
+
+func (e *rejectError) Error() string {
+	return fmt.Sprintf("rex: data connection rejected, reason %#x", e.reason)
+}
+
+// OpenBytes opens the rex.data.bytes.v1 stream ref of a block, as a
+// tunnel's connection: a ticket from data.connect, then its HELLO.
+func (c *Client) OpenBytes(ctx context.Context, session, block, ref string) (*websocket.Conn, error) {
+	var t dataConnectOut
+	if err := c.CallContext(ctx, "data.connect", dataConnectIn{SessionID: session, BlockID: block, DataRefID: ref, Subprotocol: bytesProtocol}, &t); err != nil {
+		return nil, err
+	}
+	return c.openTicket(t.Ticket)
+}
+
+// dialData opens a terminal's data connection to c's server with a
+// HELLO or a RESUME, returning the WELCOME's token and nonce.
+func (c *Client) dialData(handshake []byte) (*websocket.Conn, []byte, uint64, error) {
+	return c.dialDataOf(terminalProtocol, handshake)
+}
+
+// dialDataOf is dialData for a data connection of a subprotocol.
+func (c *Client) dialDataOf(sub string, handshake []byte) (*websocket.Conn, []byte, uint64, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, c.base+"/api/data", &websocket.DialOptions{
+		HTTPClient: c.hc, Subprotocols: []string{sub}, CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	ws.SetReadLimit(maxDataMessage)
+	if err := ws.Write(ctx, websocket.MessageBinary, handshake); err != nil {
+		ws.CloseNow()
+		return nil, nil, 0, err
+	}
+	_, b, err := ws.Read(ctx)
+	switch {
+	case err != nil:
+		ws.CloseNow()
+		return nil, nil, 0, err
+	case len(b) == 2 && b[0] == msgReject:
+		ws.CloseNow()
+		return nil, nil, 0, &rejectError{b[1]}
+	case len(b) != welcomeSize || b[0] != msgWelcome:
+		ws.CloseNow()
+		return nil, nil, 0, fmt.Errorf("rex: a data connection's welcome % x", b)
+	}
+	return ws, bytes.Clone(b[1:17]), binary.LittleEndian.Uint64(b[24:32]), nil
+}
+
+// Stream is a block's output for a terminal view. It opens its data
+// connection once it knows the screen's size, at the first Resize, or
+// 400ms on at the size it was made with. Read returns the snapshot's
+// screen as escape sequences, then the block's output without Rex's
+// messages in it; Write types into the block.
+type Stream struct {
+	c              *Client
+	session, block string
+
+	attachMu sync.Mutex // one attach at a time
+
+	mu       sync.Mutex
+	cond     *sync.Cond // on mu: attached, failed or closed
+	ws       *websocket.Conn
+	err      error // why attaching or resuming failed
+	closed   bool
+	cols     int
+	rows     int
+	sentCols int // the size last sent to the server
+	sentRows int
+	token    []byte // the latest WELCOME's
+	nonce    uint64
+	count    uint64 // bytes received, to resume from
+	restored bool   // the snapshot was decoded
+	raw      []byte // received, not yet parsed
+	out      []byte // parsed, not yet read
+	sizes    []sizeAt
+
+	// OnResize is called, on the reading goroutine, before Read returns
+	// output drawn at a new size: the snapshot's, then each resize's.
+	OnResize func(cols, rows int)
+	// OnData is called, on the reading goroutine, with the size of each
+	// chunk Read returns.
+	OnData func(n int)
+}
+
+// Stream opens the output of a block of session, whose screen is cols ×
+// rows until Resize says otherwise.
+func (c *Client) Stream(session, block string, cols, rows int) *Stream {
+	s := &Stream{c: c, session: session, block: block, cols: cols, rows: rows}
+	s.cond = sync.NewCond(&s.mu)
+	time.AfterFunc(400*time.Millisecond, s.attach)
+	return s
+}
+
+// blockCall calls a method of the stream's block.
+func (s *Stream) blockCall(name string, args any, out any) error {
+	return s.c.Call(TerminalCreator+"."+name, map[string]any{"session_id": s.session, "block_id": s.block, "args": args}, out)
+}
+
+// attach sizes the block and opens the data connection, once.
+func (s *Stream) attach() {
+	s.attachMu.Lock()
+	defer s.attachMu.Unlock()
+	s.mu.Lock()
+	if s.ws != nil || s.err != nil || s.closed {
+		s.mu.Unlock()
+		return
+	}
+	cols, rows := s.cols, s.rows
+	s.mu.Unlock()
+
+	var ws *websocket.Conn
+	var token []byte
+	var nonce uint64
+	err := s.blockCall("resize", map[string]any{"columns": cols, "rows": rows}, nil)
+	if err == nil {
+		var t dataConnectOut
+		err = s.c.Call("data.connect", dataConnectIn{SessionID: s.session, BlockID: s.block, DataRefID: terminalDataRef, Subprotocol: terminalProtocol}, &t)
+		var raw []byte
+		if err == nil {
+			raw, err = base64.RawURLEncoding.DecodeString(t.Ticket)
+		}
+		if err == nil {
+			ws, token, nonce, err = s.c.dialData(append([]byte{msgHello}, raw...))
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.cond.Broadcast()
+	if s.closed {
+		if ws != nil {
+			ws.Close(websocket.StatusNormalClosure, "")
+		}
+		return
+	}
+	if err != nil {
+		s.err = err
+		return
+	}
+	s.ws, s.token, s.nonce, s.sentCols, s.sentRows = ws, token, nonce, cols, rows
+}
+
+// sync sends the block the stream's size once attached, when it changed.
+func (s *Stream) sync() error {
+	s.mu.Lock()
+	if s.ws == nil || s.cols == s.sentCols && s.rows == s.sentRows {
+		s.mu.Unlock()
+		return nil
+	}
+	cols, rows := s.cols, s.rows
+	s.sentCols, s.sentRows = cols, rows
+	s.mu.Unlock()
+	return s.blockCall("resize", map[string]any{"columns": cols, "rows": rows}, nil)
+}
+
+// wait waits until the stream is attached, failed or closed.
+func (s *Stream) wait() (*websocket.Conn, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for s.ws == nil && s.err == nil && !s.closed {
+		s.cond.Wait()
+	}
+	if s.closed {
+		return nil, io.EOF
+	}
+	return s.ws, s.err
+}
+
+// sizeAt is a size of the terminal from where it starts in a stream's
+// output.
+type sizeAt struct{ at, cols, rows int }
+
+// Read reads the terminal's output, as escape sequences.
+func (s *Stream) Read(p []byte) (int, error) {
+	for {
+		s.mu.Lock()
+		if len(s.sizes) > 0 && s.sizes[0].at == 0 {
+			sz := s.sizes[0]
+			s.sizes = s.sizes[1:]
+			s.mu.Unlock()
+			if s.OnResize != nil {
+				s.OnResize(sz.cols, sz.rows)
+			}
+			continue
+		}
+		if len(s.out) > 0 {
+			// Output drawn at the next size waits for its OnResize.
+			end := len(s.out)
+			if len(s.sizes) > 0 {
+				end = s.sizes[0].at
+			}
+			n := copy(p, s.out[:end])
+			s.out = s.out[n:]
+			for i := range s.sizes {
+				s.sizes[i].at -= n
+			}
+			s.mu.Unlock()
+			if s.OnData != nil {
+				s.OnData(n)
+			}
+			return n, nil
+		}
+		restored := s.restored
+		s.mu.Unlock()
+		if !restored {
+			if err := s.restore(); err != nil {
+				return 0, err
+			}
+			continue
+		}
+		b, err := s.recv()
+		if err != nil {
+			return 0, err
+		}
+		s.mu.Lock()
+		s.parse(b)
+		s.mu.Unlock()
+	}
+}
+
+// restore decodes the snapshot the stream starts with into the escape
+// sequences Read returns first.
+func (s *Stream) restore() error {
+	r := &snapshotReader{s: s}
+	n, screen, size, err := restoreScreen(r)
+	if err != nil {
+		return err
+	}
+	if n != r.given {
+		// What follows the snapshot would be lost.
+		return fmt.Errorf("rex: the snapshot's decoder read %d bytes, past its end at %d", r.given, n)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sizes = append(s.sizes, sizeAt{len(s.out), size[0], size[1]})
+	s.out = append(s.out, screen...)
+	s.parse(r.rest)
+	s.restored = true
+	return nil
+}
+
+// snapshotReader reads a stream's messages for its snapshot's decoder;
+// rest is what it has received but not yet given, given how many bytes
+// it gave.
+type snapshotReader struct {
+	s     *Stream
+	rest  []byte
+	given uint
+}
+
+func (r *snapshotReader) Read(p []byte) (int, error) {
+	for len(r.rest) == 0 {
+		b, err := r.s.recv()
+		if err != nil {
+			return 0, err
+		}
+		r.rest = b
+	}
+	n := copy(p, r.rest)
+	r.rest = r.rest[n:]
+	r.given += uint(n)
+	return n, nil
+}
+
+// recv returns the data connection's next message, resuming it when it
+// dropped.
+func (s *Stream) recv() ([]byte, error) {
+	for {
+		ws, err := s.wait()
+		if err != nil {
+			return nil, err
+		}
+		typ, b, err := ws.Read(context.Background())
+		if err != nil {
+			// A connection that dropped resumes; one the server closed
+			// ends the stream.
+			if websocket.CloseStatus(err) != -1 || s.resume(ws) != nil {
+				return nil, io.EOF
+			}
+			continue
+		}
+		if typ != websocket.MessageBinary {
+			continue
+		}
+		s.mu.Lock()
+		s.count += uint64(len(b))
+		s.mu.Unlock()
+		return b, nil
+	}
+}
+
+// resume continues the stream on a new connection after old dropped.
+func (s *Stream) resume(old *websocket.Conn) error {
+	s.mu.Lock()
+	if s.closed || s.ws != old {
+		s.mu.Unlock()
+		return io.EOF
+	}
+	msg := binary.LittleEndian.AppendUint64(append([]byte{msgResume}, s.token...), s.count)
+	s.mu.Unlock()
+	ws, token, _, err := s.c.dialData(msg)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		s.err = err
+		return err
+	}
+	s.ws, s.token = ws, token
+	return nil
+}
+
+// rexPrefix starts each of Rex's messages in a terminal stream.
+var rexPrefix = []byte("\x1b_rex1;")
+
+// parse takes Rex's messages of the stream's nonce out of what was
+// received, holding back a message not received whole.
+func (s *Stream) parse(b []byte) {
+	s.raw = append(s.raw, b...)
+	for {
+		i := bytes.Index(s.raw, rexPrefix)
+		if i < 0 {
+			// The start of a message may end what came.
+			keep := 0
+			for k := min(len(rexPrefix)-1, len(s.raw)); k > 0; k-- {
+				if bytes.HasSuffix(s.raw, rexPrefix[:k]) {
+					keep = k
+					break
+				}
+			}
+			s.out = append(s.out, s.raw[:len(s.raw)-keep]...)
+			s.raw = s.raw[len(s.raw)-keep:]
+			return
+		}
+		s.out = append(s.out, s.raw[:i]...)
+		s.raw = s.raw[i:]
+		j := bytes.Index(s.raw, []byte("\x1b\\"))
+		if j < 0 {
+			if len(s.raw) > maxDataMessage {
+				// No message of Rex's is that long: a program printed it.
+				s.out, s.raw = append(s.out, s.raw...), nil
+			}
+			return
+		}
+		nonce, msg, _ := bytes.Cut(s.raw[len(rexPrefix):j], []byte(";"))
+		var m struct {
+			Type       string
+			Cols, Rows int
+		}
+		if n, err := strconv.ParseUint(string(nonce), 10, 64); err != nil || n != s.nonce {
+			s.out = append(s.out, s.raw[:j+2]...) // a look-alike a program printed
+		} else if json.Unmarshal(msg, &m) == nil && m.Type == "resize" {
+			s.sizes = append(s.sizes, sizeAt{len(s.out), m.Cols, m.Rows})
+		}
+		s.raw = s.raw[j+2:]
+	}
+}
+
+// Write types p into the block.
+func (s *Stream) Write(p []byte) (int, error) {
+	if err := s.blockCall("write", map[string]any{"data": string(p)}, nil); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// Resize gives the block the screen's size, attaching the stream if it
+// has not yet.
+func (s *Stream) Resize(cols, rows int) error {
+	s.mu.Lock()
+	s.cols, s.rows = cols, rows
+	s.mu.Unlock()
+	s.attach()
+	return s.sync()
+}
+
+// Close ends the stream; the block keeps running.
+func (s *Stream) Close() error {
+	s.mu.Lock()
+	s.closed = true
+	ws := s.ws
+	s.cond.Broadcast()
+	s.mu.Unlock()
+	if ws == nil {
+		return nil
+	}
+	return ws.Close(websocket.StatusNormalClosure, "")
+}
+
+// Size is the size last given.
+func (s *Stream) Size() (cols, rows int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cols, s.rows
+}
+
+// Host describes the machine the server runs on, which is this one.
+// shortcut: Rex's API has no machine's model, chip or memory, and GoRex's
+// server is always local, so the app reads them here; a remote host
+// (phase 6) needs them from its server.
+func Host() HostInfo { return hostInfo() }

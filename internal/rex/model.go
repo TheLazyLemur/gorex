@@ -1,0 +1,892 @@
+//go:build darwin || freebsd || linux || windows
+
+package rex
+
+import (
+	"encoding/json"
+	"gorex/internal/rexlua"
+	"log"
+	mrand "math/rand/v2"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+)
+
+// rsession is a session of the server: its view, and its focus history.
+type rsession struct {
+	model sessionModel
+	// chosen is the label the server picked for the session, which an
+	// empty session.set_label restores.
+	chosen string
+	// history is where the focus has been, the latest last: closing a
+	// block gives the focus back to the one before, and
+	// focus_history.reverse steps back through it.
+	history []focusEntry
+	// closing are the blocks a change closed: their block_closed goes out
+	// after the change's session_view_changed, as Rex sends it.
+	closing []string
+	// quiet is set while session.create makes the session, which sends
+	// no events of it until it is made.
+	quiet bool
+}
+
+// focusEntry is a block that had the session's focus: the focused block
+// of its active window. Seq orders the entries of every session.
+type focusEntry struct {
+	Seq   uint64 `json:"seq"`
+	Block string `json:"block_id"`
+}
+
+// maxHistory is how many focus changes a session keeps.
+const maxHistory = 256
+
+// sessionModel is the server's record of a session, saved as it is;
+// session.view shows it as Rex's view.
+type sessionModel struct {
+	ID       string         `json:"session_id"`
+	Label    string         `json:"label"`
+	Revision uint64         `json:"revision"`
+	Active   string         `json:"active_window_id,omitempty"`
+	Windows  []*windowModel `json:"windows"`
+	// Detached are the blocks of the session in no window.
+	Detached []*LayoutBlock `json:"detached_blocks,omitempty"`
+}
+
+// windowModel is a window of a session: its tiled layer, whose layout
+// is nil once floating its last block emptied it, and its floating
+// layers, back to front. Zoom is the tiled layout's zoomed block, and
+// FloatZoom a floating layer's, which is always the focused block.
+type windowModel struct {
+	ID        string        `json:"window_id"`
+	LayerID   string        `json:"layer_id,omitempty"`
+	Label     string        `json:"label"`
+	Layout    *LayoutNode   `json:"layout"`
+	Floats    []*floatModel `json:"floating_layers,omitempty"`
+	Focus     string        `json:"focused_block_id,omitempty"`
+	Zoom      string        `json:"zoomed_block_id,omitempty"`
+	FloatZoom string        `json:"floating_zoomed_block_id,omitempty"`
+}
+
+// ctrl is a client of the server. Its connection, conn, may drop and be
+// taken over by a reconnection; meanwhile conn is nil, and lostAt when it
+// dropped. All of it is the server's to change, under its lock.
+type ctrl struct {
+	conn *wsConn
+	// id never changes, and seq is the order the clients joined in.
+	id        string
+	seq       int
+	connected time.Time
+	lostAt    time.Time
+	expire    *time.Timer
+	// token continues the client on a new connection.
+	token     string
+	principal principal
+	info      clientInfo
+	label     string
+	// sessions are those it attached to with session.attach or
+	// session.bootstrap, with when; scope is the event_scope of its
+	// session.attach_all, which lets it use every session.
+	sessions map[string]time.Time
+	scope    string
+	// line holds the client.perform requests for it, the one it was
+	// asked first. actions are those it declared with client.keymap, nil
+	// until it declares any.
+	line    []*pendingCall
+	actions []clientAction
+	// scripts are those it loaded with client.set_script, nil when none,
+	// and scriptEvents the events their handlers have still to run.
+	scripts      *rexlua.Config
+	scriptEvents eventQueue
+	// undo are the closes it can undo with client.undo_close, the newest
+	// last.
+	undo []*closeHold
+}
+
+// attached reports whether the client may use a session.
+func (c *ctrl) attached(id string) bool {
+	_, ok := c.sessions[id]
+	return ok || c.scope != ""
+}
+
+// hears reports whether the client hears an event of a session.
+func (c *ctrl) hears(id, typ string) bool {
+	_, ok := c.sessions[id]
+	return c.conn != nil && (ok || c.scope == "all" || c.scope == "session" && typ != "block_event")
+}
+
+// start starts the blocks of a layout a request gives, returning the
+// layout with their IDs; if one fails, those it started end.
+func (s *Server) start(req *LayoutNode) (*LayoutNode, []*block, error) {
+	var started []*block
+	var walk func(n *LayoutNode) (*LayoutNode, error)
+	walk = func(n *LayoutNode) (*LayoutNode, error) {
+		if n.Split != nil {
+			before, err := walk(n.Split.Before)
+			if err != nil {
+				return nil, err
+			}
+			after, err := walk(n.Split.After)
+			if err != nil {
+				return nil, err
+			}
+			return &LayoutNode{Split: &LayoutSplit{ID: newID("split"), Direction: n.Split.Direction, Ratio: cmp(n.Split.Ratio, 0.5), Before: before, After: after}}, nil
+		}
+		o := BlockOptions{}
+		if n.Block.Options != nil {
+			o = *n.Block.Options
+		}
+		b, err := s.startBlock(newID("block"), n.Block.Flavor, o)
+		if err != nil {
+			return nil, err
+		}
+		started = append(started, b)
+		// A block is labelled after its flavor, as Rex labels it, unless the layout names it.
+		label := strings.TrimSpace(n.Block.Label)
+		if label == "" {
+			label = strings.TrimPrefix(b.flavor, b.creator.name+".")
+		}
+		return &LayoutNode{Block: &LayoutBlock{ID: b.id, Label: label}}, nil
+	}
+	layout, err := walk(req)
+	if err != nil {
+		kill(started)
+		return nil, nil, err
+	}
+	return layout, started, nil
+}
+
+// adopt makes started blocks the server's, owned by the client that
+// started them when it is attached to their session.
+func (s *Server) adopt(rs *rsession, started []*block, c *ctrl) {
+	owns := false
+	if c != nil {
+		_, owns = c.sessions[rs.model.ID]
+	}
+	for _, b := range started {
+		s.blocks[b.id] = b
+		s.blockOrder = append(s.blockOrder, b.id)
+		s.emit(rs, "block_created", map[string]string{"block_id": b.id})
+		// The size a block starts with is its creator's request, as in Rex.
+		if sz := b.opts.Size; c != nil && sz != nil {
+			b.desired = map[*ctrl]termSize{c: {cols: int(sz.Columns), rows: int(sz.Rows), at: b.created}}
+		}
+		if owns {
+			b.inLine(c, true)
+			s.setOwner(rs, b, c, "create")
+		}
+		// As Rex: on macOS the program starts with no foreground yet to
+		// tell, on Linux with its own; the watch, not yet running, polls
+		// from then on. A tunnel and an onboarding block run none.
+		switch {
+		case b.p == nil:
+		case runtime.GOOS == "linux":
+			b.pollProcess(true)
+		default:
+			b.procGen, b.procLast = 1, "null"
+			b.send("process_changed", processChanged{Generation: 1})
+		}
+		go s.watch(b)
+	}
+}
+
+// watch sends a block's events as it queues them, tells when its
+// foreground process changes, and closes the block once its program
+// exits, after its last events, unless its exit options keep it open or
+// the server is quitting, which keeps the blocks to start again.
+func (s *Server) watch(b *block) {
+	tick := time.NewTicker(processPoll)
+	defer tick.Stop()
+	for {
+		select {
+		case <-b.wake:
+			s.sendEvents(b)
+			continue
+		case <-tick.C:
+			if b.p != nil {
+				b.pollProcess(b.reprocess.Swap(false))
+			}
+			continue
+		case <-b.done:
+		}
+		break
+	}
+	s.sendEvents(b)
+	s.mu.Lock()
+	switch {
+	case s.quitting || s.blocks[b.id] != b:
+		s.mu.Unlock()
+		b.end()
+		return
+	case b.keep:
+		s.mu.Unlock()
+		// It still has events to tell, as of its size, until it closes.
+		for {
+			select {
+			case <-b.wake:
+				s.sendEvents(b)
+			case <-b.ended:
+				return
+			}
+		}
+	}
+	if held := s.freeExited(b.id); len(held) > 0 {
+		s.mu.Unlock()
+		b.end()
+		kill(held)
+		return
+	}
+	for _, rs := range s.rsessions {
+		if w := rs.placedIn(b.id); w != nil {
+			s.removeBlock(rs, w, b.id)
+			s.bump(rs)
+			break
+		}
+		if rs.takeDetached(b.id) != nil {
+			s.emit(rs, "block_closed", map[string]string{"block_id": b.id})
+			break
+		}
+	}
+	s.dropBlock(b.id)
+	s.mu.Unlock()
+	b.end()
+	s.save()
+}
+
+// removeBlock takes a block out of its window, the other side of its
+// split taking the split's place, or closes the window it was alone in.
+func (s *Server) removeBlock(rs *rsession, w *windowModel, id string) *block {
+	if len(w.blocks()) == 1 {
+		if bs := s.removeWindow(rs, w); len(bs) > 0 {
+			return bs[0]
+		}
+		return nil
+	}
+	s.unplace(rs, w, id)
+	rs.closing = append(rs.closing, id)
+	return s.dropBlock(id)
+}
+
+// unplace takes a block out of its window, the other side of its split
+// taking the split's place, a floating layer it was alone in going, or
+// closes the window it was alone in. It returns the block's node and the
+// split it left, if any.
+func (s *Server) unplace(rs *rsession, w *windowModel, id string) (*LayoutBlock, string) {
+	n, parent, f := w.locate(id)
+	b := n.Block
+	if len(w.blocks()) == 1 {
+		s.dropWindow(rs, w)
+		return b, ""
+	}
+	removed := cutNode(w.root(f), n, parent)
+	if f != nil && f.Layout == nil {
+		w.dropFloat(f)
+	}
+	if w.Zoom == id {
+		w.Zoom = ""
+	}
+	if w.FloatZoom == id {
+		w.FloatZoom = ""
+	}
+	if w.Focus == id {
+		w.Focus = ""
+		rs.focus(w, rs.lastFocused(w))
+	}
+	return b, removed
+}
+
+// lastFocused returns the block of a window, of those a minimized layer
+// does not hide, that had the focus last, or its first such block when
+// none of them had it, or its first block when a minimized layer hides
+// them all.
+func (rs *rsession) lastFocused(w *windowModel) string {
+	blocks := w.visible()
+	if id := rs.lastIn(blocks); id != "" {
+		return id
+	}
+	if len(blocks) == 0 {
+		blocks = w.blocks()
+	}
+	return blocks[0]
+}
+
+// removeWindow closes a window, returning its blocks; the window after
+// it becomes the active one, or the one before when it was last.
+func (s *Server) removeWindow(rs *rsession, w *windowModel) []*block {
+	var out []*block
+	for _, id := range w.blocks() {
+		rs.closing = append(rs.closing, id)
+		if b := s.dropBlock(id); b != nil {
+			out = append(out, b)
+		}
+	}
+	s.dropWindow(rs, w)
+	return out
+}
+
+// dropWindow takes a window out of its session, leaving its blocks be.
+func (s *Server) dropWindow(rs *rsession, w *windowModel) {
+	i := slices.Index(rs.model.Windows, w)
+	rs.model.Windows = slices.Delete(rs.model.Windows, i, i+1)
+	s.emit(rs, "window_closed", map[string]string{"window_id": w.ID})
+	if rs.model.Active == w.ID {
+		rs.model.Active = ""
+		if len(rs.model.Windows) > 0 {
+			s.activate(rs, rs.model.Windows[min(i, len(rs.model.Windows)-1)])
+		} else {
+			s.emit(rs, "active_window_changed", struct{}{})
+		}
+	}
+}
+
+// dropBlock forgets a block, returning it.
+func (s *Server) dropBlock(id string) *block {
+	b := s.blocks[id]
+	delete(s.blocks, id)
+	s.blockOrder = slices.DeleteFunc(s.blockOrder, func(o string) bool { return o == id })
+	if len(s.blocks) == 0 {
+		s.idleFrom = time.Now()
+	}
+	return b
+}
+
+// kill ends blocks the model let go of, aside: a program that ignores
+// the hangup holds its block a second.
+func kill(bs []*block) { go killNow(bs) }
+
+// killNow ends blocks the model let go of and returns once they ended,
+// as Rex replies to a close only once its programs are gone.
+func killNow(bs []*block) {
+	var wg sync.WaitGroup
+	for _, b := range bs {
+		if b != nil {
+			wg.Go(b.kill)
+		}
+	}
+	wg.Wait()
+}
+
+// activate makes a window the active one, reporting whether it was not.
+func (s *Server) activate(rs *rsession, w *windowModel) bool {
+	if rs.model.Active == w.ID {
+		return false
+	}
+	rs.model.Active = w.ID
+	s.emit(rs, "active_window_changed", map[string]string{"window_id": w.ID})
+	return true
+}
+
+// focus focuses a block of a window, showing its floating layer when
+// minimized, and reports whether the focus moved. The tiled layout's
+// zoom ends when another of its blocks takes the focus; a floating
+// layer's, when any other block does.
+func (rs *rsession) focus(w *windowModel, id string) bool {
+	if w.Focus == id {
+		return false
+	}
+	w.Focus = id
+	_, _, f := w.locate(id)
+	if f == nil && w.Zoom != "" && w.Zoom != id {
+		w.Zoom = ""
+	}
+	if f != nil {
+		f.Minimized = false
+	}
+	if w.FloatZoom != id {
+		w.FloatZoom = ""
+	}
+	return true
+}
+
+// bump raises the session's revision and tells the clients the view
+// changed. Where the focus is now goes in the focus history when it
+// moved.
+func (s *Server) bump(rs *rsession) {
+	rs.model.Revision++
+	if w := rs.window(rs.model.Active); w != nil && w.Focus != "" && (len(rs.history) == 0 || rs.history[len(rs.history)-1].Block != w.Focus) {
+		s.focusSeq++
+		rs.history = append(rs.history, focusEntry{Seq: s.focusSeq, Block: w.Focus})
+		if len(rs.history) > maxHistory {
+			rs.history = slices.Delete(rs.history, 0, len(rs.history)-maxHistory)
+		}
+	}
+	s.emit(rs, "session_view_changed", map[string]uint64{"revision": rs.model.Revision})
+	s.closed(rs)
+}
+
+// closed sends block_closed for the blocks a change closed.
+func (s *Server) closed(rs *rsession) {
+	for _, id := range rs.closing {
+		s.emit(rs, "block_closed", map[string]string{"block_id": id})
+	}
+	rs.closing = nil
+}
+
+// emit sends a session's event to the connections that hear it.
+func (s *Server) emit(rs *rsession, typ string, payload any) {
+	if rs.quiet {
+		return
+	}
+	p, _ := json.Marshal(payload)
+	se, _ := json.Marshal(SessionEvent{SessionID: rs.model.ID, Event: Event{Type: typ, Payload: p}})
+	drop := dropped{EventType: typ, SessionID: rs.model.ID}
+	if be, ok := payload.(blockEventOut); ok {
+		drop.BlockID, drop.CreatorName, drop.BlockEventName = be.BlockID, be.CreatorName, be.Name
+	}
+	for c := range s.ctrls {
+		if c.hears(rs.model.ID, typ) {
+			c.conn.event(Event{Type: "session_event", Payload: se}, drop)
+		}
+		if _, in := c.sessions[rs.model.ID]; in && c.scripts != nil && c.scripts.Lua.Listens() {
+			if e, ok := ScriptEvent(Event{Type: "session_event", Payload: se}, "", true); ok {
+				s.handleScripts(c, e)
+			}
+		}
+	}
+}
+
+func (s *Server) rsession(id string) (*rsession, error) {
+	for _, rs := range s.rsessions {
+		if rs.model.ID == id {
+			return rs, nil
+		}
+	}
+	return nil, apiErr(CodeSessionNotFound, "no session %q", id)
+}
+
+func (rs *rsession) window(id string) *windowModel {
+	for _, w := range rs.model.Windows {
+		if w.ID == id {
+			return w
+		}
+	}
+	return nil
+}
+
+// windowOrActive returns the window of an ID, or the active one when the
+// ID is empty.
+func (rs *rsession) windowOrActive(id string) (*windowModel, error) {
+	if id == "" {
+		if w := rs.window(rs.model.Active); w != nil {
+			return w, nil
+		}
+		return nil, apiErr(CodeConflict, "the session has no windows")
+	}
+	if w := rs.window(id); w != nil {
+		return w, nil
+	}
+	return nil, apiErr(CodeNotFound, "window %s is not in the session", id)
+}
+
+// placedIn returns the window whose layout holds a block; nil for a
+// split, or a block in no window.
+func (rs *rsession) placedIn(id string) *windowModel {
+	w := rs.windowOf(id)
+	if w == nil {
+		return nil
+	}
+	if n, _, _ := w.locate(id); n.Block == nil {
+		return nil
+	}
+	return w
+}
+
+// detached returns a detached block of the session, or nil.
+func (rs *rsession) detached(id string) *LayoutBlock {
+	for _, b := range rs.model.Detached {
+		if b.ID == id {
+			return b
+		}
+	}
+	return nil
+}
+
+// takeDetached takes a block out of the session's detached ones,
+// returning it, or nil when it is not one.
+func (rs *rsession) takeDetached(id string) *LayoutBlock {
+	b := rs.detached(id)
+	if b != nil {
+		rs.model.Detached = slices.DeleteFunc(rs.model.Detached, func(o *LayoutBlock) bool { return o == b })
+	}
+	return b
+}
+
+// hasBlock reports whether a block is in the session, placed or not.
+func (rs *rsession) hasBlock(id string) bool { return rs.placedIn(id) != nil || rs.detached(id) != nil }
+
+// blockIDs returns the IDs of the session's blocks: those in windows, in
+// order, then the detached ones.
+func (m sessionModel) blockIDs() []string {
+	var out []string
+	for _, w := range m.Windows {
+		out = append(out, w.blocks()...)
+	}
+	for _, b := range m.Detached {
+		out = append(out, b.ID)
+	}
+	return out
+}
+
+// windowOf returns the window whose layout holds a block or a split.
+func (rs *rsession) windowOf(id string) *windowModel {
+	if id == "" {
+		return nil
+	}
+	for _, w := range rs.model.Windows {
+		if n, _, _ := w.locate(id); n != nil {
+			return w
+		}
+	}
+	return nil
+}
+
+// find returns the node of a block or a split, and its parent.
+func find(n *LayoutNode, id string) (node, parent *LayoutNode) {
+	if n == nil {
+		return nil, nil
+	}
+	if n.Block != nil {
+		if n.Block.ID == id {
+			return n, nil
+		}
+		return nil, nil
+	}
+	if n.Split.ID == id {
+		return n, nil
+	}
+	for _, child := range []*LayoutNode{n.Split.Before, n.Split.After} {
+		if node, parent = find(child, id); node != nil {
+			if parent == nil {
+				parent = n
+			}
+			return node, parent
+		}
+	}
+	return nil, nil
+}
+
+// border returns the innermost split of a direction with one block
+// before it and the other after it.
+func border(n *LayoutNode, direction, before, after string) *LayoutSplit {
+	if n.Block != nil {
+		return nil
+	}
+	if sp := border(n.Split.Before, direction, before, after); sp != nil {
+		return sp
+	}
+	if sp := border(n.Split.After, direction, before, after); sp != nil {
+		return sp
+	}
+	if n.Split.Direction == direction && slices.Contains(n.Split.Before.Blocks(), before) && slices.Contains(n.Split.After.Blocks(), after) {
+		return n.Split
+	}
+	return nil
+}
+
+// viewOf returns a session's view as Rex's session.view shows it.
+func (s *Server) viewOf(rs *rsession) SessionView {
+	v := SessionView{Revision: rs.model.Revision, SessionID: ID(rs.model.ID), Label: rs.model.Label, ActiveWindowID: ID(rs.model.Active)}
+	for _, w := range rs.model.Windows {
+		wv := WindowView{WindowID: ID(w.ID), Label: labelOf(w), FocusedBlockID: ID(w.Focus), TiledZoomedBlockID: ID(w.Zoom),
+			Layers: []LayerView{s.layerView(w.LayerID, "tiled", rect{0, 0, 1, 1}, false, w.Layout)}}
+		for _, f := range w.Floats {
+			wv.Layers = append(wv.Layers, s.layerView(f.ID, "floating", f.Bounds, f.Minimized, f.Layout))
+		}
+		// zoomed_block_id is the focused block, when it is the zoomed one.
+		if w.Zoom == w.Focus {
+			wv.ZoomedBlockID = wv.TiledZoomedBlockID
+		}
+		if w.FloatZoom != "" {
+			wv.ZoomedBlockID = ID(w.FloatZoom)
+		}
+		v.Windows = append(v.Windows, wv)
+	}
+	return v
+}
+
+// layerView returns a layer of a window as a view shows it.
+func (s *Server) layerView(id, kind string, bounds rect, minimized bool, layout *LayoutNode) LayerView {
+	l := LayerView{LayerID: ID(id), Kind: kind, Bounds: [4]float64(bounds), Layout: viewNode(layout, [4]float64(bounds)), Blocks: []ViewBlock{}}
+	if minimized {
+		l.State = "minimized"
+	}
+	layout.walk(func(b *LayoutBlock) {
+		creator, flavor := s.kindOf(b.ID)
+		l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Owner: s.ownerOf(b.ID)})
+	})
+	return l
+}
+
+// viewNode returns a layout's node in a view, the node in rect, which is
+// x, y, width and height; nil for an empty layout.
+func viewNode(n *LayoutNode, rect [4]float64) *ViewNode {
+	if n == nil {
+		return nil
+	}
+	if n.Block != nil {
+		return &ViewNode{Rect: rect, BlockID: ID(n.Block.ID)}
+	}
+	sp := n.Split
+	before, after := splitRect(sp, rect)
+	return &ViewNode{Rect: rect, Split: &ViewSplit{
+		SplitID: ID(sp.ID), Direction: sp.Direction, Ratio: sp.Ratio,
+		Before: viewNode(sp.Before, before), After: viewNode(sp.After, after),
+	}}
+}
+
+// splitRect divides a split's rect between its before and after sides.
+func splitRect(sp *LayoutSplit, rect [4]float64) (before, after [4]float64) {
+	before, after = rect, rect
+	if sp.Direction == "horizontal" {
+		before[2] = rect[2] * sp.Ratio
+		after[0], after[2] = rect[0]+before[2], rect[2]*(1-sp.Ratio)
+	} else {
+		before[3] = rect[3] * sp.Ratio
+		after[1], after[3] = rect[1]+before[3], rect[3]*(1-sp.Ratio)
+	}
+	return before, after
+}
+
+func labelOf(w *windowModel) string {
+	if w.Label == "" {
+		return DefaultWindowLabel(w.ID)
+	}
+	return w.Label
+}
+
+func checkLabel(label string) error {
+	if len([]rune(label)) > 128 || strings.IndexFunc(label, unicode.IsControl) >= 0 {
+		return apiErr(CodeBadRequest, "a label has at most 128 characters and no control characters")
+	}
+	return nil
+}
+
+// checkLayout checks a layout a request gives before any block starts.
+func checkLayout(n *LayoutNode) error {
+	switch {
+	case n == nil || (n.Block == nil) == (n.Split == nil):
+		return apiErr(CodeBadRequest, "a layout node holds either block or split")
+	case n.Block != nil:
+		_, err := creatorOf(n.Block.Flavor)
+		return err
+	}
+	sp := n.Split
+	if !validDirection(sp.Direction) || sp.Ratio < 0 || sp.Ratio >= 1 {
+		return apiErr(CodeBadRequest, "a split needs a direction and a ratio between 0 and 1")
+	}
+	if err := checkLayout(sp.Before); err != nil {
+		return err
+	}
+	return checkLayout(sp.After)
+}
+
+func validDirection(d string) bool { return d == "horizontal" || d == "vertical" }
+
+// cmp returns v, or def when v is zero.
+func cmp(v, def float64) float64 {
+	if v == 0 {
+		return def
+	}
+	return v
+}
+
+// newSessionLabel picks a label no session has, nor has chosen, as Rex's
+// quiet-meadow. Once every pair is taken it adds a number.
+func (s *Server) newSessionLabel() string {
+	adj := []string{"quiet", "bright", "calm", "swift", "amber", "misty", "golden", "silver", "gentle", "bold"}
+	noun := []string{"meadow", "river", "harbor", "forest", "canyon", "summit", "valley", "island", "garden", "comet"}
+	base := adj[mrand.IntN(len(adj))] + "-" + noun[mrand.IntN(len(noun))]
+	l := base
+	for n := 2; slices.ContainsFunc(s.rsessions, func(rs *rsession) bool { return rs.model.Label == l || rs.chosen == l }); n++ {
+		l = base + "-" + strconv.Itoa(n)
+	}
+	return l
+}
+
+// savedState is what the server keeps on disk, to start its sessions
+// again: their views, and how to start each block anew.
+type savedState struct {
+	Sessions []savedSession `json:"sessions"`
+}
+
+type savedSession struct {
+	View    sessionModel            `json:"view"`
+	Chosen  string                  `json:"chosen,omitempty"`
+	History []focusEntry            `json:"history,omitempty"`
+	Blocks  map[string]BlockOptions `json:"blocks"`
+	// Flavors are the blocks' flavors; a block saved before blocks kept
+	// theirs is a shell.
+	Flavors map[string]string `json:"flavors"`
+	// Resume are the programs a trust rule lets the blocks start again.
+	Resume map[string]savedResume `json:"resume,omitempty"`
+}
+
+// savedResume is a block's chosen, trusted Program Resume record, as a
+// restart runs it.
+type savedResume struct {
+	Program string   `json:"program"`
+	Rule    string   `json:"rule"`
+	Command []string `json:"command"`
+	Cwd     string   `json:"cwd,omitempty"`
+	Env     []string `json:"env,omitempty"`
+}
+
+func (s *Server) statePath() string { return filepath.Join(s.dir, "state.json") }
+
+// save writes the sessions to disk, each block with the directory it
+// works in now.
+func (s *Server) save() {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	if s.saved || !s.opts.Restore {
+		return
+	}
+	s.mu.Lock()
+	st := savedState{Sessions: []savedSession{}}
+	blocks := map[string]*block{}
+	for _, rs := range s.rsessions {
+		ss := savedSession{View: rs.model, Chosen: rs.chosen, History: rs.history, Blocks: map[string]BlockOptions{}, Flavors: map[string]string{}}
+		for _, id := range rs.model.blockIDs() {
+			blocks[id] = s.blocks[id]
+		}
+		st.Sessions = append(st.Sessions, ss)
+	}
+	b, err := json.Marshal(st)
+	s.mu.Unlock()
+	if err != nil {
+		log.Printf("rex: saving the sessions: %v", err)
+		return
+	}
+	// The blocks' directories, found without holding the server, in a
+	// copy: st still points into the live model.
+	st = savedState{}
+	json.Unmarshal(b, &st)
+	for i, ss := range st.Sessions {
+		for _, id := range ss.View.blockIDs() {
+			blk := blocks[id]
+			if blk == nil {
+				continue
+			}
+			// A tunnel, which runs no program, keeps its flavor alone: it
+			// does not start again.
+			st.Sessions[i].Flavors[id] = blk.flavor
+			if blk.tun != nil {
+				continue
+			}
+			if blk.walk != nil {
+				blk.mu.Lock()
+				st.Sessions[i].Blocks[id] = BlockOptions{Step: blk.walk.step}
+				blk.mu.Unlock()
+				continue
+			}
+			o := blk.opts
+			dir, cols, rows := blk.dir()
+			if dir != "" {
+				o.Dir = dir
+			}
+			o.Size = &TerminalSize{Columns: uint32(cols), Rows: uint32(rows)}
+			o.InitialInput = "" // typed once, as the block started
+			st.Sessions[i].Blocks[id] = o
+			if r := blk.resumeToSave(); r != nil {
+				if st.Sessions[i].Resume == nil {
+					st.Sessions[i].Resume = map[string]savedResume{}
+				}
+				st.Sessions[i].Resume[id] = *r
+			}
+		}
+	}
+	b, _ = json.Marshal(st)
+	tmp := s.statePath() + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		log.Printf("rex: saving the sessions: %v", err)
+		return
+	}
+	os.Rename(tmp, s.statePath())
+}
+
+// load starts the saved sessions again, each block anew in the directory
+// it worked in; a block that cannot start leaves its window's layout.
+func (s *Server) load() {
+	b, err := os.ReadFile(s.statePath())
+	if err != nil {
+		return
+	}
+	var st savedState
+	if err := json.Unmarshal(b, &st); err != nil {
+		log.Printf("rex: the saved sessions: %v", err)
+		return
+	}
+	// Held as adopt needs it: the watches of blocks started for earlier
+	// sessions read the sessions while later ones load.
+	// Jobs a restart before left unread are of no use now.
+	jobs := filepath.Join(s.dir, "terminal", "resume-jobs")
+	os.RemoveAll(jobs)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ss := range st.Sessions {
+		rs := &rsession{model: ss.View, chosen: ss.Chosen, history: ss.History}
+		if rs.chosen == "" { // saved before the server kept it
+			rs.chosen = rs.model.Label
+		}
+		for _, e := range rs.history {
+			s.focusSeq = max(s.focusSeq, e.Seq)
+		}
+		var started []*block
+		again := func(id string) bool {
+			// A block starts again as a shell, in its directory, as in Rex:
+			// its command is not run again, though a program a trust rule
+			// lets resume starts as the shell's first job.
+			o := ss.Blocks[id]
+			o.Command, o.Args = nil, nil
+			if o.Shell == "none" {
+				o.Shell = ""
+			}
+			if r, ok := ss.Resume[id]; ok {
+				o.job = &resumeJob{root: jobs, argv: r.Command, vars: r.Env, program: r.Program, rule: r.Rule}
+				if r.Cwd != "" {
+					o.Dir = r.Cwd
+				}
+			}
+			if st, err := os.Stat(o.Dir); err != nil || !st.IsDir() {
+				o.Dir = ""
+			}
+			flavor := ss.Flavors[id]
+			if flavor == "" {
+				flavor = ShellFlavor
+			}
+			blk, err := s.startBlock(id, flavor, o)
+			if err != nil {
+				log.Printf("rex: starting block %s again: %v", id, err)
+				return false
+			}
+			started = append(started, blk)
+			return true
+		}
+		for _, w := range slices.Clone(rs.model.Windows) {
+			if w.LayerID == "" { // saved before windows had layers
+				w.LayerID = newID("layer")
+			}
+			for _, id := range w.blocks() {
+				if !again(id) {
+					s.removeBlock(rs, w, id)
+				}
+			}
+		}
+		for _, b := range slices.Clone(rs.model.Detached) {
+			if !again(b.ID) {
+				rs.takeDetached(b.ID)
+			}
+		}
+		rs.closing = nil // no client hears a session start again
+		if rs.model.Windows == nil {
+			rs.model.Windows = []*windowModel{}
+		}
+		s.rsessions = append(s.rsessions, rs)
+		s.adopt(rs, started, nil)
+	}
+}

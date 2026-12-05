@@ -1,0 +1,226 @@
+//go:build darwin || linux
+
+package rex
+
+import (
+	"encoding/base64"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// resumer is the directory of the resumer stand-in, testdata/resumer,
+// built once and copied as claude, codex and vim, which TestMain removes.
+func resumer(t *testing.T) string {
+	t.Helper()
+	resumerBuild.Do(func() {
+		dir, err := os.MkdirTemp("", "gorex-resumer")
+		if err != nil {
+			resumerBuild.err = err
+			return
+		}
+		resumerBuild.dir = dir
+		cmd := exec.Command("go", "build", "-o", filepath.Join(dir, "claude"), "./testdata/resumer")
+		cmd.Env = append(os.Environ(), "HOME="+accountHome)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			resumerBuild.err = fmt.Errorf("building the resumer: %v\n%s", err, out)
+			return
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "claude"))
+		for _, name := range []string{"codex", "vim"} {
+			if err := os.WriteFile(filepath.Join(dir, name), b, 0o755); err != nil {
+				resumerBuild.err = err
+			}
+		}
+	})
+	if resumerBuild.err != nil {
+		t.Fatal(resumerBuild.err)
+	}
+	return resumerBuild.dir
+}
+
+var resumerBuild struct {
+	sync.Once
+	dir string
+	err error
+}
+
+// words is a report's argv: its words in base64, parted by commas.
+func words(ws ...string) string {
+	out := make([]string, len(ws))
+	for i, w := range ws {
+		out[i] = base64.StdEncoding.EncodeToString([]byte(w))
+	}
+	return strings.Join(out, ",")
+}
+
+// resumeSession is the session ID of the scenarios' reports.
+const resumeSession = "015d3962-6f9e-45c3-92bc-c7cef5068215"
+
+// resumeScenario is a scenario of a stand-in agent, prog in bin, run in
+// /tmp with env and args, which reports, then is asked for its records.
+func resumeScenario(name, bin, prog, env, args string) scenario {
+	return resumeScript(name, fmt.Sprintf("cd /tmp; QUIET=1 %s exec %s %s", env, filepath.Join(bin, prog), args))
+}
+
+// resumeScript is resumeScenario of a script. The title the stand-in
+// sets once it has reported and the records' events are waited for each
+// on its own: under load Rex may send the events after the title.
+func resumeScript(name, script string) scenario {
+	return scenario{name, []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(script, "") + `}`},
+		{observer, "events.block until MARK", `{"names":["title_changed"]}`},
+		{observer, "events.block settled", `{"names":["program_resume_changed"]}`},
+		{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+	}}
+}
+
+// resumeScenarios are the differential test's scenarios of OSC 7577:
+// which reports make a record, which take it away, and which commands
+// Rex's built-in rules trust from the command line a stand-in started
+// with.
+func resumeScenarios(bin string) []scenario {
+	claude := words("claude", "--resume", resumeSession)
+	raw := func(r1, r2 string) string {
+		env := "REPORT_RAW='" + r1 + "'"
+		if r2 != "" {
+			env += " REPORT_RAW2='" + r2 + "'"
+		}
+		return env
+	}
+	argv := func(ws ...string) string { return "REPORT_ARGV='" + strings.Join(ws, "|") + "'" }
+	cr := argv("claude", "--resume", resumeSession)
+	sc := func(name, prog, env, args string) scenario {
+		return resumeScenario("program resume "+name, bin, prog, env, args)
+	}
+	return []scenario{
+		sc("no argv", "claude", raw("pid=PID:time=NOW:", ""), ""),
+		sc("cleared", "claude", raw("pid=PID:time=NOW:argv="+claude+":", "pid=PID:time=NOW:clear=1:"), ""),
+		sc("rejected after", "claude", raw("pid=PID:time=NOW:argv="+claude+":", "pid=PID:time=NOW:clear:"), ""),
+		sc("cwd", "claude", raw("pid=PID:time=NOW:argv="+claude+":cwd=L3Vzcg==:", ""), ""),
+		sc("fields in any order", "claude", raw("time=NOW:pid=PID:argv="+claude+":zz=1:", ""), ""),
+		sc("bad mac", "claude", raw("pid=PID:time=NOW:argv="+claude+":", "")+" REPORT_MAC=00", ""),
+		sc("bel", "claude", raw("pid=PID:time=NOW:argv="+claude+":", "")+" REPORT_BEL=1", ""),
+		sc("not in the terminal", "claude", raw("pid=1:time=NOW:argv="+claude+":", ""), ""),
+		sc("old time", "claude", raw("pid=PID:time=NOW:argv="+claude+":", "pid=PID:time=1000:argv="+claude+":"), ""),
+		sc("empty word", "claude", raw("pid=PID:time=NOW:argv="+claude+",:", ""), ""),
+		sc("bad word", "claude", raw("pid=PID:time=NOW:argv="+claude+":", "pid=PID:time=NOW:argv=!!:"), ""),
+		sc("leading zero", "claude", raw("pid=0PID:time=NOW:argv="+claude+":", ""), ""),
+		sc("path", "claude", raw("pid=PID:time=NOW:argv="+words("/usr/bin/claude", "--resume", resumeSession)+":", ""), ""),
+		sc("kept flags", "claude", cr, "--model opus --model=opus --dangerously-skip-permissions --add-dir a b c --debug api"),
+		sc("dropped flags", "claude", cr, "--continue --file a b --from-pr 12 --from-pr --resume 7c1e0b52-93a4-4d1f-a6f0-2f4b8e1d9c33 'a prompt' -- --x"),
+		sc("flag not listed", "claude", cr, "--unknown-flag"),
+		sc("flag without value", "claude", cr, "--model"),
+		sc("excepted word", "claude", cr, "mcp serve"),
+		sc("program differs", "vim", cr, "--model opus"),
+		// perl starts it as a child of its own, which running the command alone leaves out.
+		resumeScript("program resume wrapped", "cd /tmp; QUIET=1 "+cr+" exec perl -e 'system(@ARGV)' "+filepath.Join(bin, "claude")),
+		sc("codex ignores flags", "codex", argv("codex", "resume", resumeSession), "--model o3 exec hi"),
+		sc("codex flags differ", "codex", argv("codex", "resume", resumeSession, "--foo"), ""),
+		sc("no match", "claude", argv("claude", "--resume", "not-a-uuid"), ""),
+		sc("reported flags", "claude", argv("claude", "--resume", resumeSession, "--model", "x"), ""),
+	}
+}
+
+// withRules is sc run under the trust rules lua sets.
+func withRules(lua string, sc scenario) scenario {
+	sc.steps = append([]call{
+		{actor, "config.use", `{"init.lua":{"text":` + jsonString(lua) + `}}`},
+		{actor, "server.config_reload", `{}`},
+	}, sc.steps...)
+	return sc
+}
+
+// detectRules are trust rules that name programs that never report, as
+// the stand-in started as vim or codex with NO_REPORT is.
+const detectRules = `rex.set("resume.trust.vim", {command = {"vim", "-f", rex.match.any}, detect = true,
+  flags = {["-n"] = {"keep", values = 1}, ["-q"] = "refuse", ["-b"] = {"drop", values = 1}}})
+rex.set("resume.trust.codex", {command = {"codex"}, detect = true, run = {"nvim", "-R"}})
+rex.set("resume.trust.claude", {command = {"claude", rex.match.any}, detect = true, dir = "/usr"})
+`
+
+// detectScenario is a scenario of a stand-in that never reports, started
+// in /tmp as prog in bin with args, under detectRules: a block that runs
+// it, once the server has made a record of it or not, and its records.
+func detectScenario(name, bin, prog, args string) scenario {
+	return withRules(detectRules, scenario{"program resume detected " + name, []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+filepath.Join(bin, prog)+" "+args, "") + `}`},
+		{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+		{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+	}})
+}
+
+// detectScenarios are the differential test's scenarios of detect rules,
+// run and refuse: which launch lines a rule names, what it keeps and
+// drops, why it does not trust one, and how long a detected record lasts.
+func detectScenarios(bin string) []scenario {
+	vim := filepath.Join(bin, "vim")
+	return []scenario{
+		detectScenario("kept and dropped flags", bin, "vim", "-n 5 -b 6 -f y -n 7"),
+		detectScenario("refused flag", bin, "vim", "-q -f y"),
+		detectScenario("flag not listed", bin, "vim", "-c 5 -f y"),
+		detectScenario("flag value", bin, "vim", "-f y -n"),
+		detectScenario("extra argument", bin, "vim", "-f -- y"),
+		detectScenario("run", bin, "codex", ""),
+		detectScenario("dir not allowed", bin, "claude", "x"),
+		// A shell that becomes the program, keeping its process, is
+		// looked at again.
+		withRules(detectRules, scenario{"program resume detected after exec", []call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; sleep 0.5; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
+			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+		}}),
+		// A line the rule does not name makes no record; the next block's does.
+		withRules(detectRules, scenario{"program resume detected not named", []call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+vim+" y -f", "") + `}`},
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
+			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+		}}),
+		// A shell with job control runs it in the foreground until it is
+		// killed; its record goes a while later.
+		withRules(detectRules, scenario{"program resume detected leaves", []call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,` +
+				`"command":["/bin/bash","--norc","--noprofile","-i"],"cwd":"/tmp","size":{"columns":40,"rows":10},` +
+				`"initial_input":` + jsonString("NO_REPORT=1 perl -e 'alarm 2; exec @ARGV' "+vim+" -f y\n") + `}}}}`},
+			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+			{observer, "events.block until owner_exited", `{"names":["program_resume_changed"]}`},
+			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+		}}),
+		// A reload that turns detect off takes the record away: a
+		// rules_changed of the record untrusted, then one of none, which
+		// the observer may read a while after the first under load.
+		withRules(detectRules, scenario{"program resume detected reload", []call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
+			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+			{actor, "config.use", `{"init.lua":{"text":"rex.set(\"resume.trust.vim\", {command = {\"vim\", \"-f\"}})"}}`},
+			{actor, "server.config_reload", `{}`},
+			{observer, "events.block until reason:rules_changed records:[]]", `{"names":["program_resume_changed"]}`},
+			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+		}}),
+		// A reported launch line with a flag the rule refuses is not
+		// trusted, and a rule with an any word names no reported command;
+		// its launch line is one the rule does not name, so that the
+		// report never races a detection.
+		withRules(`rex.set("resume.trust.vim", {command = {"vim"}, flags = {["-q"] = "refuse"}})`,
+			resumeScenario("program resume refused flag", bin, "vim", "REPORT_ARGV=vim", "-q")),
+		withRules(detectRules, resumeScenario("program resume any word", bin, "vim", "REPORT_ARGV='vim|-f|y'", "y")),
+	}
+}
+
+// TestDifferentialResume runs the Program Resume scenarios against a
+// throwaway Rex that keeps its sessions, as Rex gives its terminals a
+// token only then, and a GoRex server.
+func TestDifferentialResume(t *testing.T) {
+	testHome(t)
+	for _, sc := range append(resumeScenarios(resumer(t)), detectScenarios(resumer(t))...) {
+		t.Run(sc.name, func(t *testing.T) {
+			t.Parallel()
+			differ(t, sc, "--restore=true")
+		})
+	}
+}

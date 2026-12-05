@@ -1,0 +1,5 @@
+rex.bind("cmd+e", function() return true end)
+rex.bind("cmd+e", "pane.zoom")
+rex.bind("cmd+e", function() return true end)
+rex.bind("ctrl+b>x", function() return true end)
+rex.bind("ctrl+b", "pane.zoom")

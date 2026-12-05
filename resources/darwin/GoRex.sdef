@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<!--
+	GoRex's AppleScript dictionary, with Rex's terms and four-character
+	codes, so that scripts written for Rex run against GoRex. Info.plist
+	names it in OSAScriptingDefinition; scripting.go answers it through
+	MyGo's Scripting. open and quit are left out: AppKit and MyGo handle
+	those events themselves, which a declaration here would take over.
+-->
+<dictionary title="GoRex Terminology">
+	<suite name="Standard Suite" code="????" description="Terms most applications understand.">
+		<command name="count" code="corecnte" description="Count the elements of an object.">
+			<cocoa class="NSCountCommand"/>
+			<access-group identifier="*"/>
+			<direct-parameter type="specifier" requires-access="r" description="The objects to count."/>
+			<parameter name="each" code="kocl" type="type" optional="yes" description="The class of the objects to count." hidden="yes">
+				<cocoa key="ObjectClass"/>
+			</parameter>
+			<result type="integer" description="How many there are."/>
+		</command>
+
+		<command name="exists" code="coredoex" description="Tell whether an object exists.">
+			<cocoa class="NSExistsCommand"/>
+			<access-group identifier="*"/>
+			<direct-parameter type="any" requires-access="r" description="The object."/>
+			<result type="boolean" description="Whether it exists."/>
+		</command>
+
+		<class name="application" code="capp" description="GoRex.">
+			<cocoa class="NSApplication"/>
+			<property name="name" code="pnam" type="text" access="r" description="The application's name."/>
+			<property name="frontmost" code="pisf" type="boolean" access="r" description="Whether GoRex is the active application.">
+				<cocoa key="isActive"/>
+			</property>
+			<property name="version" code="vers" type="text" access="r" description="GoRex's version."/>
+		</class>
+	</suite>
+
+	<suite name="Rex Suite" code="RexS" description="GoRex's sessions, hosts and actions.">
+		<class-extension extends="application" description="GoRex.">
+			<element type="session" access="r" description="The sessions of the server GoRex shows.">
+				<cocoa key="scriptSessions"/>
+			</element>
+			<element type="host" access="r" description="This computer and the remote hosts GoRex keeps.">
+				<cocoa key="scriptHosts"/>
+			</element>
+			<element type="action" access="r" description="The actions perform runs: those that take no arguments, the configuration file's included.">
+				<cocoa key="scriptActions"/>
+			</element>
+			<property name="current session" code="RxCS" type="session" access="r" description="The session of the window used last; missing value when none shows one.">
+				<cocoa key="scriptCurrentSession"/>
+			</property>
+		</class-extension>
+
+		<class name="session" code="RxSn" description="A session of GoRex's server.">
+			<cocoa class="RexScriptSession"/>
+			<property name="id" code="ID  " type="text" access="r" description="The session's ID, the same while it lasts.">
+				<cocoa key="uniqueID"/>
+			</property>
+			<property name="name" code="pnam" type="text" access="r" description="The session's name."/>
+			<property name="host name" code="RxHN" type="text" access="r" description="The name of the host the session runs on.">
+				<cocoa key="hostName"/>
+			</property>
+			<property name="remote" code="RxRm" type="boolean" access="r" description="Whether the session runs on another computer.">
+				<cocoa key="isRemote"/>
+			</property>
+			<responds-to command="show">
+				<cocoa method="mygoHandleScriptCommand:"/>
+			</responds-to>
+		</class>
+
+		<class name="host" code="RxHs" description="This computer, or a remote host GoRex keeps.">
+			<cocoa class="RexScriptHost"/>
+			<property name="id" code="ID  " type="text" access="r" description="The host's ID.">
+				<cocoa key="uniqueID"/>
+			</property>
+			<property name="name" code="pnam" type="text" access="r" description="The host's name."/>
+			<property name="connected" code="RxCo" type="boolean" access="r" description="Whether GoRex is connected to the host now.">
+				<cocoa key="isConnected"/>
+			</property>
+		</class>
+
+		<class name="action" code="RxAn" description="One of GoRex's actions, as Split Pane Right.">
+			<cocoa class="RexScriptAction"/>
+			<property name="id" code="ID  " type="text" access="r" description="The action's name, as pane.split.right.">
+				<cocoa key="uniqueID"/>
+			</property>
+			<property name="name" code="pnam" type="text" access="r" description="The action's title, as Split Pane Right."/>
+			<property name="category" code="RxCt" type="text" access="r" description="The action's group, as Pane, or an empty string."/>
+			<property name="summary" code="RxDs" type="text" access="r" description="What the action does, or an empty string."/>
+			<responds-to command="perform">
+				<cocoa method="mygoHandleScriptCommand:"/>
+			</responds-to>
+		</class>
+
+		<command name="run command" code="RexSRunC" description="Open a tab and type a command line into its shell. The tab stays when the command ends.">
+			<cocoa class="RexRunCommandScriptCommand"/>
+			<direct-parameter type="text" description="The command line, as &quot;make test&quot;."/>
+			<parameter name="in" code="RxIn" optional="yes" description="The session to open the tab in: by default the one shown, or a new one when none is.">
+				<cocoa key="session"/>
+				<type type="session"/>
+				<type type="text"/>
+			</parameter>
+			<parameter name="at" code="RxAt" optional="yes" description="The folder to run it in: by default the focused terminal's.">
+				<cocoa key="folder"/>
+				<type type="file"/>
+				<type type="text"/>
+			</parameter>
+			<result type="session" description="The session the tab opened in."/>
+		</command>
+
+		<command name="new session" code="RexSNewS" description="Make a session and show it.">
+			<cocoa class="RexNewSessionScriptCommand"/>
+			<parameter name="named" code="RxNm" type="text" optional="yes" description="Its name: by default one the server chooses.">
+				<cocoa key="name"/>
+			</parameter>
+			<parameter name="on" code="RxOn" optional="yes" description="The host: by default this computer.">
+				<cocoa key="host"/>
+				<type type="host"/>
+				<type type="text"/>
+			</parameter>
+			<parameter name="at" code="RxAt" optional="yes" description="The folder its first tab starts in.">
+				<cocoa key="folder"/>
+				<type type="file"/>
+				<type type="text"/>
+			</parameter>
+			<parameter name="running" code="RxRn" type="text" optional="yes" description="A command line its first tab runs: by default none, a shell.">
+				<cocoa key="command"/>
+			</parameter>
+			<result type="session" description="The session."/>
+		</command>
+
+		<command name="show" code="RexSShow" description="Bring GoRex to the front showing a session: the first, given several.">
+			<cocoa class="RexShowScriptCommand"/>
+			<direct-parameter description="The session, or its ID or name.">
+				<type type="session"/>
+				<type type="text"/>
+			</direct-parameter>
+		</command>
+
+		<command name="perform" code="RexSPerf" description="Run actions in the window used last, one after another, waiting for each to end.">
+			<cocoa class="RexPerformScriptCommand"/>
+			<direct-parameter description="The action, or its name (pane.split.right) or title (Split Pane Right).">
+				<type type="action"/>
+				<type type="text"/>
+			</direct-parameter>
+		</command>
+	</suite>
+</dictionary>

@@ -1,0 +1,487 @@
+//go:build darwin || linux
+
+package rex
+
+import "strings"
+
+// stateScript prints, with its input unseen, a title, a directory, a
+// copy to the clipboard, its environment, coloured lines, a line that
+// wraps and modes, then waits.
+const stateScript = `stty -echo; printf '\033]2;diff title\007\033]7;file://localhost/tmp\007\033]52;c;aGVsbG8gY2xpcA==\007'
+printf 'env %s %s %s %s %s\n' "$A" "$B" "${TMPDIR-unset}" "$HOME" "$0"; i=0
+while [ $i -lt 12 ]; do printf 'line %d \033[1;3%dmcolour\033[0m  \n' $i $((i % 8)); i=$((i + 1)); done
+printf 'a long line that wraps around the forty column edge of this block\n\033[?2004h\033[?1hEND'; sleep 600`
+
+// stateBlock is a 40×10 block running stateScript. It starts the
+// script as no login program: on macOS Rex starts a login program under
+// login, which then owns the terminal's foreground, and GoRex does not.
+var stateBlock = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c",` + jsonString(stateScript) +
+	`],"cwd":"/tmp","size":{"columns":40,"rows":10},"env":{"A":"x","B":3,"TMPDIR":null,"HOME":null}}}}`
+
+// catScript prints coloured lines, more than a 40×10 block shows, and a
+// title, then echoes what is typed, unseen, a line at a time.
+const catScript = `stty -echo; printf '\033]2;cat\007\033[?2004h'; i=0
+while [ $i -lt 14 ]; do printf 'line %d \033[1;3%dmcolour\033[0m\n' $i $((i % 8)); i=$((i + 1)); done
+printf 'END'; exec cat`
+
+// altScript draws on the alternate screen, then waits.
+const altScript = `stty -echo; printf '\033[?1049h\033[Hfull screen\033[5;3Hdrawn END'; sleep 600`
+
+// catV shows what it reads, as cat -v does, once a newline ends it,
+// after setting modes.
+func catV(modes string) string {
+	return `stty raw -echo; printf '` + modes + `READY'; exec cat -v`
+}
+
+// program is a 40×10 block running a script, as no login program.
+func program(script string, more string) string {
+	return `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c",` + jsonString(script) +
+		`],"cwd":"/tmp","size":{"columns":40,"rows":10}` + more + `}}}`
+}
+
+// movedBlock starts in /tmp, moves to /usr and reports /sbin as its
+// directory, so that a block taking any of them shows which.
+var movedBlock = program(`cd /usr; printf '\033]7;file://localhost/sbin\007READY'; exec sleep 600`, "")
+
+// noDir is a layout of one block given no directory, which becomes
+// sleep once it has started.
+const noDir = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","exec sleep 600"]}}}`
+
+// tm is a terminal method's full name.
+func tm(name string) string { return TerminalCreator + "." + name }
+
+// scenarios are the differential test's: one for each behaviour Rex's
+// guide leaves open, and one for each family of session methods. Each
+// starts after the prologue, with session#1 made and both the actor and
+// the observer attached to it.
+var scenarios = []scenario{
+	{"no session_id", noSessionSteps()},
+	{"a zombie in the foreground", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + zombieLayout + `}`},
+		{observer, "events.block until generation:2", `{"names":["process_changed"]}`},
+		{actor, tm("process"), `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"\n"}}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, tm("process"), `{"session_id":"session#1","block_id":"block#1"}`},
+		{observer, "events.block until generation:3", `{"names":["process_changed"]}`},
+	}},
+	{"a reaped process group in the foreground", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + reapedLayout + `}`},
+		{observer, "events.block until generation:2", `{"names":["process_changed"]}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"\n"}}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, tm("process"), `{"session_id":"session#1","block_id":"block#1"}`},
+		{observer, "events.block until generation:3", `{"names":["process_changed"]}`},
+	}},
+	{"destroy", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "session.destroy", `{"session_id":"session#1"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+	}},
+	// A window moves to session#2, which the observer hears too, the
+	// actor attached to it or not.
+	{"transfer a window", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("exec sleep 600", "") + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","window_label":"two","layout":` + sh + `}`},
+		{actor, "session.create", `{"label":"to"}`},
+		{observer, "session.attach", `{"session_id":"session#2"}`},
+		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
+		{actor, "session.transfer_window", `{"session_id":"session#1","window_id":"window#1","to_session_id":"session#2"}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"never"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{observer, "session.view", `{"session_id":"session#2"}`},
+		{actor, "session.attach", `{"session_id":"session#2"}`},
+		{actor, "session.new_window", `{"session_id":"session#2","layout":` + sh + `}`},
+		{actor, "session.transfer_window", `{"session_id":"session#1","window_id":"window#2","to_session_id":"session#2","before_window_id":"window#1"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{actor, "session.view", `{"session_id":"session#2"}`},
+		{actor, "session.transfer_window", `{"session_id":"session#2","window_id":"window#1","to_session_id":"session#1","focus":true}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{actor, "session.transfer_window", `{"session_id":"session#2","window_id":"window#2","to_session_id":"session#1","focus":true,"before_window_id":"window#1"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{actor, "session.view", `{"session_id":"session#2"}`},
+		{actor, "session.transfer_window", `{"session_id":"session#1","window_id":"window#1","to_session_id":"session#1"}`},
+		{actor, "session.transfer_window", `{"session_id":"session#1","window_id":"window#3","to_session_id":"session#2"}`},
+		{actor, "session.transfer_window", `{"session_id":"session#1","window_id":"window#1","to_session_id":"session#2","before_window_id":"window#2"}`},
+		{actor, "session.transfer_window", `{"session_id":"session#1","window_id":"window#1","to_session_id":"session:01a23af2-0000-7000-8000-000000000000"}`},
+		{stranger, "session.transfer_window", `{"session_id":"session#1","window_id":"window#1","to_session_id":"session#2"}`},
+	}},
+	{"swap in an inactive window", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.swap_blocks", `{"session_id":"session#1","block_id":"block#1","other_block_id":"block#2"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{actor, "session.swap_blocks", `{"session_id":"session#1","block_id":"block#3","other_block_id":"block#2"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+	}},
+	{"focus_direction ties", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"block#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"block#2","direction":"vertical","side":"after","layout":` + sh + `}`},
+		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.focus_direction", `{"session_id":"session#1","direction":"right"}`},
+		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#3"}`},
+		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.focus_direction", `{"session_id":"session#1","direction":"right"}`},
+		{actor, "session.focus_direction", `{"session_id":"session#1","direction":"up"}`},
+		{actor, "session.focus_direction", `{"session_id":"session#1","direction":"left"}`},
+		{actor, "session.focus_direction", `{"session_id":"session#1","direction":"left"}`},
+		{actor, "session.focus_direction", `{"session_id":"session#1","direction":"left","wrap":true}`},
+		{actor, "session.focus_direction", `{"session_id":"session#1","direction":"down","wrap":true}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+	}},
+	// A block given no directory starts in the home directory, whatever
+	// directory the block it splits, or the focused one, started in, moved
+	// to or reported.
+	// A process mid-exec has its new name before its arguments, in Rex
+	// as in GoRex: a block's process is waited for until its argv0 shows.
+	{"a block given no directory", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + movedBlock + `}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + noDir + `}`},
+		{actor, tm("process") + " until argv0:sleep", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"block#1","direction":"vertical","side":"after","layout":` + noDir + `}`},
+		{actor, tm("process") + " until argv0:sleep", `{"session_id":"session#1","block_id":"block#3"}`},
+		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + noDir + `}`},
+		{actor, tm("process") + " until argv0:sleep", `{"session_id":"session#1","block_id":"block#4"}`},
+	}},
+	{"windows and splits", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","window_label":"two","focus":false,"layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","window_id":"window#1","direction":"vertical","side":"before","ratio":0.3,"layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"block#3","direction":"horizontal","side":"after","focus":false,"layout":` + sh + `}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"split#1","direction":"horizontal","side":"before","layout":` + sh + `}`},
+		{actor, "session.set_window_label", `{"session_id":"session#1","window_id":"window#2","label":"renamed"}`},
+		{actor, "session.move_window", `{"session_id":"session#1","window_id":"window#2","before_window_id":"window#1"}`},
+		{actor, "session.focus_window", `{"session_id":"session#1","window_id":"window#2"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{actor, "session.close_window", `{"session_id":"session#1","window_id":"window#2"}`},
+		{actor, "session.close_window", `{"session_id":"session#1"}`},
+		{actor, "session.close_window", `{"session_id":"session#1"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+	}},
+	{"focus by order and history", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.focus_next_pane", `{"session_id":"session#1"}`},
+		{actor, "session.focus_previous_window", `{"session_id":"session#1"}`},
+		{actor, "session.focus_next_pane", `{"session_id":"session#1"}`},
+		{actor, "session.focus_next_pane", `{"session_id":"session#1","wrap":true}`},
+		{actor, "session.focus_previous_pane", `{"session_id":"session#1"}`},
+		{actor, "session.focus_previous_pane", `{"session_id":"session#1","wrap":true}`},
+		{actor, "session.focus_next_window", `{"session_id":"session#1"}`},
+		{actor, "session.focus_next_window", `{"session_id":"session#1"}`},
+		{actor, "session.focus_next_window", `{"session_id":"session#1","wrap":true}`},
+		{actor, "focus_history.reverse", `{"session_id":"session#1"}`},
+		{actor, "focus_history.reverse", `{"session_id":"session#1","cursor":1}`},
+		{actor, "focus_history.reverse", `{"session_id":"session#1","not_window_id":"window#1"}`},
+		{actor, "focus_history.reverse", `{}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+	}},
+	{"detach, move and swap blocks", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "session.detach_block", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+		{actor, "session.describe_block", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "session.move_block", `{"session_id":"session#1","block_id":"block#2","anchor_block_id":"block#1","direction":"vertical","side":"before","ratio":0.25}`},
+		{actor, "session.swap_blocks", `{"session_id":"session#1","block_id":"block#1","other_block_id":"block#2"}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","label":"loose","options":{"shell":"none","login":false,"command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}`},
+		{actor, "session.swap_blocks", `{"session_id":"session#1","block_id":"block#3","other_block_id":"block#2"}`},
+		{actor, "session.move_block", `{"session_id":"session#1","block_id":"block#1","anchor_block_id":"block#1"}`},
+		{actor, "session.move_block", `{"session_id":"session#1","block_id":"block#3","anchor_block_id":"block#2"}`},
+		{actor, "session.detach_block", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.detach_block", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "session.detach_block", `{"session_id":"session#1","block_id":"block#3"}`},
+		{actor, "session.describe_block", `{"session_id":"session#1","block_id":"block#3"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+	}},
+	{"attach rules", []call{
+		{stranger, "session.view", `{"session_id":"session#1"}`},
+		{stranger, "session.list", `{}`},
+		{stranger, "session.attach", `{"session_id":"session:01a23af2-0000-7000-8000-000000000000"}`},
+		{stranger, "session.detach", `{"session_id":"session#1"}`},
+		{stranger, "session.attach_all", `{"event_scope":"everything"}`},
+		{stranger, "session.attach_all", `{"event_scope":"session"}`},
+		{stranger, "session.view", `{"session_id":"session#1"}`},
+		{stranger, "session.own_block", `{"session_id":"session#1"}`},
+		{stranger, "session.list_clients", `{"session_id":"session#1"}`},
+		{stranger, "session.bootstrap", `{"event_scope":"session","preferred_session_id":"session#1"}`},
+		{stranger, "session.list_clients", `{"session_id":"session#1"}`},
+		{stranger, "session.bootstrap", `{"event_scope":"all","attach_session_ids":[]}`},
+		{stranger, "session.detach", `{"session_id":"session#1"}`},
+		{actor, "session.detach", `{"session_id":"session#1"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{actor, "session.list_clients", `{"session_id":"session#1"}`},
+		{actor, "session.attach", `{"session_id":"session#1"}`},
+		{observer, "session.detach", `{"session_id":"session#1"}`},
+		{actor, "session.set_label", `{"session_id":"session#1","label":"unheard"}`},
+	}},
+	{"own and disown", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{observer, "session.own_block", `{"session_id":"session#1","block_ids":["block#1"]}`},
+		{actor, "session.own_block", `{"session_id":"session#1","block_ids":["block#1"],"mode":"request"}`},
+		{observer, "session.disown_block", `{"session_id":"session#1","block_ids":["block#1"]}`},
+		{observer, "session.own_block", `{"session_id":"session#1","mode":"request"}`},
+		{observer, "session.own_block", `{"session_id":"session#1"}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+		{observer, "session.disown_block", `{"session_id":"session#1"}`},
+		{stranger, "session.own_block", `{"session_id":"session#1"}`},
+		{observer, "session.own_block", `{"session_id":"session#1","mode":"grab"}`},
+		{observer, "session.own_block", `{"session_id":"session#1","block_ids":["block#2"]}`},
+		{actor, "session.detach", `{"session_id":"session#1"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+	}},
+	{"close and zoom", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "session.zoom_block", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"vertical","side":"after","layout":` + sh + `}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{actor, "session.zoom_block", `{"session_id":"session#1"}`},
+		{actor, "session.zoom_block", `{"session_id":"session#1","window_id":"window#1","zoom":true}`},
+		{actor, "session.zoom_block", `{"session_id":"session#1","zoom":false}`},
+		{actor, "block.close", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "block.close", `{"session_id":"session#1","window_id":"window#1"}`},
+		{actor, "block.close", `{"session_id":"session#1","block_id":"block#3","keep_last":true}`},
+		{actor, "block.close", `{"session_id":"session#1","block_id":"block#2","window_id":"window#1"}`},
+		{actor, "block.close", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "block.close", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+	}},
+	{"sessions and labels", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.set_label", `{"session_id":"session#1","label":"renamed"}`},
+		{actor, "session.set_block_label", `{"session_id":"session#1","block_id":"block#1","label":"tests"}`},
+		{actor, "session.set_block_label", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+		{actor, "session.set_window_label", `{"session_id":"session#1","window_id":"window#1","label":""}`},
+		{actor, "session.create", `{"label":"second"}`},
+		{actor, "session.create", `{"label":"second"}`},
+		{actor, "session.move", `{"session_id":"session#2","before_session_id":"session#1"}`},
+		{actor, "session.attach", `{"session_id":"session#2"}`},
+		{actor, "session.move", `{"session_id":"session#2","before_session_id":"session#1"}`},
+		{actor, "session.list", `{}`},
+		{actor, "session.destroy", `{"session_id":"session#2"}`},
+		{actor, "session.list", `{}`},
+	}},
+	{"shell options refused", []call{
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"login":false,"command":["true"],"args":["x"]}}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["true"],"env":{"A":true}}}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["true"],"size":{"columns":0,"rows":5}}}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["true"],"size":{"columns":5}}}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+	}},
+	{"creators", []call{
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.example.nope.thing"}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.nope"}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":""}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.example.nope.thing"}}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, tm("nope"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "com.example.nope.write", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "block.method", `{"session_id":"session#1","block_id":"block#1","method":"nope"}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+	}},
+	{"terminal state", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + stateBlock + `}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"html"}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"vt"}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"vt","extra_charsets":true,"extra_cursor":true,"extra_hyperlink":true,"extra_keyboard":true,"extra_kitty_keyboard":true,"extra_modes":true,"extra_palette":true,"extra_protection":true,"extra_pwd":true,"extra_scrolling_region":true,"extra_style":true,"extra_tabstops":true}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"trim":true,"unwrap":true}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"html","trim":true,"extra_cursor":true}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"max_bytes":30}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{"offset":30,"max_bytes":50}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{"id":1,"offset":100000}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{"id":7}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{"offset":-1}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"bogus"}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"max_bytes":-1}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"max_bytes":100000}}`},
+		{actor, tm("title"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("pwd"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("clipboard_read"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("clipboard_read"), `{"session_id":"session#1","block_id":"block#1","args":{"max_bytes":4}}`},
+		{actor, tm("clipboard_read"), `{"session_id":"session#1","block_id":"block#1","args":{"id":9}}`},
+		{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("modes"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("input_mode"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":50,"rows":12}}`},
+		{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+	}},
+	{"clear and reset", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, "") + `}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
+		{actor, tm("clear"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"MARK1\n"}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"MARK1"}`},
+		{actor, tm("format") + " until MARK1", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("reset"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("title"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("modes"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"MARK2\n"}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"MARK2"}`},
+		{actor, tm("format") + " until MARK2", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(altScript, "") + `}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#2","args":{}}`},
+		{actor, tm("clear"), `{"session_id":"session#1","block_id":"block#2","args":{}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#2","args":{}}`},
+	}},
+	{"themes", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, "") + `}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"foreground":"#d6deeb","background":"011627","cursor":"#80a4c2","palette":["1=#ef5350","255=ffffff"],"scheme":"dark"}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"theme"}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"html"}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":"vt","extra_palette":true}}`},
+		{observer, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"theme"}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"background":"#ffffff"}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"theme"}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"theme"}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"foreground":"red"}}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"palette":["256=#000000"]}}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"scheme":"blue"}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, `,"theme":{"background":"#102030"}`) + `}`},
+		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#2","until":"theme"}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#2","args":{"format":"html"}}`},
+	}},
+	{"cell size", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, "") + `}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
+		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":40,"rows":10,"cell_width_px":10,"cell_height_px":20}}`},
+		{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":41,"rows":10}}`},
+		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
+		{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":41,"rows":10,"cell_width_px":10}}`},
+	}},
+	{"input events", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(`\033[?1h\033[?2004h\033[?1004h\033[?1002h\033[?1006h`), "") + `}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"arrow_up","mods":"","consumed_mods":"","text":"","unshifted_codepoint":0,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"paste","payload":{"text":"a\nb"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"focus","payload":{"action":"in"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"focus","payload":{"action":"out"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"focus","payload":{"action":"out"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"focus","payload":{}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"key_c","mods":"ctrl","consumed_mods":"","text":"","unshifted_codepoint":99,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"key_a","mods":"alt","consumed_mods":"","text":"","unshifted_codepoint":97,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"key_a","mods":"","consumed_mods":"","text":"a","unshifted_codepoint":97,"composing":false,"action":"release"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"key_a","mods":"","consumed_mods":"","text":"a","unshifted_codepoint":97,"composing":false,"action":"repeat"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"tab","mods":"shift","consumed_mods":"","text":"","unshifted_codepoint":9,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"f1","mods":"","consumed_mods":"","text":"","unshifted_codepoint":0,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"backspace","mods":"","consumed_mods":"","text":"","unshifted_codepoint":0,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"enter","mods":"","consumed_mods":"","text":"","unshifted_codepoint":13,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"key_a","mods":"shift","consumed_mods":"","text":"A","unshifted_codepoint":97,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"text":"q"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"zzz","mods":"zzz","text":"w"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"digit_1","mods":"ctrl","consumed_mods":"","text":"","unshifted_codepoint":49,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"mouse","payload":{"action":"press","button":"left","x":3,"y":2}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"mouse","payload":{"action":"motion","x":4,"y":2}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"mouse","payload":{"action":"release","button":"left","x":4,"y":2}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"mouse","payload":{"action":"press","button":"right","x":50,"y":40,"mods":"shift+ctrl"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"mouse","payload":{"action":"release","button":"right","x":50,"y":40}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"mouse","payload":{"action":"motion","x":5,"y":5}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"wheel","payload":{"x":1,"y":1,"delta_y":5,"delta_mode":"line"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"wheel","payload":{"x":1,"y":1,"delta_y":-1,"delta_mode":"page"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"wheel","payload":{"x":2,"y":3,"delta_x":-2,"delta_y":20,"delta_mode":"pixel","mods":"alt"}}}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"END\n"}}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(""), "") + `}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"arrow_up","mods":"","consumed_mods":"","text":"","unshifted_codepoint":0,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"paste","payload":{"text":"a\nb"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"focus","payload":{"action":"in"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"focus","payload":{"action":"out"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"focus","payload":{"action":"out"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"focus","payload":{}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"key_c","mods":"ctrl","consumed_mods":"","text":"","unshifted_codepoint":99,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"key_a","mods":"alt","consumed_mods":"","text":"","unshifted_codepoint":97,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"key_a","mods":"","consumed_mods":"","text":"a","unshifted_codepoint":97,"composing":false,"action":"release"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"key_a","mods":"","consumed_mods":"","text":"a","unshifted_codepoint":97,"composing":false,"action":"repeat"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"tab","mods":"shift","consumed_mods":"","text":"","unshifted_codepoint":9,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"f1","mods":"","consumed_mods":"","text":"","unshifted_codepoint":0,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"backspace","mods":"","consumed_mods":"","text":"","unshifted_codepoint":0,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"enter","mods":"","consumed_mods":"","text":"","unshifted_codepoint":13,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"key_a","mods":"shift","consumed_mods":"","text":"A","unshifted_codepoint":97,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"text":"q"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"zzz","mods":"zzz","text":"w"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"digit_1","mods":"ctrl","consumed_mods":"","text":"","unshifted_codepoint":49,"composing":false,"action":"press"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"mouse","payload":{"action":"press","button":"left","x":3,"y":2}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"mouse","payload":{"action":"motion","x":4,"y":2}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"mouse","payload":{"action":"release","button":"left","x":4,"y":2}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"mouse","payload":{"action":"press","button":"right","x":50,"y":40,"mods":"shift+ctrl"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"mouse","payload":{"action":"release","button":"right","x":50,"y":40}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"mouse","payload":{"action":"motion","x":5,"y":5}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"wheel","payload":{"x":1,"y":1,"delta_y":5,"delta_mode":"line"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"wheel","payload":{"x":1,"y":1,"delta_y":-1,"delta_mode":"page"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"wheel","payload":{"x":2,"y":3,"delta_x":-2,"delta_y":20,"delta_mode":"pixel","mods":"alt"}}}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#2","args":{"data":"END\n"}}`},
+		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":""}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"title_changed"}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"nope"}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"focus","payload":{"action":"sideways"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"action":"zzz"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"mods":1}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"mouse","payload":{"action":"move"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"mouse","payload":{"x":"zzz"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"wheel","payload":{"delta_mode":"lines"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"wheel","payload":{"delta_y":"zzz"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"paste","payload":{"text":1}}}`},
+		{actor, "block.event", `{"session_id":"session#1","event":{"type":"paste","payload":{"text":"x"}}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "block.event", `{"session_id":"session:01a23af2-0000-7000-8000-000000000000","block_id":"block#2","event":{"type":"paste"}}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block:01a23af2-0000-7000-8000-000000000000","event":{"type":"paste"}}`},
+		{stranger, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"paste"}}`},
+	}},
+}
+
+// noSessionSteps call each method that acts on a session with none:
+// most fail with bad_request, but those Rex looks for the session in
+// first, which fail with session_not_found.
+func noSessionSteps() []call {
+	var steps []call
+	for _, m := range strings.Fields(`session.view session.new_window session.new_split session.new_block session.close_window
+		session.focus_block session.focus_direction session.focus_next_pane session.focus_window session.move_block
+		session.move_window session.swap_blocks session.zoom_block session.resize_pane session.set_label
+		session.set_window_label session.set_block_label session.detach_block session.list_blocks session.describe_block
+		session.own_block session.disown_block block.close block.event block.method data.connect client.key client.action`) {
+		steps = append(steps, call{actor, m, `{}`})
+	}
+	return append(steps, call{actor, tm("pwd"), `{}`})
+}
+
+// zombieLayout is a block whose program holds the terminal until a line
+// is typed, then gives it to a child of its own process group once the
+// child has exited, never reaping it.
+const zombieLayout = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/usr/bin/perl","-e",` +
+	`"use POSIX; $SIG{TTOU} = 'IGNORE'; my $done = 0; $SIG{CHLD} = sub { $done = 1 }; my $line = <STDIN>; my $p = fork; if (!$p) { setpgid(0, 0); exit 0 } setpgid($p, $p); select(undef, undef, undef, 0.01) until $done; tcsetpgrp(0, $p); print \"READY\\n\"; sleep 600"` +
+	`],"cwd":"/tmp","size":{"columns":40,"rows":10}}}}`
+
+// reapedLayout is zombieLayout with the child reaped: the terminal's
+// foreground is a process group none of whose processes is left, as a
+// shell's is while the rest of a pipeline outlives its first command.
+const reapedLayout = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/usr/bin/perl","-e",` +
+	`"use POSIX; $SIG{TTOU} = 'IGNORE'; my $line = <STDIN>; pipe(my $r, my $w); my $p = fork; if (!$p) { close $w; setpgid(0, 0); <$r>; POSIX::_exit(0) } close $r; setpgid($p, $p); tcsetpgrp(0, $p); close $w; waitpid($p, 0); print \"READY\\n\"; sleep 600"` +
+	`],"cwd":"/tmp","size":{"columns":40,"rows":10}}}}`

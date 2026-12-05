@@ -1,0 +1,9 @@
+{"server_actions":"none","actions":[{"name":"pane.zoom","kind":"client"},{"name":"pane.split","kind":"client"},{"name":"client.mode.enter","kind":"client"}],
+ "defaults":[{"name":"default","bindings":[
+   {"keys":["cmd+y"],"action":"pane.zoom"},
+   {"keys":["cmd+t"],"action":"pane.zoom"}
+ ]}],
+ "overrides":[{"name":"settings","bindings":[
+   {"keys":["cmd+t"],"action":"pane.zoom"},
+   {"keys":["cmd+y"],"action":"pane.zoom"}
+ ]}]}

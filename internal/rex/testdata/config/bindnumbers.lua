@@ -1,0 +1,7 @@
+rex.bind("cmd+h", "pane.split", { n = 1e300 * 10 })
+rex.bind("cmd+i", "pane.split", { n = -0 })
+rex.bind("cmd+j", "pane.split", { n = 2^53 + 1, m = 1e20, k = 0.1 })
+rex.bind("cmd+k", "pane.split", { s = "é\0x" })
+rex.bind("cmd+l", "pane.split", nil)
+rex.bind("cmd+m", "pane.split", { [1.5] = 1 })
+rex.bind("cmd+n", "pane.split", { [3] = 1 })

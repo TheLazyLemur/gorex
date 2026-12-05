@@ -1,0 +1,11 @@
+rex.bind("cmd+d", "pane.split", { direction = "down" })
+rex.unbind("cmd+t")
+rex.unbind("cmd+w", "pane.close")
+rex.unbind("cmd+q", "nosuch")
+rex.bind("ctrl+b>c", "client.tab.new")
+rex.unbind{ mode = "dm" }
+rex.bind("dm2/x", "pane.zoom")
+rex.unbind("dm2/y")
+rex.bind("cmd+o", "client.mode.enter", { name = "dm3" })
+rex.bind("cmd+p", "client.mode.enter", { name = "ovm" })
+rex.bind("cmd+e", "nosuch.action")
