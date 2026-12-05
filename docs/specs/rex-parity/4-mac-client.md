@@ -147,3 +147,15 @@ as they come up.
   later. Found by TestCloseButtons (d50f285 makes the test wait); not seen
   in the real app. Fix when mygo can be changed (hit test by settled
   bounds), or drop the slide.
+
+- Rex's Command Palette searches commands, sessions and tabs at once
+  ("Search commands, sessions, and tabs"): matching tabs of every session
+  first under Tabs (host and session beside each), then Commands; a
+  command that changes a setting shows its current value and a › opening
+  its values ("Change Animation Style  Snappy ›"); a footer offers Change
+  Keybinding (⌘↩) and Action (↩). GoRex's palette lists commands only.
+  And Go to Anything with Rex's New Quick Switcher on (the user has it
+  on): Sessions, Blocks and Activity views, rows grouped by host then
+  session, each with its state and age ("Done 22h", "Idle 1m"); GoRex's
+  is one flat list. `developer.experimental.new_quick_switcher` is a real
+  setting, not "not needed". Unit 4.4d, the user's find (5 Dec).
