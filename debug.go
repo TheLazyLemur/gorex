@@ -16,7 +16,10 @@ import (
 // "shot" captures that window into shot.png. "key" presses a key, spelt as
 // a binding spells it, through the keymap; "view" writes the session's
 // view into view.json, "text" the focused pane's screen into text.txt,
-// "card" shows a tab's hover card, and "query" types into the palette.
+// "card" shows a tab's hover card, and "query" types into the palette;
+// "state" writes into state.json what the app alone knows: the modes
+// entered, the palette, the find bar, the tabs, the focused pane and its
+// view of the scrollback.
 // "import" imports a theme file, and "step NAME" moves a walkthrough to a
 // step; "edit-theme light" or "dark" opens the open Settings window's
 // theme editor on a copy of that theme, its extended palette on and shown.
@@ -165,6 +168,30 @@ func (a *App) debug(dir, line string) {
 					return
 				}
 			}
+		})
+	case "state":
+		win.Update(func() {
+			st := map[string]any{"session": a.session, "palette_open": a.paletteOpen, "palette": int(a.paletteFor),
+				"find_open": a.findOpen(), "copy_mode": a.find != nil && a.find.copy, "renaming": a.renaming != nil,
+				"settings_open": a.settings != nil, "full_screen": win.IsFullScreen(), "collapsed": a.collapsed,
+				"tabs": len(a.tabs), "active": a.active, "windows": len(a.windows)}
+			var modes []string
+			for _, m := range a.entered {
+				modes = append(modes, m.name)
+			}
+			st["modes"] = modes
+			if t := a.tab(); t != nil {
+				st["wid"], st["panes"] = t.WID, len(t.panes())
+				if t.Focus != nil {
+					st["focus"] = t.Focus.Block
+					if t.Focus.term != nil {
+						top, rows, total := t.Focus.term.Viewport()
+						st["viewport"] = []int{top, rows, total}
+					}
+				}
+			}
+			b, _ := json.Marshal(st)
+			os.WriteFile(filepath.Join(dir, "state.json"), b, 0o644)
 		})
 	case "view":
 		var v json.RawMessage
