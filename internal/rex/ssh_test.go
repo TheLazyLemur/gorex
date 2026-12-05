@@ -326,3 +326,48 @@ func TestSSHTunnelAsksTheApp(t *testing.T) {
 		c.Close()
 	}
 }
+
+// TestServerInstallSSH checks that rex server install ssh://HOST puts
+// GoRex's rex in GoRex's own directory on the host, starts its server and
+// adds the host, and that rex server uninstall removes the rex again.
+func TestServerInstallSSH(t *testing.T) {
+	// given
+	// ... a Linux host without GoRex, and this machine's own server, which keeps the hosts
+	env, remote, _ := fakeSSH(t, false)
+	fakebin := filepath.Join(remote, "fakebin")
+	os.MkdirAll(fakebin, 0o755)
+	os.WriteFile(filepath.Join(fakebin, "uname"), []byte("#!/bin/sh\ncase $1 in -s) echo Linux;; *) exec /usr/bin/uname \"$@\";; esac\n"), 0o755)
+	// The CLI copies the rex built for the host's platform, beside it.
+	cli := gorexCLIBin(t)
+	beside := filepath.Join(filepath.Dir(cli), "rex-linux-"+goArchOf(t))
+	os.Symlink(cli, beside)
+	dir := testDir(t)
+	c, _ := serve(t, dir)
+	defer c.Shutdown()
+	installed := filepath.Join(remote, ".local", "share", "gorex", "bin", "rex")
+
+	// when
+	// ... GoRex is installed on the host, then uninstalled
+	stdout, stderr, err := gorexCLI(t, socketIn(dir), env, "", "server", "install", "--yes", "--label", "devbox", "ssh://devbox")
+	_, statErr := os.Stat(installed)
+	var hosts hostsListOut
+	c.Call("hosts.list", map[string]any{}, &hosts)
+	_, uninstallOut, uninstallErr := gorexCLI(t, socketIn(dir), env, "", "server", "uninstall", "--yes", "ssh://devbox")
+	_, goneErr := os.Stat(filepath.Dir(installed))
+
+	// then
+	// ... the rex was there with a server answering, the host was added, and the rex is gone
+	if err != nil || statErr != nil || len(hosts.Hosts) != 1 || !strings.Contains(string(hosts.Hosts[0].raw), `"ssh://devbox"`) || uninstallErr != nil || goneErr == nil {
+		t.Errorf("install: %v %q %q (%v); hosts %s; uninstall: %v %q; the rex's folder: %v", err, stdout, stderr, statErr, indent(hosts.Hosts), uninstallErr, uninstallOut, goneErr)
+	}
+}
+
+// goArchOf is this machine's architecture as uname -m names it, in Go's
+// name.
+func goArchOf(t *testing.T) string {
+	out, err := exec.Command("/usr/bin/uname", "-m").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]string{"x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[strings.TrimSpace(string(out))]
+}

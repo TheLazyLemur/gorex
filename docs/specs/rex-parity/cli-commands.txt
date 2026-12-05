@@ -307,7 +307,7 @@ rex send-key KEY... [flags]
 
 rex server [command] [flags]
 
-rex server install [flags] [ssh://[USER@]HOST[:PORT]] [-- SERVER-FLAG...]  # phase 6
+rex server install [flags] [ssh://[USER@]HOST[:PORT]] [-- SERVER-FLAG...]
 	--channel NAME
 	--json
 	--label LABEL (default its host name)
@@ -412,7 +412,7 @@ rex server tailscale pair [flags]  # phase 6
 rex server tailscale rename NAME [flags]  # phase 6
 	--json
 
-rex server uninstall [ssh://[USER@]HOST[:PORT]] [flags]  # phase 6
+rex server uninstall [ssh://[USER@]HOST[:PORT]] [flags]
 	--json
 	--user
 	--yes

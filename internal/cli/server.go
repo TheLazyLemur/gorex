@@ -28,7 +28,7 @@ func serverCmd(g *globals) *cobra.Command {
 		Use:   "server",
 		Short: "Run and look after GoRex's server",
 	}
-	cmd.AddCommand(serverRunCmd(), serverStartCmd(g), serverStatusCmd(g), serverLogsCmd(g), serverStopCmd(g))
+	cmd.AddCommand(serverRunCmd(), serverStartCmd(g), serverStatusCmd(g), serverLogsCmd(g), serverStopCmd(g), serverInstallCmd(g), serverUninstallCmd())
 	return cmd
 }
 
