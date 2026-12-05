@@ -346,6 +346,59 @@ func TestSSHTunnelReconnects(t *testing.T) {
 	}
 }
 
+// TestSSHTunnelEndsWithTheApp checks that the helper ends its forward
+// when the app goes, which closes both the helper's input and output.
+func TestSSHTunnelEndsWithTheApp(t *testing.T) {
+	// given
+	// ... a host with GoRex's rex, and the helper ready for it
+	env, _, log := fakeSSH(t, true)
+	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "__internal", "ssh-tunnel", "--no-prompt", "ssh://devbox")
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() }).Stop()
+	bufio.NewScanner(out).Scan()
+
+	// when
+	// ... the app goes
+	out.Close()
+	in.Close()
+	cmd.Wait()
+
+	// then
+	// ... no forward of the helper's runs
+	if left := fakessh.Running(log); len(left) > 0 {
+		t.Errorf("the helper left its forward running: %v", left)
+	}
+}
+
+// TestSSHOutputGone checks that a command reaching a host over ssh ends
+// its forward when what reads its output goes, as with rex ls | head.
+func TestSSHOutputGone(t *testing.T) {
+	// given
+	// ... a host with GoRex's rex, and rex ls for it, its output already gone
+	env, _, log := fakeSSH(t, true)
+	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "-S", "ssh://devbox", "ls")
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() }).Stop()
+	out.Close()
+
+	// when
+	// ... it writes the sessions
+	cmd.Wait()
+
+	// then
+	// ... no forward of its runs
+	if left := fakessh.Running(log); len(left) > 0 {
+		t.Errorf("rex ls left its forward running: %v", left)
+	}
+}
+
 // TestServerInstallSSH checks that rex server install ssh://HOST puts
 // GoRex's rex in GoRex's own directory on the host, starts its server and
 // adds the host, and that rex server uninstall removes the rex again.

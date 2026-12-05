@@ -99,15 +99,15 @@ func newRoute(endpoint string, ask *askServer) (*sshRoute, error) {
 	return r, nil
 }
 
-// closeRoutes ends the forwards and shared logins of every route.
+// closeRoutes ends the forwards and shared logins of every route; a
+// second call waits for the first, so that neither exits before they end.
 func closeRoutes() {
 	routes.Lock()
-	list := routes.list
-	routes.list = nil
-	routes.Unlock()
-	for _, r := range list {
+	defer routes.Unlock()
+	for _, r := range routes.list {
 		r.close()
 	}
+	routes.list = nil
 }
 
 func (r *sshRoute) close() {

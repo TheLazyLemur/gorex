@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -36,6 +37,10 @@ const (
 
 // interrupted is set once the command is interrupted.
 var interrupted atomic.Bool
+
+// keepOnBrokenPipe is set by a command that carries on when a pipe it
+// writes to breaks, as the app's ssh helper does.
+var keepOnBrokenPipe atomic.Bool
 
 // Main runs the command line args, without the program's name, and
 // returns the exit status.
@@ -61,6 +66,19 @@ func Main(args []string) int {
 		fmt.Fprintf(os.Stderr, "%s interrupted\n", g.errorLabel())
 		closeRoutes()
 		os.Exit(exitInterrupted)
+	}()
+	// A command whose output is gone ends with SIGPIPE's status, as Go's
+	// default would end it, but closes its routes first: their ssh
+	// forwards would else outlive it.
+	pipes := make(chan os.Signal, 1)
+	signal.Notify(pipes, syscall.SIGPIPE)
+	go func() {
+		for range pipes {
+			if !keepOnBrokenPipe.Load() {
+				closeRoutes()
+				os.Exit(128 + int(syscall.SIGPIPE))
+			}
+		}
 	}()
 	root := newRoot(g)
 	root.SetArgs(args)

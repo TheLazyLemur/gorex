@@ -127,6 +127,10 @@ func sshTunnelCmd() *cobra.Command {
 		Short: "Hold a way to a GoRex server over ssh open for GoRex's app",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// The app going closes both its pipes: the helper then ends as
+			// its input ends, closing its routes, and a write to its output
+			// or to a dial-stdio ssh that ended only fails.
+			keepOnBrokenPipe.Store(true)
 			h := &helper{out: cmd.OutOrStdout(), pending: map[string]chan helperIn{}, stopped: make(chan string, 1)}
 			var ask *askServer
 			if !noPrompt {
