@@ -322,11 +322,16 @@ const (
 	paletteRenamePane
 	// paletteTabs is Move Pane to Tab…'s, of the window's other tabs.
 	paletteTabs
+	// palettePrompt asks the question an action's rex.ui asks (prompt.go).
+	palettePrompt
 )
 
 // togglePalette opens the palette of a kind, or closes it when that one
 // is open.
 func (a *App) togglePalette(kind paletteKind) {
+	if a.paletteOpen {
+		a.cancelPrompt()
+	}
 	if a.paletteOpen && a.paletteFor == kind {
 		a.paletteOpen = false
 		if t := a.tab(); t != nil {
@@ -360,6 +365,8 @@ func (a *App) paletteItems() []paletteItem {
 	switch a.paletteFor {
 	case paletteRename, paletteRenamePane:
 		return nil
+	case palettePrompt:
+		return a.promptItems(match)
 	case paletteTabs:
 		for _, t := range a.tabs {
 			name, detail := t.label()
@@ -467,6 +474,9 @@ func (a *App) palette(c *ui.Context, k *colors) {
 		paletteRenamePane: "Type a new pane name",
 		paletteTabs:       "Type the name of the tab to move the pane to…",
 	}[a.paletteFor]
+	if a.prompt != nil && a.paletteFor == palettePrompt {
+		placeholder = a.prompt.p.Placeholder
+	}
 	headers := 0
 	for i, it := range items {
 		if it.group != "" && (i == 0 || items[i-1].group != it.group) {
@@ -482,6 +492,9 @@ func (a *App) palette(c *ui.Context, k *colors) {
 		backdrop.Background(k.backdrop).Justify(ui.Start).Padding(78, 0, 0, 0)
 		panel.Width(560).MaxHeight(440).Radius(16).Background(k.panel).Border(1, k.panelBorder).
 			Shadow(0, 24, 60, -8, ui.RGBA(0, 0, 0, 0.28)).Shadow(0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.06)).Clip()
+		if h := a.promptHeader(); h != "" {
+			ui.Text(c, h).Padding(12, 16, 0, 16).FontSize(12).FontWeight(600).TextColor(k.textMuted).SingleLine().Ellipsis("…")
+		}
 		ui.Row(c).Padding(12, 16).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.panelBorder).Children(func() {
 			ui.Icon(c, icon("search")).Size(17, 17).TextColor(k.textFaint)
 			in := ui.TextInputBase(c, &a.paletteQuery).Grow(1).FontSize(15).Placeholder(placeholder).AutoFocus()
@@ -501,12 +514,15 @@ func (a *App) palette(c *ui.Context, k *colors) {
 			case in.Submitted() && a.paletteFor == paletteRenamePane:
 				a.paletteOpen = false
 				a.renamePane(strings.TrimSpace(a.paletteQuery))
+			case in.Submitted() && a.promptIsText():
+				a.paletteOpen = false
+				a.answerPrompt(map[string]any{"text": a.paletteQuery})
 			case in.Submitted() && len(items) > 0:
 				a.paletteOpen = false
 				items[a.paletteSel].run()
 			}
 		})
-		if a.paletteFor == paletteRename || a.paletteFor == paletteRenamePane {
+		if a.paletteFor == paletteRename || a.paletteFor == paletteRenamePane || a.promptIsText() {
 			return // a name to type, no list
 		}
 		listH := float32(min(max(len(items), 1)*34+headers*26+12, 384))
@@ -546,6 +562,7 @@ func (a *App) palette(c *ui.Context, k *colors) {
 		})
 	})
 	if was && !a.paletteOpen {
+		a.cancelPrompt() // closed without an answer
 		if t := a.tab(); t != nil && a.focusReq == nil && a.recording == nil {
 			a.focusReq = t.Focus
 		}

@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"gorex/internal/keys"
 	"gorex/internal/rexlua"
@@ -292,7 +294,10 @@ func (a *App) runAction(name string, args map[string]any, origin string) {
 				Args   map[string]any `json:"args"`
 			} `json:"client_actions"`
 		}
-		if err := a.client.Call("client.action", in, &out); err != nil {
+		// An action may run 30 seconds, and its questions wait an hour.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Hour+time.Minute)
+		defer cancel()
+		if err := a.client.CallContext(ctx, "client.action", in, &out); err != nil {
 			log.Printf("%s: %v", name, err)
 			return
 		}

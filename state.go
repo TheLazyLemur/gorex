@@ -190,7 +190,9 @@ type App struct {
 	// paletteSessions are Change Session…'s sessions.
 	paletteFor      paletteKind
 	paletteSessions []sessionInfo
-	recording       *recording
+	// prompt is the question of a script's the palette asks.
+	prompt    *shownPrompt
+	recording *recording
 	// pending are the keys of a sequence pressed so far, and entered the
 	// modes entered, the latest last.
 	pending []string
@@ -508,6 +510,9 @@ func (s *shared) onEvent(e rex.Event) {
 		if w := s.front(); w != nil {
 			w.perform(e.Payload)
 		}
+		return
+	case "client_prompt_requested", "client_prompt_ended":
+		s.prompted(e)
 		return
 	case "keymap_changed":
 		if w := s.front(); w != nil {
