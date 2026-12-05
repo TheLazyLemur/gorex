@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 
@@ -69,10 +70,44 @@ func restoreScreen(r io.Reader) (n uint, screen []byte, err error) {
 		alt = append(formatVT(t), formatImages(t)...)
 		t.VTWrite([]byte("\x18\x1b[?1049l"))
 	}
-	out = append(out, formatVT(t)...)
+	out = append(out, markPrompts(t, formatVT(t))...)
 	out = append(out, formatImages(t)...)
 	out = append(out, alt...)
 	return n, append(out, cont...), nil
+}
+
+// markPrompts puts back into vt, formatVT's output of the terminal's
+// primary screen, the rows OSC 133 marks as a shell's prompt, which the
+// formatter leaves out. The formatter writes each row of the screen, the
+// scrollback first, on a line of its own, so a row's mark goes at its
+// line's start, where OSC 133;A starts no fresh line (the other terminal
+// is new, its cursor at the start too). A prompt goes on over the rows
+// after it until one not marked, which OSC 133;C ends it at.
+func markPrompts(t *libghostty.Terminal, vt []byte) []byte {
+	out := make([]byte, 0, len(vt))
+	prompt := false
+	for y, line := range bytes.Split(vt, []byte("\r\n")) {
+		if y > 0 {
+			out = append(out, "\r\n"...)
+		}
+		sem := libghostty.RowSemanticNone
+		if g, err := t.GridRef(libghostty.Point{Tag: libghostty.PointTagScreen, Y: uint32(y)}); err == nil {
+			if row, err := g.Row(); err == nil {
+				sem, _ = row.Semantic()
+			}
+		}
+		switch {
+		case sem == libghostty.RowSemanticPromptPrimary:
+			out = append(out, "\x1b]133;A\x07"...)
+		case sem == libghostty.RowSemanticPromptContinuation && !prompt:
+			out = append(out, "\x1b]133;A;k=c\x07"...)
+		case sem == libghostty.RowSemanticNone && prompt:
+			out = append(out, "\x1b]133;C\x07"...)
+		}
+		prompt = sem != libghostty.RowSemanticNone
+		out = append(out, line...)
+	}
+	return out
 }
 
 // formatImages returns Kitty graphics commands that show the images of

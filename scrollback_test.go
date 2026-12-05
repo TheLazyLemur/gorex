@@ -113,6 +113,37 @@ func TestPromptJumps(t *testing.T) {
 	}
 }
 
+// TestPromptJumpsRestored checks that an app attaching to a pane (as
+// after the app restarts) jumps to the prompts marked before, which its
+// terminal takes from the server's snapshot.
+func TestPromptJumpsRestored(t *testing.T) {
+	// given
+	// ... three marked prompts printed, then a second app on the same server
+	a, tt := newTestApp(t)
+	printed(t, a, tt, `for i in 1 2 3; do printf '\033]133;A\007P%s\n' $i; seq 1 300; done; echo done`, "\ndone\n")
+	b := (&shared{client: dial(t)}).newWindow("")
+	bt := ui.NewTester(b.view, 1000, 620)
+	waitFor(t, bt, "the restored pane", func() bool {
+		return b.tab() != nil && b.tab().Focus.term != nil && strings.Contains(b.tab().Focus.term.Text(), "done")
+	})
+	term := b.tab().Focus.term
+
+	// when
+	// ... the second app jumps back twice
+	run(b, "client.prompt.previous", nil)
+	first, _, _ := term.Viewport()
+	firstText, _ := term.Line(first)
+	run(b, "client.prompt.previous", nil)
+	second, _, _ := term.Viewport()
+	secondText, _ := term.Line(second)
+
+	// then
+	// ... its view starts at P3, then P2
+	if strings.TrimSpace(string(firstText)) != "P3" || strings.TrimSpace(string(secondText)) != "P2" {
+		t.Errorf("top lines %q, %q", string(firstText), string(secondText))
+	}
+}
+
 // TestCopyMode checks that copy mode's default keys move its cursor by
 // rows and words, select and yank: k 0 w v e y copies the word after the
 // first on the line above the prompt, and leaves copy mode.

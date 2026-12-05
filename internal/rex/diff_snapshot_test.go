@@ -15,11 +15,12 @@ import (
 )
 
 // snapshotScript prints, once a line is typed, a screen with a title,
-// scrollback, colours, wide characters and a cursor mid-line, then
-// waits. Its title says when it is ready for the line: echo is off.
-const snapshotScript = `stty -echo; printf '\033]2;ready\007'; read x; printf '\033]2;diff\007'; i=0
+// scrollback, colours, wide characters, prompts OSC 133 marks (at its
+// first row, in the scrollback, and its last) and a cursor mid-line,
+// then waits. Its title says when it is ready for the line: echo is off.
+const snapshotScript = `stty -echo; printf '\033]2;ready\007'; read x; printf '\033]2;diff\007\033]133;A\007$ \033]133;B\007loop\n\033]133;C\007'; i=0
 while [ $i -lt 30 ]; do printf 'line %d \033[1;3%dmcolour\033[0m\n' $i $((i % 8)); i=$((i + 1)); done
-printf 'wide: \346\227\245\346\234\254 \303\251\nEND'; sleep 600`
+printf 'wide: \346\227\245\346\234\254 \303\251\n\033]133;D;0\007\033]133;A\007$ \033]133;B\007END'; sleep 600`
 
 // wsReader reads a data connection's messages as one stream of bytes.
 type wsReader struct {
