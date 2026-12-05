@@ -254,9 +254,7 @@ func (a *App) sessionHeader(c *ui.Context, k *colors, ss sessionInfo, tabs []*Ta
 			a.setCollapsed(ss.ID, !folded)
 		}
 		if m.Item("Collapse Other Sessions").Chosen() {
-			for _, o := range a.worldSessions() {
-				a.setCollapsed(o.ID, o.ID != ss.ID)
-			}
+			a.collapseOthers(ss.ID)
 		}
 		m.Separator()
 		if m.Item("New Tab").Chosen() {
@@ -291,6 +289,14 @@ func (a *App) sessionHeader(c *ui.Context, k *colors, ss sessionInfo, tabs []*Ta
 			a.later(c, func() { a.newTabIn(ss.ID) })
 		}
 	})
+}
+
+// collapseOthers folds every session in the sidebar but id, which it
+// unfolds.
+func (a *App) collapseOthers(id string) {
+	for _, o := range a.worldSessions() {
+		a.setCollapsed(o.ID, o.ID != id)
+	}
 }
 
 func (a *App) setCollapsed(id string, on bool) {

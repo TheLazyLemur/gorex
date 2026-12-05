@@ -48,6 +48,7 @@ func (a *App) view(c *ui.Context) {
 		}
 	}
 	a.seeFocused()
+	a.notePlace()
 	a.badge()
 	c.Root().Background(k.bgBottom)
 	// The sidebar layout's sidebar on the left takes the title bar's place,

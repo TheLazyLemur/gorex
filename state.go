@@ -170,6 +170,8 @@ type App struct {
 	*shared
 	sidebarState
 	win *mygo.Window
+	// places is the history Navigate Back and Forward go through.
+	places places
 	// quick tells the quick terminal's window (visibility.go).
 	quick bool
 	// stateKey is the key mygo keeps the window's place, size and full

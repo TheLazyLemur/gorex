@@ -50,10 +50,10 @@ Session	session.previous	Previous Session
 Session	session.rename	Rename Session
 Session	session.close	Close Session
 Session	session.undo_close	Undo Close	shift+cmd+t
-Session	session.refresh	Refresh Sessions	cmd+r  # phase 4
-Session	session.collapse	Collapse Session  # phase 4
-Session	session.expand	Expand Session  # phase 4
-Session	session.collapse_others	Collapse Other Sessions  # phase 4
+Session	session.refresh	Refresh Sessions	cmd+r
+Session	session.collapse	Collapse Session
+Session	session.expand	Expand Session
+Session	session.collapse_others	Collapse Other Sessions
 Host	client.host.switch	Switch Host
 Host	client.host.add	Add Remote Host…
 Host	client.host.remove	Remove Host…
@@ -88,8 +88,8 @@ Pane	pane.focus.up	Focus Pane Up	alt+cmd+up
 Pane	pane.focus.down	Focus Pane Down	alt+cmd+down
 Pane	pane.focus_next	Focus Next Pane	cmd+]
 Pane	pane.focus_previous	Focus Previous Pane	cmd+[
-Pane	client.navigate.back	Navigate Back	alt+cmd+[  # phase 4
-Pane	client.navigate.forward	Navigate Forward	alt+cmd+]  # phase 4
+Pane	client.navigate.back	Navigate Back	alt+cmd+[
+Pane	client.navigate.forward	Navigate Forward	alt+cmd+]
 Pane	pane.move	Move Pane
 Pane	pane.move.left	Move Pane Left	alt+shift+cmd+left
 Pane	pane.move.right	Move Pane Right	alt+shift+cmd+right

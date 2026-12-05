@@ -421,3 +421,36 @@ func TestFocusPaneWraps(t *testing.T) {
 		t.Errorf("focus %d then %d; want %d then %d", stayed.ID, a.tab().Focus.ID, right.ID, left.ID)
 	}
 }
+
+// TestNavigate checks that Navigate Back goes to the panes focused
+// before, across tabs, and Navigate Forward to those it left.
+func TestNavigate(t *testing.T) {
+	// given
+	// ... a pane split right, then a new tab, each drawn
+	a, tt := newTestApp(t)
+	first := a.tab().Focus.Block
+	tt.Frame()
+	run(a, "pane.split.right", nil)
+	second := a.tab().Focus.Block
+	tt.Frame()
+	a.newTab(os.TempDir())
+	tt.Frame()
+
+	// when
+	// ... it navigates back twice, drawn each time, then forward
+	run(a, "client.navigate.back", nil)
+	tt.Frame()
+	back1 := a.tab().Focus.Block
+	run(a, "client.navigate.back", nil)
+	tt.Frame()
+	back2 := a.tab().Focus.Block
+	run(a, "client.navigate.forward", nil)
+	tt.Frame()
+	forward := a.tab().Focus.Block
+
+	// then
+	// ... the focus went to the right pane, the first, then the right pane again
+	if back1 != second || back2 != first || forward != second {
+		t.Errorf("focused %s, %s, %s; want %s, %s, %s", back1, back2, forward, second, first, second)
+	}
+}
