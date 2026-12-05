@@ -269,24 +269,30 @@ func (b *block) pollProcess(force bool) {
 	}
 	b.procGone = gone
 	key, _ := json.Marshal(ev)
-	if !force && string(key) == b.procLast {
+	changed := force || string(key) != b.procLast
+	if changed {
+		b.procLast = string(key)
+		b.procGen++
+		ev.Generation = b.procGen
+		b.send("process_changed", ev)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var chain []processDesc
+	if ev.Foreground != nil {
+		chain = append([]processDesc{*ev.Foreground}, ev.Ancestors...)
+		// A program can lead and leave between two polls, its records
+		// going all the same, though the foreground looks unchanged.
+		b.leftForeground(chain)
+	}
+	if !changed {
 		return
 	}
-	b.procLast = string(key)
-	b.procGen++
-	ev.Generation = b.procGen
-	b.send("process_changed", ev)
-	b.mu.Lock()
 	// A new foreground, or one that ran another program in its place,
 	// is looked at anew once it has led a while.
 	b.fgSince, b.detectTried = time.Now(), 0
 	b.fgChain = nil
-	if ev.Foreground != nil {
-		chain := append([]processDesc{*ev.Foreground}, ev.Ancestors...)
-		for _, p := range chain {
-			b.fgChain = append(b.fgChain, p.PID)
-		}
-		b.leftForeground(chain)
+	for _, p := range chain {
+		b.fgChain = append(b.fgChain, p.PID)
 	}
-	b.mu.Unlock()
 }
