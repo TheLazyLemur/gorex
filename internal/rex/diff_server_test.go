@@ -330,7 +330,7 @@ var targetSteps4 = append(slices.Clone(targetSetup), []call{
 	{actor, "target.complete", tc(`["client"]`, ``, ``)},
 	{actor, "target.complete", tc(`["client"]`, `w`, `,"scope":{"session":"work"}`)},
 	{actor, "target.complete", tc(`["block"]`, ` L `, `,"scope":{"session":"diff","window":"editor"}`)},
-	{actor, "target.complete", tc(`["block"]`, `block#2~3`, ``)},
+	{actor, "target.complete", tc(`["block"]`, `block#2~6`, ``)},
 	{actor, "target.complete", tc(`["block"]`, `x`, `,"scope":{"session":"nope"}`)},
 	{actor, "target.complete", tc(`["block"]`, `a\tb`, ``)},
 	{actor, "target.complete", tc(`["session"]`, ``, `,"scope":{}`)},

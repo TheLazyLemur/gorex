@@ -240,9 +240,18 @@ func (m *placeholders) resolve(v any) any {
 			if id == "" {
 				return ref
 			}
-			hex := strings.ReplaceAll(id[strings.IndexByte(id, ':')+1:], "-", "")
+			kind, _, _ := strings.Cut(id, ":")
+			hex := strings.ReplaceAll(id[len(kind)+1:], "-", "")
 			n, _ := strconv.Atoi(tail)
-			return hex[len(hex)-n:]
+			end := hex[len(hex)-n:]
+			// Four digits or more match an ID by its end, or a short ID
+			// whole: the step relies on no other ID of its kind ending so.
+			for other, as := range m.toName {
+				if n >= 4 && as != base && strings.HasPrefix(other, kind+":") && strings.HasSuffix(strings.ReplaceAll(other, "-", ""), end) {
+					panic(fmt.Sprintf("%s and %s both end in %s", base, as, end))
+				}
+			}
+			return end
 		})
 	}
 	return v
