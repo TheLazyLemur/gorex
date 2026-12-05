@@ -21,13 +21,13 @@ Window	client.window.fullscreen.toggle	Toggle Full Screen	ctrl+cmd+f
 Window	client.close	Close	cmd+w
 App	client.palette.toggle	Command Palette…	shift+cmd+p
 App	client.settings	Settings…	cmd+,  # phase 7
-App	client.diagnostics	Rex Diagnostics	shift+cmd+,  # phase 4
+App	client.diagnostics	Rex Diagnostics	shift+cmd+,
 App	client.onboarding	Open Onboarding Session…  # phase 7
 App	client.permissions	Grant System Permissions…  # out of scope
 App	client.visibility.toggle	Toggle Visibility  # phase 4
 App	client.quick_terminal.toggle	Toggle Quick Terminal  # phase 4
-App	client.version.copy	Copy Version Info  # phase 4
-App	client.debug.copy	Copy Debug Info  # phase 4
+App	client.version.copy	Copy Version Info
+App	client.debug.copy	Copy Debug Info
 App	client.pair_device	Pair Device with QR Code…  # out of scope
 App	client.update.accept	Install Update	shift+cmd+u  # out of scope
 App	client.update.accept_when_idle	Relaunch when Idle	alt+shift+cmd+u  # out of scope
@@ -39,7 +39,7 @@ App	client.update.set_channel	Set Update Channel  # out of scope
 App	client.notice.dismiss	Dismiss Notice	shift+cmd+.
 App	client.shortcuts.edit	Change Shortcut…
 App	client.agents.setup	Install Rex for Agents
-App	client.server.restart	Restart Server…  # phase 4
+App	client.server.restart	Restart Server…
 App	client.url.open	Open URL  # 4.6a
 Session	session.new	New Session	cmd+n
 Session	session.new.on_host	New Session on Host…	alt+cmd+n  # phase 6

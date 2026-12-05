@@ -129,6 +129,10 @@ type shared struct {
 	serverActions []serverAction
 	// world is what the app knows of every session, for the sidebar.
 	world *world
+	// diag is Rex Diagnostics' window, nil when closed; restart stops the
+	// server and connects to a new one, Client.Restart but in tests.
+	diag    *diagnostics
+	restart func(c *rex.Client, pid int) (*rex.Client, error)
 }
 
 // App is the state of one of GoRex's windows, which shows a session of
@@ -1234,7 +1238,9 @@ func (a *App) refreshInfos() {
 func (s *shared) watchConnection(client *rex.Client) {
 	<-client.Closed()
 	s.eachWindow(func(a *App) {
-		if !a.quitting {
+		// A window that took a new connection, as Restart Server gives
+		// it, has not lost it.
+		if !a.quitting && a.client == client {
 			a.err = "Lost the connection to the session server."
 		}
 	})

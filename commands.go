@@ -80,6 +80,11 @@ func (a *App) menu() *mygo.Menu {
 			item("client.window.close", "", nil),
 			mygo.Separator(),
 			item("client.agents.setup", "", nil),
+			mygo.Separator(),
+			item("client.diagnostics", "", nil),
+			item("client.version.copy", "", nil),
+			item("client.debug.copy", "", nil),
+			item("client.server.restart", "", nil),
 		}},
 		{Label: "Session", Submenu: []*mygo.MenuItem{
 			item("session.new", "", nil),

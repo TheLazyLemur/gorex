@@ -423,6 +423,11 @@ func (a *App) installForAgents() {
 		a.err = "Install Rex for Agents: " + strings.Join(failed, "; ")
 		return
 	}
-	a.notice = &notice{title: "Installed for agents", body: strings.Join(done, ", "), until: time.Now().Add(noticeFor)}
+	a.say("Installed for agents", strings.Join(done, ", "))
+}
+
+// say tells the user what an action did, in a notice.
+func (a *App) say(title, body string) {
+	a.notice = &notice{title: title, body: body, until: time.Now().Add(noticeFor)}
 	time.AfterFunc(noticeFor, func() { a.update(func() {}) })
 }
