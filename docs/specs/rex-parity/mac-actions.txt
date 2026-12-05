@@ -239,7 +239,7 @@ Settings	client.setting.terminal.selection.play_animation_on_copy	Play Animation
 Settings	client.setting.terminal.selection.foreground	Selection Foreground
 Settings	client.setting.terminal.selection.background	Selection Background
 Settings	client.setting.terminal.selection.corners	Rounded Selection Corners
-Settings	client.setting.terminal.links.custom_schemes	Links That Open Apps  # phase 7, needs MyGo's terminal to let the app decide before it opens a link
+Settings	client.setting.terminal.links.custom_schemes	Links That Open Apps
 Settings	client.setting.terminal.path_browser.recent_paths	Show Recently Used Paths
 Settings	client.setting.terminal.titles.prefer_generated	Prefer Generated Titles
 Settings	client.setting.terminal.shell.command	Startup Command

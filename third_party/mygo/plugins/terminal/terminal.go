@@ -85,6 +85,9 @@ type Options struct {
 	OptionAsAlt OptionAsAlt
 	// Selection is how selecting text behaves and looks.
 	Selection Selection
+	// OpenURL opens the links Command+click opens (Control+click
+	// elsewhere), on the main thread: the system opens them when nil.
+	OpenURL func(url string)
 	// Transparent leaves the terminal's background undrawn, so that what
 	// is under the view shows through, as the window's material or an
 	// element's translucent background, as Ghostty's background-opacity

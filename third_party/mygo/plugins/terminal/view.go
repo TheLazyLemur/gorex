@@ -500,6 +500,18 @@ func (v *view) cellAt(x, y float32) (col, row int) {
 func (v *view) pointerEvent(ev ui.InputEvent) bool {
 	t := v.t
 	v.pointer = [2]float32{ev.X, ev.Y}
+	// A link clicked opens once the lock is let go, as OpenURL may call
+	// the terminal.
+	var open string
+	defer func() {
+		switch {
+		case open == "":
+		case t.opts.OpenURL != nil:
+			t.opts.OpenURL(open)
+		default:
+			v.services.OpenURL(open)
+		}
+	}()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.term == nil || v.cellW == 0 {
@@ -534,7 +546,7 @@ func (v *view) pointerEvent(ev ui.InputEvent) bool {
 				url = urlAt(text, cols, col)
 			}
 			if url != "" {
-				v.services.OpenURL(url)
+				open = url
 				return true
 			}
 		}

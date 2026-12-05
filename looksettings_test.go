@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -207,5 +208,38 @@ func TestSelectionCellColours(t *testing.T) {
 	want := ui.Hex(themeOf(a.dark).Foreground)
 	if got.R != want.R || got.G != want.G || got.B != want.B {
 		t.Errorf("selection drawn %v, want %v", got, want)
+	}
+}
+
+// TestLinksThatOpenApps checks that a link to another app asks first,
+// and that Always Open trusts its scheme, its links opening without
+// asking after.
+func TestLinksThatOpenApps(t *testing.T) {
+	// given
+	// ... a pane showing an ssh:// link at its top
+	keepPrefs(t)
+	a, tt := newTestApp(t)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	tt.Type("clear; echo ssh://host.invalid")
+	tt.Key(0, ui.KeyEnter)
+	waitFor(t, tt, "the link", func() bool { return strings.Count(p.term.Text(), "ssh://") == 1 && !strings.Contains(p.term.Text(), "echo") })
+	tt.Frame()
+	r, _ := tt.Find("Terminal")
+
+	// when
+	// ... it is Command-clicked, Always Open chosen, then Command-clicked again
+	tt.ClickAtWith(ui.Cmd, r.X+20, r.Y+10)
+	tt.Frame()
+	asked := tt.HasText("Always Open")
+	tt.Click("Always Open")
+	tt.Frame()
+	tt.ClickAtWith(ui.Cmd, r.X+20, r.Y+10)
+	tt.Frame()
+
+	// then
+	// ... it asked once, then opened the link both times, ssh trusted
+	if !asked || tt.HasText("Always Open") || len(tt.OpenedURLs()) != 2 || tt.OpenedURLs()[0] != "ssh://host.invalid" || !slices.Equal(prefs.TrustedLinks, []string{"ssh"}) {
+		t.Errorf("asked %v, opened %q, trusted %q", asked, tt.OpenedURLs(), prefs.TrustedLinks)
 	}
 }

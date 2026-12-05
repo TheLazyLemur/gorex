@@ -33,7 +33,6 @@ const (
 	needsColours   = "it needs MyGo's terminal to correct contrast, map colours to the theme and read colours as Display P3"
 	needsShaders   = "it needs MyGo's terminal to draw shaders"
 	needsSmooth    = "it needs MyGo's terminal to scroll and reflow by pixels"
-	needsLinkHook  = "it needs MyGo's terminal to let the app decide before it opens a link"
 	needsAnchoring = "it needs MyGo's terminal to place its grid at the top or bottom of its view"
 	needsOptionKey = "it needs MyGo to tell which keyboard layouts' Option keys type characters"
 	needsIcons     = "Rex's alternate app icons are its artwork"
@@ -338,8 +337,11 @@ func terminalSettings() (typography, rest []*setting) {
 				"The colour behind selected text: the theme's, or each cell's own text or background colour.", &prefs.SelectionBG, "theme", selColourVals, selColourLabel)),
 			selection(toggleOn(pg, "Selection", "Rounded corners", "terminal.selection.corners", "Rounded Selection Corners",
 				"The selection's rows have rounded corners.", &prefs.RoundedSelection)),
-			{page: pg, section: "Links", title: "Links that open apps", later: needsLinkHook},
-			{page: pg, section: "Links", title: "Trusted links", later: needsLinkHook},
+			choice(pg, "Links", "Links that open apps", "terminal.links.custom_schemes", "Links That Open Apps",
+				"Whether a link such as ssh:// that opens another app asks first, always opens or never does.", &prefs.LinkApps, "ask",
+				[]string{"ask", "always", "never"}, []string{"Ask First", "Always Open", "Never Open"}),
+			{page: pg, section: "Links", title: "Trusted links", kind: rowSetting, row: (*settingsWindow).trustedLinks,
+				help: "The schemes Always Open trusted; their links open without asking while Links that open apps asks first."},
 			toggleOn(pg, "Integrated Path Browser", "Show recently used paths", "terminal.path_browser.recent_paths", "Show Recently Used Paths",
 				"Insert Path lists the paths chosen last first.", &prefs.ShowRecentPaths),
 			toggle(pg, "Titles", "Prefer generated titles", "terminal.titles.prefer_generated", "Prefer Generated Titles",

@@ -6,8 +6,9 @@ import (
 )
 
 // urlPattern finds the URLs programs print as text, which a Command+click
-// opens as it does hyperlinks.
-var urlPattern = regexp.MustCompile(`(?:https?|ftp|file)://[^\s"'<>` + "`" + `\x00-\x1f]+|mailto:[^\s"'<>` + "`" + `]+`)
+// opens as it does hyperlinks: the web's, files', and common ones that
+// open other apps, as ssh and git.
+var urlPattern = regexp.MustCompile(`(?:https?|ftp|file|ssh|git|gemini|gopher|ipfs|ipns)://[^\s"'<>` + "`" + `\x00-\x1f]+|(?:mailto|tel|magnet|news):[^\s"'<>` + "`" + `]+`)
 
 // urlAt returns the URL of text, a row whose runes are in columns cols, at
 // column col, or "".

@@ -175,6 +175,8 @@ type App struct {
 	err         string
 	// asking is the question shown before closing work, nil when none is.
 	asking *closeQuestion
+	// linkAsk is the question asked before a link opens another app.
+	linkAsk *linkQuestion
 
 	// session is the server's session the window shows, and revision the
 	// revision of its view the tabs show.
@@ -920,6 +922,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		ForceCursor:   force,
 		OptionAsAlt:   optionAsAlt(),
 		Selection:     selectionOptions(),
+		OpenURL:       a.openLink,
 		Theme:         lightTerm,
 		DarkTheme:     darkTerm,
 		Transparent:   true,
