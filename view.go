@@ -175,7 +175,7 @@ func (a *App) windowControls(c *ui.Context, k *colors) {
 				win.Maximize()
 			}
 		}
-		b := ui.Box(c).Size(30, 30).Center().Radius(30 / 2.6).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Close").Tooltip("Close")
+		b := ui.Box(c).Size(30, 30).Center().Radius(30 / 2.6).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Close").Tooltip(a.tip("Close", "client.window.close"))
 		col := k.iconMuted
 		if b.Pressed() {
 			b.Background(closeRed.Alpha(0.8))
@@ -484,7 +484,7 @@ func (a *App) errorBanner(c *ui.Context, k *colors) {
 				Shadow(0, 8, 24, 0, k.shadowFocused).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(8, 8).Radius(4).Background(ui.Hex("#ef4444"))
 				ui.Text(c, a.err).FontSize(12.5).TextColor(k.text).MaxWidth(520)
-				if iconButton(c, k, "x", "Dismiss", 22, 14).Clicked() {
+				if iconButton(c, k, "x", "Dismiss", 22, 14).Tooltip(a.tip("Dismiss", "client.notice.dismiss")).Clicked() {
 					a.err = ""
 				}
 			})

@@ -195,6 +195,7 @@ type App struct {
 	paletteQuery string
 	paletteSel   int
 	hostOpen     bool
+	card         tabCard
 	renaming     *Tab
 	renameText   string
 	renameFocus  bool

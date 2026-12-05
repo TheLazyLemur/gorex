@@ -248,7 +248,12 @@ func (a *App) sessionHeader(c *ui.Context, k *colors, ss sessionInfo, tabs []*Ta
 			}
 			ui.Text(c, fmt.Sprint(len(tabs))).FontSize(11.5).TextColor(k.textFaint).Padding(0, 4)
 		}
-		if hovered && iconButton(c, k, "plus", "New Tab", 22, 14).Tooltip("New Tab").Clicked() {
+		// New Tab's key opens a tab in the window's own session alone.
+		tip := "New Tab"
+		if ss.ID == a.session {
+			tip = a.tip(tip, "client.tab.new")
+		}
+		if hovered && iconButton(c, k, "plus", "New Tab", 22, 14).Tooltip(tip).Clicked() {
 			a.later(c, func() { a.newTabIn(ss.ID) })
 		}
 	})
@@ -293,6 +298,7 @@ func (a *App) tabRow(c *ui.Context, k *colors, session string, t *Tab, selected 
 		a.later(c, func() { a.openTab(session, t.WID, "") })
 	}
 	e.ContextMenu(func(m *ui.Menu) { a.sidebarTabMenu(m, session, t) })
+	a.tabHover(c, k, e, session, t, true)
 	hovered := e.Hovered()
 	e.Children(func() {
 		a.tiles(c, k, t)
@@ -310,7 +316,7 @@ func (a *App) tabRow(c *ui.Context, k *colors, session string, t *Tab, selected 
 			fadeText(p, r, tabLabel(name, detail, nameColor, k.textFaint))
 		})
 		if hovered {
-			if iconButton(c, k, "x", "Close Tab", 18, 12).Tooltip("Close Tab").Clicked() {
+			if iconButton(c, k, "x", "Close Tab", 18, 12).Tooltip(a.tip("Close Tab", "client.tab.close")).Clicked() {
 				a.later(c, func() { a.closeSidebarTab(session, t) })
 			}
 		} else {

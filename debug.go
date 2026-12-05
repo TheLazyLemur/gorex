@@ -13,7 +13,8 @@ import (
 // directory: each line of its file "do" is run in the front window, and
 // "shot" captures that window into shot.png. "key" presses a key, spelt as
 // a binding spells it, through the keymap; "view" writes the session's
-// view into view.json, and "text" the focused pane's screen into text.txt.
+// view into view.json, "text" the focused pane's screen into text.txt,
+// and "card" shows a tab's hover card.
 func (a *App) debugHook() {
 	dir := os.Getenv("GOREX_DEBUG")
 	if dir == "" {
@@ -99,6 +100,14 @@ func (a *App) debug(dir, line string) {
 						a.focus(ps[atoi(arg)-1])
 						a.focusReq = t.Focus
 					}
+				}
+			})
+		case "card":
+			// It shows the tab's hover card, in the tab bar with the tabs
+			// on top, as if the pointer rested on the tab for an hour.
+			win.Update(func() {
+				if i := atoi(arg) - 1; i >= 0 && i < len(a.tabs) {
+					a.card.shown, a.card.lastOn = cardKey(a.session, a.tabs[i], !tabsOnTop()), time.Now().Add(time.Hour)
 				}
 			})
 		case "name":

@@ -99,6 +99,7 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 		a.startRename()
 	}
 	e.ContextMenu(func(m *ui.Menu) { a.tabMenu(m, t) })
+	a.tabHover(c, k, e, a.session, t, false)
 	// The tab stays hovered while its close button is pressed, which it
 	// shows then.
 	hovered := e.Hovered()
@@ -117,7 +118,7 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 			fadeText(p, r, tabLabel(name, detail, nameColor, detailColor))
 		})
 		if hovered && len(a.tabs) > 1 {
-			x := iconButton(c, k, "x", "Close Tab", 18, 12).Tooltip("Close Tab")
+			x := iconButton(c, k, "x", "Close Tab", 18, 12).Tooltip(a.tip("Close Tab", "client.tab.close"))
 			if x.Clicked() {
 				a.later(c, func() { a.closeTab(t) })
 			}
