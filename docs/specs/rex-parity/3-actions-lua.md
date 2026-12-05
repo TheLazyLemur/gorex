@@ -192,8 +192,10 @@ lets the file's Lua go). A reload ends a running action, its program
 too, which fails with `conflict` as Rex's does
 (`TestDifferentialReloadEndsAction`). Output
 given to an `rex.exec.start` function arrives while `h:wait` waits.
-Which app performs a client's action when several are connected is an
-unprobed guess. A block event's `ev`, as a probe of Rex found, is
+`rex do` has a client's action performed, as Rex's CLI does, by the client
+`-C` or `REX_CLIENT` names, which must be found before anything runs,
+else by the only app connected; with none or several it fails with
+`no client is targeted. Use -C.`. A block event's `ev`, as a probe of Rex found, is
 `block_event`'s fields (`creator_name` too, `type` `block_event`, `source`
 `session`) with its own payload's beside them; its handlers run those of
 its own names in the order they were set, then those of `block_event`.

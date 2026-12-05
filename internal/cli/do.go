@@ -104,6 +104,12 @@ func (f *doFlags) run(g *globals, cmd *cobra.Command, args []string) error {
 		return err
 	}
 	defer s.Close()
+	// The client -C or REX_CLIENT names must be there before anything runs.
+	if query := cmpOr(g.client, os.Getenv("REX_CLIENT")); query != "" {
+		if _, err := s.resolve([]string{"client"}, nil, query); err != nil {
+			return err
+		}
+	}
 	if !isScript {
 		return f.runAction(s, cmd.OutOrStdout(), what, values)
 	}
@@ -340,9 +346,7 @@ func (f *doFlags) print(w io.Writer, res json.RawMessage) error {
 }
 
 // performer is the client that performs a client's actions: -C's or
-// REX_CLIENT's, else the app that connected last.
-// shortcut: which app Rex's CLI picks when several are connected is
-// unprobed; the last to connect is a guess that holds for one.
+// REX_CLIENT's, else the only app connected, as Rex's CLI picks.
 func (s *conn) performer() (clientInfo, error) {
 	var list struct {
 		Clients []clientInfo `json:"clients"`
@@ -362,16 +366,11 @@ func (s *conn) performer() (clientInfo, error) {
 			}
 		}
 	}
-	var app *clientInfo
-	for i, c := range list.Clients {
-		if c.Info.Kind == "app" && (app == nil || c.ConnectedAt >= app.ConnectedAt) {
-			app = &list.Clients[i]
-		}
+	apps := slices.DeleteFunc(list.Clients, func(c clientInfo) bool { return c.Info.Kind != "app" })
+	if len(apps) != 1 {
+		return clientInfo{}, fail(exitFailed, "no client is targeted. Use -C.")
 	}
-	if app == nil {
-		return clientInfo{}, fail(exitFailed, "no app is connected to perform a client's action")
-	}
-	return *app, nil
+	return apps[0], nil
 }
 
 func cmpOr(a, b string) string {

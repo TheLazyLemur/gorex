@@ -46,6 +46,15 @@ func doCases() []cliCase {
 			must(t, c, "session.set_label", map[string]any{"session_id": w.session, "label": label}, nil)
 		}
 	}
+	// anotherApp connects a second app until the run ends.
+	anotherApp := func(t *testing.T, c *Client) {
+		app, err := dialApp(c.hc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { app.Close() })
+	}
+	noSuchClient := func() []string { return []string{"REX_CLIENT=client:00000000-0000-0000-0000-000000000000"} }
 	// belled opens a window whose program rings the bell.
 	belled := func(t *testing.T, c *Client) {
 		must(t, c, "session.attach", map[string]any{"session_id": w.session}, nil)
@@ -259,6 +268,11 @@ func doCases() []cliCase {
 		{args: []string{"do", "<dir>/init.lua", "--action", "hello", "name=q"}, env: inBlock, words: true},
 		{args: []string{"do", "<dir>/init.lua", "--action", "where"}, words: true},
 		{args: []string{"do", "<dir>/init.lua"}, words: true},
+		// the client that performs a client's action: -C's or REX_CLIENT's,
+		// found before anything runs, else the only app, and with two none;
+		// last, as the second app stays
+		at(e("print('ran')"), noSuchClient),
+		{args: []string{"--timeout=1s", "do", "-e", "print(pcall(rex.client.queue, 'pane.zoom'))"}, before: anotherApp},
 	}
 }
 
