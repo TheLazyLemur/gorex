@@ -65,6 +65,14 @@ var scenarios = []scenario{
 		{actor, tm("process"), `{"session_id":"session#1","block_id":"block#1"}`},
 		{observer, "events.block until generation:3", `{"names":["process_changed"]}`},
 	}},
+	{"a reaped process group in the foreground", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + reapedLayout + `}`},
+		{observer, "events.block until generation:2", `{"names":["process_changed"]}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"\n"}}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, tm("process"), `{"session_id":"session#1","block_id":"block#1"}`},
+		{observer, "events.block until generation:3", `{"names":["process_changed"]}`},
+	}},
 	{"destroy", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
 		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
@@ -469,4 +477,11 @@ func noSessionSteps() []call {
 // child has exited, never reaping it.
 const zombieLayout = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/usr/bin/perl","-e",` +
 	`"use POSIX; $SIG{TTOU} = 'IGNORE'; my $done = 0; $SIG{CHLD} = sub { $done = 1 }; my $line = <STDIN>; my $p = fork; if (!$p) { setpgid(0, 0); exit 0 } setpgid($p, $p); select(undef, undef, undef, 0.01) until $done; tcsetpgrp(0, $p); print \"READY\\n\"; sleep 600"` +
+	`],"cwd":"/tmp","size":{"columns":40,"rows":10}}}}`
+
+// reapedLayout is zombieLayout with the child reaped: the terminal's
+// foreground is a process group none of whose processes is left, as a
+// shell's is while the rest of a pipeline outlives its first command.
+const reapedLayout = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/usr/bin/perl","-e",` +
+	`"use POSIX; $SIG{TTOU} = 'IGNORE'; my $line = <STDIN>; pipe(my $r, my $w); my $p = fork; if (!$p) { close $w; setpgid(0, 0); <$r>; POSIX::_exit(0) } close $r; setpgid($p, $p); tcsetpgrp(0, $p); close $w; waitpid($p, 0); print \"READY\\n\"; sleep 600"` +
 	`],"cwd":"/tmp","size":{"columns":40,"rows":10}}}}`

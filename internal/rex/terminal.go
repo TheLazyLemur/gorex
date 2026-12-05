@@ -167,9 +167,9 @@ func (s *Server) terminalProcess(_ *ctrl, b *block, _ struct{}) (processOut, err
 // from the foreground's parent up to the program.
 // shortcut: Windows gives no parents here, so no ancestors; until a Windows user needs them.
 //
-// A foreground that has exited but not been reaped, as when a program
-// ends before its shell takes the terminal back, is none, as Rex has it;
-// gone reports it.
+// A foreground that has exited, reaped or not, as when a program ends
+// before its shell takes the terminal back or the first command of a
+// pipeline before the rest, is none, as Rex has it; gone reports it.
 func (b *block) processes() (child processDesc, fg *processDesc, ancestors []processDesc, gone bool) {
 	pid := b.p.pid()
 	child = describe(pid)
@@ -177,7 +177,7 @@ func (b *block) processes() (child processDesc, fg *processDesc, ancestors []pro
 	if fgPID <= 0 || fgPID == pid {
 		return child, &child, nil, false
 	}
-	if inspect(fgPID).zombie {
+	if !processAlive(fgPID) || inspect(fgPID).zombie {
 		return child, nil, nil, true
 	}
 	d := describe(fgPID)

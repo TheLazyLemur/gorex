@@ -219,5 +219,8 @@ func loginShell() string {
 	return defaultShell
 }
 
-// processAlive reports whether a process runs.
-func processAlive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+// processAlive reports whether a process runs, another account's too.
+func processAlive(pid int) bool {
+	err := syscall.Kill(pid, 0)
+	return err == nil || err == syscall.EPERM
+}
