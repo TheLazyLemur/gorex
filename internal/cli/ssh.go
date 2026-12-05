@@ -56,10 +56,10 @@ type sshRoute struct {
 	host    string // the host the endpoint names
 	dir     string
 	control string
-	// app is the app's helper's route: no batch mode, a wait for ssh's
-	// questions and keepalives that tolerate more.
-	app bool
-	ask *askServer // nil: ssh may ask nothing
+	// ask takes ssh's questions; nil when ssh may ask nothing. As Rex's,
+	// a route that may ask waits longer: no batch mode, a connect timeout
+	// and keepalives that tolerate more.
+	ask *askServer
 
 	mu       sync.Mutex
 	forward  *exec.Cmd
@@ -81,7 +81,7 @@ var routes struct {
 
 // newRoute makes the route to the host of an ssh:// endpoint, its
 // sockets under GoRex's directory, never Rex's.
-func newRoute(endpoint string, app bool, ask *askServer) (*sshRoute, error) {
+func newRoute(endpoint string, ask *askServer) (*sshRoute, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "ssh" || u.Hostname() == "" {
 		return nil, fmt.Errorf("%q is not an ssh://[USER@]HOST[:PORT] address", endpoint)
@@ -90,9 +90,9 @@ func newRoute(endpoint string, app bool, ask *askServer) (*sshRoute, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	b := make([]byte, 5)
+	b := make([]byte, 4)
 	rand.Read(b)
-	r := &sshRoute{dest: endpoint, host: u.Hostname(), dir: dir, control: filepath.Join(dir, "c"+hex.EncodeToString(b)[:9]+".0"), app: app, ask: ask}
+	r := &sshRoute{dest: endpoint, host: u.Hostname(), dir: dir, control: filepath.Join(dir, "c"+hex.EncodeToString(b)+".0"), ask: ask}
 	routes.Lock()
 	routes.list = append(routes.list, r)
 	routes.Unlock()
@@ -139,34 +139,40 @@ func (r *sshRoute) close() {
 // it, for one with a space in it.
 func quotedOption(p string) string { return `"` + p + `"` }
 
-// keepalive are the options that end an ssh whose host stops answering.
+// keepalive are the options that end an ssh whose host stops answering:
+// after 5 unanswered keepalives, or 20 on a route that may ask.
 func (r *sshRoute) keepalive() []string {
 	count := 5
-	if r.app {
+	if r.ask != nil {
 		count = 20
 	}
+	return keepalive(count)
+}
+
+func keepalive(count int) []string {
 	return []string{"-o", "ServerAliveInterval=15", "-o", fmt.Sprintf("ServerAliveCountMax=%d", count)}
 }
 
 // tail are the options every ssh of the route ends with: batch mode
-// when nothing can answer ssh's questions, the app's connect timeout.
+// when nothing can answer ssh's questions, else a connect timeout.
 func (r *sshRoute) tail() []string {
-	var out []string
 	if r.ask == nil {
-		out = append(out, "-o", "BatchMode=yes")
+		return []string{"-o", "BatchMode=yes"}
 	}
-	if r.app {
-		out = append(out, "-o", "ConnectTimeout=10")
-	}
-	return out
+	return []string{"-o", "ConnectTimeout=10"}
 }
 
 // command is an ssh that runs script on the host through the shared
 // login, as Rex's runs it.
 func (r *sshRoute) command(ctx context.Context, script string) *exec.Cmd {
+	return r.commandAlive(ctx, script, r.keepalive())
+}
+
+// commandAlive is command with the keepalive options alive.
+func (r *sshRoute) commandAlive(ctx context.Context, script string, alive []string) *exec.Cmd {
 	args := []string{"-T", "-o", "ControlMaster=auto", "-o", "ControlPath=" + quotedOption(r.control), "-o", "ControlPersist=10",
 		"-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no"}
-	args = append(append(append(args, r.keepalive()...), r.tail()...), "--", r.dest, "sh", "-c", shellWord(script))
+	args = append(append(append(args, alive...), r.tail()...), "--", r.dest, "sh", "-c", shellWord(script))
 	r.mu.Lock()
 	r.started = true
 	r.mu.Unlock()
@@ -207,11 +213,11 @@ func (r *sshRoute) run(ctx context.Context, script string) (string, int, error) 
 
 // autostart is the script that has GoRex's rex at bin on the host start
 // its server, unless REX_AUTOSTART there says not to, and print where
-// it listens, as Rex's does with Rex's. The app's helper's starts with a
-// line, which tells it ssh logged in.
+// it listens, as Rex's does with Rex's. A route that may ask starts it
+// with a line, which tells it ssh logged in.
 func (r *sshRoute) autostart(bin string) string {
 	s := fmt.Sprintf(`case "${REX_AUTOSTART-}" in ""|1|t|T|true|TRUE|True) GODEBUG= %[1]s server start --json;; *) GODEBUG= %[1]s server status --json;; esac`, bin)
-	if r.app {
+	if r.ask != nil {
 		s = "echo; " + s
 	}
 	return s
@@ -256,6 +262,8 @@ func (r *sshRoute) startForward(ctx context.Context) error {
 	args = append(append(args, r.keepalive()...), "-o", "ControlMaster=no", "-o", "ControlPath=none")
 	args = append(append(args, r.tail()...), "-L", r.local+":"+r.sock, "--", r.dest)
 	// shortcut: a forward outlives a command killed by a signal it cannot catch, until its host drops it; watch the parent from the forward as Rex's does if they pile up.
+	// A dead forward's socket would pass for this one's until it listens.
+	os.Remove(r.local)
 	cmd := r.ssh(context.Background(), args)
 	errOut := &syncBuffer{}
 	cmd.Stderr = errOut
@@ -302,7 +310,8 @@ func (r *sshRoute) refused() bool {
 // dialStdio is a connection to the server through an ssh that runs
 // rex __internal dial-stdio on the host.
 func (r *sshRoute) dialStdio(ctx context.Context) (net.Conn, error) {
-	cmd := r.command(context.Background(), fmt.Sprintf("GODEBUG= exec %s -S %s __internal dial-stdio", r.bin, shellWord(r.sock)))
+	// As Rex's, a connection's ssh keeps the CLI's keepalives on any route.
+	cmd := r.commandAlive(context.Background(), fmt.Sprintf("GODEBUG= exec %s -S %s __internal dial-stdio", r.bin, shellWord(r.sock)), keepalive(5))
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -347,7 +356,7 @@ func dialSSH(ctx context.Context, endpoint string) (dialed, error) {
 			return dialed{}, err
 		}
 	}
-	r, err := newRoute(endpoint, false, ask)
+	r, err := newRoute(endpoint, ask)
 	if err != nil {
 		return dialed{}, err
 	}
@@ -419,7 +428,7 @@ func (r *sshRoute) failure(stderr string) *sshError {
 		// hides what the proxy said.
 		return &sshError{kind: "connect", detail: "ssh: " + last, lines: others(""),
 			msg: fmt.Sprintf("ssh could not connect to the host (%s): its ProxyCommand or ProxyJump stopped before ssh could log in. Run ssh to this host in a terminal to see the proxy's error, which ssh hides when it shares a connection", r.dest)}
-	case strings.HasPrefix(last, "ssh: ") || strings.HasPrefix(last, "banner exchange:") || strings.Contains(last, "Connection timed out") || strings.Contains(last, "Connection refused"):
+	case strings.HasPrefix(last, "ssh: ") || strings.HasPrefix(last, "banner exchange:") || strings.Contains(last, "Connection timed out") || strings.HasSuffix(last, " timed out") || strings.Contains(last, "Connection refused"):
 		return &sshError{kind: "connect", detail: "ssh: " + strings.TrimPrefix(last, "ssh: "), msg: fmt.Sprintf("ssh could not connect to the host (%s): %s", r.dest, last)}
 	}
 	return &sshError{kind: "other", detail: "ssh: " + last, msg: fmt.Sprintf("ssh failed (%s): %s", r.dest, last)}

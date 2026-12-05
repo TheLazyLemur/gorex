@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -30,6 +32,7 @@ type helperOut struct {
 	Version      int    `json:"version,omitempty"`
 	Network      string `json:"network,omitempty"`
 	Socket       string `json:"socket,omitempty"`
+	State        string `json:"state,omitempty"`
 	Kind         string `json:"kind,omitempty"`
 	Text         string `json:"text,omitempty"`
 	PID          int    `json:"pid,omitempty"`
@@ -132,7 +135,7 @@ func sshTunnelCmd() *cobra.Command {
 					return err
 				}
 			}
-			r, err := newRoute(args[0], true, ask)
+			r, err := newRoute(args[0], ask)
 			if err != nil {
 				h.send(helperOut{Type: "exit", Reason: err.Error(), ErrorKind: "invalid_endpoint"})
 				return nil
@@ -140,44 +143,66 @@ func sshTunnelCmd() *cobra.Command {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			go h.read(os.Stdin)
-			ready := make(chan error, 1)
-			go func() { ready <- r.hold(ctx) }()
-			select {
-			case reason := <-h.stopped:
-				cancel()
-				h.send(helperOut{Type: "exit", Reason: reason})
+			var stopped string
+			go func() { stopped = <-h.stopped; cancel() }()
+			exit := func() { h.send(helperOut{Type: "exit", Reason: stopped}) }
+			if err := r.hold(ctx); ctx.Err() != nil {
+				exit()
 				return nil
-			case err := <-ready:
-				if err != nil {
-					h.sendFailure(r, err)
-					return nil
-				}
+			} else if err != nil {
+				h.sendFailure(r, err)
+				return nil
 			}
 			mode := "forward"
 			if r.stdio {
 				mode = "stdio"
 			}
 			h.send(helperOut{Type: "ready", Version: 1, Network: "unix", Socket: r.local, Mode: mode, Host: r.dest, RemoteSocket: r.sock})
-			// shortcut: a forward that drops ends the helper, where Rex's reconnects and reports state; the app starts a new helper.
-			select {
-			case reason := <-h.stopped:
-				h.send(helperOut{Type: "exit", Reason: reason})
-			case <-r.forwardDone():
-				h.sendFailure(r, r.failure(r.fwdErr.String()))
+			if r.stdio {
+				h.send(helperOut{Type: "state", State: "ready", Mode: mode, Reason: "the host does not allow forwarding to the server's socket", ErrorKind: "forward"})
 			}
-			return nil
+			// As Rex's, a forward that drops is made again until the app
+			// stops the helper, each new reason it fails for reported.
+			for {
+				select {
+				case <-ctx.Done():
+					exit()
+					return nil
+				case <-r.forwardDone():
+				}
+				err, last := r.dropped(), ""
+				for err != nil {
+					if kind, reason := failureOf(err); reason != last {
+						h.send(helperOut{Type: "state", State: "reconnecting", Mode: mode, Reason: reason, ErrorKind: kind})
+						last = reason
+					}
+					select {
+					case <-ctx.Done():
+						exit()
+						return nil
+					case <-time.After(time.Second):
+					}
+					err = r.reconnect(ctx)
+				}
+				h.send(helperOut{Type: "state", State: "ready", Mode: mode})
+			}
 		},
 	}
 	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false, "let ssh ask nothing")
 	return cmd
 }
 
-func (h *helper) sendFailure(r *sshRoute, err error) {
-	kind, reason := "other", err.Error()
+// failureOf is an error's kind and words, as the helper reports them.
+func failureOf(err error) (kind, reason string) {
 	var se *sshError
 	if errors.As(err, &se) {
-		kind, reason = se.kind, strings.Join(append([]string{se.msg}, se.lines...), "\n")
+		return se.kind, strings.Join(append([]string{se.msg}, se.lines...), "\n")
 	}
+	return "other", err.Error()
+}
+
+func (h *helper) sendFailure(r *sshRoute, err error) {
+	kind, reason := failureOf(err)
 	h.send(helperOut{Type: "exit", Reason: "connecting to Rex server " + r.dest + ": " + reason, ErrorKind: kind})
 }
 
@@ -229,6 +254,41 @@ func (r *sshRoute) hold(ctx context.Context) error {
 		}
 	}()
 	return nil
+}
+
+// dropped is why the forward ended: ssh's failure when it printed one,
+// else how it ended, as Rex's words it.
+func (r *sshRoute) dropped() error {
+	r.mu.Lock()
+	fwd, out := r.forward, r.fwdErr.String()
+	r.mu.Unlock()
+	if e := r.failure(out); e.kind != "other" {
+		return e
+	}
+	return &sshError{kind: "other", msg: fmt.Sprintf("ssh tunnel failed (%s): %s", r.dest, fwd.ProcessState)}
+}
+
+// reconnect makes the dropped forward again, as Rex's does, and checks
+// that it leads to the server; when it does not, it has the host start
+// its server again, for the next try.
+func (r *sshRoute) reconnect(ctx context.Context) error {
+	if err := r.startForward(ctx); err != nil {
+		return err
+	}
+	c, err := rex.DialCLIVia(ctx, func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", r.local) })
+	if err == nil {
+		c.Close()
+		return nil
+	}
+	r.mu.Lock()
+	fwd, done := r.forward, r.fwdDone
+	r.mu.Unlock()
+	fwd.Process.Kill()
+	<-done
+	if found := r.findServer(ctx); found != nil {
+		return found
+	}
+	return err
 }
 
 // forwardDone is closed when the forward ends; never in stdio mode.

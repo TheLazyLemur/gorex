@@ -92,7 +92,7 @@ func newInstaller(args []string, yes bool, w io.Writer) (installer, error) {
 			return installer{}, err
 		}
 	}
-	r, err := newRoute(args[0], false, ask)
+	r, err := newRoute(args[0], ask)
 	if err != nil {
 		return installer{}, usageError{err.Error()}
 	}

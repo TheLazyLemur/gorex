@@ -34,6 +34,9 @@ const (
 	exitInterrupted = 130
 )
 
+// interrupted is set once the command is interrupted.
+var interrupted atomic.Bool
+
 // Main runs the command line args, without the program's name, and
 // returns the exit status.
 func Main(args []string) int {
@@ -54,6 +57,7 @@ func Main(args []string) int {
 			(*stop)()
 			return
 		}
+		interrupted.Store(true)
 		fmt.Fprintf(os.Stderr, "%s interrupted\n", g.errorLabel())
 		closeRoutes()
 		os.Exit(exitInterrupted)
@@ -61,6 +65,11 @@ func Main(args []string) int {
 	root := newRoot(g)
 	root.SetArgs(args)
 	cmd, err := root.ExecuteC()
+	// The interrupt may have ended the command's children, as ssh, and so
+	// the command: it ends as interrupted, saying nothing more.
+	if interrupted.Load() {
+		select {}
+	}
 	if err == nil {
 		return 0
 	}

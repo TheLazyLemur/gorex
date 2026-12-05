@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -95,8 +96,10 @@ func stopRemote(remote string) {
 // runs a command with sh in the remote home, its /Applications there too, without this one's Rex and
 // GoRex variables, forwards -L between sockets, and answers -O at once.
 // Some hosts fail as a real one would: refused refuses every login,
-// noforward refuses forwarded connections, and asker asks its passphrase
-// through SSH_ASKPASS first, as ssh does with SSH_ASKPASS_REQUIRE=force.
+// noforward refuses forwarded connections, asker asks its passphrase
+// through SSH_ASKPASS first, as ssh does with SSH_ASKPASS_REQUIRE=force,
+// slow never finishes logging in, and flaky's first forward ends after
+// its first connection.
 func fakeSSHMain(remote, log string, args []string) int {
 	if f, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 		fmt.Fprintln(f, strings.Join(args, " "))
@@ -132,6 +135,8 @@ options:
 	case host == "refused":
 		fmt.Fprintln(os.Stderr, "tester@refused: Permission denied (publickey,password).")
 		return 255
+	case host == "slow":
+		select {}
 	case host == "asker":
 		out, err := exec.Command(os.Getenv("SSH_ASKPASS"), "Enter passphrase for key '/k': ").Output()
 		if err != nil || strings.TrimSpace(string(out)) != "sesame" {
@@ -157,7 +162,7 @@ options:
 				c.Close()
 				continue
 			}
-			go func() {
+			relay := func() {
 				defer c.Close()
 				s, err := net.Dial("unix", sock)
 				if err != nil {
@@ -168,7 +173,14 @@ options:
 				go func() { io.Copy(c, s); done <- struct{}{} }()
 				go func() { io.Copy(s, c); done <- struct{}{} }()
 				<-done
-			}()
+			}
+			dropped := filepath.Join(remote, "forward-dropped")
+			if _, err := os.Stat(dropped); host == "flaky" && err != nil {
+				relay()
+				os.WriteFile(dropped, nil, 0o600)
+				return 0
+			}
+			go relay()
 		}
 	}
 	// The host's /Applications is in its home, so that no app of this
@@ -276,6 +288,47 @@ func TestSSHFailures(t *testing.T) {
 	}
 }
 
+// TestSSHInterrupted checks that a command interrupted while ssh logs in
+// says only that it was interrupted, with status 130, as Rex's does,
+// though the interrupt ends its ssh too.
+func TestSSHInterrupted(t *testing.T) {
+	// given
+	// ... rex reaching a host whose login never ends, in a process group of its own as a terminal's command is
+	env, _, log := fakeSSH(t, true)
+	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "-S", "ssh://slow", "ls")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer time.AfterFunc(20*time.Second, func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }).Stop()
+	untilWritten(t, log)
+
+	// when
+	// ... Ctrl-C interrupts the whole group, rex and its ssh
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+	err := cmd.Wait()
+
+	// then
+	// ... rex says it was interrupted, and nothing more
+	if exitCode(err) != 130 || stderr.String() != "Error: interrupted\n" {
+		t.Errorf("interrupted rex -S ssh://slow ls: %v %q", err, stderr.String())
+	}
+}
+
+// untilWritten waits until something is written to the file at path.
+func untilWritten(t *testing.T, path string) {
+	t.Helper()
+	for i := 0; i < 500; i++ {
+		if b, _ := os.ReadFile(path); len(b) > 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("nothing was written to %s", path)
+}
+
 // exitCode is the status a command ended with.
 func exitCode(err error) int {
 	if e, ok := err.(*exec.ExitError); ok {
@@ -321,6 +374,83 @@ func TestSSHTunnelAsksTheApp(t *testing.T) {
 		ready["type"] != "ready" || ready["mode"] != "forward" || ready["remote_socket"] != remoteSocket(remote) || dialErr != nil ||
 		exit["type"] != "exit" || exit["reason"] != "the app asked the helper to stop" {
 		t.Errorf("the helper said %v, %v, %v and %v; dialling its socket: %v", prompt, done, ready, exit, dialErr)
+	}
+	if c != nil {
+		c.Close()
+	}
+}
+
+// TestSSHTunnelWithoutPrompts checks that the helper told not to prompt
+// runs ssh in batch mode with the CLI's keepalives, as Rex's does, and,
+// reaching a host that refuses forwarding through dial-stdio, says so in
+// a state line after ready.
+func TestSSHTunnelWithoutPrompts(t *testing.T) {
+	// given
+	// ... a host with GoRex's rex that refuses forwarding, and the helper started for it without prompts
+	env, _, log := fakeSSH(t, true)
+	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "__internal", "ssh-tunnel", "--no-prompt", "ssh://noforward")
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	defer time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() }).Stop()
+	lines := bufio.NewScanner(out)
+
+	// when
+	// ... the helper is ready, then stopped
+	lines.Scan()
+	ready := lines.Text()
+	lines.Scan()
+	state := lines.Text()
+	fmt.Fprintln(in, `{"type":"stop"}`)
+	lines.Scan()
+	calls, _ := os.ReadFile(log)
+
+	// then
+	// ... it said it reaches the server through dial-stdio and why, its ssh never asking and keeping alive as the CLI's
+	forward := "-N -T -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -o StreamLocalBindMask=0177 -o ServerAliveInterval=15 -o ServerAliveCountMax=5 -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -L "
+	if !strings.Contains(ready, `"mode":"stdio"`) || state != `{"type":"state","state":"ready","mode":"stdio","reason":"the host does not allow forwarding to the server's socket","error_kind":"forward"}` ||
+		!strings.Contains(string(calls), forward) || strings.Contains(string(calls), "ConnectTimeout") || strings.Contains(string(calls), "echo;") {
+		t.Errorf("the helper said %s and %s; ssh ran:\n%s", ready, state, calls)
+	}
+}
+
+// TestSSHTunnelReconnects checks that the helper makes a forward that
+// drops again, as Rex's does, saying so in state lines.
+func TestSSHTunnelReconnects(t *testing.T) {
+	// given
+	// ... a host whose first forward drops after its first connection, and the helper started for it
+	env, _, _ := fakeSSH(t, true)
+	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "__internal", "ssh-tunnel", "--no-prompt", "ssh://flaky")
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	defer time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() }).Stop()
+	lines := bufio.NewScanner(out)
+
+	// when
+	// ... the helper is ready, its forward drops, and it is ready again
+	lines.Scan()
+	ready := lines.Text()
+	lines.Scan()
+	reconnecting := lines.Text()
+	lines.Scan()
+	again := lines.Text()
+	var socket struct{ Socket string }
+	json.Unmarshal([]byte(ready), &socket)
+	c, dialErr := DialCLI(context.Background(), socket.Socket)
+	fmt.Fprintln(in, `{"type":"stop"}`)
+
+	// then
+	// ... it said why it reconnects, and its socket leads to the host's server again
+	if !strings.Contains(ready, `"type":"ready"`) || reconnecting != `{"type":"state","state":"reconnecting","mode":"forward","reason":"ssh tunnel failed (ssh://flaky): exit status 0","error_kind":"other"}` ||
+		again != `{"type":"state","state":"ready","mode":"forward"}` || dialErr != nil {
+		t.Errorf("the helper said %s, %s and %s; dialling its socket: %v", ready, reconnecting, again, dialErr)
 	}
 	if c != nil {
 		c.Close()
