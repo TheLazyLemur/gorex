@@ -4,6 +4,7 @@ package rex
 
 import (
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -91,5 +92,57 @@ func TestLoginShell(t *testing.T) {
 	want := []string{"SHELL=" + account + " ARG0=-" + filepath.Base(account), "SHELL=" + account + " ARG0=-sh"}
 	if !slices.Equal(got, want) {
 		t.Errorf("the shells printed %q, want %q", got, want)
+	}
+}
+
+// TestBrowser checks that terminals get BROWSER=rex-open, as Rex's do,
+// when GoRex's CLI has rex-open beside it, unless BROWSER is set already
+// or the server's REX_BROWSER is off.
+func TestBrowser(t *testing.T) {
+	cases := []struct {
+		name, rexOpen, serverBrowser, rexBrowser string
+		env                                      EnvVars
+		want                                     string
+	}{
+		{"rex-open beside the CLI", "rex-open", "", "", nil, "BROWSER=rex-open"},
+		{"no rex-open beside the CLI", "other", "", "", nil, "BROWSER="},
+		{"BROWSER set in the server's environment", "rex-open", "firefox", "", nil, "BROWSER=firefox"},
+		{"BROWSER set by the block's options", "rex-open", "", "", EnvVars{"BROWSER": new("lynx")}, "BROWSER=lynx"},
+		{"REX_BROWSER off", "rex-open", "", "off", nil, "BROWSER="},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// given
+			// ... a GoRex server whose CLI's directory holds tc.rexOpen, started with BROWSER and REX_BROWSER as the case gives them
+			t.Setenv("BROWSER", tc.serverBrowser)
+			t.Setenv("REX_BROWSER", tc.rexBrowser)
+			dir := testDir(t)
+			testHome(t)
+			o := DefaultOptions(dir)
+			o.BinDir = filepath.Join(dir, "bin")
+			writeFile(t, filepath.Join(o.BinDir, tc.rexOpen), "#!/bin/sh\n")
+			if err := os.Chmod(filepath.Join(o.BinDir, tc.rexOpen), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			c, _ := serveWith(t, o)
+			defer c.Shutdown()
+
+			// when
+			// ... a block made with the case's variables prints its BROWSER
+			script := `echo "BROWSER=$BROWSER"; echo END; sleep 600`
+			layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}, Dir: testWork, Env: tc.env}}}
+			sid, blocks := newSession(t, c, layout)
+			must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+			var out formatOut
+			for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.Content, "END") && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+				must(t, c, TerminalCreator+".format", map[string]any{"session_id": sid, "block_id": blocks[0], "args": map[string]any{"trim": true}}, &out)
+			}
+
+			// then
+			// ... BROWSER is what the case wants
+			if got := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(out.Content), "END")); got != tc.want {
+				t.Errorf("printed %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

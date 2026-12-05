@@ -99,7 +99,7 @@ func newRoot(g *globals) *cobra.Command {
 	// Commands are listed, in help and completions, in Rex's order.
 	cobra.EnableCommandSorting = false
 	root.AddCommand(newCmd(g), lsCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g), killCmd(g),
-		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"), doCmd(g),
+		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"), doCmd(g), openCmd(g),
 		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), eventsCmd(g), waitCmd(g), apiCmd(g), actionsCmd(g),
 		serverCmd(g), configCmd(g), keymapCmd(g), hostsCmd(g), whoamiCmd(g), homeCmd(g), completionCmd(), terminfoCmd(), skillCmd(), versionCmd(), internalCmd())
 	asRex(root)

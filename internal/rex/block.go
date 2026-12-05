@@ -7,6 +7,7 @@ import (
 	"log"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -463,6 +464,14 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 	if binDir != "" {
 		set("REX_BIN_DIR", binDir)
 		set("PATH", binDir+string(os.PathListSeparator)+vars["PATH"])
+	}
+	// As in Rex, programs open links on the client's machine through
+	// rex-open, unless BROWSER is set already or the server's REX_BROWSER
+	// is off. A Rex whose CLI has no rex-open beside it sets none.
+	if vars["BROWSER"] == "" && os.Getenv("REX_BROWSER") != "off" && binDir != "" {
+		if _, err := exec.LookPath(filepath.Join(binDir, "rex-open")); err == nil {
+			set("BROWSER", "rex-open")
+		}
 	}
 	set("PWD", dir)
 	if runtime.GOOS != "windows" {

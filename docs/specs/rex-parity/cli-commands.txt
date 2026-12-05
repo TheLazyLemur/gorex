@@ -274,7 +274,7 @@ rex new [LABEL] [-- COMMAND...] [flags]
 	--shell SHELL
 	--window LABEL
 
-rex open URL|FILE... [flags]  # phase 6
+rex open URL|FILE... [flags]
 
 rex resize [BLOCK] [flags]
 

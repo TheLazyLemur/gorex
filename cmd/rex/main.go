@@ -6,8 +6,18 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 
 	"gorex/internal/cli"
 )
 
-func main() { os.Exit(cli.Main(os.Args[1:])) }
+func main() {
+	args := os.Args[1:]
+	// Installed as rex-open too, it is rex open, for a $BROWSER that must
+	// name one program, as Rex's is.
+	if name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"); name == "rex-open" {
+		args = append([]string{"open"}, args...)
+	}
+	os.Exit(cli.Main(args))
+}

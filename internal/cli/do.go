@@ -387,6 +387,11 @@ func (s *conn) perform(name string, args any, scope rexlua.Scope, origin string)
 	if err != nil {
 		return nil, err
 	}
+	return s.performBy(c, name, args, scope, origin)
+}
+
+// performBy asks the client c to perform its action, as perform does.
+func (s *conn) performBy(c clientInfo, name string, args any, scope rexlua.Scope, origin string) (json.RawMessage, error) {
 	in := map[string]any{"client_id": c.ClientID, "action": name, "origin": origin, "timeout_ms": s.g.timeout.Milliseconds()}
 	if args != nil {
 		in["args"] = args
@@ -402,7 +407,7 @@ func (s *conn) perform(name string, args any, scope rexlua.Scope, origin string)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), s.g.timeout+5*time.Second)
 	defer cancel()
-	err = s.CallContext(ctx, "client.perform", in, &out)
+	err := s.CallContext(ctx, "client.perform", in, &out)
 	var api *rex.APIError
 	switch {
 	case errors.As(err, &api) && api.Code == rex.CodeTimeout:
