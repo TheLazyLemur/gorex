@@ -191,13 +191,15 @@ func detectScenarios(bin string) []scenario {
 			{observer, "events.block until owner_exited", `{"names":["program_resume_changed"]}`},
 			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
 		}}),
-		// A reload that turns detect off takes the record away.
+		// A reload that turns detect off takes the record away: a
+		// rules_changed of the record untrusted, then one of none, which
+		// the observer may read a while after the first under load.
 		withRules(detectRules, scenario{"program resume detected reload", []call{
 			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
 			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
 			{actor, "config.use", `{"init.lua":{"text":"rex.set(\"resume.trust.vim\", {command = {\"vim\", \"-f\"}})"}}`},
 			{actor, "server.config_reload", `{}`},
-			{observer, "events.block until rules_changed", `{"names":["program_resume_changed"]}`},
+			{observer, "events.block until reason:rules_changed records:[]]", `{"names":["program_resume_changed"]}`},
 			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
 		}}),
 		// A reported launch line with a flag the rule refuses is not
