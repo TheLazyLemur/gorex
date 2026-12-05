@@ -42,17 +42,19 @@ func previewables(text, dir string) []string {
 
 // quickLookPane previews the files and web links the focused pane shows,
 // as Quick Look does, or says there are none.
-// shortcut: mygo's terminal gives its whole text, not what shows: the
-// pane's last screenful of lines stands for what shows, wrong once the
-// pane is scrolled back; take the viewport when mygo gives it.
 func (a *App) quickLookPane() {
 	t := a.tab()
 	if t == nil || t.Focus == nil || t.Focus.term == nil {
 		return
 	}
-	lines := strings.Split(strings.TrimRight(t.Focus.term.Text(), "\n"), "\n")
-	_, rows := t.Focus.term.Size()
-	items := previewables(strings.Join(lines[max(len(lines)-rows, 0):], "\n"), a.currentDir())
+	term := t.Focus.term
+	top, rows, _ := term.Viewport()
+	lines := make([]string, rows)
+	for i := range lines {
+		text, _ := term.Line(top + i)
+		lines[i] = string(text)
+	}
+	items := previewables(strings.Join(lines, "\n"), a.currentDir())
 	if len(items) == 0 {
 		a.say("Nothing to preview", "No file or web link shows in the pane.")
 		return

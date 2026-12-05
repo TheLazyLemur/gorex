@@ -138,3 +138,23 @@ func TestCopyMode(t *testing.T) {
 		t.Errorf("clipboard %q, copy mode %v", got, a.copy)
 	}
 }
+
+// TestQuickLookShown checks that Quick Look reads what the pane shows,
+// not its last screenful, once it is scrolled back.
+func TestQuickLookShown(t *testing.T) {
+	// given
+	// ... a web link printed after 300 lines (the command not spelling it), and the view scrolled to the top, away from it
+	a, tt := newTestApp(t)
+	printed(t, a, tt, "seq 1 300; echo https:''//example.com/x", "\nhttps://example.com/x\n")
+	run(a, "client.scroll.top", nil)
+
+	// when
+	// ... Quick Look runs
+	run(a, "client.quick_look", nil)
+
+	// then
+	// ... a notice says there is nothing to preview
+	if a.notice == nil || a.notice.title != "Nothing to preview" {
+		t.Errorf("notice %+v", a.notice)
+	}
+}
