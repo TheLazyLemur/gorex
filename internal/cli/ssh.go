@@ -282,11 +282,21 @@ func (r *sshRoute) startForward(ctx context.Context) error {
 }
 
 // refused reports whether the host refused the forward's connections,
-// as one whose sshd allows no forwarding does.
+// as one whose sshd allows no forwarding does: whether the forward says
+// so, which it may print just after the connection ends.
 func (r *sshRoute) refused() bool {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.fwdErr != nil && strings.Contains(r.fwdErr.String(), "open failed")
+	b := r.fwdErr
+	r.mu.Unlock()
+	for deadline := time.Now().Add(time.Second); b != nil; time.Sleep(20 * time.Millisecond) {
+		if strings.Contains(b.String(), "open failed") {
+			return true
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+	}
+	return false
 }
 
 // dialStdio is a connection to the server through an ssh that runs

@@ -158,7 +158,10 @@ func guardedCLI(t *testing.T, bin, sock string, env []string, stdin string, args
 func guardedCmd(t *testing.T, bin, sock string, env []string, args ...string) *exec.Cmd {
 	t.Helper()
 	for i, a := range args {
-		if strings.HasPrefix(a, "ssh://") && !fakeSSHFirst(env) {
+		// A listen address is the server's to refuse; any other ssh:// one
+		// is an ssh to run.
+		listen := i > 0 && slices.Contains([]string{"--listen", "--extra-listen"}, args[i-1])
+		if strings.HasPrefix(a, "ssh://") && !listen && !fakeSSHFirst(env) {
 			t.Fatalf("refusing to run rex %s: an ssh:// address must reach a fake ssh's host", strings.Join(args, " "))
 		}
 		if a == "-S" && i+1 < len(args) && testServerArg(args[i+1], env) {
