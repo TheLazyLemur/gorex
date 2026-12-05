@@ -58,6 +58,11 @@ type settings struct {
 	ClientLabel          string                `json:"clientLabel,omitempty"`
 	RemoteControl        *bool                 `json:"remoteControl,omitempty"`
 	DeveloperMode        bool                  `json:"developerMode,omitempty"`
+	// The themes chosen for light and dark, by ID, Default when none, and
+	// the custom themes (themes.go).
+	LightThemeID string  `json:"lightThemeID,omitempty"`
+	DarkThemeID  string  `json:"darkThemeID,omitempty"`
+	CustomThemes []theme `json:"customThemes,omitempty"`
 }
 
 // on is a setting that is on unless set off.
@@ -79,6 +84,8 @@ func loadSettings() {
 	}
 	termFont.Size = prefs.FontSize
 	applyAppearance()
+	dropBadThemes()
+	applyThemes()
 }
 
 func saveSettings() {

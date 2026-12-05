@@ -53,6 +53,9 @@ const (
 	statusSetting
 	// rowSetting draws a row of its own.
 	rowSetting
+	// textSetting draws a row of its own too, and its action takes the
+	// text to set.
+	textSetting
 )
 
 // setting is a setting of the Settings window.
@@ -159,7 +162,7 @@ func later(unit, page, section string, titles ...string) []*setting {
 }
 
 const (
-	unitThemes    = "unit 7.2"
+	needs256      = "it needs MyGo's terminal to take colours 16 to 255 of a theme"
 	unitLook      = "unit 7.3"
 	phaseRemote   = "phase 6"
 	outOfScope    = "out of scope"
@@ -237,9 +240,14 @@ var settingsList = slices.Concat(
 	},
 	later(unitLook, "interface", "Quick Terminal", "Host", "Close when focus is lost"),
 	later(unitLook, "interface", "Quick Terminal Window", "Open on", "Toolbar", "Pin to", "Width", "Height", "Hide during screen sharing", "Style", "Pane style", "Transparency"),
-	later(unitThemes, "themes", "Light Mode", "Light theme", "Use extended theme palette"),
-	later(unitThemes, "themes", "Dark Mode", "Dark theme", "Use extended theme palette"),
-	later(unitThemes, "themes", "Import Theme", "Import Theme File"),
+	[]*setting{themeSetting(false)},
+	later(needs256, "themes", "Light Mode", "Use extended theme palette"),
+	[]*setting{themeSetting(true)},
+	later(needs256, "themes", "Dark Mode", "Use extended theme palette"),
+	[]*setting{
+		{page: "themes", section: "Import Theme", title: "Import Theme File", kind: rowSetting, help: "Adds a Ghostty theme or an iTerm colour file to the custom themes, and chooses it for the appearance its background suits.",
+			row: (*settingsWindow).importControl},
+	},
 	later(unitLook, "terminal", "Typography", "Terminal font"),
 	[]*setting{
 		{page: "terminal", section: "Typography", title: "Font size", key: "terminal.typography.size", act: "Terminal Font Size", kind: numberSetting,
@@ -524,6 +532,12 @@ func (st *setting) action() *action {
 				p.SoundName = v
 			}
 			fail(a, a.change(st, p))
+		}
+	case textSetting:
+		act.args = argsOf(map[string]any{"value": map[string]any{"type": "string"}}, "value")
+		act.run = func(a *App, args map[string]any) {
+			v, _ := args["value"].(string)
+			fail(a, a.change(st, v))
 		}
 	default:
 		panic("a setting of no action's kind has a key: " + st.key)

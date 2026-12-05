@@ -14,7 +14,9 @@ import (
 // "shot" captures that window into shot.png. "key" presses a key, spelt as
 // a binding spells it, through the keymap; "view" writes the session's
 // view into view.json, "text" the focused pane's screen into text.txt,
-// and "card" shows a tab's hover card.
+// and "card" shows a tab's hover card. "import" imports a theme file, and
+// "edit-theme light" or "dark" opens the open Settings window's theme
+// editor on a copy of that theme, its extended palette on and shown.
 func (a *App) debugHook() {
 	dir := os.Getenv("GOREX_DEBUG")
 	if dir == "" {
@@ -63,6 +65,17 @@ func (a *App) debug(dir, line string) {
 			if png, err := w.win.CapturePage(); err == nil {
 				os.WriteFile(filepath.Join(dir, "settings-"+arg+".png"), png, 0o644)
 			}
+		}
+	case "import":
+		win.Update(func() { a.importThemeFile(arg) })
+	case "edit-theme":
+		if w := a.settings; w != nil && w.win != nil {
+			w.win.Update(func() {
+				t := themeOf(arg == "dark")
+				t.ID, t.Name, t.PaletteGenerate = "", t.Name+" Copy", true
+				w.edit(t, arg == "dark", true)
+				w.editing.extended = true
+			})
 		}
 	case "sleep":
 		d, _ := time.ParseDuration(arg)

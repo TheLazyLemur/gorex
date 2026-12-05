@@ -32,6 +32,10 @@ type settingsWindow struct {
 	report    serverReport
 	hosts     []hostEntry
 	label     string
+	// editing is the theme the theme editor changes, shown while
+	// editorOpen.
+	editing    *themeDraft
+	editorOpen bool
 }
 
 // showSettings opens Settings, or brings it to the front, as
@@ -137,6 +141,7 @@ func (w *settingsWindow) view(c *ui.Context) {
 			})
 		})
 	})
+	w.themeEditor(c, k)
 }
 
 // settingsOf are the settings keep holds that show now.
@@ -253,7 +258,7 @@ func (w *settingsWindow) control(c *ui.Context, k *colors, st *setting) {
 		if ui.Switch(c, &p.Enabled).Label(st.title).Changed() {
 			w.apply(st, p)
 		}
-	case rowSetting:
+	case rowSetting, textSetting:
 		st.row(w, c, k)
 	}
 }

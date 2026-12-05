@@ -158,9 +158,9 @@ View	client.sidebar.filter.focus	Focus Tab Filter	alt+cmd+f
 View	client.tab_style.toggle	Toggle Toolbar Layout	shift+cmd+s
 View	client.toolbar.reveal	Reveal Toolbar	alt+cmd+t  # phase 7
 View	client.pane_header.reveal	Reveal Pane Header	alt+shift+cmd+t  # phase 7
-View	client.theme.change	Change Theme…  # phase 7
-View	client.theme.import	Import Theme File  # phase 7
-View	client.appearance.switch_mode	Switch Appearance Mode  # phase 7
+View	client.theme.change	Change Theme…
+View	client.theme.import	Import Theme File
+View	client.appearance.switch_mode	Switch Appearance Mode
 View	client.config.copy_path	Copy Config File Path
 View	client.config.reload	Reload Config
 Settings	client.setting.notifications.overview.position	Notification Position
@@ -206,10 +206,10 @@ Settings	client.setting.interface.animation.style	Animation Style  # phase 7
 Settings	client.setting.interface.app_icon.selection	App Icon  # phase 7
 Settings	client.setting.interface.app_icon.show_app_icon	Show App Icon  # phase 7
 Settings	client.setting.interface.launch.show_window	Show Window on Launch  # phase 7
-Settings	client.setting.themes.light.palette	Light Theme  # phase 7
-Settings	client.setting.themes.light.extended_palette	Use Extended Light Theme Palette  # phase 7
-Settings	client.setting.themes.dark.palette	Dark Theme  # phase 7
-Settings	client.setting.themes.dark.extended_palette	Use Extended Dark Theme Palette  # phase 7
+Settings	client.setting.themes.light.palette	Light Theme
+Settings	client.setting.themes.light.extended_palette	Use Extended Light Theme Palette  # phase 7, needs MyGo's terminal to take a theme's colours 16 to 255
+Settings	client.setting.themes.dark.palette	Dark Theme
+Settings	client.setting.themes.dark.extended_palette	Use Extended Dark Theme Palette  # phase 7, needs MyGo's terminal to take a theme's colours 16 to 255
 Settings	client.setting.terminal.typography.font	Terminal Font  # phase 7
 Settings	client.setting.terminal.typography.size	Terminal Font Size
 Settings	client.setting.terminal.typography.style	Terminal Font Style  # phase 7

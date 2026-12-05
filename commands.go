@@ -147,6 +147,10 @@ func (a *App) menu() *mygo.Menu {
 				appearance("System", ""),
 				appearance("Light", "light"),
 				appearance("Dark", "dark"),
+				mygo.Separator(),
+				item("client.appearance.switch_mode", "", &binding{args: map[string]any{"mode": "toggle"}}),
+				item("client.theme.change", "", nil),
+				item("client.theme.import", "Import Theme File…", nil),
 			}},
 			mygo.Separator(),
 			item("client.window.fullscreen.toggle", "", nil),
@@ -357,6 +361,9 @@ const (
 	paletteAddHost
 	paletteRemoveHost
 	paletteForward
+	// paletteThemes is Change Theme…'s, of the themes of the appearance
+	// shown (themes.go).
+	paletteThemes
 )
 
 // togglePalette opens the palette of a kind, or closes it when that one
@@ -413,6 +420,8 @@ func (a *App) paletteItems() []paletteItem {
 		return a.pathItems(match)
 	case paletteHosts, paletteAddHost, paletteRemoveHost, paletteForward:
 		return a.remoteItems(match)
+	case paletteThemes:
+		return a.themeItems(match)
 	case paletteTabs:
 		for _, t := range a.tabs {
 			name, detail := t.label()
@@ -471,7 +480,7 @@ func (a *App) choose(name, title string, run func()) func() {
 // without.
 func needsArgs(act *action) bool {
 	required, _ := act.args["required"].([]string)
-	return len(required) > 0
+	return len(required) > 0 && !act.bare
 }
 
 // fuzzy reports whether the letters of q appear in s, in order.
@@ -509,6 +518,7 @@ func (a *App) palette(c *ui.Context, k *colors) {
 		paletteAddHost:    "Type the host's address, or its server's socket path",
 		paletteRemoveHost: "Type the name of the host to remove…",
 		paletteForward:    "Port, host:port or URL on " + a.hostName(),
+		paletteThemes:     "Type the name of a theme…",
 	}[a.paletteFor]
 	if a.prompt != nil && a.paletteFor == palettePrompt {
 		placeholder = a.prompt.p.Placeholder

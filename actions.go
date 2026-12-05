@@ -19,7 +19,10 @@ type action struct {
 	// nil when it takes none.
 	args    map[string]any
 	repeats bool
-	run     func(a *App, args map[string]any)
+	// bare runs from menus and the palette without the arguments it
+	// requires otherwise, asking for them or taking a default.
+	bare bool
+	run  func(a *App, args map[string]any)
 }
 
 // argsOf is a JSON Schema of an object of properties, those named in
@@ -144,6 +147,9 @@ func actionList() []*action {
 		{name: "client.sidebar.activity.by_priority", title: "Show Activity by Priority", group: "View", run: func(a *App, _ map[string]any) { a.showActivity(false) }},
 		{name: "client.sidebar.filter.focus", title: "Focus Tab Filter", group: "View", run: func(a *App, _ map[string]any) { a.focusFilter() }},
 		{name: "client.tab_style.toggle", title: "Toggle Toolbar Layout", group: "View", run: func(a *App, _ map[string]any) { a.toggleTabStyle() }},
+		{name: "client.theme.change", title: "Change Theme…", group: "View", args: argsOf(map[string]any{"name": map[string]any{"type": "string"}}), run: func(a *App, args map[string]any) { a.changeTheme(args) }},
+		{name: "client.theme.import", title: "Import Theme File", group: "View", args: argsOf(map[string]any{"path": map[string]any{"type": "string"}}, "path"), bare: true, run: func(a *App, args map[string]any) { a.importThemeAction(args) }},
+		{name: "client.appearance.switch_mode", title: "Switch Appearance Mode", group: "View", args: argsOf(map[string]any{"mode": map[string]any{"type": "string", "enum": []string{"light", "dark", "toggle"}}}, "mode"), bare: true, run: func(a *App, args map[string]any) { a.switchMode(args) }},
 		{name: "client.config.copy_path", title: "Copy Config File Path", group: "View", run: func(a *App, _ map[string]any) { a.copyConfigPath() }},
 		{name: "client.config.reload", title: "Reload Config", group: "View", run: func(a *App, _ map[string]any) { a.reloadConfig() }},
 	}, settingActions()...)
