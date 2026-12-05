@@ -796,6 +796,7 @@ rex.bind("ctrl+e", "say_hi")
 	tt.Frame()
 	waitFor(t, tt, "the tab the key's action queued", func() bool { return len(a.tabs) == 2 })
 	a.togglePalette(paletteActions)
+	listed := rowTitled(t, a, "Say Hi")
 	a.paletteQuery = "say hi"
 	items := a.paletteItems()
 	for _, it := range items {
@@ -806,9 +807,9 @@ rex.bind("ctrl+e", "say_hi")
 	waitFor(t, tt, "the tab the palette's action queued", func() bool { return len(a.tabs) == 3 })
 
 	// then
-	// ... the palette listed it under its category, and it ran from the key, then the palette, in the session
+	// ... the palette listed it under its category, found it alone, and it ran from the key, then the palette, in the session
 	got, _ := os.ReadFile(ran)
-	if len(items) != 1 || items[0].group != "Greetings" || items[0].keys != keyLabel("ctrl+e") || string(got) != "key true\npalette true\n" {
+	if listed.group != "Greetings" || len(items) != 1 || items[0].keys != keyLabel("ctrl+e") || string(got) != "key true\npalette true\n" {
 		t.Errorf("palette %+v, ran %q", items, got)
 	}
 }
@@ -973,8 +974,9 @@ func TestPaletteGroups(t *testing.T) {
 	tt.Frame()
 
 	// then
-	// ... it shows the groups and the titles, in order, with nothing else but keys
-	got := slices.DeleteFunc(tt.Texts(), func(s string) bool { return !slices.Contains(want, s) })
+	// ... it shows the groups and the titles, in order, with nothing else but keys, before the settings, whose values may share titles
+	texts := tt.Texts()
+	got := slices.DeleteFunc(texts[:slices.Index(texts, "Settings")], func(s string) bool { return !slices.Contains(want, s) })
 	if !slices.Equal(got, want) {
 		t.Errorf("the palette shows %q", tt.Texts())
 	}

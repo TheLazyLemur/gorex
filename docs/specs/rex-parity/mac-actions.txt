@@ -247,4 +247,4 @@ Settings	client.setting.remote_hosts.ssh.agent	SSH Agent  # phase 7
 Settings	client.setting.remote_hosts.ssh.custom_path	SSH Agent Socket  # phase 7
 Settings	client.setting.developer.mode.enabled	Developer Mode  # phase 7
 Settings	client.setting.developer.experimental.terminal_anchor	Terminal Anchoring  # phase 7, needs MyGo's terminal to place its grid
-Settings	client.setting.developer.experimental.new_quick_switcher	New Quick Switcher  # phase 7, not needed: GoRex's Go to Anything is one list already
+Settings	client.setting.developer.experimental.new_quick_switcher	New Quick Switcher

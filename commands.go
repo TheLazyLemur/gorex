@@ -370,6 +370,10 @@ const (
 	// paletteThemes is Change Theme…'s, of the themes of the appearance
 	// shown (themes.go).
 	paletteThemes
+	// paletteSwitcher is Rex's New Quick Switcher, and paletteValues a
+	// setting's values (switcher.go).
+	paletteSwitcher
+	paletteValues
 )
 
 // togglePalette opens the palette of a kind, or closes it when that one
@@ -404,6 +408,12 @@ type paletteItem struct {
 	// path is the file or folder of a row of paths, and complete the
 	// query Tab completes it to.
 	path, complete string
+	// host is the host the row's group is under; state the program's
+	// state and age; more that choosing opens a list (›); bind records
+	// the row's action's shortcut, as Change Keybinding does.
+	host, state string
+	more        bool
+	bind        func()
 }
 
 // paletteItems are the command palette's actions, in Rex's groups, Go to
@@ -428,6 +438,13 @@ func (a *App) paletteItems() []paletteItem {
 		return a.remoteItems(match)
 	case paletteThemes:
 		return a.themeItems(match)
+	case paletteSwitcher:
+		return a.switcherItems(match)
+	case paletteValues:
+		if a.valueSetting.kind == numberSetting {
+			return nil
+		}
+		return a.valueItems(match)
 	case paletteTabs:
 		for _, t := range a.tabs {
 			name, detail := t.label()
@@ -453,11 +470,30 @@ func (a *App) paletteItems() []paletteItem {
 		}
 		return items
 	case paletteActions, paletteShortcut:
+		// Rex's palette searches the sessions and tabs too, and lists
+		// what it finds first, then its commands under one heading.
+		searching := a.paletteFor == paletteActions && q != ""
+		if searching {
+			items = a.searchItems(match)
+		}
+		group := func(g string) string {
+			if searching {
+				return "Commands"
+			}
+			return g
+		}
 		for _, act := range actions {
-			if needsArgs(act) || !(match(act.title) || match(act.name)) {
+			if needsArgs(act) {
 				continue
 			}
-			items = append(items, paletteItem{title: act.title, keys: a.firstKey(act.name), group: act.group, glyph: "command", run: a.choose(act.name, act.title, func() { act.run(a, nil) })})
+			it := paletteItem{title: act.title, keys: a.firstKey(act.name), group: group(act.group), glyph: "command", run: a.choose(act.name, act.title, func() { act.run(a, nil) }),
+				bind: func() { a.recording = &recording{act.name, act.title} }}
+			if st := settingNamed(strings.TrimPrefix(act.name, "client.setting.")); st != nil && a.paletteFor == paletteActions {
+				a.settingRow(&it, st)
+			}
+			if match(it.title) || match(act.title) || match(act.name) {
+				items = append(items, it)
+			}
 		}
 		// Then the configuration file's actions, under their categories.
 		for _, sa := range a.serverActions {
@@ -465,12 +501,28 @@ func (a *App) paletteItems() []paletteItem {
 			if sa.Kind != "lua" || len(required) > 0 || !(match(sa.Title) || match(sa.Name) || match(sa.Keywords)) {
 				continue
 			}
-			items = append(items, paletteItem{title: sa.Title, keys: a.firstKey(sa.Name), group: sa.Category, glyph: "command",
-				run: a.choose(sa.Name, sa.Title, func() { a.runAction(sa.Name, nil, "palette") })})
+			items = append(items, paletteItem{title: sa.Title, keys: a.firstKey(sa.Name), group: group(sa.Category), glyph: "command",
+				run:  a.choose(sa.Name, sa.Title, func() { a.runAction(sa.Name, nil, "palette") }),
+				bind: func() { a.recording = &recording{sa.Name, sa.Title} }})
+		}
+		// Searching, the commands whose titles hold what is typed come
+		// before those that only spell it out.
+		if i := slices.IndexFunc(items, func(it paletteItem) bool { return it.group == "Commands" }); searching && i >= 0 {
+			slices.SortStableFunc(items[i:], func(x, y paletteItem) int {
+				return b2i(!strings.Contains(strings.ToLower(x.title), q)) - b2i(!strings.Contains(strings.ToLower(y.title), q))
+			})
 		}
 		return items
 	}
 	return items
+}
+
+// b2i is 1 for true and 0 for false.
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // choose is what choosing an action in the palette does: run it, or in
@@ -510,7 +562,8 @@ func (a *App) palette(c *ui.Context, k *colors) {
 	}
 	items := a.paletteItems()
 	placeholder := map[paletteKind]string{
-		paletteActions:    "Type the name of an action…",
+		paletteActions:    "Search commands, sessions, and tabs",
+		paletteSwitcher:   "Search sessions, tabs, and panes…",
 		paletteShortcut:   "Type the name of the action whose shortcut to change…",
 		paletteGoTo:       "Type the name of a session, tab or pane…",
 		paletteActivity:   "Type the name of a program or what it says…",
@@ -529,9 +582,25 @@ func (a *App) palette(c *ui.Context, k *colors) {
 	if a.prompt != nil && a.paletteFor == palettePrompt {
 		placeholder = a.prompt.p.Placeholder
 	}
+	typing := a.paletteFor == paletteRename || a.paletteFor == paletteRenamePane || a.promptIsText()
+	if st := a.valueSetting; a.paletteFor == paletteValues {
+		placeholder = "Select " + st.act
+		if st.kind == numberSetting {
+			placeholder = fmt.Sprintf("Type a value from %g to %g", st.lo, st.hi)
+			typing = true
+		}
+	}
+	// A row heads its group, and its host above that, where they change.
+	newHost := func(i int) bool { return items[i].host != "" && (i == 0 || items[i-1].host != items[i].host) }
+	newGroup := func(i int) bool {
+		return items[i].group != "" && (i == 0 || items[i-1].group != items[i].group || items[i-1].host != items[i].host)
+	}
 	headers := 0
-	for i, it := range items {
-		if it.group != "" && (i == 0 || items[i-1].group != it.group) {
+	for i := range items {
+		if newHost(i) {
+			headers++
+		}
+		if newGroup(i) {
 			headers++
 		}
 	}
@@ -562,7 +631,14 @@ func (a *App) palette(c *ui.Context, k *colors) {
 				a.paletteSel, reveal = max(a.paletteSel-1, 0), true
 			}
 			a.pathKeys(c, in, items)
+			a.switcherKeys(c)
+			if a.paletteFor == paletteActions && len(items) > 0 {
+				a.bindKey(c, in, items[a.paletteSel])
+			}
 			switch {
+			case in.Submitted() && a.paletteFor == paletteValues && typing:
+				a.paletteOpen = false
+				a.setTypedValue(a.paletteQuery)
 			case in.Submitted() && a.paletteFor == paletteRename:
 				a.paletteOpen = false
 				a.renameSession(strings.TrimSpace(a.paletteQuery))
@@ -577,8 +653,11 @@ func (a *App) palette(c *ui.Context, k *colors) {
 				items[a.paletteSel].run()
 			}
 		})
-		if a.paletteFor == paletteRename || a.paletteFor == paletteRenamePane || a.promptIsText() {
+		if typing {
 			return // a name to type, no list
+		}
+		if a.paletteFor == paletteSwitcher {
+			a.switcherBar(c, k)
 		}
 		listH := float32(min(max(len(items), 1)*34+headers*26+12, 384))
 		ui.Scroll(c).Height(listH).Padding(6).Children(func() {
@@ -590,8 +669,11 @@ func (a *App) palette(c *ui.Context, k *colors) {
 				ui.Text(c, why).FontSize(13).TextColor(k.textFaint).Padding(14)
 			}
 			for i, it := range items {
-				if it.group != "" && (i == 0 || items[i-1].group != it.group) {
-					ui.Text(c.Key("group "+it.group), it.group).Height(26).Padding(8, 10, 0, 10).FontSize(11.5).FontWeight(600).TextColor(k.textFaint)
+				if newHost(i) {
+					ui.Text(c.Key("host "+it.host), it.host).Height(26).Padding(8, 10, 0, 10).FontSize(12).FontWeight(700).TextColor(k.textMuted)
+				}
+				if newGroup(i) {
+					ui.Text(c.Key("group "+it.host+" "+it.group), it.group).Height(26).Padding(8, 10, 0, 10).FontSize(11.5).FontWeight(600).TextColor(k.textFaint)
 				}
 				row := ui.Row(c.Key(i)).Height(34).Padding(0, 10).Gap(10).Radius(8).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 				if i == a.paletteSel {
@@ -613,12 +695,21 @@ func (a *App) palette(c *ui.Context, k *colors) {
 						ui.Text(c, it.detail).FontSize(13).TextColor(k.textFaint).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 					}
 					ui.Spacer(c)
+					if it.state != "" {
+						ui.Text(c, it.state).FontSize(12).TextColor(k.textFaint).Shrink(0)
+					}
 					if it.keys != "" {
 						ui.Text(c, it.keys).FontSize(12).TextColor(k.textFaint).Padding(2, 7).Radius(6).Background(k.hover).Shrink(0)
+					}
+					if it.more {
+						ui.Text(c, "›").FontSize(15).TextColor(k.textFaint).Shrink(0)
 					}
 				})
 			}
 		})
+		if a.paletteFor == paletteActions && len(items) > 0 {
+			a.paletteFooter(c, k, items[a.paletteSel])
+		}
 	})
 	if was && !a.paletteOpen {
 		a.cancelPrompt() // closed without an answer

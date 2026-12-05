@@ -234,6 +234,10 @@ type App struct {
 	paletteSessions []sessionInfo
 	// paletteWhy says why Go to Directory or Insert Path lists nothing.
 	paletteWhy string
+	// switcherView is the New Quick Switcher's view, of switcherViews,
+	// and valueSetting the setting whose values the palette lists.
+	switcherView int
+	valueSetting *setting
 	// prompt is the question of a script's the palette asks.
 	prompt    *shownPrompt
 	recording *recording

@@ -14,9 +14,10 @@ import (
 // "shot" captures that window into shot.png. "key" presses a key, spelt as
 // a binding spells it, through the keymap; "view" writes the session's
 // view into view.json, "text" the focused pane's screen into text.txt,
-// and "card" shows a tab's hover card. "import" imports a theme file, and
-// "step NAME" moves a walkthrough to a step; "edit-theme light" or "dark" opens the open Settings window's theme
-// editor on a copy of that theme, its extended palette on and shown.
+// "card" shows a tab's hover card, and "query" types into the palette.
+// "import" imports a theme file, and "step NAME" moves a walkthrough to a
+// step; "edit-theme light" or "dark" opens the open Settings window's
+// theme editor on a copy of that theme, its extended palette on and shown.
 func (a *App) debugHook() {
 	dir := os.Getenv("GOREX_DEBUG")
 	if dir == "" {
@@ -66,6 +67,8 @@ func (a *App) debug(dir, line string) {
 				os.WriteFile(filepath.Join(dir, "settings-"+arg+".png"), png, 0o644)
 			}
 		}
+	case "query":
+		win.Update(func() { a.paletteQuery, a.paletteSel = arg, 0 })
 	case "import":
 		win.Update(func() { a.importThemeFile(arg) })
 	case "edit-theme":

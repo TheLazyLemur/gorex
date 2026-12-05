@@ -166,7 +166,6 @@ func later(unit, page, section string, titles ...string) []*setting {
 
 const (
 	needs256      = "it needs MyGo's terminal to take colours 16 to 255 of a theme"
-	oneGoTo       = "not needed: GoRex's Go to Anything already lists every session, tab and pane in one list"
 	phaseRemote   = "phase 6"
 	outOfScope    = "out of scope"
 	needsSounds   = "it needs sounds, which MyGo cannot play yet"
@@ -270,7 +269,9 @@ var settingsList = slices.Concat(
 			get: func() any { return prefs.DeveloperMode }, set: func(_ *shared, v any) error { prefs.DeveloperMode = v.(bool); return nil }},
 	},
 	developerOnly(later(needsAnchoring, "developer", "Experimental Features", "Terminal anchoring")),
-	developerOnly(later(oneGoTo, "developer", "Experimental Features", "New quick switcher")),
+	developerOnly([]*setting{{page: "developer", section: "Experimental Features", title: "New quick switcher", key: "developer.experimental.new_quick_switcher", act: "New Quick Switcher",
+		help: "Go to Anything, Go to Session and View Activity share one list, with views of sessions, blocks and programs reporting activity.",
+		get:  func() any { return prefs.NewQuickSwitcher }, set: func(_ *shared, v any) error { prefs.NewQuickSwitcher = v.(bool); return nil }}}),
 	developerOnly(later(needsMaterials, "developer", "Experimental Features", "Advanced appearance")),
 	developerOnly(later(phaseRemote, "developer", "Experimental Features", "Connect through this server’s Tailscale")),
 	developerOnly([]*setting{{page: "developer", section: "Local API", title: "Local API URL", kind: rowSetting, help: "Where GoRex's server listens on this machine.", row: (*settingsWindow).localAPI}}),

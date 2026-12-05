@@ -240,7 +240,7 @@ func (s *shared) refreshView(id string) {
 // client's goroutine; what needs the server's answer is read on another.
 func (s *shared) worldEvent(e rex.Event) {
 	switch e.Type {
-	case "session_created", "session_destroyed", "session_label_changed", "session_moved":
+	case "session_created", "session_destroyed", "session_moved":
 		go s.refreshSessions()
 		return
 	case "session_event":
@@ -252,6 +252,8 @@ func (s *shared) worldEvent(e rex.Event) {
 		return
 	}
 	switch se.Event.Type {
+	case "session_label_changed": // a session event, as Rex sends it
+		go s.refreshSessions()
 	case "session_view_changed":
 		go s.refreshView(se.SessionID)
 	case "block_event":
