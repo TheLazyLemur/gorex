@@ -24,6 +24,9 @@ import (
 // "preview TEXT" ⇧⌘-clicks it; what the app would open with the system,
 // or show in Finder, it writes to opened.txt instead. "tear N" tears the
 // Nth tab off into a window of its own, and "restore N" puts it back.
+// "hosts add", "switch" or "remove" opens that host page of the palette,
+// "enter" chooses what Return on those pages, or a question's, would, and
+// "status" writes the window's banner and question into status.txt.
 func (a *App) debugHook() {
 	dir := os.Getenv("GOREX_DEBUG")
 	if dir == "" {
@@ -83,6 +86,31 @@ func (a *App) debug(dir, line string) {
 		}
 	case "query":
 		win.Update(func() { a.paletteQuery, a.paletteSel = arg, 0 })
+	case "hosts":
+		win.Update(func() {
+			a.togglePalette(map[string]paletteKind{"add": paletteAddHost, "switch": paletteHosts, "remove": paletteRemoveHost}[arg])
+		})
+	case "enter":
+		win.Update(func() {
+			q := strings.ToLower(strings.TrimSpace(a.paletteQuery))
+			match := func(s string) bool { return strings.Contains(strings.ToLower(s), q) }
+			items := append(a.promptItems(match), a.remoteItems(match)...)
+			a.paletteOpen = false
+			switch {
+			case a.promptIsText():
+				a.answerPrompt(map[string]any{"text": a.paletteQuery})
+			case len(items) > 0:
+				items[min(a.paletteSel, len(items)-1)].run()
+			}
+		})
+	case "status":
+		win.Update(func() {
+			s := "err: " + a.err + "\nprompt: " + a.promptHeader()
+			if a.prompt != nil {
+				s += "\nmessage: " + a.prompt.message
+			}
+			os.WriteFile(filepath.Join(dir, "status.txt"), []byte(s+"\n"), 0o644)
+		})
 	case "import":
 		win.Update(func() { a.importThemeFile(arg) })
 	case "edit-theme":
