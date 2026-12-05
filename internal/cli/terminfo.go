@@ -107,6 +107,9 @@ func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 		// shortcut: REX_TERM=auto prints no line, unchecked against Rex's text.
 		fmt.Fprintf(w, "REX_TERM: %s (given to every terminal started here, whatever the other lines say)\n", s.Mode)
 	}
+	if s.EntryHomeOnly {
+		fmt.Fprintf(w, "warning: %s is under this account's home directory and no system database has the entry. sudo and su start a program with root's HOME, so programs run through them fail with \"'%s': unknown terminal type\". Run \"sudo rex terminfo setup --system\" to install the entry, and the guard, for every account on this machine\n", s.Entry, terminfo.Name)
+	}
 	fmt.Fprintf(w, "\n%s\n", s.Conclusion)
 	if s.Fix != "" {
 		fmt.Fprintf(w, "Fix it with: %s\n", s.Fix)

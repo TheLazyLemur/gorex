@@ -436,7 +436,7 @@ var cliSteps = []cliStep{
 var (
 	cliID    = regexp.MustCompile(`[a-z_]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 	cliShort = regexp.MustCompile(`\b[0-9a-f]{6}\b`)
-	cliAge   = regexp.MustCompile(`\b\d+s ago\b`)
+	cliAge   = regexp.MustCompile(`\b\d+[smh] ago\b`)
 	// ageColumn is the age column's padding, which follows how many
 	// digits the oldest age has, and so when the client connected.
 	ageColumn = regexp.MustCompile(`(AGE|<age>) +`)

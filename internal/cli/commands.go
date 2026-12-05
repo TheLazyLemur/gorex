@@ -199,7 +199,8 @@ func (f serverFacts) print(w io.Writer, endpoint string, account bool) {
 	json.Unmarshal(f.who.Principal, &p)
 	json.Unmarshal(f.status.Tailscale, &ts)
 	fmt.Fprintf(w, "you: %s over %s", p.Display, p.Transport)
-	if p.RemoteAddr != "" {
+	// As Rex's: a Unix peer's address, "@" on Linux, is not shown.
+	if p.RemoteAddr != "" && p.Transport != "unix" {
 		fmt.Fprintf(w, " from %s", p.RemoteAddr)
 	}
 	if account {

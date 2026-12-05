@@ -90,7 +90,7 @@ func homeCmd(g *globals) *cobra.Command {
 			}
 			json.Unmarshal(who.Principal, &p)
 			you := fmt.Sprintf("%s over %s", p.Display, p.Transport)
-			if p.Remote != "" {
+			if p.Remote != "" && p.Transport != "unix" {
 				you += " from " + p.Remote
 			}
 			fmt.Fprintf(w, "you:       %s, acting as %s\n", you, who.Account)

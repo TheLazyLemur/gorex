@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -366,7 +367,7 @@ const (
 	reasonMode    = "REX_TERM names this entry"
 )
 
-// shortcut: external_guard_in_effect and entry_home_only stay false, and the system guard is reported missing or present alone: what makes Rex set them (a guard of home-manager's, a system install) is not made here; check them against Rex where one is.
+// shortcut: external_guard_in_effect stays false, and the system guard is reported missing or present alone: what makes Rex set them (a guard of home-manager's, a system install) is not made here; check them against Rex where one is.
 
 // Check reports what a server started with the account's environment
 // would give its terminals.
@@ -383,6 +384,16 @@ func (a Account) Check() Status {
 		s.IncludeLine = "already first"
 	}
 	s.Entry, s.Searched = a.FindEntry()
+	// As Rex's: sudo and su give root's HOME, except on macOS, where sudo
+	// keeps the account's.
+	if runtime.GOOS != "darwin" && s.Entry != "" && strings.HasPrefix(s.Entry, a.EntryDir()+string(filepath.Separator)) {
+		s.EntryHomeOnly = !slices.ContainsFunc(a.searchDirs()[1:], func(dir string) bool {
+			return slices.ContainsFunc(installed[:2], func(sub string) bool {
+				_, err := os.Stat(filepath.Join(dir, sub))
+				return err == nil
+			})
+		})
+	}
 	ssh := FindSSH()
 	s.SSHClient, s.SSHVersion, s.SSHSupportsSetenv = ssh.Client, ssh.Version, ssh.SupportsSetenv
 	s.DowngradeInEffect = ssh.Downgrades(Name, probeHost, "")
