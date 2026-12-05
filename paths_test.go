@@ -131,7 +131,10 @@ func TestPathKeys(t *testing.T) {
 
 	// then
 	// ... the query became proj/, its path was copied, and no recent path is left
-	if completed != "proj/" || tt.Clipboard() != filepath.Join(home, "proj") || len(prefs.RecentPaths) != 0 {
+	// (copied as the pane names its folder, /tmp's real /private/tmp once the shell has said so)
+	copied, _ := filepath.EvalSymlinks(tt.Clipboard())
+	want, _ := filepath.EvalSymlinks(filepath.Join(home, "proj"))
+	if completed != "proj/" || copied != want || len(prefs.RecentPaths) != 0 {
 		t.Errorf("completed %q, copied %q, recent %q", completed, tt.Clipboard(), prefs.RecentPaths)
 	}
 }
