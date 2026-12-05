@@ -200,6 +200,7 @@ func (a *App) restartServer() {
 // main thread: the app hears it all again, and each window shows its
 // session again, or another when the server has it no more.
 func (s *shared) reconnect(c *rex.Client) {
+	s.reconnected(s.client, c)
 	s.client, s.attached, s.world = c, nil, newWorld()
 	c.OnEvent(s.onEvent)
 	if err := c.Call("server.status", map[string]any{}, &s.server); err != nil {

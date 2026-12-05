@@ -106,6 +106,12 @@ type shared struct {
 		StartedAt time.Time `json:"started_at"`
 	}
 	host rex.HostInfo
+	// remote is the host the app shows, nil for this machine's server;
+	// hosts are those the palette's host pages list, and forwards the
+	// ports forwarded from the host (remote.go).
+	remote   *hostEntry
+	hosts    []hostEntry
+	forwards []*portForward
 	// windows are the app's windows, in the order they opened, focused
 	// the one that drew with the focus last; attached are the sessions the
 	// client attached to, and listening whether it takes the server's
@@ -1270,19 +1276,6 @@ func (a *App) refreshInfos() {
 		byID[in.ID] = in
 	}
 	a.apply(byID)
-}
-
-// watchConnection tells the windows once the connection to the server
-// is lost; what runs in the blocks comes as their events.
-func (s *shared) watchConnection(client *rex.Client) {
-	<-client.Closed()
-	s.eachWindow(func(a *App) {
-		// A window that took a new connection, as Restart Server gives
-		// it, has not lost it.
-		if !a.quitting && a.client == client {
-			a.err = "Lost the connection to the session server."
-		}
-	})
 }
 
 // apply takes what the server said of the blocks.

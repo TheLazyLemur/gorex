@@ -344,6 +344,13 @@ const (
 	// paletteInsertPath Insert Path…'s, of files and folders (paths.go).
 	paletteDirectory
 	paletteInsertPath
+	// paletteHosts is Switch Host's, of the hosts, paletteAddHost and
+	// paletteRemoveHost Add Remote Host…'s and Remove Host…'s, and
+	// paletteForward Forward Port…'s (remote.go).
+	paletteHosts
+	paletteAddHost
+	paletteRemoveHost
+	paletteForward
 )
 
 // togglePalette opens the palette of a kind, or closes it when that one
@@ -359,9 +366,12 @@ func (a *App) togglePalette(kind paletteKind) {
 		}
 		return
 	}
-	a.paletteOpen, a.paletteFor, a.paletteQuery, a.paletteSel = true, kind, "", 0
+	a.paletteOpen, a.paletteFor, a.paletteQuery, a.paletteSel, a.paletteWhy = true, kind, "", 0, ""
 	if kind == paletteSessions {
 		a.paletteSessions = a.sessions()
+	}
+	if kind == paletteHosts || kind == paletteAddHost || kind == paletteRemoveHost {
+		go a.loadHosts()
 	}
 	a.focusReq = nil // the palette takes the focus
 }
@@ -395,6 +405,8 @@ func (a *App) paletteItems() []paletteItem {
 		return a.activityItems(match)
 	case paletteDirectory, paletteInsertPath:
 		return a.pathItems(match)
+	case paletteHosts, paletteAddHost, paletteRemoveHost, paletteForward:
+		return a.remoteItems(match)
 	case paletteTabs:
 		for _, t := range a.tabs {
 			name, detail := t.label()
@@ -487,6 +499,10 @@ func (a *App) palette(c *ui.Context, k *colors) {
 		paletteRename:     "Type a new session name",
 		paletteRenamePane: "Type a new pane name",
 		paletteTabs:       "Type the name of the tab to move the pane to…",
+		paletteHosts:      "Type the name of a host…",
+		paletteAddHost:    "Type the host's address, or its server's socket path",
+		paletteRemoveHost: "Type the name of the host to remove…",
+		paletteForward:    "Port, host:port or URL on " + a.hostName(),
 	}[a.paletteFor]
 	if a.prompt != nil && a.paletteFor == palettePrompt {
 		placeholder = a.prompt.p.Placeholder
@@ -544,7 +560,7 @@ func (a *App) palette(c *ui.Context, k *colors) {
 		ui.Scroll(c).Height(listH).Padding(6).Children(func() {
 			if len(items) == 0 {
 				why := "No matches"
-				if a.paletteWhy != "" && (a.paletteFor == paletteDirectory || a.paletteFor == paletteInsertPath) {
+				if a.paletteWhy != "" {
 					why = a.paletteWhy
 				}
 				ui.Text(c, why).FontSize(13).TextColor(k.textFaint).Padding(14)

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"gorex/internal/rex"
 )
 
 // hostChip shows the machine the sessions run on; a click shows more of
@@ -27,6 +29,9 @@ func (a *App) hostChip(c *ui.Context, k *colors) {
 		glyph = "monitor"
 	case model == "Linux":
 		glyph = "server"
+	}
+	if r := a.remote; r != nil {
+		name, model, glyph = r.Label, strings.Join(r.Endpoints, ", "), "server"
 	}
 	chip := ui.Row(c).Gap(9).Padding(3, 8, 3, 6).Radius(9).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 		Role(ui.RoleButton).Label("Host " + name).MaxWidth(190).Shrink(0)
@@ -60,7 +65,7 @@ func (a *App) hostPanel(c *ui.Context, k *colors, name, glyph string) {
 			ui.Text(c, name).FontSize(14).FontWeight(700).TextColor(k.text).SingleLine().Ellipsis("…")
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(7, 7).Radius(4).Background(k.busy)
-				ui.Text(c, thisMachine()+" · connected").FontSize(12).TextColor(k.textFaint)
+				ui.Text(c, a.hostName()+" · connected").FontSize(12).TextColor(k.textFaint)
 			})
 		})
 	})
@@ -73,6 +78,10 @@ func (a *App) hostPanel(c *ui.Context, k *colors, name, glyph string) {
 			ui.Text(c, label).FontSize(12.5).TextColor(k.textFaint).Width(78)
 			ui.Text(c, value).FontSize(12.5).TextColor(k.text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 		})
+	}
+	if a.remote != nil {
+		// This machine's details are not the host's.
+		h = rex.HostInfo{}
 	}
 	ui.Column(c).Gap(7).Children(func() {
 		row("Model", h.Model)
