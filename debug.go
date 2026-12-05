@@ -184,6 +184,8 @@ func (a *App) debug(dir, line string) {
 				st["wid"], st["panes"] = t.WID, len(t.panes())
 				if t.Focus != nil {
 					st["focus"] = t.Focus.Block
+					b := t.Focus.bounds
+					st["bounds"] = []float32{b.X, b.Y, b.W, b.H}
 					if t.Focus.term != nil {
 						top, rows, total := t.Focus.term.Viewport()
 						st["viewport"] = []int{top, rows, total}
