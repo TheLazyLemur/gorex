@@ -8,6 +8,7 @@ import (
 	pngenc "image/png"
 	"runtime"
 	"slices"
+	"strings"
 	"structs"
 	"sync"
 	"time"
@@ -540,6 +541,39 @@ func (b *Backend) surfaceOf(view id) *surface {
 	return s
 }
 
+// menuShowsOnlyShifted reports that no item of menu or its submenus
+// shows the key of ev, a key without Shift, but one shows it with Shift
+// added: AppKit's menu runs that item for ev when nothing matches exactly.
+func menuShowsOnlyShifted(menu, ev id) bool {
+	const mask = 1<<17 | 1<<18 | 1<<19 | 1<<20 // Shift, Control, Option, Command
+	flags := uint(send(ev, "modifierFlags")) & mask
+	key := strings.ToLower(stringOf(send(ev, "charactersIgnoringModifiers")))
+	if menu == 0 || key == "" || flags&(1<<17) != 0 {
+		return false
+	}
+	exact, shifted := false, false
+	var walk func(m id)
+	walk = func(m id) {
+		for i := range sendInt(m, "numberOfItems") {
+			it := send(m, "itemAtIndex:", uintptr(i))
+			if sub := send(it, "submenu"); sub != 0 {
+				walk(sub)
+			}
+			if strings.ToLower(stringOf(send(it, "keyEquivalent"))) != key {
+				continue
+			}
+			switch uint(send(it, "keyEquivalentModifierMask")) & mask {
+			case flags:
+				exact = true
+			case flags | 1<<17:
+				shifted = true
+			}
+		}
+	}
+	walk(menu)
+	return shifted && !exact
+}
+
 func registerSurfaceClass() {
 	registerDataDragClasses()
 	b := func() *Backend { return theBackend }
@@ -750,11 +784,15 @@ func registerSurfaceClass() {
 		}),
 		// AppKit offers a key with Command or Control to the key window's
 		// views before the menu bar: the focus's own shortcuts are its
-		// first, as a palette's ⌘↩ while a menu item has ⌘↩ or ⇧⌘↩ (a
-		// menu takes an item's Shift-added key when none matches).
+		// first, as a palette's ⌘↩ while a menu item has ⌘↩ or ⇧⌘↩. A key
+		// the menus show only with Shift added is the window's too, or the
+		// menu would run that item for it (⇧⌘G's for ⌘G).
 		method("performKeyEquivalent:", func(self id, _ objc.SEL, ev id) bool {
 			s := b().surfaceOf(self)
-			if s == nil || send(send(self, "window"), "firstResponder") != self || !slices.Contains(s.focusKeys, platform.KeyCombo{Mods: eventMods(ev), Key: eventKey(ev)}) {
+			if s == nil || send(send(self, "window"), "firstResponder") != self {
+				return false
+			}
+			if !slices.Contains(s.focusKeys, platform.KeyCombo{Mods: eventMods(ev), Key: eventKey(ev)}) && !menuShowsOnlyShifted(send(b().app, "mainMenu"), ev) {
 				return false
 			}
 			send(self, "keyDown:", uintptr(ev))

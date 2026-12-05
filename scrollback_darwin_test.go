@@ -32,3 +32,24 @@ func TestFindPreviousKey(t *testing.T) {
 		t.Errorf("chosen match %d then %d, palette open %v for %v", newest, chosen, a.paletteOpen, a.paletteFor)
 	}
 }
+
+// TestFindNextKeyClosed checks that ⌘G with the find bar closed does
+// nothing, as Rex's Find Next, though the menus then show only ⇧⌘G, Go to
+// Directory's.
+func TestFindNextKeyClosed(t *testing.T) {
+	// given
+	// ... the keymap loaded and the find bar closed
+	a, tt := newTestApp(t)
+	waitFor(t, tt, "the keymap", func() bool { return a.bound != nil })
+
+	// when
+	// ... ⌘G is pressed, the menu bar offered it first
+	pressAsMac(a, tt, "cmd+g")
+	tt.Frame()
+
+	// then
+	// ... neither the find bar nor a palette opened
+	if a.findOpen() || a.paletteOpen {
+		t.Errorf("find open %v, palette open %v for %v", a.findOpen(), a.paletteOpen, a.paletteFor)
+	}
+}

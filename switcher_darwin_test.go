@@ -9,26 +9,16 @@ import (
 
 // pressAsMac presses a Command key as macOS delivers it: AppKit offers
 // it to the focus's own shortcuts first, then to the menu bar's key
-// equivalents, and the window has it only when neither takes it.
+// equivalents, and the window has it when neither takes it. MyGo's view
+// also takes a key the menus show only with Shift added, which AppKit's
+// menu would otherwise run (⇧⌘G's item for ⌘G).
 func pressAsMac(a *App, tt *ui.Tester, key string) {
 	mods, k, _ := uiKeyOf(key)
-	if it := menuItemOn(a.menu().Items(), accelerator(key)); it != nil && !tt.FocusKey(mods, k) {
+	if it := menuItemShowing(a.menu().Items(), accelerator(key)); it != nil && !tt.FocusKey(mods, k) {
 		it.Click(it, nil)
 		return
 	}
 	tt.Key(mods, k)
-}
-
-// menuItemOn is the item of items, or of their submenus, that takes key:
-// the one showing it, else one showing it with Shift added, as AppKit
-// takes ⇧⌘↩'s item for ⌘↩ when no item shows ⌘↩.
-func menuItemOn(items []*mygo.MenuItem, key string) *mygo.MenuItem {
-	for _, want := range []string{key, "shift+" + key} {
-		if it := menuItemShowing(items, want); it != nil {
-			return it
-		}
-	}
-	return nil
 }
 
 // menuItemShowing is the item of items, or of their submenus, showing key.

@@ -171,10 +171,26 @@ as they come up.
   shortcuts of the element with the keyboard and those around it
   (`SetFocusKeys`), and the palette's field takes ⌘↩ as its shortcut.
   The user's find (5 Dec); `TestChangeKeybindingMenuKey` presses the key
-  as macOS delivers it (the focus's shortcuts, then the menus, Shift
-  added, then the window). The view's answer in a running app is
+  as macOS delivers it (the focus's shortcuts, then the menus, then the
+  window). The view's answer in a running app is
   unchecked: the scratch app's window, kept off the user's screen, draws
   no frames.
+
+- ⌘G with the find bar closed opened Go to Directory, and ⌘S toggled the
+  toolbar layout: no menu item shows ⌘G then (Find Next runs only while
+  the bar is open) or ⌘S, and AppKit's menu runs an item showing the key
+  with Shift added when none shows the key itself. A native probe (a
+  scratch AppKit program's own menu) confirmed it: an item of `g` with
+  ⇧⌘ takes a ⌘g key press. Rex's ⌘G does nothing with the bar closed: its
+  binary describes Find Next as "finds the next match" and only Find
+  Previous's ⇧⌘G as going to a directory otherwise. MyGo's view now
+  also answers performKeyEquivalent: for a key the menus show only with
+  Shift added, so the window has it: ⌘G nothing, ⌘S nothing, ⌘= (the
+  menu shows Increase Font Size's ⇧⌘=) still the font, through the
+  window's keymap. ⌘← and ⌘↑ (menus: ⇧⌘← and ⇧⌘↑) were not taken, the
+  probe's arrows matching no Shift-added item. `TestMenuShowsOnlyShifted`
+  (third_party/mygo/internal/darwin, real NSMenu and NSEvent) and
+  `TestFindNextKeyClosed`. Found by 11b6af8's fix; lane A.
 
 - A session renamed by another client (an agent's `rex session rename`)
   kept its old name in the sidebar and the lists until a session was
