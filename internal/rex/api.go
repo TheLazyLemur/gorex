@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -172,15 +173,31 @@ func apiErr(code, format string, args ...any) error {
 	return &APIError{Code: code, Msg: fmt.Sprintf(format, args...), Status: status}
 }
 
+// lastV7 is the last ID's time, in milliseconds shifted left by 12 and
+// the fraction of its millisecond in the low 12 bits.
+var (
+	lastV7   int64
+	lastV7Mu sync.Mutex
+)
+
 // newID returns a new ID of a kind, as Rex's: "block:" and a UUID of
-// version 7, ordered by time.
+// version 7, ordered by time and rising within a millisecond, its
+// fraction in the 12 bits after the version as google/uuid's, which Rex
+// links, puts it.
 func newID(kind string) string {
 	var b [16]byte
 	rand.Read(b[:])
-	var ms [8]byte
-	binary.BigEndian.PutUint64(ms[:], uint64(time.Now().UnixMilli()))
-	copy(b[:6], ms[2:])
-	b[6] = 0x70 | b[6]&0x0f
+	lastV7Mu.Lock()
+	nano := time.Now().UnixNano()
+	now := nano/1e6<<12 | nano%1e6>>8
+	now = max(now, lastV7+1)
+	lastV7 = now
+	lastV7Mu.Unlock()
+	var t [8]byte
+	binary.BigEndian.PutUint64(t[:], uint64(now>>12))
+	copy(b[:6], t[2:])
+	b[6] = 0x70 | byte(now>>8&0x0f)
+	b[7] = byte(now)
 	b[8] = 0x80 | b[8]&0x3f
 	h := hex.EncodeToString(b[:])
 	return kind + ":" + h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]

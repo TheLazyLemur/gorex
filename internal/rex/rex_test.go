@@ -863,3 +863,43 @@ func TestNewSessionLabel(t *testing.T) {
 		t.Errorf("%d distinct labels", len(seen))
 	}
 }
+
+// TestBlocksListInTheOrderMade checks that blocks made within one
+// millisecond list in the order they were made, as Rex's do: Rex's IDs
+// rise within a millisecond, and lists, rex forward ls's among them, go
+// by ID.
+func TestBlocksListInTheOrderMade(t *testing.T) {
+	// given
+	// ... a session on a GoRex server
+	c, _ := serveAt(t, testDir(t))
+	defer c.Shutdown()
+	session, first := catSession(t, c, "w")
+	must(t, c, "session.attach", map[string]any{"session_id": session}, nil)
+
+	// when
+	// ... forty forwards are made one after another, many within a millisecond
+	made := []string{first}
+	for range 40 {
+		var b struct {
+			BlockID string `json:"block_id"`
+		}
+		must(t, c, "session.new_block", map[string]any{"session_id": session, "flavor": DialFlavor, "options": map[string]any{"host": "localhost", "port": 1}}, &b)
+		made = append(made, b.BlockID)
+	}
+
+	// then
+	// ... the session lists them in that order
+	var list struct {
+		Blocks []struct {
+			BlockID string `json:"block_id"`
+		} `json:"blocks"`
+	}
+	must(t, c, "session.list_blocks", map[string]any{"session_id": session}, &list)
+	var listed []string
+	for _, b := range list.Blocks {
+		listed = append(listed, b.BlockID)
+	}
+	if !slices.Equal(listed, made) {
+		t.Errorf("listed\n%v\nmade\n%v", listed, made)
+	}
+}
