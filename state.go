@@ -78,8 +78,9 @@ type Pane struct {
 	info rex.BlockInfo
 	// title is the last title the program set.
 	title string
-	// lastData is when the block last printed, in Unix nanoseconds.
-	lastData atomic.Int64
+	// lastData is when the block last printed, and lastInput when the
+	// person last typed into it, in Unix nanoseconds.
+	lastData, lastInput atomic.Int64
 	// attention marks a pane that rang the bell or whose program finished
 	// while it was out of sight; seen clears it.
 	attention bool
@@ -876,8 +877,8 @@ func (a *App) setTheme(p *Pane, dark bool) {
 
 // answerless is a pane's stream as its terminal's connection, but for
 // what the terminal answers programs' queries with: the server answers
-// them, as Rex's does. The terminal writes each answer, and each key, in
-// a write of its own.
+// them, as Rex's does. The terminal writes each answer in a write of its
+// own; what is typed goes to input instead.
 type answerless struct{ *rex.Stream }
 
 // answer matches the answers of a terminal: device attributes and status,
@@ -919,6 +920,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		Theme:       lightTerm,
 		DarkTheme:   darkTerm,
 		Transparent: true,
+		Input:       func(e terminal.Event) { a.input(p, e) },
 		// The title, the bell and notifications come as the block's
 		// events; a program that exits closes its block on the server,
 		// whose view takes the pane away.
@@ -1369,7 +1371,7 @@ func (a *App) applyOne(in rex.BlockInfo) {
 				if !seen {
 					p.attention = true
 				}
-				if !a.focusedWin && time.Since(p.stream.LastInput()) > 8*time.Second {
+				if !a.focusedWin && time.Since(time.Unix(0, p.lastInput.Load())) > 8*time.Second {
 					prog := programOf(was.Program)
 					n := mygo.NewNotification(mygo.NotificationOptions{
 						Title: prog.Name + " finished",

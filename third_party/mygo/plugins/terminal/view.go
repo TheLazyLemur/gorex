@@ -123,8 +123,8 @@ func (v *view) build(c *ui.Context, e ui.Element) {
 			v.applied = theme
 		}
 		t.curTheme = theme
-		if focused != v.focused && t.term.Mode(vt.ModeFocusEvent) {
-			t.in.push(vt.EncodeFocus(focused))
+		if focused != v.focused && (t.opts.Input != nil || t.term.Mode(vt.ModeFocusEvent)) {
+			t.input(Event{Type: "focus", Focused: focused}, vt.EncodeFocus(focused))
 		}
 		// Input methods compose where the cursor is now, which the last
 		// frame may not show yet.
@@ -404,7 +404,7 @@ func (v *view) encodeKey(k vt.KeyEvent, press bool) bool {
 	if len(b) == 0 {
 		return false
 	}
-	t.in.push(append([]byte(nil), b...))
+	t.input(Event{Type: "key", Key: k}, b)
 	if press {
 		t.term.ScrollToBottom()
 		t.term.SetSelection(nil)
@@ -601,7 +601,8 @@ func (v *view) report(ev ui.InputEvent) bool {
 	v.mouse.Sync(t.term, v.ox*2+v.cols*v.cellW, v.oy*2+v.rows*v.cellH, v.cellW, v.cellH, v.ox, v.oy, pressed)
 	out := v.mouse.Encode(action, b, vtMods(ev.Mods), ev.X*v.scale, ev.Y*v.scale)
 	if len(out) > 0 {
-		t.in.push(append([]byte(nil), out...))
+		col, row := v.cellAt(ev.X, ev.Y)
+		t.input(Event{Type: "mouse", Mouse: action, Button: b, Mods: vtMods(ev.Mods), X: col, Y: row}, out)
 	}
 	return ev.Kind != ui.InputPointerMove || len(out) > 0
 }
@@ -638,13 +639,14 @@ func (v *view) scroll(ev ui.InputEvent) bool {
 			v.mouse = m
 		}
 		v.mouse.Sync(t.term, v.ox*2+v.cols*v.cellW, v.oy*2+v.rows*v.cellH, v.cellW, v.cellH, v.ox, v.oy, false)
-		button := vt.WheelDown
+		button, step := vt.WheelDown, 1
 		if rows < 0 {
-			button = vt.WheelUp
+			button, step = vt.WheelUp, -1
 		}
+		col, row := v.cellAt(ev.X, ev.Y)
 		for range abs(rows) {
 			if out := v.mouse.Encode(vt.MousePress, button, vtMods(ev.Mods), ev.X*v.scale, ev.Y*v.scale); len(out) > 0 {
-				t.in.push(append([]byte(nil), out...))
+				t.input(Event{Type: "wheel", Rows: step, Mods: vtMods(ev.Mods), X: col, Y: row}, out)
 			}
 		}
 	case t.term.AltScreen() && t.term.Mode(vt.ModeAltScroll):
@@ -661,7 +663,8 @@ func (v *view) scroll(ev ui.InputEvent) bool {
 			key = vt.KeyArrowUp
 		}
 		for range abs(rows) {
-			t.in.push(append([]byte(nil), v.keys.Encode(vt.KeyEvent{Action: vt.KeyPress, Key: key})...))
+			k := vt.KeyEvent{Action: vt.KeyPress, Key: key}
+			t.input(Event{Type: "key", Key: k}, v.keys.Encode(k))
 		}
 	default:
 		t.term.ScrollBy(rows)

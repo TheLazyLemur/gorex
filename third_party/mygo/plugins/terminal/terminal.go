@@ -95,6 +95,50 @@ type Options struct {
 	OnExit   func(code int)
 	OnBell   func()
 	OnNotify func(title, body string)
+
+	// Input, when set, takes what is typed, pasted, clicked, scrolled and
+	// focused in the terminal's views, and what Send and Paste send, as
+	// events, in place of the bytes the terminal would write for them: it
+	// sends them on, to be encoded where the program runs. It runs on the
+	// goroutine of the input, the UI's for a view's, in the order of the
+	// input, and must not call the terminal.
+	Input func(Event)
+}
+
+// Event is input for the program, as Options.Input takes it. Type is key,
+// paste, mouse, wheel or focus: a key is Key, as Ghostty's key encoder
+// takes it, text sent a key's Text with no key; a paste is Text; a mouse
+// button pressed, released or moved is Mouse, Button (Ghostty's numbering)
+// and Mods at the cell X, Y; a turn of the wheel a row up (Rows -1) or
+// down with Mods at X, Y; the focus gained or lost Focused.
+type Event struct {
+	Type    string
+	Key     KeyEvent
+	Text    string
+	Mouse   MouseAction
+	Button  int
+	Mods    Mods
+	X, Y    int
+	Rows    int
+	Focused bool
+}
+
+// KeyEvent, Mods and MouseAction are Ghostty's, as Event carries them.
+type (
+	KeyEvent    = vt.KeyEvent
+	Mods        = vt.Mods
+	MouseAction = vt.MouseAction
+)
+
+// input hands an event to Options.Input, or writes b, its encoding.
+func (t *Terminal) input(e Event, b []byte) {
+	if t.opts.Input != nil {
+		t.opts.Input(e)
+		return
+	}
+	if len(b) > 0 {
+		t.in.push(append([]byte(nil), b...))
+	}
 }
 
 // CursorStyle is the shape of the cursor.
@@ -529,7 +573,7 @@ func (t *Terminal) Snapshot() []byte {
 // Send sends data to the program as if typed.
 func (t *Terminal) Send(data []byte) {
 	if len(data) > 0 {
-		t.in.push(append([]byte(nil), data...))
+		t.input(Event{Type: "key", Key: KeyEvent{Action: vt.KeyPress, Text: string(data)}}, data)
 	}
 }
 
@@ -544,7 +588,7 @@ func (t *Terminal) Paste(text string) {
 	data := vt.EncodePaste(text, t.term.Mode(vt.ModeBracketedPaste))
 	t.term.ScrollToBottom()
 	t.mu.Unlock()
-	t.Send(data)
+	t.input(Event{Type: "paste", Text: text}, data)
 	t.redraw()
 }
 

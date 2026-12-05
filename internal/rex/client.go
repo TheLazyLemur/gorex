@@ -16,7 +16,6 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -535,7 +534,7 @@ func (c *Client) dialDataOf(sub string, handshake []byte) (*websocket.Conn, []by
 // its data connection once it knows the size of the screen, from the
 // first Resize, or after a moment at the size it had last. Read returns
 // the screen the stream's snapshot holds, as escape sequences, then what
-// the block prints. What is typed goes as com.superlogical.terminal.write.
+// the block prints. What is written goes as com.superlogical.terminal.write.
 type Stream struct {
 	c              *Client
 	session, block string
@@ -557,9 +556,8 @@ type Stream struct {
 	// restored is set once the snapshot the stream starts with is
 	// decoded. raw is what was received and not yet parsed, and out what
 	// Read is yet to return.
-	restored  bool
-	raw, out  []byte
-	lastInput atomic.Int64
+	restored bool
+	raw, out []byte
 
 	// OnData, when set, is called with the size of what the block prints,
 	// from the reading goroutine.
@@ -812,15 +810,11 @@ func (s *Stream) parse(b []byte) {
 
 // Write types what the terminal sends into the block.
 func (s *Stream) Write(p []byte) (int, error) {
-	s.lastInput.Store(time.Now().UnixNano())
 	if err := s.blockCall("write", map[string]string{"data": string(p)}, nil); err != nil {
 		return 0, err
 	}
 	return len(p), nil
 }
-
-// LastInput is when the stream last typed into its block.
-func (s *Stream) LastInput() time.Time { return time.Unix(0, s.lastInput.Load()) }
 
 // Resize tells the block the size of the screen, attaching first.
 func (s *Stream) Resize(cols, rows int) error {

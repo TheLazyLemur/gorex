@@ -176,12 +176,14 @@ as they come up.
   C): `Client.InOrder` sends each key's call after the one pressed before
   it, without waiting for its response, so a long action or one asking a
   question holds up no later key (`TestKeyOrder`).
-  Left: typed text and key calls are not kept in order against each
-  other. Rex's app sends what is typed as `block.event` (its binary's
-  TerminalInput has a `"method":"block.event"` request), which the server
-  orders with `client.key` and `client.action`; GoRex's terminal writes it
-  with `com.superlogical.terminal.write`, which runs at any time, from
-  MyGo's input queue, on a goroutine of its own. Fix with MyGo: the
-  terminal must hand its input to the app where it queues it, on the main
-  thread, so the app sends it in turn (`InOrder`) with a method the server
-  orders.
+  Typed text overtook a key's action the same way: GoRex's terminal wrote
+  it with `com.superlogical.terminal.write`, which the server does not
+  order, from MyGo's input queue on a goroutine of its own. Rex's app
+  sends what is typed as `block.event` (its binary's TerminalInput builds
+  a `"method":"block.event"` request; the key, paste, mouse, wheel and
+  focus payloads are the ones TestDifferential's "input events" compares
+  with a throwaway Rex). Fixed (lane C): MyGo's terminal hands its input
+  (keys, text, pastes, mouse, wheel, focus) to the app as events on the UI
+  thread (`terminal.Options.Input`), and the app sends each as
+  `block.event` in turn (`InOrder`); the server encodes it as the
+  program's modes ask (`TestTypedOrder`).

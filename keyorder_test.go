@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -73,6 +74,62 @@ rex.bind("ctrl+y", function(ctx, ev) ` + mark("b") + ` return true end)
 	// ... the action ran before the function
 	if got != "ab" {
 		t.Errorf("marks %q, want ab", got)
+	}
+}
+
+// TestTypedOrder presses a key bound to an action that types "a" into the
+// focused pane, then types "x", while the action's call is held before it
+// is sent, and checks that the pane gets them in the order pressed.
+func TestTypedOrder(t *testing.T) {
+	// given
+	// ... an app whose configuration file binds ⌃E to an action typing a
+	// into the focused pane, and every client.action held before it is
+	// sent until what is typed after it has had its chance to go first
+	release, typedChecked := make(chan struct{}), make(chan struct{})
+	checked := sync.OnceFunc(func() { close(typedChecked) })
+	guard := rex.CheckCall
+	rex.CheckCall = func(c *rex.Client, method string, params json.RawMessage) error {
+		switch method {
+		case "client.action":
+			<-release
+		case "block.event", rex.TerminalCreator + ".write":
+			checked()
+		}
+		return guard(c, method, params)
+	}
+	t.Cleanup(func() { rex.CheckCall = guard })
+	a, tt := newConfiguredApp(t, func(string) string {
+		return `rex.action{ name = "type_a", title = "Type A", run = function() rex.block.call("` + rex.TerminalCreator + `", "write", { data = "a" }) end }
+rex.bind("ctrl+e", "type_a")
+`
+	})
+	p := a.tab().Focus
+	waitFor(t, tt, "the keymap and the shell", func() bool {
+		return a.bound != nil && p.term != nil && strings.Contains(p.term.Text(), testShell.prompt)
+	})
+
+	// when
+	// ... ⌃E is pressed, then x typed, and the action let go once what was
+	// typed has been checked
+	tt.TypeKey(ui.Ctrl, ui.KeyE, "")
+	tt.Frame()
+	tt.TypeKey(0, ui.KeyX, "x")
+	tt.Frame()
+	waitFor(t, tt, "the typed call", func() bool {
+		select {
+		case <-typedChecked:
+			return true
+		default:
+			return false
+		}
+	})
+	close(release)
+	waitFor(t, tt, "both letters", func() bool { s := p.term.Text(); return strings.Contains(s, "ax") || strings.Contains(s, "xa") })
+
+	// then
+	// ... the pane got the action's a before the x
+	if s := p.term.Text(); !strings.Contains(s, testShell.prompt+" ax") {
+		t.Errorf("screen %q, want ax after the prompt", s)
 	}
 }
 
