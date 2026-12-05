@@ -303,7 +303,8 @@ func (a *App) serverAction(name string) *serverAction {
 
 // runAction runs an action, as a key or the palette (origin) asks: one of
 // the app's own here, else the server's with client.action, for the
-// session's focused block, then the client actions it queued, in order.
+// session's focused block, sent after the keys before it, then the client
+// actions it queued, in order.
 func (a *App) runAction(name string, args map[string]any, origin string) {
 	if act := actionNamed(name); act != nil {
 		act.run(a, args)
@@ -316,6 +317,7 @@ func (a *App) runAction(name string, args map[string]any, origin string) {
 	if a.session != "" {
 		in["session_id"] = a.session
 	}
+	call := a.client.InOrder()
 	go func() {
 		var out struct {
 			ClientActions []struct {
@@ -326,7 +328,7 @@ func (a *App) runAction(name string, args map[string]any, origin string) {
 		// An action may run 30 seconds, and its questions wait an hour.
 		ctx, cancel := context.WithTimeout(context.Background(), time.Hour+time.Minute)
 		defer cancel()
-		if err := a.client.CallContext(ctx, "client.action", in, &out); err != nil {
+		if err := call(ctx, "client.action", in, &out); err != nil {
 			log.Printf("%s: %v", name, err)
 			return
 		}
@@ -368,7 +370,8 @@ func (a *App) exitMode(all bool) {
 }
 
 // forward sends a key bound to a Lua function to the server, after the
-// keys of its sequence before it, for the session's focused block.
+// keys of its sequence before it, for the session's focused block, and
+// after the keys and actions pressed before it.
 func (a *App) forward(k combo, prefix []string) {
 	name, unshifted := clientKeyName(k.key)
 	var mods []string
@@ -387,8 +390,11 @@ func (a *App) forward(k combo, prefix []string) {
 	if len(prefix) > 0 {
 		args["prefix"] = prefix
 	}
+	call := a.client.InOrder()
 	go func() {
-		if err := a.client.Call("client.key", args, nil); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := call(ctx, "client.key", args, nil); err != nil {
 			log.Printf("client.key: %v", err)
 		}
 	}()

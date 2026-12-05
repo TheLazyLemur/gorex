@@ -163,3 +163,18 @@ as they come up.
 - A pane the app takes from the server's snapshot when it attaches (after
   the app restarts) has no prompt marks, so Jump to Prompt finds none
   until new output is marked. Found by 4.5's merge check.
+- Two bound keys pressed quickly could reach the server in either order:
+  the app sent `client.key` and `client.action` each from a goroutine of
+  its own, and the server runs them in the order they arrive. Fixed (lane
+  C): `Client.InOrder` sends each key's call after the one pressed before
+  it, without waiting for its response, so a long action or one asking a
+  question holds up no later key (`TestKeyOrder`).
+  Left: typed text and key calls are not kept in order against each
+  other. Rex's app sends what is typed as `block.event` (its binary's
+  TerminalInput has a `"method":"block.event"` request), which the server
+  orders with `client.key` and `client.action`; GoRex's terminal writes it
+  with `com.superlogical.terminal.write`, which runs at any time, from
+  MyGo's input queue, on a goroutine of its own. Fix with MyGo: the
+  terminal must hand its input to the app where it queues it, on the main
+  thread, so the app sends it in turn (`InOrder`) with a method the server
+  orders.

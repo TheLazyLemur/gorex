@@ -43,6 +43,9 @@ type Client struct {
 	err     error
 	closed  chan struct{}
 	onEvent func(Event)
+	// lastSent is closed once the request of the last call InOrder
+	// returned has been sent, or has failed before it.
+	lastSent chan struct{}
 }
 
 // httpClient reaches the server on its socket; a URL's host is ignored.
@@ -262,6 +265,32 @@ func (c *Client) Call(method string, params any, out any) error {
 
 // CallContext is Call, giving up when ctx ends.
 func (c *Client) CallContext(ctx context.Context, method string, params any, out any) error {
+	return c.call(ctx, method, params, out, nil, nil)
+}
+
+// InOrder returns a call, as CallContext, whose request goes out after
+// those of the calls InOrder returned before it, whichever goroutine
+// makes each, so that the server, which runs client.key, client.action
+// and its other ordered methods in the order they arrive, runs them in
+// the order InOrder was called. Each call it returns must be made once.
+func (c *Client) InOrder() func(ctx context.Context, method string, params any, out any) error {
+	c.mu.Lock()
+	before, sent := c.lastSent, make(chan struct{})
+	c.lastSent = sent
+	c.mu.Unlock()
+	return func(ctx context.Context, method string, params any, out any) error {
+		return c.call(ctx, method, params, out, before, sent)
+	}
+}
+
+// call sends a request once before is closed, unless before is nil, and
+// closes sent once it went or failed, then waits for its response.
+func (c *Client) call(ctx context.Context, method string, params any, out any, before, sent chan struct{}) error {
+	markSent := func() {}
+	if sent != nil {
+		markSent = sync.OnceFunc(func() { close(sent) })
+		defer markSent()
+	}
 	// No params sends no payload.
 	var p json.RawMessage
 	if params != nil {
@@ -273,6 +302,13 @@ func (c *Client) CallContext(ctx context.Context, method string, params any, out
 	if CheckCall != nil {
 		if err := CheckCall(c, method, p); err != nil {
 			return err
+		}
+	}
+	if before != nil {
+		select {
+		case <-before:
+		case <-ctx.Done():
+			return fmt.Errorf("rex: %s timed out before it was sent: %w", method, ctx.Err())
 		}
 	}
 	ch := make(chan response, 1)
@@ -289,6 +325,7 @@ func (c *Client) CallContext(ctx context.Context, method string, params any, out
 	if err := c.ws.Write(ctx, websocket.MessageText, b); err != nil {
 		return err
 	}
+	markSent()
 	var res response
 	select {
 	case res = <-ch:
