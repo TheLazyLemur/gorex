@@ -42,6 +42,9 @@ type settings struct {
 	// QuickSession the quick terminal's session.
 	GlobalShortcuts map[string]string `json:"globalShortcuts,omitempty"`
 	QuickSession    string            `json:"quickTerminalSession,omitempty"`
+	// Windows are the app's windows as the next launch opens them again
+	// (workspace.go).
+	Windows []savedWindow `json:"windows,omitempty"`
 }
 
 const defaultFontSize = 11.6

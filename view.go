@@ -53,9 +53,10 @@ func (a *App) view(c *ui.Context) {
 		if !inSidebar {
 			a.titleBar(c, k)
 		}
-		ui.Row(c).Grow(1).MinHeight(0).Padding(0, gap, gap, gap).Gap(gap).AlignItems(ui.Stretch).Children(func() {
+		ui.Row(c).Grow(1).MinHeight(0).Padding(0, gap, gap, gap).AlignItems(ui.Stretch).Children(func() {
 			if !a.noSidebar {
 				a.sidebarView(c, k, inSidebar)
+				a.sidebarEdge(c)
 			}
 			content := ui.Column(c).Grow(1).MinWidth(0).MinHeight(0)
 			if inSidebar {
@@ -79,6 +80,9 @@ func (a *App) view(c *ui.Context) {
 	a.palette(c, k)
 	a.recordShortcut(c, k)
 	a.closeAlert(c)
+	if !a.quick {
+		a.keepWorkspace()
+	}
 	// The window's title, which the Window menu and Mission Control show,
 	// is the active tab's.
 	if t := a.tab(); t != nil && a.win != nil {

@@ -53,6 +53,12 @@ func main() {
 			s.open()
 		}
 	})
+	// The windows are kept as the quit finds them, before they close: a
+	// change no frame drew yet is kept too.
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+		s.keepWorkspace()
+		s.appQuitting = true
+	})
 	mygo.App.OnWindowAllClosed(func() {
 		if runtime.GOOS != "darwin" {
 			mygo.App.Quit()
@@ -77,8 +83,9 @@ func binDir() string {
 	return filepath.Join(res, "bin")
 }
 
-// open connects to the server, starting it when none runs, and opens a
-// window on its first session, with the tabs the server kept.
+// open connects to the server, starting it when none runs, and opens
+// the windows open when the app last quit, on their sessions, with the
+// tabs the server kept.
 func (s *shared) open() {
 	client, err := rex.Connect()
 	if err != nil {
@@ -102,7 +109,7 @@ func (s *shared) open() {
 			return
 		}
 	}
-	a := s.newWindow("")
+	a := s.restoreWindows()
 	if err != nil {
 		a.err = err.Error()
 	}
@@ -115,8 +122,8 @@ func (s *shared) open() {
 	a.debugHook()
 }
 
-// makeWindow gives the app's window its window on the screen. The first
-// one opens where the app's window was last.
+// makeWindow gives the app's window its window on the screen, where the
+// window of its key was last (workspace.go).
 func (a *App) makeWindow() {
 	if a.quick {
 		a.makeQuickWindow()
@@ -133,9 +140,7 @@ func (a *App) makeWindow() {
 		BackgroundColor:      "light-dark(#efe1e6, #231e27)",
 		Content:              ui.View(a.view),
 	}
-	if len(a.windows) == 1 {
-		opts.StateKey = "main"
-	}
+	opts.StateKey = a.stateKey
 	if ownControls {
 		// The title bar draws the window's controls (windowControls).
 		opts.TitleBarStyle, opts.Frameless = mygo.TitleBarDefault, true

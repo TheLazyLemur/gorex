@@ -135,6 +135,9 @@ type shared struct {
 	restart func(c *rex.Client, pid int) (*rex.Client, error)
 	// quick is the quick terminal's window, nil until it opens.
 	quickWin *App
+	// appQuitting is set once the app quits, whose windows then close to
+	// come back at the next launch (keepWorkspace).
+	appQuitting bool
 }
 
 // App is the state of one of GoRex's windows, which shows a session of
@@ -145,6 +148,9 @@ type App struct {
 	win *mygo.Window
 	// quick tells the quick terminal's window (visibility.go).
 	quick bool
+	// stateKey is the key mygo keeps the window's place, size and full
+	// screen under (workspace.go).
+	stateKey string
 	// closeWindow closes the window, nil without one; tests set their own.
 	closeWindow func()
 	err         string
@@ -340,6 +346,9 @@ func (s *shared) newWindow(session string) *App { return s.openWindow(&App{share
 // openWindow opens a window of the app's, a, as newWindow does.
 func (s *shared) openWindow(a *App, session string) *App {
 	s.winMu.Lock()
+	if a.stateKey == "" && !a.quick {
+		a.stateKey = s.freeKey()
+	}
 	s.windows = append(s.windows, a)
 	s.winMu.Unlock()
 	if s.makeWindow != nil {
@@ -403,6 +412,7 @@ func (a *App) closed() {
 		s.client.Close()
 		s.listening, s.attached = false, nil
 	}
+	s.keepWorkspace()
 }
 
 // front is the window actions without one of their own run in: the one

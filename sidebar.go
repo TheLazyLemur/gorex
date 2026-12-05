@@ -18,12 +18,15 @@ const (
 // sidebarState is a window's sidebar: whether it is hidden, Activity in
 // place of the tabs and how Activity groups, the tab filter, and the
 // sessions folded. A window's sidebar shows until it is hidden, in either
-// toolbar layout, as Rex's does.
+// toolbar layout, as Rex's does; its width, fold and folded sessions
+// come back after a relaunch (workspace.go).
 type sidebarState struct {
 	noSidebar, activity, bySession bool
-	filter                         string
-	filterFocus                    bool
-	collapsed                      map[string]bool
+	// width is the sidebar's width dragged to, 0 for the default.
+	width       float32
+	filter      string
+	filterFocus bool
+	collapsed   map[string]bool
 }
 
 // toggleSidebar shows or hides the sidebar, as client.sidebar.toggle does.
@@ -100,7 +103,7 @@ func (a *App) wantsAttention() bool {
 // place of the title bar (inSidebar), it has the title bar's controls
 // above it and the host at its top.
 func (a *App) sidebarView(c *ui.Context, k *colors, inSidebar bool) {
-	ui.Column(c).Width(sidebarW).Shrink(0).MinHeight(0).Children(func() {
+	ui.Column(c).Width(a.sidebarWidth()).Shrink(0).MinHeight(0).Children(func() {
 		if inSidebar {
 			a.sidebarTitleRow(c, k)
 		}
