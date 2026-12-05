@@ -280,6 +280,8 @@ func (a *App) tabContent(c *ui.Context, k *colors, t *Tab) {
 	a.area = area.Bounds()
 	area.Children(func() {
 		switch {
+		case a.torn[t.WID] != nil:
+			a.tornPlace(c, k, t)
 		case t.Zoom != nil:
 			a.paneCard(c, k, t, t.Zoom).Grow(1)
 		case t.Root != nil:
@@ -440,6 +442,7 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 		})
 	})
 	p.bounds = card.Bounds()
+	a.paneDropped(c, k, card, p)
 	if card.Pressed() && t.Focus != p {
 		a.focus(p)
 		a.focusReq = p
@@ -456,9 +459,19 @@ func (a *App) paneHeader(c *ui.Context, k *colors, t *Tab, p *Pane, focused, hov
 		prog = programOf(p.info.Shell)
 	}
 	h := ui.Row(c).Height(a.headerHeight()).Padding(0, 8, 0, 12).Gap(7).AlignItems(ui.Center).MinWidth(0)
-	// A floating pane's header moves its layer.
-	if dx, dy, ok := h.Dragged(); ok && p.Float != nil {
-		a.moveFloat(p.Float, dx, dy, 0, 0)
+	// A floating pane's header moves its layer; a tiled one's drags the
+	// pane onto a tab, the tab bar or beside another pane (drag.go). A
+	// tab's only pane dragged out of the window tears the tab off, but
+	// not with the tabs in the sidebar showing, as Rex's build 650 has it.
+	if p.Float != nil {
+		if dx, dy, ok := h.Dragged(); ok {
+			a.moveFloat(p.Float, dx, dy, 0, 0)
+		}
+	} else {
+		h.Drag(&paneDrag{p})
+		if x, y, ok := h.DraggedOut(); ok && len(t.panes()) == 1 && (tabsOnTop() || a.noSidebar) {
+			a.later(c, func() { a.tearOff(t, x, y) })
+		}
 	}
 	if h.DoubleClicked() {
 		a.focus(p)

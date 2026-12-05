@@ -187,6 +187,17 @@ type App struct {
 	revision uint64
 	tabs     []*Tab
 	active   int
+	// only is the tab a torn-off tab's window shows alone, "" in another
+	// window; torn are the window's tabs torn off, to their windows
+	// (torn.go). picked are the tabs shift-click picked to drag together,
+	// and spring the tab a pane dragged is held over, since when (drag.go).
+	only   string
+	torn   map[string]*App
+	picked map[string]bool
+	spring struct {
+		wid   string
+		since time.Time
+	}
 	// panes are the panes by their blocks, and keys the keys of the
 	// server's IDs, which name tabs, splits and panes in the view.
 	panes map[string]*Pane
@@ -417,7 +428,7 @@ func (a *App) shownIn(id string) *App {
 	a.winMu.Lock()
 	defer a.winMu.Unlock()
 	for _, w := range a.windows {
-		if w != a && w.session == id {
+		if w != a && w.session == id && w.only == "" {
 			return w
 		}
 	}
@@ -440,6 +451,10 @@ func (a *App) goToSession(id string) {
 // connection with it, the blocks going on in the server.
 func (a *App) closed() {
 	a.quitting = true
+	if from := a.tornFrom(); from != nil {
+		wid := a.only
+		defer from.update(func() { from.putBack(wid) })
+	}
 	a.forget()
 	s := a.shared
 	s.winMu.Lock()
@@ -554,7 +569,7 @@ func (a *App) showSession(id string) {
 	}
 	a.refreshInfos()
 	a.sync()
-	if len(a.tabs) == 0 {
+	if len(a.tabs) == 0 && a.only == "" {
 		home, _ := os.UserHomeDir()
 		a.newTab(home)
 	}
@@ -566,6 +581,11 @@ func (a *App) showSession(id string) {
 // forget lets go of the session the window shows: its panes' terminals
 // detach, their blocks going on.
 func (a *App) forget() {
+	// Its tabs' torn-off windows show the session now, each all its tabs.
+	for _, w := range a.torn {
+		w.update(func() { w.only = ""; w.sync() })
+	}
+	a.torn, a.picked = nil, nil
 	for _, p := range a.panes {
 		p.closed = true
 		if p.term != nil {
@@ -633,6 +653,10 @@ func (s *shared) onEvent(e rex.Event) {
 // window shows, or a new one.
 func (a *App) sessionGone(id string) {
 	delete(a.attached, id)
+	if a.session == id && a.only != "" {
+		a.closeSelf()
+		return
+	}
 	if a.session == id {
 		a.forget()
 		a.showSession(a.freeSession(nil))
@@ -719,14 +743,10 @@ func (a *App) sync() {
 		a.claimed = map[string]bool{}
 	}
 	var claim []string
-	for _, w := range v.Windows {
-		for _, l := range w.Layers {
-			for _, b := range l.Blocks {
-				if !a.claimed[string(b.BlockID)] {
-					a.claimed[string(b.BlockID)] = true
-					claim = append(claim, string(b.BlockID))
-				}
-			}
+	for id := range a.panes {
+		if !a.claimed[id] {
+			a.claimed[id] = true
+			claim = append(claim, id)
 		}
 	}
 	if len(claim) > 0 {
@@ -759,9 +779,15 @@ func (a *App) show(v rex.SessionView) {
 		}
 	}
 	var tabs []*Tab
-	active := 0
-	for i, w := range v.Windows {
+	active, wasActive := -1, ""
+	if t := a.tab(); t != nil {
+		wasActive = t.WID
+	}
+	for _, w := range v.Windows {
 		wid := string(w.WindowID)
+		if a.only != "" && wid != a.only {
+			continue
+		}
 		t := byWID[wid]
 		if t == nil {
 			t = &Tab{ID: a.key(wid), WID: wid}
@@ -769,6 +795,12 @@ func (a *App) show(v rex.SessionView) {
 		t.Name = w.Label
 		if t.Name == rex.DefaultWindowLabel(wid) {
 			t.Name = ""
+		}
+		// A torn-off tab's panes are its window's.
+		if a.torn[wid] != nil {
+			t.Root, t.Floats, t.Focus, t.Zoom, t.FloatZoom = nil, nil, nil, nil, nil
+			tabs = append(tabs, t)
+			continue
 		}
 		// The first layer is the tiled one; any others float above it.
 		t.Root = a.layoutNode(w.Layers[0].Layout, t, nil, live, blocks)
@@ -793,11 +825,20 @@ func (a *App) show(v rex.SessionView) {
 		if z := w.ZoomedBlockID; z != "" && z != w.TiledZoomedBlockID {
 			t.FloatZoom = a.panes[string(z)]
 		}
-		tabs = append(tabs, t)
 		if w.WindowID == v.ActiveWindowID {
-			active = i
+			active = len(tabs)
 		}
+		tabs = append(tabs, t)
 	}
+	// The session's active tab torn off, the window keeps its own, or the
+	// one nearest it not torn off.
+	if active < 0 {
+		active = slices.IndexFunc(tabs, func(t *Tab) bool { return t.WID == wasActive && a.torn[t.WID] == nil })
+	}
+	if active < 0 {
+		active = slices.IndexFunc(tabs, func(t *Tab) bool { return a.torn[t.WID] == nil })
+	}
+	active = max(active, 0)
 	for id, p := range a.panes {
 		if !live[id] {
 			p.closed = true
@@ -817,7 +858,10 @@ func (a *App) show(v rex.SessionView) {
 	}
 	// The last tab closing does as Closing Last Tab says; a session that
 	// had none, as on a launch, gets a tab from start instead.
-	if hadTabs && len(tabs) == 0 {
+	switch {
+	case a.only != "" && len(tabs) == 0:
+		a.update(a.closeSelf)
+	case hadTabs && len(tabs) == 0:
 		a.update(a.lastTabClosed)
 	}
 }
@@ -1094,6 +1138,10 @@ func (a *App) endTab(t *Tab) {
 
 func (a *App) selectTab(i int) {
 	if i < 0 || i >= len(a.tabs) {
+		return
+	}
+	if wid := a.tabs[i].WID; a.torn[wid] != nil {
+		a.goToTorn(wid)
 		return
 	}
 	a.call("session.focus_window", map[string]any{"window_id": a.tabs[i].WID}, nil)

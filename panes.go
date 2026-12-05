@@ -190,16 +190,22 @@ func (a *App) closeOtherPanes() {
 
 // movePaneToNewTab moves the focused pane, its program running on, into a
 // tab of its own after the selected one. A tab's only pane stays.
+func (a *App) movePaneToNewTab() {
+	if t := a.tab(); t != nil && t.Focus != nil {
+		a.paneToNewTab(t.Focus, a.active+1)
+	}
+}
+
+// paneToNewTab moves a pane into a tab of its own at the place of the
+// at'th tab. A tab's only pane stays.
 //
 // shortcut: the server opens a window only on new blocks, so a shell opens
 // the tab and closes once the pane is beside it; upgrade if Rex's API gains
 // a window made of a block it has.
-func (a *App) movePaneToNewTab() {
-	t := a.tab()
-	if t == nil || t.Focus == nil || len(t.panes()) < 2 {
+func (a *App) paneToNewTab(p *Pane, at int) {
+	if p.Tab == nil || len(p.Tab.panes()) < 2 {
 		return
 	}
-	p := t.Focus
 	var w struct {
 		WindowID string   `json:"window_id"`
 		BlockIDs []string `json:"block_ids"`
@@ -210,7 +216,7 @@ func (a *App) movePaneToNewTab() {
 	if len(w.BlockIDs) != 1 {
 		panic(fmt.Sprintf("session.new_window of one block started %d", len(w.BlockIDs)))
 	}
-	if at := a.active + 1; at < len(a.tabs) {
+	if at < len(a.tabs) {
 		a.call("session.move_window", map[string]any{"window_id": w.WindowID, "before_window_id": a.tabs[at].WID}, nil)
 	}
 	a.call("session.move_block", map[string]any{"block_id": p.Block, "anchor_block_id": w.BlockIDs[0]}, nil)

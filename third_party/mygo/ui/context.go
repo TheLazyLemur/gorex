@@ -499,10 +499,14 @@ type state struct {
 	droppedValue any
 	hasDropped   bool
 	dropX, dropY float32
-	dataSource   *dataSource
-	dataTarget   *transfer.DropOptions
-	dataDropped  *transfer.Drop
-	editor       *editor
+	// draggedOut is whether the element's value was released outside the
+	// window, at (outX, outY) (DraggedOut).
+	draggedOut  bool
+	outX, outY  float32
+	dataSource  *dataSource
+	dataTarget  *transfer.DropOptions
+	dataDropped *transfer.Drop
+	editor      *editor
 	// textScope is the Selectable container this paragraph belongs to.
 	textScope uint64
 	// spans keeps what a text made of its spans in the last frame.

@@ -56,6 +56,18 @@ func (e *node) dragFrom(value func() any) *node {
 	return e
 }
 
+// DraggedOut reports whether the element's value (Drag) was released
+// outside the window since the last frame, on nothing taking it, and
+// where, in DIPs from the window's corner: as a tab torn off into a window
+// of its own.
+func (e *node) DraggedOut() (x, y float32, ok bool) {
+	if !e.hasState() || !e.st.draggedOut {
+		return 0, 0, false
+	}
+	e.c.rt.consumed = true
+	return e.st.outX, e.st.outY, true
+}
+
 // Dragging reports whether the element is dragging its value (Drag).
 func (e *node) Dragging() bool {
 	d := e.c.rt.drag
@@ -179,9 +191,12 @@ func (rt *engine) dragEnd() bool {
 	}
 	rt.drag = nil
 	if !d.canceled {
-		if t := rt.states[rt.valueTarget(rt.pointerX, rt.pointerY, d.value)]; t != nil {
+		x, y, w, h := rt.pointerX, rt.pointerY, rt.painted[0], rt.painted[1]
+		if t := rt.states[rt.valueTarget(x, y, d.value)]; t != nil {
 			t.droppedValue, t.hasDropped = d.value, true
-			t.dropX, t.dropY = rt.pointerX, rt.pointerY
+			t.dropX, t.dropY = x, y
+		} else if s := rt.states[d.src]; s != nil && (x < 0 || y < 0 || x >= w || y >= h) {
+			s.draggedOut, s.outX, s.outY = true, x, y
 		}
 	}
 	rt.requestFrame()
@@ -246,9 +261,17 @@ func (rt *engine) paintDrag(p *Painter, w, h float32) {
 	p.element(e)
 	p.opacity = 1
 	// How many go with it, as several rows dragged.
-	if n, ok := d.value.(interface{ dragCount() int }); ok && n.dragCount() > 1 {
+	// A value of another package's counts with DragCount.
+	count := 0
+	switch n := d.value.(type) {
+	case interface{ dragCount() int }:
+		count = n.dragCount()
+	case interface{ DragCount() int }:
+		count = n.DragCount()
+	}
+	if count > 1 {
 		t := rt.c.theme
-		label := Span{Text: itoa(n.dragCount()), Size: t.FontSize - 2, Weight: 600, Color: t.AccentText}
+		label := Span{Text: itoa(count), Size: t.FontSize - 2, Weight: 600, Color: t.AccentText}
 		tw, th := p.MeasureText(0, label)
 		bw := max(tw+10, th+4)
 		// Beside the pointer, as the copy may be wider than the window.

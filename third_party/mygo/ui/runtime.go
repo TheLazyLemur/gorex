@@ -605,6 +605,7 @@ func (rt *engine) forgetInput() {
 		s.dragX, s.dragY = 0, 0
 		s.dropped = nil
 		s.droppedValue, s.hasDropped = nil, false
+		s.draggedOut = false
 		s.dataDropped = nil
 	}
 }

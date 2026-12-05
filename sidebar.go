@@ -209,7 +209,7 @@ func (a *App) sessionList(c *ui.Context, k *colors) {
 			continue
 		}
 		for _, i := range rows {
-			a.tabRow(c, k, ss.ID, tabs[i], ss.ID == a.session && i == active)
+			a.tabRow(c, k, ss.ID, tabs, tabs[i], ss.ID == a.session && i == active)
 		}
 	}
 	if shown == 0 {
@@ -223,6 +223,27 @@ func (a *App) sessionHeader(c *ui.Context, k *colors, ss sessionInfo, tabs []*Ta
 	h := ui.Row(c.Key("session "+ss.ID)).Height(rowH).Padding(0, 4, 0, 4).Gap(4).Radius(8).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if h.Hovered() {
 		h.Background(k.hover)
+	}
+	// Sessions drag along the sidebar; tabs dropped on one go to its end.
+	h.Drag(&sessionDrag{ss.ID})
+	if h.Dragging() {
+		h.Opacity(0.4)
+	}
+	switch d := a.dropOn(h).(type) {
+	case *sessionDrag:
+		a.later(c, func() { a.dropSession(d.id, ss.ID) })
+	case *tabDrag:
+		a.later(c, func() { a.dropTabs(d, ss.ID, "") })
+	}
+	switch v, _ := ui.DragOver[dragged](h); d := v.(type) {
+	case *sessionDrag:
+		if d.id != ss.ID {
+			h.Border(1.5, k.busy.Alpha(0.6))
+		}
+	case *tabDrag:
+		if d.session != ss.ID {
+			h.Border(1.5, k.busy.Alpha(0.6))
+		}
 	}
 	hovered := h.Hovered()
 	if h.Clicked() {
@@ -297,7 +318,7 @@ func (a *App) newTabIn(id string) {
 
 // tabRow draws a tab of a session: its tiles, its name and what its
 // panes need.
-func (a *App) tabRow(c *ui.Context, k *colors, session string, t *Tab, selected bool) {
+func (a *App) tabRow(c *ui.Context, k *colors, session string, tabs []*Tab, t *Tab, selected bool) {
 	e := ui.Row(c.Key("tab "+t.WID)).Height(rowH).Padding(0, 8, 0, 20).Gap(8).Radius(8).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Role(ui.RoleTab).Selected(selected)
 	name, detail := t.label()
@@ -307,10 +328,25 @@ func (a *App) tabRow(c *ui.Context, k *colors, session string, t *Tab, selected 
 	} else if e.Hovered() {
 		e.Background(k.hover)
 	}
-	if e.Clicked() {
+	a.tabDragged(c, k, e, session, tabs, t)
+	torn := session == a.session && a.torn[t.WID] != nil
+	if torn {
+		e.Opacity(0.5).Tooltip("In its own window")
+	}
+	switch {
+	case e.Clicked() && e.ClickModifiers()&ui.Shift != 0 && session == a.session:
+		a.pickTab(t)
+	case e.Clicked():
+		a.picked = nil
 		a.later(c, func() { a.openTab(session, t.WID, "") })
 	}
-	e.ContextMenu(func(m *ui.Menu) { a.sidebarTabMenu(m, session, t) })
+	e.ContextMenu(func(m *ui.Menu) {
+		if torn {
+			a.tornMenu(m, t.WID)
+			return
+		}
+		a.sidebarTabMenu(m, session, t)
+	})
 	a.tabHover(c, k, e, session, t, true)
 	hovered := e.Hovered()
 	e.Children(func() {

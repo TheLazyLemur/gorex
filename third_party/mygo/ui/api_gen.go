@@ -2766,6 +2766,20 @@ func (_handle Element) Dragged() (float32, float32, bool) {
 	return _node.Dragged()
 }
 
+// DraggedOut reports whether the element's value (Drag) was released
+// outside the window since the last frame, on nothing taking it, and
+// where, in DIPs from the window's corner: as a tab torn off into a window
+// of its own.
+func (_handle Element) DraggedOut() (float32, float32, bool) {
+	_node := _handle.node()
+	if _node == nil {
+		return 0, 0, false
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return _node.DraggedOut()
+}
+
 // Dragging reports whether the element is dragging its value (Drag).
 func (_handle Element) Dragging() bool {
 	_node := _handle.node()

@@ -71,7 +71,7 @@ func (s *shared) keepWorkspace() {
 	var ws []savedWindow
 	s.winMu.Lock()
 	for _, w := range s.windows {
-		if !w.quick {
+		if !w.quick && w.only == "" {
 			ws = append(ws, w.saved())
 		}
 	}

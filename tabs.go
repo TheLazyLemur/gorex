@@ -44,6 +44,14 @@ func (a *App) tabStrip(c *ui.Context, k *colors) {
 		}
 	}
 	tabs := slices.Clone(a.tabs)
+	// Dropped on the bar beside the tabs, a pane opens a tab of its own
+	// and tabs go to the end.
+	switch d := a.dropOn(track).(type) {
+	case *paneDrag:
+		a.later(c, func() { a.paneDragNewTab(d.pane) })
+	case *tabDrag:
+		a.later(c, func() { a.dropTabs(d, d.session, "") })
+	}
 	track.Children(func() {
 		for i, t := range tabs {
 			if i > 0 {
@@ -98,24 +106,31 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 		e.Background(k.hover)
 	}
 	e.Transition(ui.ElementTransition{Colors: true, Position: true, Duration: 160 * time.Millisecond})
-	e.Drag(t)
-	if dragged, ok := ui.Drop[*Tab](e); ok && dragged != t {
-		a.moveTab(dragged, i)
+	a.tabDragged(c, k, e, a.session, a.tabs, t)
+	torn := a.torn[t.WID] != nil
+	if torn {
+		e.Opacity(0.5).Tooltip("In its own window")
 	}
-	if _, over := ui.DragOver[*Tab](e); over {
-		e.Border(1.5, k.busy.Alpha(0.6))
-	}
-	if e.Dragging() {
-		e.Opacity(0.4)
-	}
-	if e.Clicked() && !active {
-		a.selectTab(i)
+	switch {
+	case e.Clicked() && e.ClickModifiers()&ui.Shift != 0:
+		a.pickTab(t)
+	case e.Clicked():
+		a.picked = nil
+		if !active || torn {
+			a.selectTab(i)
+		}
 	}
 	if e.DoubleClicked() {
 		a.selectTab(i)
 		a.startRename()
 	}
-	e.ContextMenu(func(m *ui.Menu) { a.tabMenu(m, t) })
+	e.ContextMenu(func(m *ui.Menu) {
+		if torn {
+			a.tornMenu(m, t.WID)
+			return
+		}
+		a.tabMenu(m, t)
+	})
 	a.tabHover(c, k, e, a.session, t, false)
 	// The tab stays hovered while its close button is pressed, which it
 	// shows then.
