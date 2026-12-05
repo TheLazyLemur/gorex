@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || freebsd || linux
 
 package rex
 
@@ -85,7 +85,7 @@ func hostInfo() HostInfo {
 				}
 			}
 		}
-		h.Model = "Linux"
+		h.Model = map[string]string{"linux": "Linux", "freebsd": "FreeBSD"}[runtime.GOOS]
 	}
 	if h.Name == "" {
 		h.Name, _ = os.Hostname()
