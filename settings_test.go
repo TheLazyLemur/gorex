@@ -125,6 +125,8 @@ func TestSettingActions(t *testing.T) {
 		{"terminal.cursor.blink", map[string]any{"value": "off"}, func() any { return prefs.CursorBlink }, "off", "terminalCursorBlink"},
 		{"terminal.cursor.blink", map[string]any{"value": "custom"}, func() any { return prefs.CursorBlink }, "custom", "terminalCursorBlink"},
 		{"terminal.cursor.interval", map[string]any{"value": float64(250)}, func() any { _, _, d, _ := cursorOptions(); return d }, 250 * time.Millisecond, "terminalCursorBlinkIntervalMilliseconds"},
+		{"terminal.advanced_fonts.bold_italic", map[string]any{"value": "italic_only"}, func() any { return [2]bool{termFont.RegularBold, termFont.RegularItalic} }, [2]bool{true, false}, "terminalUsesBoldFace"},
+		{"terminal.advanced_fonts.bold_italic", nil, func() any { return getBoldItalic() }, "neither", "terminalUsesItalicFace"},
 		{"terminal.cursor.force", nil, func() any { return prefs.CursorForced }, true, "terminalCursorStyleForced"},
 		{"terminal.keyboard.option", map[string]any{"value": "automatic"}, func() any { return prefs.OptionKey }, "", "terminalCursorBlink"},
 	}

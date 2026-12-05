@@ -125,6 +125,8 @@ type settings struct {
 	SelectionBG        string   `json:"terminalSelectionBackground,omitempty"`
 	CopyOnSelect       bool     `json:"terminalCopyOnSelect,omitempty"`
 	CharSpacing        string   `json:"terminalCharacterSpacing,omitempty"`
+	UsesBold           *bool    `json:"terminalUsesBoldFace,omitempty"`
+	UsesItalic         *bool    `json:"terminalUsesItalicFace,omitempty"`
 	TerminalAnchor     string   `json:"terminalGridAnchor,omitempty"` // Rex's experiments.terminalGridAnchor
 	LinkApps           string   `json:"terminalCustomSchemeLinks,omitempty"`
 	TrustedLinks       []string `json:"terminalTrustedLinkHandlers,omitempty"` // schemes; Rex keeps each one's app too

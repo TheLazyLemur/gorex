@@ -213,12 +213,12 @@ Settings	client.setting.themes.dark.palette	Dark Theme
 Settings	client.setting.themes.dark.extended_palette	Use Extended Dark Theme Palette
 Settings	client.setting.terminal.typography.font	Terminal Font
 Settings	client.setting.terminal.typography.size	Terminal Font Size
-Settings	client.setting.terminal.typography.style	Terminal Font Style  # phase 7, needs MyGo's terminal to take a font's faces by name
+Settings	client.setting.terminal.typography.style	Terminal Font Style  # phase 7, needs MyGo to choose a font's faces by name
 Settings	client.setting.terminal.typography.line_height	Line Height
 Settings	client.setting.terminal.advanced_fonts.character_spacing	Character Spacing
 Settings	client.setting.terminal.advanced_fonts.ligatures	Ligatures
-Settings	client.setting.terminal.advanced_fonts.bold_italic	Render Bold and Italic  # phase 7, needs MyGo's terminal to draw bold and italic its own way
-Settings	client.setting.terminal.advanced_fonts.synthesize	Force Bold and Italic Styles  # phase 7, needs MyGo's terminal to draw bold and italic its own way
+Settings	client.setting.terminal.advanced_fonts.bold_italic	Render Bold and Italic
+Settings	client.setting.terminal.advanced_fonts.synthesize	Force Bold and Italic Styles  # phase 7, needs MyGo to tell which fonts have no bold or italic
 Settings	client.setting.terminal.advanced_fonts.smoothing	Font Smoothing  # phase 7, needs MyGo's terminal to turn font smoothing off
 Settings	client.setting.terminal.advanced_fonts.fallback_fonts	Fallback Fonts
 Settings	client.setting.terminal.colors.contrast	Improve Text Contrast  # phase 7, needs MyGo's terminal to correct contrast

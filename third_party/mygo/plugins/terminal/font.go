@@ -35,6 +35,10 @@ type Font struct {
 	// half of one, "10%" widens them by a tenth. Glyphs stay centred in
 	// their cells.
 	Spacing string
+	// RegularBold and RegularItalic draw bold, and italic, text in the
+	// regular face, as Ghostty's font-style-bold and font-style-italic =
+	// false.
+	RegularBold, RegularItalic bool
 	// Thicken draws text with a thicker stroke, as Ghostty's font-thicken:
 	// on macOS, with Core Text's font smoothing at its strongest, whatever
 	// the text's color and the system's setting. It changes nothing on
@@ -50,6 +54,7 @@ type fontKey struct {
 	features   string
 	lineHeight float32
 	spacing    string
+	plain      int // the variants drawn regular: 1 bold, 2 italic
 	thicken    bool
 	scale      float32
 }
@@ -66,6 +71,12 @@ func (f *Font) key(scale float32) fontKey {
 		k.weight = 400
 	}
 	k.weight = min(max(k.weight, 100), 900)
+	if f.RegularBold {
+		k.plain |= 1
+	}
+	if f.RegularItalic {
+		k.plain |= 2
+	}
 	if k.lineHeight <= 0 {
 		k.lineHeight = 1
 	}
@@ -88,6 +99,7 @@ func (k fontKey) cellWidth(w int) int {
 
 // variant returns the font of a variant of text: bold (1) and italic (2).
 func (k fontKey) variant(i int) ui.Font {
+	i &^= k.plain
 	w := k.weight
 	if i&1 != 0 {
 		w = min(max(w+300, 700), 900)

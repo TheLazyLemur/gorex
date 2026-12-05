@@ -27,7 +27,7 @@ const (
 	needsMaterials = "it needs MyGo to give windows and panes Rex's glass and backdrop materials, whose blur, saturation and brightness it cannot set"
 	needsGestures  = "it needs MyGo to report trackpad pinches and swipes, which it reads only as scrolling"
 	needsPadColour = "it needs MyGo's terminal to tell the background colour a program paints, which GoRex cannot read"
-	needsFaces     = "it needs MyGo's terminal to take a font's faces by name and draw bold and italic its own way"
+	needsFaces     = "it needs MyGo to choose a font's faces by name, and to tell which fonts have no bold or italic"
 	needsSmoothing = "it needs MyGo's terminal to turn font smoothing off"
 	needsColours   = "it needs MyGo's terminal to correct contrast, map colours to the theme and read colours as Display P3"
 	needsShaders   = "it needs MyGo's terminal to draw shaders"
@@ -294,7 +294,10 @@ func terminalSettings() (typography, rest []*setting) {
 			fonts(toggleOn(pg, "Advanced Font Settings", "Ligatures", "terminal.advanced_fonts.ligatures", "Ligatures",
 				"Characters such as -> and != join into one symbol where the font has one.", &prefs.Ligatures)),
 		},
-		later(needsFaces, pg, "Advanced Font Settings", "Render bold and italic", "Bold face", "Italic face", "Bold italic face", "Force bold and italic styles"),
+		[]*setting{fonts(bind(&setting{page: pg, section: "Advanced Font Settings", title: "Render bold and italic", key: "terminal.advanced_fonts.bold_italic",
+			act: "Render Bold and Italic", kind: choiceSetting, help: "Which of bold and italic text draws in its own face; the others draw regular.",
+			values: boldItalicValues, labels: []string{"Both", "Bold Only", "Italic Only", "Neither"}}, getBoldItalic, setBoldItalic))},
+		later(needsFaces, pg, "Advanced Font Settings", "Bold face", "Italic face", "Bold italic face", "Force bold and italic styles"),
 		[]*setting{
 			{page: pg, section: "Advanced Font Settings", title: "Font smoothing", later: needsSmoothing},
 			fonts(text(pg, "Advanced Font Settings", "Fallback fonts", "terminal.advanced_fonts.fallback_fonts", "Fallback Fonts",
@@ -375,6 +378,21 @@ func checkSpacing(v any) error {
 	if _, err := strconv.ParseFloat(strings.TrimSpace(s), 64); s != "" && err != nil {
 		return fmt.Errorf("%q is neither points nor percent", v)
 	}
+	return nil
+}
+
+// boldItalicValues are Render Bold and Italic's, kept as Rex's
+// terminalUsesBoldFace and terminalUsesItalicFace.
+var boldItalicValues = []string{"both", "bold_only", "italic_only", "neither"}
+
+func getBoldItalic() any {
+	return boldItalicValues[map[bool]int{true: 0, false: 2}[on(prefs.UsesBold)]+map[bool]int{true: 0, false: 1}[on(prefs.UsesItalic)]]
+}
+
+func setBoldItalic(_ *shared, v any) error {
+	i := slices.Index(boldItalicValues, v.(string))
+	bold, italic := i&2 == 0, i&1 == 0
+	prefs.UsesBold, prefs.UsesItalic = &bold, &italic
 	return nil
 }
 
@@ -552,7 +570,7 @@ func terminalFont() terminal.Font {
 		family = head + ", " + prefs.FallbackFonts + ", " + tail
 	}
 	f := terminal.Font{Family: family, Size: prefs.FontSize, Weight: int(num(prefs.FontWeight, 400)), LineHeight: float32(1 + num(prefs.LineHeight, 0)/100),
-		Spacing: prefs.CharSpacing}
+		Spacing: prefs.CharSpacing, RegularBold: !on(prefs.UsesBold), RegularItalic: !on(prefs.UsesItalic)}
 	if !on(prefs.Ligatures) {
 		f.Features = []string{"-calt", "-liga"}
 	}
