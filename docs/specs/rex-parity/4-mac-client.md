@@ -62,7 +62,18 @@ for ordering.
 - 4.5 Find, copy mode, prompts and scrolling: stories 64, 65 and the
   `client.scroll.*` actions.
 - 4.6 Navigation and the rest: stories 66, 67, 69, 70, and Toggle Quick
-  Terminal.
+  Terminal. Done. Checked in a built scratch app under its own bundle ID,
+  HOME and GOREX_DIR, by its state through the debug hook, the screen
+  being locked: Go to Anything's rows, Insert Path typing a quoted name
+  into a pane running cat, Go to Directory's tab starting in the folder,
+  View Activity, Quick Look's panel shown with the pane's file and link,
+  the Diagnostics window, the quick terminal's window and session,
+  Toggle Visibility, Restart Server through launchd with both windows
+  back on their sessions, and a test-only global shortcut registered
+  with the system. Not seen: the panel, windows and palettes drawn, the
+  quick terminal hiding on focus loss, a global key pressed. Left: a
+  name with a space that `ls` prints is not one Quick Look finds (links
+  and paths are 4.6a's).
 - 4.6a Links and paths: story 97. Medium: finding links and paths on
   the screen, and the menu.
 - 4.6b Dragging: story 98. Large: every drag needs the server's moves of
