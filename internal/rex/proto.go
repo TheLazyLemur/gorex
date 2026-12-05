@@ -94,6 +94,9 @@ type BlockOptions struct {
 	Theme        Theme         `json:"theme,omitzero" jsonschema:"The terminal's default colours, as set_theme takes them; the built-in ones when left out."`
 	InitialInput string        `json:"initial_input,omitempty" jsonschema:"Text typed into the terminal once its program starts, as it is: end it with a newline to run a command."`
 	Exit         *ExitOptions  `json:"exit,omitempty" jsonschema:"When the terminal closes after its program exits; left out, after most exits, though not after a quick failure, whose error stays to be read."`
+	// Step is an onboarding block's option, not a terminal's: the step its
+	// walkthrough starts on, and is saved on.
+	Step string `json:"step,omitempty"`
 	// token is the OSC7577_TOKEN the server gives the block's programs,
 	// and job the resume job its shell starts with; neither is an option
 	// a client gives.

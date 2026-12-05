@@ -180,8 +180,8 @@ func (s *Server) adopt(rs *rsession, started []*block, c *ctrl) {
 			s.setOwner(rs, b, c, "create")
 		}
 		// As Rex: the program starts with no foreground yet to tell. A
-		// tunnel runs none.
-		if b.tun == nil {
+		// tunnel and an onboarding block run none.
+		if b.p != nil {
 			b.procGen, b.procLast = 1, "null"
 			b.send("process_changed", processChanged{Generation: 1})
 		}
@@ -202,7 +202,7 @@ func (s *Server) watch(b *block) {
 			s.sendEvents(b)
 			continue
 		case <-tick.C:
-			if b.tun == nil {
+			if b.p != nil {
 				b.pollProcess(b.reprocess.Swap(false))
 			}
 			continue
@@ -778,6 +778,12 @@ func (s *Server) save() {
 			// does not start again.
 			st.Sessions[i].Flavors[id] = blk.flavor
 			if blk.tun != nil {
+				continue
+			}
+			if blk.walk != nil {
+				blk.mu.Lock()
+				st.Sessions[i].Blocks[id] = BlockOptions{Step: blk.walk.step}
+				blk.mu.Unlock()
 				continue
 			}
 			o := blk.opts

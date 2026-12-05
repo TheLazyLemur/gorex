@@ -151,6 +151,8 @@ type block struct {
 	// vt; lastOwner, the server's, is the client that owned it last.
 	tun       *tun
 	lastOwner string
+	// walk is an onboarding block's state; it runs no program either.
+	walk *walkthrough
 }
 
 func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, error) {
@@ -691,6 +693,15 @@ func (s *block) kill() {
 		s.end()
 		return
 	}
+	if s.walk != nil {
+		select {
+		case <-s.done:
+		default:
+			close(s.done)
+		}
+		s.end()
+		return
+	}
 	s.mu.Lock()
 	exited := s.exited
 	s.mu.Unlock()
@@ -723,7 +734,7 @@ func (s *block) end() {
 	for st := range s.streams {
 		st.finish(4000, "block closed", true)
 	}
-	if s.tun != nil {
+	if s.p == nil { // a tunnel's or onboarding block's
 		return
 	}
 	if s.gesture != nil {

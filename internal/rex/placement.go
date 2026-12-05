@@ -191,6 +191,7 @@ func blockPlaceMethods() []*method {
 // of exit, which struct tags cannot give.
 func optionsSchema() *jsonschema.Schema {
 	s := schemaOf[BlockOptions]()
+	delete(s.Properties, "step") // an onboarding block's
 	exit := s.Properties["exit"].Properties
 	exit["on_completion"].Default = json.RawMessage("true")
 	exit["quick_exit_threshold_ms"].Default = json.RawMessage("250")
@@ -226,7 +227,7 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 		return newBlockOut{}, err
 	}
 	var o BlockOptions
-	if len(in.Options) > 0 && string(in.Options) != "null" && cr == terminal {
+	if len(in.Options) > 0 && string(in.Options) != "null" && cr != tunnel {
 		if err := json.Unmarshal(in.Options, &o); err != nil {
 			return newBlockOut{}, apiErr(CodeBadRequest, "options: %v", err)
 		}

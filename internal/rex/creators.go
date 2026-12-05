@@ -22,7 +22,7 @@ type blockCreator struct {
 }
 
 // creators are the creators GoRex has, sorted by name; Rex has more.
-var creators = []*blockCreator{terminal, tunnel}
+var creators = []*blockCreator{onboarding, terminal, tunnel}
 
 var terminal = &blockCreator{
 	name: TerminalCreator, title: "Terminal", description: "A terminal that runs a shell, or a program of your choosing.",
@@ -66,6 +66,9 @@ func (s *Server) startBlock(id, flavor string, o BlockOptions) (*block, error) {
 	c, err := creatorOf(flavor)
 	if err != nil {
 		return nil, err
+	}
+	if c == onboarding {
+		return s.startOnboarding(id, o.Step), nil
 	}
 	// A tunnel starts from its own options, with session.new_block.
 	if c != terminal {
