@@ -146,6 +146,8 @@ var actionSteps = []call{
 	{actor, "client.action", `{"action":"com.superlogical.terminal.reset","session_id":"session#1","args":null}`},
 	{actor, "client.action", `{"action":"com.superlogical.terminal.clear",` + in1 + `}`},
 	{actor, "client.action", `{"action":"com.superlogical.terminal.write","session_id":"session#1","args":{"data":"abc"}}`},
+	// cat echoes it in its own time; the resets below must find it shown.
+	{observer, tm("format") + " until abc", `{` + in1 + `}`},
 	{actor, "client.action", `{"action":"com.superlogical.terminal.write","session_id":"session#1"}`},
 	{actor, "client.action", `{"action":"com.superlogical.terminal.write","session_id":"session#1","args":[1]}`},
 	{actor, "client.action", `{"action":"com.superlogical.terminal.write","session_id":"session#1","args":"x"}`},
