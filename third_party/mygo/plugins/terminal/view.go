@@ -65,6 +65,7 @@ type view struct {
 	fonts                  [4]ui.Font
 	scale                  float32
 	cellW, cellH, baseline int
+	natW                   int // a cell's width without spacing
 	ox, oy                 int
 	cols, rows             int
 

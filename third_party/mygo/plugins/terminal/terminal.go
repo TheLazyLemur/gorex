@@ -85,6 +85,9 @@ type Options struct {
 	OptionAsAlt OptionAsAlt
 	// Selection is how selecting text behaves and looks.
 	Selection Selection
+	// AnchorBottom puts the grid at the bottom of the view, the room left
+	// over above it, rather than at the top.
+	AnchorBottom bool
 	// OpenURL opens the links Command+click opens (Control+click
 	// elsewhere), on the main thread: the system opens them when nil.
 	OpenURL func(url string)
@@ -567,6 +570,15 @@ func (t *Terminal) SetOptionAsAlt(o OptionAsAlt) {
 	t.mu.Lock()
 	t.opts.OptionAsAlt = o
 	t.mu.Unlock()
+}
+
+// SetAnchorBottom puts the grid at the bottom of the view, or the top,
+// as Options.AnchorBottom.
+func (t *Terminal) SetAnchorBottom(bottom bool) {
+	t.mu.Lock()
+	t.opts.AnchorBottom = bottom
+	t.mu.Unlock()
+	t.redraw()
 }
 
 // SetTheme changes the colors, as Options.Theme and DarkTheme.

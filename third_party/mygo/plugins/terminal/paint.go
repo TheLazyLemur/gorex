@@ -65,7 +65,7 @@ type boxCell struct {
 func (v *view) layout(r ui.Rect, scale float32) {
 	t := v.t
 	t.mu.Lock()
-	fk := t.opts.Font.key(scale)
+	fk, bottom := t.opts.Font.key(scale), t.opts.AnchorBottom
 	t.mu.Unlock()
 	if fk != v.font {
 		v.font, v.scale = fk, scale
@@ -77,7 +77,8 @@ func (v *view) layout(r ui.Rect, scale float32) {
 		for _, g := range ui.Shape(asciiPrintable, v.fonts[0]) {
 			adv = max(adv, g.Advance)
 		}
-		v.cellW = max(int(math.Ceil(float64(adv*scale-0.05))), 1)
+		v.natW = max(int(math.Ceil(float64(adv*scale-0.05))), 1)
+		v.cellW = fk.cellWidth(v.natW)
 		v.cellH = max(int(math.Ceil(float64((m.Ascent+m.Descent+m.LineGap)*fk.lineHeight*scale-0.05))), 1)
 		v.baseline = int(math.Round(float64((float32(v.cellH)-(m.Ascent+m.Descent)*scale)/2 + m.Ascent*scale)))
 		v.shaped.clear()
@@ -86,6 +87,10 @@ func (v *view) layout(r ui.Rect, scale float32) {
 	v.ox, v.oy = int(math.Round(padX*float64(scale))), int(math.Round(padY*float64(scale)))
 	w, h := int(math.Round(float64(r.W*scale)))-2*v.ox, int(math.Round(float64(r.H*scale)))-2*v.oy
 	v.cols, v.rows = max(w/v.cellW, 1), max(h/v.cellH, 1)
+	if bottom {
+		// The rows the view has no room for go above the grid.
+		v.oy += max(h-v.rows*v.cellH, 0)
+	}
 }
 
 const asciiPrintable = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
@@ -358,7 +363,10 @@ func (v *view) shapeRun(line *rowCache, text []rune, cols []int16, widths []int8
 		}
 		room := float32(max(span, 1)) * cw
 		group := shaped[i : j+1]
-		if f := room / (x1 - x0); f < 0.95 && x1 > x0 {
+		// Glyphs shrink only when wider than their cells without
+		// spacing too.
+		fit := max(room, float32(max(span, 1)*v.natW)/v.scale)
+		if f := fit / (x1 - x0); f < 0.95 && x1 > x0 {
 			// Too wide: the same text, smaller.
 			small := v.shape(string(text[first:last+1]), variant, max(f, 0.5))
 			if len(small) > 0 {

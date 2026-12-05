@@ -923,6 +923,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		OptionAsAlt:   optionAsAlt(),
 		Selection:     selectionOptions(),
 		OpenURL:       a.openLink,
+		AnchorBottom:  prefs.TerminalAnchor == "bottom",
 		Theme:         lightTerm,
 		DarkTheme:     darkTerm,
 		Transparent:   true,

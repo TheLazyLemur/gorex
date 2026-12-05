@@ -28,12 +28,10 @@ const (
 	needsGestures  = "it needs MyGo to report trackpad pinches and swipes, which it reads only as scrolling"
 	needsPadColour = "it needs MyGo's terminal to tell the background colour a program paints, which GoRex cannot read"
 	needsFaces     = "it needs MyGo's terminal to take a font's faces by name and draw bold and italic its own way"
-	needsCellWidth = "it needs MyGo's terminal to widen or narrow its cells"
 	needsSmoothing = "it needs MyGo's terminal to turn font smoothing off"
 	needsColours   = "it needs MyGo's terminal to correct contrast, map colours to the theme and read colours as Display P3"
 	needsShaders   = "it needs MyGo's terminal to draw shaders"
 	needsSmooth    = "it needs MyGo's terminal to scroll and reflow by pixels"
-	needsAnchoring = "it needs MyGo's terminal to place its grid at the top or bottom of its view"
 	needsOptionKey = "it needs MyGo to tell which keyboard layouts' Option keys type characters"
 	needsIcons     = "Rex's alternate app icons are its artwork"
 	needsQuickBlur = "it needs MyGo to blur the quick terminal's backdrop"
@@ -291,7 +289,8 @@ func terminalSettings() (typography, rest []*setting) {
 			fonts(number(pg, "Typography", "Font weight", "", "", "How heavy terminal text is, of the weights its font has.", &prefs.FontWeight, 100, 900, 100, 400)),
 			fonts(number(pg, "Typography", "Line height", "terminal.typography.line_height", "Line Height",
 				"Space added between terminal lines, in percent of the font's own line height.", &prefs.LineHeight, -20, 100, 5, 0)),
-			{page: pg, section: "Advanced Font Settings", title: "Character spacing", later: needsCellWidth},
+			fonts(checked(text(pg, "Advanced Font Settings", "Character spacing", "terminal.advanced_fonts.character_spacing", "Character Spacing",
+				"Widens or tightens terminal characters, in points (1, -0.5) or percent (10%).", "0", &prefs.CharSpacing), checkSpacing)),
 			fonts(toggleOn(pg, "Advanced Font Settings", "Ligatures", "terminal.advanced_fonts.ligatures", "Ligatures",
 				"Characters such as -> and != join into one symbol where the font has one.", &prefs.Ligatures)),
 		},
@@ -351,6 +350,32 @@ func terminalSettings() (typography, rest []*setting) {
 		},
 	)
 	return typography, rest
+}
+
+// anchorChanged puts every pane's text where Terminal Anchoring says.
+func anchorChanged(s *shared) {
+	s.eachTerm(func(t *terminal.Terminal) { t.SetAnchorBottom(prefs.TerminalAnchor == "bottom") })
+}
+
+// checked refuses a setting's values check finds wrong.
+func checked(st *setting, check func(v any) error) *setting {
+	set := st.set
+	st.set = func(s *shared, v any) error {
+		if err := check(v); err != nil {
+			return err
+		}
+		return set(s, v)
+	}
+	return st
+}
+
+// checkSpacing checks Character Spacing: points, or percent.
+func checkSpacing(v any) error {
+	s, _ := strings.CutSuffix(strings.TrimSpace(v.(string)), "%")
+	if _, err := strconv.ParseFloat(strings.TrimSpace(s), 64); s != "" && err != nil {
+		return fmt.Errorf("%q is neither points nor percent", v)
+	}
+	return nil
 }
 
 // withLacks marks values of a choice GoRex has not, saying why.
@@ -526,7 +551,8 @@ func terminalFont() terminal.Font {
 		head, tail, _ := strings.Cut(family, ", ")
 		family = head + ", " + prefs.FallbackFonts + ", " + tail
 	}
-	f := terminal.Font{Family: family, Size: prefs.FontSize, Weight: int(num(prefs.FontWeight, 400)), LineHeight: float32(1 + num(prefs.LineHeight, 0)/100)}
+	f := terminal.Font{Family: family, Size: prefs.FontSize, Weight: int(num(prefs.FontWeight, 400)), LineHeight: float32(1 + num(prefs.LineHeight, 0)/100),
+		Spacing: prefs.CharSpacing}
 	if !on(prefs.Ligatures) {
 		f.Features = []string{"-calt", "-liga"}
 	}

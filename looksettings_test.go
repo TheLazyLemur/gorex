@@ -243,3 +243,53 @@ func TestLinksThatOpenApps(t *testing.T) {
 		t.Errorf("asked %v, opened %q, trusted %q", asked, tt.OpenedURLs(), prefs.TrustedLinks)
 	}
 }
+
+// TestCharacterSpacing checks that Character Spacing in percent widens a
+// pane's cells, the pane then holding fewer columns.
+func TestCharacterSpacing(t *testing.T) {
+	// given
+	// ... a pane shown
+	keepPrefs(t)
+	a, tt := newTestApp(t)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	tt.Frame()
+	before, _ := p.term.Size()
+
+	// when
+	// ... characters are spaced half as wide again
+	run(a, "client.setting.terminal.advanced_fonts.character_spacing", map[string]any{"value": "50%"})
+	tt.Frame()
+	tt.Frame()
+
+	// then
+	// ... the pane holds about two thirds of its columns, cells being whole pixels
+	if after, _ := p.term.Size(); after > before*3/4 || after < before/2 {
+		t.Errorf("%d columns, then %d", before, after)
+	}
+}
+
+// TestTerminalAnchoring checks that with Terminal Anchoring Bottom a
+// pane's rows sit lower, the room left over above them.
+func TestTerminalAnchoring(t *testing.T) {
+	// given
+	// ... a pane's shell ready, its cursor on the first row
+	keepPrefs(t)
+	a, tt := newTestApp(t)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	tt.Frame()
+	top, _ := tt.TextCaret()
+
+	// when
+	// ... Terminal Anchoring is Bottom
+	run(a, "client.setting.developer.experimental.terminal_anchor", map[string]any{"value": "bottom"})
+	tt.Frame()
+	tt.Frame()
+
+	// then
+	// ... the cursor's row is lower
+	if bottom, _ := tt.TextCaret(); bottom.Y <= top.Y {
+		t.Errorf("cursor at %v, then %v", top, bottom)
+	}
+}

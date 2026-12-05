@@ -58,7 +58,7 @@ func TestSettingsSearch(t *testing.T) {
 	st.Frame()
 
 	// then
-	// ... the pages are Rex's, and Terminal's Typography holds Font size and its Advanced Font Settings Ligatures, and Character spacing, which needs MyGo
+	// ... the pages are Rex's, and Terminal's Typography holds Font size and its Advanced Font Settings Ligatures, and Font smoothing, which needs MyGo
 	var titles []string
 	for _, p := range settingsPages {
 		titles = append(titles, p.title)
@@ -66,7 +66,7 @@ func TestSettingsSearch(t *testing.T) {
 	pages := slices.DeleteFunc(st.Texts(), func(s string) bool { return !slices.Contains(titles, s) })
 	want := []string{"Server", "General", "Remote Hosts", "Interface", "Themes", "Terminal", "Shortcuts", "Integrations", "Notifications", "Developer"}
 	if !slices.Equal(pages, want) || !shows(st, "Terminal › Typography") || !shows(st, "Font size") || !shows(st, "Ligatures") ||
-		!shows(st, "Not in GoRex: "+needsCellWidth+".") || shows(st, "Badge Dock icon") {
+		!shows(st, "Not in GoRex: "+needsSmoothing+".") || shows(st, "Badge Dock icon") {
 		t.Errorf("query %q; pages %q; texts %q", a.settings.query, pages, st.Texts())
 	}
 }

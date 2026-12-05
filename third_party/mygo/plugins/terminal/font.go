@@ -1,6 +1,8 @@
 package terminal
 
 import (
+	"math"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -28,6 +30,11 @@ type Font struct {
 	// line height: 1 when zero, and 1.2 rows 20% taller, as Ghostty's
 	// adjust-cell-height = 20%. Text is centered in its row.
 	LineHeight float32
+	// Spacing widens or narrows the cells, as Ghostty's
+	// adjust-cell-width: "1" widens them by a DIP, "-0.5" narrows them by
+	// half of one, "10%" widens them by a tenth. Glyphs stay centred in
+	// their cells.
+	Spacing string
 	// Thicken draws text with a thicker stroke, as Ghostty's font-thicken:
 	// on macOS, with Core Text's font smoothing at its strongest, whatever
 	// the text's color and the system's setting. It changes nothing on
@@ -42,12 +49,13 @@ type fontKey struct {
 	weight     int
 	features   string
 	lineHeight float32
+	spacing    string
 	thicken    bool
 	scale      float32
 }
 
 func (f *Font) key(scale float32) fontKey {
-	k := fontKey{family: f.Family, size: f.Size, weight: f.Weight, features: featureList(f.Features), lineHeight: f.LineHeight, thicken: f.Thicken, scale: scale}
+	k := fontKey{family: f.Family, size: f.Size, weight: f.Weight, features: featureList(f.Features), lineHeight: f.LineHeight, spacing: strings.TrimSpace(f.Spacing), thicken: f.Thicken, scale: scale}
 	if strings.TrimSpace(k.family) == "" {
 		k.family = "monospace"
 	}
@@ -62,6 +70,20 @@ func (f *Font) key(scale float32) fontKey {
 		k.lineHeight = 1
 	}
 	return k
+}
+
+// cellWidth is a cell's width in pixels, w its font's own, with the
+// spacing; w when the spacing does not parse.
+func (k fontKey) cellWidth(w int) int {
+	s, percent := strings.CutSuffix(k.spacing, "%")
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	switch {
+	case err != nil || k.spacing == "":
+		return w
+	case percent:
+		return max(int(math.Round(float64(w)*(1+f/100))), 1)
+	}
+	return max(w+int(math.Round(f*float64(k.scale))), 1)
 }
 
 // variant returns the font of a variant of text: bold (1) and italic (2).

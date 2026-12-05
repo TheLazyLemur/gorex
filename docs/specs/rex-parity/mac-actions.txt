@@ -215,7 +215,7 @@ Settings	client.setting.terminal.typography.font	Terminal Font
 Settings	client.setting.terminal.typography.size	Terminal Font Size
 Settings	client.setting.terminal.typography.style	Terminal Font Style  # phase 7, needs MyGo's terminal to take a font's faces by name
 Settings	client.setting.terminal.typography.line_height	Line Height
-Settings	client.setting.terminal.advanced_fonts.character_spacing	Character Spacing  # phase 7, needs MyGo's terminal to widen or narrow its cells
+Settings	client.setting.terminal.advanced_fonts.character_spacing	Character Spacing
 Settings	client.setting.terminal.advanced_fonts.ligatures	Ligatures
 Settings	client.setting.terminal.advanced_fonts.bold_italic	Render Bold and Italic  # phase 7, needs MyGo's terminal to draw bold and italic its own way
 Settings	client.setting.terminal.advanced_fonts.synthesize	Force Bold and Italic Styles  # phase 7, needs MyGo's terminal to draw bold and italic its own way
@@ -246,5 +246,5 @@ Settings	client.setting.terminal.shell.command	Startup Command
 Settings	client.setting.remote_hosts.ssh.agent	SSH Agent  # phase 7
 Settings	client.setting.remote_hosts.ssh.custom_path	SSH Agent Socket  # phase 7
 Settings	client.setting.developer.mode.enabled	Developer Mode  # phase 7
-Settings	client.setting.developer.experimental.terminal_anchor	Terminal Anchoring  # phase 7, needs MyGo's terminal to place its grid
+Settings	client.setting.developer.experimental.terminal_anchor	Terminal Anchoring
 Settings	client.setting.developer.experimental.new_quick_switcher	New Quick Switcher
