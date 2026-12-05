@@ -111,6 +111,7 @@ func (a *App) menu() *mygo.Menu {
 			item("pane.go_to_directory", "", nil),
 			item("pane.insert_path", "", nil),
 			item("pane.view_activity", "", nil),
+			item("client.quick_look", "", nil),
 			mygo.Separator(),
 			item("pane.zoom", "", nil),
 			item("pane.balance", "", nil),

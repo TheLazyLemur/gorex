@@ -139,7 +139,7 @@ Pane	client.scroll.lines	Scroll by Lines  # phase 4
 Pane	client.scroll.pages	Scroll by Pages  # phase 4
 Pane	client.scroll.top	Scroll to Top	cmd+home  # phase 4
 Pane	client.scroll.bottom	Scroll to Bottom	cmd+end  # phase 4
-Pane	client.quick_look	Quick Look	cmd+y  # phase 4
+Pane	client.quick_look	Quick Look	cmd+y
 Keys	client.mode.enter	Enter Mode
 Keys	client.mode.exit	Exit Mode
 Keys	client.mode.exit_all	Exit All Modes
