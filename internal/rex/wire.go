@@ -323,17 +323,14 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 	}
 	go conn.write(ctx)
 	go keepalive(ctx, ws)
-	// Requests run one at a time, in the order they came: Rex runs some
-	// methods in order and lets the others overlap, and running all of
-	// them in order is one of the orders it allows.
+	// The ordered methods run one at a time, in the order they came, as
+	// Rex's do; readRequests runs the others as they come.
 	reqs := make(chan request, 256)
 	go func() {
 		for req := range reqs {
-			if ordered[req.Method] {
-				s.mu.Lock()
-				conn.orderedAfter, conn.lastOrdered = conn.lastOrdered, req.ID
-				s.mu.Unlock()
-			}
+			s.mu.Lock()
+			conn.orderedAfter, conn.lastOrdered = conn.lastOrdered, req.ID
+			s.mu.Unlock()
 			if req.Method != "client.action" {
 				s.serveRequest(c, conn, req)
 				continue
@@ -358,11 +355,6 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 	close(conn.done)
 	s.leave(c, conn, websocket.CloseStatus(err) == -1)
 }
-
-// outOfLine are the methods that never wait in a connection's line: a
-// client.reply answers a client.perform, which may be the connection's
-// own, waiting in the line.
-var outOfLine = map[string]bool{"client.reply": true, "client.perform": true}
 
 // readRequests reads a connection's messages until it ends, closing it
 // when it breaks the protocol.
@@ -406,7 +398,7 @@ func (s *Server) readRequests(ctx context.Context, c *ctrl, conn *wsConn, reqs c
 			continue
 		}
 		req.Payload = msg["payload"]
-		if outOfLine[req.Method] {
+		if !ordered[req.Method] {
 			go s.serveRequest(c, conn, req)
 			continue
 		}

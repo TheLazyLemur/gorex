@@ -172,7 +172,7 @@ func (s *Server) runConfigAction(host actionHost, name string, args json.RawMess
 	case errors.Is(err, context.DeadlineExceeded):
 		return nil, nil, apiErr(CodeTimeout, "action %q ran for more than %s", name, actionTimeout)
 	case errors.Is(err, rexlua.ErrClosed):
-		return nil, nil, apiErr(CodeConflict, "action %q: %v", name, err)
+		return nil, nil, apiErr(CodeConflict, "action %q: %v: action %q: %v", name, err, name, context.Canceled)
 	case err != nil:
 		return nil, nil, apiErr(CodeInternal, "%v", err)
 	}

@@ -60,7 +60,8 @@ type Runtime struct {
 	// loaded are the keys bound to a function as the file loaded, which
 	// alone reach a function bound later.
 	loaded map[string]bool
-	// closed is closed as the state closes.
+	// closed is closed as the state starts to close, which ends the
+	// action that runs in it.
 	closed chan struct{}
 }
 
@@ -78,17 +79,18 @@ func newRuntime(L *lua.LState, r *run, later context) *Runtime {
 	return rt
 }
 
-// close lets the state go, once nothing runs in it.
+// close ends the action that runs in the state and lets the state go,
+// once nothing else runs in it.
 func (k *Runtime) close() {
 	if k == nil {
 		return
 	}
+	close(k.closed)
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.r.endWork(0)
 	k.L.Close()
 	k.L = nil
-	close(k.closed)
 }
 
 // Press runs the functions bound to keys, each a sequence that may end
@@ -129,7 +131,7 @@ func (k *Runtime) Press(ctx gocontext.Context, keys [][]string, ctxJSON, evJSON 
 }
 
 // ErrClosed is Act's error when the file's Lua closes, as a reload
-// closes it, while the action waits for an answer.
+// closes it, while the action runs.
 var ErrClosed = errors.New("the configuration file was reloaded while the action ran")
 
 // Act runs the action name for scope, as origin asks, its calls reaching
@@ -139,12 +141,21 @@ var ErrClosed = errors.New("the configuration file was reloaded while the action
 // which the file's Lua is free for other work. It fails with a *LuaError
 // when the action raises one, gocontext.DeadlineExceeded past limit,
 // ctx's error when ctx ends, and ErrClosed when the file's Lua closes
-// while a question waits.
+// while it runs.
 // shortcut: an action holds the file's Lua between questions, so keys
 // bound to functions and other actions wait while one waits for
-// rex.exec, and a reload waits for it rather than failing it with
-// conflict, as Rex's does; yield there too if a slow action holds keys up.
+// rex.exec, which Rex's may not; yield there too if a slow action holds
+// keys up.
 func (k *Runtime) Act(ctx gocontext.Context, limit time.Duration, name string, args json.RawMessage, scope Scope, origin string, host Host) (json.RawMessage, []Queued, error) {
+	ctx, stop := gocontext.WithCancel(ctx)
+	defer stop()
+	go func() {
+		select {
+		case <-k.closed:
+			stop()
+		case <-ctx.Done():
+		}
+	}()
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	a := k.r.actions.find(name)
@@ -169,6 +180,8 @@ func (k *Runtime) Act(ctx gocontext.Context, limit time.Duration, name string, a
 		segErr := seg.Err()
 		cancel()
 		switch {
+		case st == lua.ResumeError && k.isClosed():
+			return nil, nil, ErrClosed
 		case st == lua.ResumeError && ctx.Err() != nil:
 			return nil, nil, ctx.Err()
 		case st == lua.ResumeError && segErr != nil:
@@ -192,6 +205,16 @@ func (k *Runtime) Act(ctx gocontext.Context, limit time.Duration, name string, a
 			return nil, nil, ErrClosed
 		}
 		fn, in = nil, answerValues(co, q, ans)
+	}
+}
+
+// isClosed reports whether the state has started to close.
+func (k *Runtime) isClosed() bool {
+	select {
+	case <-k.closed:
+		return true
+	default:
+		return false
 	}
 }
 

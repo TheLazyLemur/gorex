@@ -218,6 +218,14 @@ func (s *Server) loadConfig() (uint64, *rexlua.Config) {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
 	c := rexlua.LoadConfig(s.opts.Config)
+	// The configuration let go closes outside the server's lock: its
+	// action, which closing ends, may be calling the server.
+	var old *rexlua.Config
+	defer func() {
+		if old != nil {
+			old.Close()
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.configGen++
@@ -227,12 +235,9 @@ func (s *Server) loadConfig() (uint64, *rexlua.Config) {
 	// that loaded a file to its end, as Rex's does; with none, what it
 	// bound before it stopped.
 	if kept := s.keyConfig; !c.Failed || kept == nil || kept.Failed || !kept.Exists {
-		if kept != nil {
-			s.keyConfig.Close()
-		}
-		s.keyConfig = c
+		old, s.keyConfig = kept, c
 	} else {
-		c.Close()
+		old = c
 	}
 	s.serverEvent("keymap_changed", keymapChanged{Generation: s.configGen, Hash: c.Hash}, "", "session", "all")
 	return s.configGen, c

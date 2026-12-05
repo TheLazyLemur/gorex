@@ -75,9 +75,24 @@ func (r *run) exec(L *lua.LState) int {
 	if c == nil {
 		return failed(L, msg)
 	}
-	<-c.done
+	select {
+	case <-c.done:
+	case <-cancelled(L):
+		c.stop()
+		<-c.done
+		L.RaiseError("%v", L.Context().Err())
+	}
 	L.Push(c.result(L))
 	return 1
+}
+
+// cancelled is closed as L's context ends, nil, which never is, without
+// one.
+func cancelled(L *lua.LState) <-chan struct{} {
+	if ctx := L.Context(); ctx != nil {
+		return ctx.Done()
+	}
+	return nil
 }
 
 // execStart is rex.exec.start(argv[, opts]): a handle to the program, or
@@ -373,6 +388,8 @@ func handleMeta(L *lua.LState, c *command) *lua.LTable {
 				}
 			case <-limit:
 				return failed(L, "timeout")
+			case <-cancelled(L):
+				L.RaiseError("%v", L.Context().Err())
 			}
 		}
 	}))

@@ -123,6 +123,7 @@ func TestHandshake(t *testing.T) {
 // that a message of a type the server does not know is skipped. An event
 // queued while a request runs, such as a new block's process_changed,
 // may arrive before its response with a higher seq, as Rex documents.
+// Each request waits for the one before it, which Rex may run alongside.
 func TestSeq(t *testing.T) {
 	// given
 	// ... a connection attached to a session
@@ -137,29 +138,36 @@ func TestSeq(t *testing.T) {
 	ws := rawControl(t)
 	send(t, ws, `{"type":"hello","api_revision":31}`)
 	readMsg(t, ws)
-	send(t, ws, fmt.Sprintf(`{"type":"request","id":"a","method":"session.attach","payload":{"session_id":%q}}`, sess.ID))
+	var events []uint64
+	seqOf, eventsBefore := map[string]uint64{}, map[string]int{}
+	// request sends a request and reads until its response.
+	request := func(id, method string, payload any) {
+		p, _ := json.Marshal(payload)
+		send(t, ws, fmt.Sprintf(`{"type":"request","id":%q,"method":%q,"payload":%s}`, id, method, p))
+		for {
+			m := readMsg(t, ws)
+			var typ, got string
+			var seq uint64
+			json.Unmarshal(m["type"], &typ)
+			json.Unmarshal(m["id"], &got)
+			json.Unmarshal(m["seq"], &seq)
+			if typ == "event" {
+				events = append(events, seq)
+				continue
+			}
+			seqOf[got], eventsBefore[got] = seq, len(events)
+			if got == id {
+				return
+			}
+		}
+	}
+	request("a", "session.attach", map[string]any{"session_id": sess.ID})
 
 	// when
 	// ... a window opens, a message of an unknown type is sent, and the view is asked for
-	window, _ := json.Marshal(map[string]any{"session_id": sess.ID, "layout": shellBlock()})
-	send(t, ws, fmt.Sprintf(`{"type":"request","id":"b","method":"session.new_window","payload":%s}`, window))
+	request("b", "session.new_window", map[string]any{"session_id": sess.ID, "layout": shellBlock()})
 	send(t, ws, `{"type":"mystery","id":"c"}`)
-	send(t, ws, fmt.Sprintf(`{"type":"request","id":"d","method":"session.view","payload":{"session_id":%q}}`, sess.ID))
-	var events []uint64
-	seqOf, eventsBefore := map[string]uint64{}, map[string]int{}
-	for len(seqOf) < 3 {
-		m := readMsg(t, ws)
-		var typ, id string
-		var seq uint64
-		json.Unmarshal(m["type"], &typ)
-		json.Unmarshal(m["id"], &id)
-		json.Unmarshal(m["seq"], &seq)
-		if typ == "event" {
-			events = append(events, seq)
-		} else {
-			seqOf[id], eventsBefore[id] = seq, len(events)
-		}
-	}
+	request("d", "session.view", map[string]any{"session_id": sess.ID})
 
 	// then
 	// ... the events count from 1 without a gap, the window's response follows only the attach's client_connected, and the view's counts every event queued before the window's response and none it was not sent after

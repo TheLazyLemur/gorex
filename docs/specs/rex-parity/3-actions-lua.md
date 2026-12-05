@@ -187,9 +187,10 @@ options, a timer's or `rex.stop`'s arguments) are GoRex's own words;
 `rex.match` (phase 5), `rex.server` and `rex.servers` (phase 6) and
 `rex.ui` (Rex's Custom UI, phase 4) are not in the rex table. An action holds the
 file's Lua while it runs, so keys bound to functions wait on one waiting
-for a program, and a reload waits for it rather than failing it (since
-phase 4, an action waiting for a `rex.ui` answer lets the file's Lua go,
-and a reload then fails it). Output
+for a program (since phase 4, an action waiting for a `rex.ui` answer
+lets the file's Lua go). A reload ends a running action, its program
+too, which fails with `conflict` as Rex's does
+(`TestDifferentialReloadEndsAction`). Output
 given to an `rex.exec.start` function arrives while `h:wait` waits.
 Which app performs a client's action when several are connected is an
 unprobed guess. A block event's `ev`, as a probe of Rex found, is
