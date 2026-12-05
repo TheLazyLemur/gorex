@@ -12,7 +12,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
+	"time"
 )
 
 // HomeEnv is set, to the remote home, when the test binary runs as the
@@ -21,6 +25,17 @@ const HomeEnv = "GOREX_FAKE_SSH_HOME"
 
 const logEnv = "GOREX_FAKE_SSH_LOG"
 
+const forwardsEnv = "GOREX_FAKE_SSH_FORWARDS"
+
+// forwards is the directory, one per test process, where each forward a
+// fake ssh Script made runs keeps a file while it runs: forward-PID,
+// holding its log and its arguments, or leaked-PID once left running.
+var forwards struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
 // Script is the ssh program to put first on a PATH: the running test
 // binary, as an ssh reaching the home remote, logging each call to log.
 func Script(remote, log string) (string, error) {
@@ -28,7 +43,11 @@ func Script(remote, log string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("#!/bin/sh\nexport %s='%s' %s='%s'\nexec '%s' -- \"$@\"\n", HomeEnv, remote, logEnv, log, exe), nil
+	forwards.once.Do(func() { forwards.dir, forwards.err = os.MkdirTemp("", "gorex-fakessh") })
+	if forwards.err != nil {
+		return "", forwards.err
+	}
+	return fmt.Sprintf("#!/bin/sh\nexport %s='%s' %s='%s' %s='%s'\nexec '%s' -- \"$@\"\n", HomeEnv, remote, logEnv, log, forwardsEnv, forwards.dir, exe), nil
 }
 
 // Run runs the test binary as the fake ssh when Script started it, for
@@ -57,7 +76,7 @@ func Main(remote, log string, args []string) int {
 		fmt.Fprintln(f, strings.Join(args, " "))
 		f.Close()
 	}
-	var forwards []string
+	var local []string
 	control := false
 	i := 0
 options:
@@ -68,7 +87,7 @@ options:
 			i++
 		case "-L":
 			i++
-			forwards = append(forwards, args[i])
+			local = append(local, args[i])
 		case "-O":
 			i++
 			control = true
@@ -107,8 +126,22 @@ options:
 			return 255
 		}
 	}
-	if len(forwards) > 0 {
-		local, sock, _ := strings.Cut(forwards[0], ":")
+	if len(local) > 0 {
+		// The forward's parent, which started it, must end it: one left
+		// behind, as a real ssh -N would be, says so and ends.
+		dir := os.Getenv(forwardsEnv)
+		mine := filepath.Join(dir, fmt.Sprintf("forward-%d", os.Getpid()))
+		os.WriteFile(mine, []byte(log+"\n"+strings.Join(args, " ")), 0o600)
+		defer os.Remove(mine)
+		parent := os.Getppid()
+		go func() {
+			for os.Getppid() == parent {
+				time.Sleep(50 * time.Millisecond)
+			}
+			os.Rename(mine, filepath.Join(dir, fmt.Sprintf("leaked-%d", os.Getpid())))
+			os.Exit(255)
+		}()
+		local, sock, _ := strings.Cut(local[0], ":")
 		os.Remove(local)
 		l, err := net.Listen("unix", local)
 		if err != nil {
@@ -158,4 +191,53 @@ options:
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Run()
 	return cmd.ProcessState.ExitCode()
+}
+
+// Running are the arguments of the forwards that fake ssh programs
+// logging to log started (any, for log "") and that still run, or were
+// left running by their parent, once those ending have had a while to.
+func Running(log string) []string {
+	if forwards.dir == "" {
+		return nil
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		var left []string
+		leaked := false
+		files, _ := os.ReadDir(forwards.dir)
+		for _, f := range files {
+			b, _ := os.ReadFile(filepath.Join(forwards.dir, f.Name()))
+			theirs, call, _ := strings.Cut(string(b), "\n")
+			kind, pid, _ := strings.Cut(f.Name(), "-")
+			n, _ := strconv.Atoi(pid)
+			switch {
+			case log != "" && theirs != log:
+			case kind == "leaked":
+				leaked = true
+				left = append(left, call+" (left running by its parent)")
+			// A forward its parent killed leaves its file behind; signal
+			// 0 tells whether it still runs.
+			case alive(n):
+				left = append(left, call)
+			}
+		}
+		if len(left) == 0 || leaked || time.Now().After(deadline) {
+			return left
+		}
+	}
+}
+
+// alive reports whether the process pid runs.
+func alive(pid int) bool {
+	p, err := os.FindProcess(pid)
+	return err == nil && p.Signal(syscall.Signal(0)) == nil
+}
+
+// Leaked are every fake ssh's forwards still running, as Running(""),
+// for TestMain to fail a run that leaves any; their directory goes.
+func Leaked() []string {
+	left := Running("")
+	if forwards.dir != "" {
+		os.RemoveAll(forwards.dir)
+	}
+	return left
 }

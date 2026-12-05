@@ -564,6 +564,10 @@ func TestMain(m *testing.M) {
 	if resumerBuild.dir != "" {
 		os.RemoveAll(resumerBuild.dir)
 	}
+	if left := fakessh.Leaked(); len(left) > 0 {
+		fmt.Fprintf(os.Stderr, "FAIL: the tests left ssh forwards running:\n%s\n", strings.Join(left, "\n"))
+		code = 1
+	}
 	os.Exit(code)
 }
 

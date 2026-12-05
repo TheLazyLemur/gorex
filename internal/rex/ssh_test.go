@@ -238,7 +238,8 @@ func TestSSHTunnelAsksTheApp(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	defer func() { in.Close(); cmd.Wait() }()
+	defer time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() }).Stop()
 	lines := bufio.NewScanner(out)
 	next := func() map[string]any {
 		var m map[string]any
@@ -282,7 +283,7 @@ func TestSSHTunnelWithoutPrompts(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	defer func() { in.Close(); cmd.Wait() }()
 	defer time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() }).Stop()
 	lines := bufio.NewScanner(out)
 
@@ -317,7 +318,7 @@ func TestSSHTunnelReconnects(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	defer func() { in.Close(); cmd.Wait() }()
 	defer time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() }).Stop()
 	lines := bufio.NewScanner(out)
 

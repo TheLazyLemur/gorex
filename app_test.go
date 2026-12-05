@@ -148,6 +148,18 @@ func openApp(t *testing.T, dir string, client *rex.Client) (*App, *ui.Tester) {
 	})
 	registerFonts()
 	a := (&shared{client: client}).newWindow("")
+	// The app's going ends the ssh helper of a host it shows, and so
+	// its forward.
+	t.Cleanup(func() {
+		if tn := a.tunnel; tn != nil {
+			tn.stop()
+			select {
+			case <-tn.ended:
+			case <-time.After(10 * time.Second):
+				t.Error("the ssh helper did not end")
+			}
+		}
+	})
 	tt := ui.NewTester(a.view, 1000, 620)
 	return a, tt
 }
