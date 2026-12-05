@@ -3,10 +3,15 @@
 package rex
 
 import (
+	"bytes"
 	"encoding/json"
+	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"go.mitchellh.com/libghostty"
 )
 
 // queries asks the terminal what programs ask it, in raw mode, and shows
@@ -17,7 +22,10 @@ const queries = `stty raw -echo; printf '\033[c\033[>c\033[=c\033[6n\033[?6n\033
 // kittyQueries asks about images of the Kitty graphics protocol in each
 // format and medium a shell can send: raw RGB, PNG, zlib, a file, a
 // temporary file and a bad payload, then shows the answers as cat -v does.
-const kittyQueries = `stty raw -echo; f=$(mktemp); g=$(mktemp -t tty-graphics-protocol.XXXXXX); printf '` + kittyPNG + `' | base64 -d > $f; cp $f $g
+// The files go when the block hangs up: removed once printed, they could
+// be gone before a loaded server reads the queries
+// (TestKittyQueriesReadLate).
+const kittyQueries = `stty raw -echo; f=$(mktemp); g=$(mktemp -t tty-graphics-protocol.XXXXXX); trap 'rm -f "$f" "$g"' EXIT HUP; printf '` + kittyPNG + `' | base64 -d > $f; cp $f $g
 printf '\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\'
 printf '\033_Gi=32,a=q,t=d,f=100;` + kittyPNG + `\033\\'
 printf '\033_Gi=33,a=q,t=f,f=100;%s\033\\' "$(printf %s "$f" | base64)"
@@ -25,15 +33,16 @@ printf '\033_Gi=34,a=q,t=t,f=100;%s\033\\' "$(printf %s "$g" | base64)"
 printf '\033_Gi=35,s=1,v=1,a=q,t=d,f=24,o=z;eJz7z8AAAAMAAQA=\033\\'
 printf '\033_Gi=36,s=2,v=2,a=q,t=d,f=24;AAAA\033\\'
 printf '\033_Ga=q,t=d,f=24;AAAA\033\\'
-printf '\033[5n'; rm -f $f $g; exec cat -v`
+printf '\033[5n'; cat -v`
 
 // kittyStream sends, once a line is typed, images of the Kitty graphics
 // protocol in a PNG file and a temporary PNG file, which go to clients
 // in the command; directly, which goes as it is; in a file that is not
 // there and in shared memory, which go made quiet; and queries. Rex
 // makes a raw (not PNG) file's command quiet too, but its path, which
-// mktemp draws, would differ.
-const kittyStream = `stty -echo; f=$(mktemp); g=$(mktemp -t tty-graphics-protocol.XXXXXX); printf '` + kittyPNG + `' | base64 -d > $f; cp $f $g; printf READY; read x
+// mktemp draws, would differ. The files go when the block hangs up, as
+// kittyQueries's do.
+const kittyStream = `stty -echo; f=$(mktemp); g=$(mktemp -t tty-graphics-protocol.XXXXXX); trap 'rm -f "$f" "$g"' EXIT HUP; printf '` + kittyPNG + `' | base64 -d > $f; cp $f $g; printf READY; read x
 printf '\033_Ga=T,i=41,t=f,f=100,q=2;%s\033\\' "$(printf %s "$f" | base64)"
 printf '\033_Ga=T,i=42,t=t,f=100,q=2;%s\033\\' "$(printf %s "$g" | base64)"
 printf '\033_Ga=T,i=43,t=d,f=100,q=2;` + kittyPNG + `\033\\'
@@ -43,7 +52,7 @@ printf '\033_Ga=q,i=47,t=d,f=24,s=1,v=1;AAAA\033\\\033_Ga=q,i=48,q=1,t=d,f=24,s=
 printf '\033_Ga=T,i=49,t=f,f=100;%s\033\\' "$(printf %s /nonexistent/x.png | base64)"
 printf '\033_Ga=T,i=50,t=s,f=100;%s\033\\' "$(printf %s /gorexnoshm | base64)"
 printf '\033_Ga=t,i=51,t=f,f=100;%s\033\\\033_Ga=p,i=51,p=2\033\\' "$(printf %s "$f" | base64)"
-printf '\033_Ga=q,i=45,q=1,t=f,f=100;%s\033\\END' "$(printf %s /nonexistent/x.png | base64)"; rm -f $f; exec sleep 600`
+printf '\033_Ga=q,i=45,q=1,t=f,f=100;%s\033\\END' "$(printf %s /nonexistent/x.png | base64)"; sleep 600`
 
 // queryScenarios check that the server answers the terminal's queries,
 // as Rex's does, so that no client's terminal needs to.
@@ -100,5 +109,71 @@ func TestTerminalVersion(t *testing.T) {
 	// ... the answer names rex and GoRex's version
 	if want := "^[P>|rex " + Version + "^[\\^[[0n"; out.Content != want {
 		t.Errorf("answered %q, want %q", out.Content, want)
+	}
+}
+
+// TestKittyQueriesReadLate checks that the kitty graphics queries
+// scenario's files are still there when a server, loaded, reads the
+// program's output only once it is waiting for input.
+func TestKittyQueriesReadLate(t *testing.T) {
+	// given
+	// ... kittyQueries run in a terminal nobody reads until cat echoes a line
+	p, err := startPTY("late", "/bin/sh", []string{"/bin/sh", "-c", kittyQueries}, t.TempDir(),
+		[]string{"PATH=/usr/bin:/bin", "TMPDIR=" + os.TempDir()}, 40, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	defer p.hangup()
+	var mu sync.Mutex
+	var printed []byte
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := p.read(buf)
+			mu.Lock()
+			printed = append(printed, buf[:n]...)
+			mu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	waitPrinted := func(text string) []byte {
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			mu.Lock()
+			out := append([]byte(nil), printed...)
+			mu.Unlock()
+			if bytes.Contains(out, []byte(text)) {
+				return out
+			}
+		}
+		t.Fatalf("%q never printed", text)
+		return nil
+	}
+	waitPrinted("\x1b[5n")
+	p.write([]byte("late\n"))
+	out := waitPrinted("late")
+
+	// when
+	// ... the server's terminal reads it all then
+	vt, err := newVT(40, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vt.Close()
+	var answers []byte
+	vt.SetEffectWritePty(func(_ *libghostty.Terminal, d []byte) { answers = append(answers, d...) })
+	var k kittyRewriter
+	for _, seg := range k.rewrite(out) {
+		vt.VTWrite(seg.vt)
+	}
+
+	// then
+	// ... the file and the temporary file are still there to read
+	want := "\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;OK\x1b\\\x1b_Gi=33;OK\x1b\\\x1b_Gi=34;OK\x1b\\\x1b_Gi=35;OK\x1b\\" +
+		"\x1b_Gi=36;EINVAL: invalid data\x1b\\\x1b[0n"
+	if string(answers) != want {
+		t.Errorf("answered %q, want %q", answers, want)
 	}
 }
