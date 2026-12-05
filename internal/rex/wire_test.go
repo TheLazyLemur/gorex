@@ -120,7 +120,9 @@ func TestHandshake(t *testing.T) {
 
 // TestSeq checks that events are numbered from 1 without gaps, that a
 // response's seq is the last event queued before its request ran, and
-// that a message of a type the server does not know is skipped.
+// that a message of a type the server does not know is skipped. An event
+// queued while a request runs, such as a new block's process_changed,
+// may arrive before its response with a higher seq, as Rex documents.
 func TestSeq(t *testing.T) {
 	// given
 	// ... a connection attached to a session
@@ -144,7 +146,7 @@ func TestSeq(t *testing.T) {
 	send(t, ws, `{"type":"mystery","id":"c"}`)
 	send(t, ws, fmt.Sprintf(`{"type":"request","id":"d","method":"session.view","payload":{"session_id":%q}}`, sess.ID))
 	var events []uint64
-	seqOf := map[string]uint64{}
+	seqOf, eventsBefore := map[string]uint64{}, map[string]int{}
 	for len(seqOf) < 3 {
 		m := readMsg(t, ws)
 		var typ, id string
@@ -155,12 +157,12 @@ func TestSeq(t *testing.T) {
 		if typ == "event" {
 			events = append(events, seq)
 		} else {
-			seqOf[id] = seq
+			seqOf[id], eventsBefore[id] = seq, len(events)
 		}
 	}
 
 	// then
-	// ... the events count from 1 without a gap, the window's response follows only the attach's client_connected, and the view's follows them all
+	// ... the events count from 1 without a gap, the window's response follows only the attach's client_connected, and the view's counts every event queued before the window's response and none it was not sent after
 	want := make([]uint64, len(events))
 	for i := range want {
 		want[i] = uint64(i + 1)
@@ -168,8 +170,8 @@ func TestSeq(t *testing.T) {
 	if len(events) < 4 || !slices.Equal(events, want) {
 		t.Errorf("event seqs %v", events)
 	}
-	if seqOf["a"] != 0 || seqOf["b"] != 1 || seqOf["d"] != uint64(len(events)) {
-		t.Errorf("response seqs %v, %d events", seqOf, len(events))
+	if seqOf["a"] != 0 || seqOf["b"] != 1 || seqOf["d"] < uint64(eventsBefore["b"]) || seqOf["d"] > uint64(len(events)) {
+		t.Errorf("response seqs %v, %d events, %d before the window's response", seqOf, len(events), eventsBefore["b"])
 	}
 }
 
