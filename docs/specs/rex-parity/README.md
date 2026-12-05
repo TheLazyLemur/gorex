@@ -70,10 +70,11 @@ one before it.
 
 ## Rex releases after the baseline
 
-Parity is measured against the Rex installed when the plan began (app 1.0.0
-build 2275, server 1.0.1), which every differential test runs. Each later
-Rex release is folded in as a delta: its items land in the phase that owns
-them as they are reached.
+Rex keeps shipping, and parity follows it: no release is a cut-off. Each
+new release's features join the plan as items of the phase that owns them,
+built when that phase's work reaches them. The differential tests run the
+Rex installed here (app 1.0.0 build 2275, server 1.0.1, when the plan
+began), and follow it as it is updated.
 
 - Rex for Mac 1.0.1-preview.1 (build 2304, server 1.0.2-preview.1, 5 Dec
   2026): Open at login's "needs approval" row and Login Items button
