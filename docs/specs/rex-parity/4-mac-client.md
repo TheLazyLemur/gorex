@@ -6,13 +6,24 @@ this phase. Story numbers run across all phases.
 
 **Delivers:** The rest of the Mac client: multiple sessions and windows, sidebar and Activity, floating panes, remaining pane and tab actions, find, prompts, Go to Anything, Quick Look; links and paths, dragging, files into terminals, workspace restore, close confirmation, macOS integration, hover cards, Kitty graphics, `rex.ui`, paste and typing conveniences; and the gaps Rex's changelog found in phases 1 and 3.
 
+## Status
+
+Done but for what each story's "Left" names: every action Rex's table
+gives the Mac app but those of later phases ([mac-actions.txt](mac-actions.txt)
+has no phase-4 marks), stories 55-70 and the changelog's phase-4
+stories, each checked in a built scratch app, and the user's `init.lua`,
+all of whose keys do what it asks (unit 4.7). Left out by the user's
+decision: keys by physical position on other keyboard layouts (story 96).
+Linux runs five tests that fail as they did before (unit 4.7); Windows is
+vetted, never run.
+
 ## User Stories
 
 ### Mac client (phase 4)
 
 55. As a user, I want several sessions on one server, with New Session (`⌘N`), Change Session (`⌘K`), Go to Session, Next/Previous Session, Rename Session and Close Session, so that I can keep projects apart. Done so far: each app window shows one of the server's sessions, as Rex's app gives each window a selected session; the app is one client of the server however many windows it has, attached to each session it showed. `session.new` makes a session and shows it with a tab in home; `session.switch` lists the sessions in the palette; `session.select` takes `session_id` and, to show one of its tabs, `window_id`, as Rex's app does; `session.next` and `session.previous` go round `session.list`'s order; `session.rename` takes the name in the palette (`session.set_label`); `session.close` destroys the session so that it can be undone and shows the session after it, else before it, that no other window shows, else a new one. A window whose session another client destroys shows the first session no window shows, else a new one. No window shows which session it is until the sidebar (story 58).
 56. As a user, I want several app windows (`⇧⌘N`, `⇧⌘W`, `⌃⌘F`), so that I can put sessions on different screens. Done so far: a session shows in one window at a time, as the server gives a client one stream of a block, and Rex's app names creating a session in a new window and moving a session to this window: `client.window.new` opens a window on a new session (Rex's own choice is unchecked, its app not being one to drive here); choosing a session another window shows brings that window to the front, and the palette says so; `client.window.close` and `client.window.fullscreen.toggle` act on their own window; menus and `client.perform` act on the focused window, else the one opened last; the last window to close takes the connection with it.
-57. As a user, I want `⌘W` (`client.close`) to close the focused pane, else the selected tab, else the window, and `client.undo_close` to reopen what I closed last, so that it behaves as in Rex. Done so far: the server keeps what an undoable `block.close`, `session.close_window` or `session.destroy` takes away, and `client.undo_close` reopens it, checked against a throwaway Rex (1-server.md, story 12); the app closes panes, tabs and sessions so that they can be undone, and Undo Close (`session.undo_close`, `⇧⌘T`, the action's name in Rex's table) shows what came back.
+57. As a user, I want `⌘W` (`client.close`) to close the focused pane, else the selected tab, else the window, and `client.undo_close` to reopen what I closed last, so that it behaves as in Rex. Done so far: the server keeps what an undoable `block.close`, `session.close_window` or `session.destroy` takes away, and `client.undo_close` reopens it, checked against a throwaway Rex (1-server.md, story 12); the app closes panes, tabs and sessions so that they can be undone, and Undo Close (`session.undo_close`, `⇧⌘T`, the action's name in Rex's table) shows what came back. `client.close` (`⌘W`) closes the focused pane, else the selected tab, else the window. Done.
 58. As a user, I want a sidebar (`⌘/`) listing sessions and their tabs, with collapse and expand, a tab filter and Activity (`⌘.`) by session or by priority, so that I can see all my work at once. Done (unit 4.4): the app hears the whole server (`session.attach_all`, scope all), as Rex's app lists every session; the sidebar, shown by default (story 90's sidebar layout, unit 4.4c), lists each session in the server's order with its tabs, the window's own in bold, the selected tab raised; a session folds and unfolds from its row or its menu (Collapse Session, Expand Session, Collapse Other Sessions, New Tab), a folded one showing its tab count and the state that needs the user most; its row's button opens a tab in it and the header's a new session; a tab's row goes to it, in the window that shows its session, and its menu mutes it, marks it unread or read and closes it. The tab filter (Focus Tab Filter) keeps the tabs whose name, directory or session holds what is typed, Return opening the first and Escape clearing it. Toggle Activity shows, in place of the tabs, a row for each pane whose program reports its status, grouped by priority (Blocked, Failed, Done, Working, Idle; Rex's default) with its session named, or by session (Show Activity by Session, by Priority, or the Activity button's menu), each with its state, name, progress and message, opening its pane; "No processes are reporting activity" when none. While the sidebar is hidden its button shows a dot when a pane of a tab not muted is blocked, failed, done or unread; Toggle Activity shows the sidebar. With the sidebar showing, Show Next and Previous Tab go on into the next or previous session's tabs, as Rex's changelog says. Mute Tab (`window_id`, `muted`) and Mark as Unread (`window_id`, `block_id`, `unread`, `⌥⌘U`) as Rex's Mac Actions page gives their arguments, both left out toggling; they are the app's, kept in settings.json as Rex keeps them in its app, and showing a pane marks it read. Collapse Session, Expand Session and Collapse Other Sessions are also actions (unit 4.7), on the window's session, Rex's arguments being unpublished; Refresh Sessions (`⌘R`) reads the server's sessions again. Left: closing panes from Activity, drags (story 98), the Online Hosts filter (phase 6). Checked in a built scratch app.
 59. As a user, I want tabs I can close (others too), rename, go to by number (`⌘1…9`), move backward and forward (`⌃⇧PageUp`/`PageDown`), move to a new window and move to another session (`session.transfer_window`), so that tab management matches Rex. Done so far: the server's `session.transfer_window`, checked against a throwaway Rex: the window leaves as if closed and arrives as if opened, its blocks' streams end with 4000 "block closed", and its blocks lose their owner without an event, the caller taking them when it is attached to the other session; `rex window move --to` and `--focus` (2-cli.md). Done: Close Other Tabs; Move Tab (`direction` backward or forward, as the user's init.lua binds it), Move Tab Backward and Forward (`⌃⇧↑`, `⌃⇧↓`, Rex's table's keys), stopping at the ends; Go to Tab's `index` of -1 is the last tab, as Rex's app describes it; Move Tab to New Window opens an app window on a new session with the tab, a window's only tab staying, as a session shows in one window at a time (4.1); Move Tab to Previous and Next Session go round `session.list`'s order, the tab becoming the other session's active one, and a window whose last tab left shows that session, or closes when another window shows it. Rename Tab and Go to Tab were done in phase 3. Checked in a built scratch app.
 60. As a user, I want to split left, right, up, down and best fit (`⇧⌘←`, `⌘D`, `⇧⌘↑`, `⇧⌘D`, `⌘↩`), so that I can split any way. Done: Split Pane Left and Up put the new pane before the focused one; Best Fit splits along the pane's longer side, as Rex's app describes it, a pane wider than tall on the screen side by side. Checked in a built scratch app.
@@ -54,8 +65,8 @@ for ordering.
   checks phase 7 lists), and what a terminal gets matched with a
   throwaway Rex: `TERM_PROGRAM`, the login shell, and closing programs
   that ignore the hangup (1-server.md, Status). Done.
-- 4.2 Tabs and panes: stories 59, 60, 61, 63.
-- 4.3 Floating panes: story 62.
+- 4.2 Tabs and panes: stories 59, 60, 61, 63. Done.
+- 4.3 Floating panes: story 62. Done.
 - 4.4 Sidebar and Activity: story 58, story 72's app side. Done.
 - 4.4b Notices and notifications: stories 68, 77, 109 and 73's clearing once seen, on the program states 4.4 keeps (`applyStatus` in activity.go). Done.
 - 4.4c Rex's two toolbar layouts, story 90's first half from phase 7: the sidebar layout as the default, Toggle Toolbar Layout, `⌘/` in either. Done.
@@ -90,9 +101,32 @@ for ordering.
 - 4.6j Paste, selection and typing: stories 106, 107. Medium. Done.
 - 4.7 Every key of the user's `init.lua` in a built app,
   [mac-actions.txt](mac-actions.txt) with no phase-4 marks left, Linux
-  runs, status.
+  runs, status. Done. A scratch app under its own bundle ID, HOME and
+  GOREX_DIR, with a copy of the user's file (its `cw` dashboard's
+  program replaced by a stand-in), had each of the file's 206 bindings
+  pressed through the debug hook's keymap path, in its mode, and what it
+  did read back from the app's state and the session's view: every mode
+  switch and exit, focus and Move Focus or Tab at the edges (the first
+  tab's left edge stays put, `session.focus_previous_window` not
+  wrapping, as in Rex), the zellij resize on each side and all four, tab
+  moves, new, toggle, cycle and embed of floating panes, splits, zoom,
+  close, rename, Go to Anything, tabs by number and the last tab, Break
+  Pane, Move Pane and its cycle, every scroll key, Find, Edit Scrollback
+  (the pane's text in vi in a float), Change Session, Settings, the
+  palette, PageUp and PageDown, and `ctrl+h/j/k/l` moving focus but
+  reaching a pane running vim. `then_normal` running an action that asks
+  the client for something did nothing (fixed, "Found while using").
+  Not pressed: `⌘V` (it pastes the real clipboard) and `session/f` (full
+  screen, while the user was at the screen); the keymap resolves both.
+  Navigate Back and Forward, Refresh Sessions, and Collapse, Expand and
+  Collapse Other Sessions built, so the table has no phase-4 marks left.
+  Linux: internal/rex and the app's tests ran in Docker (Debian, Go
+  1.27.1); five fail there as at the base, 3c21934:
+  TestCloseEndsHangupIgnorers, TestStatePerMachine, TestDeadKey,
+  TestSelectionCellColours, TestScriptObjects, left for a Linux unit.
 - 4.8 Finished phases' gaps from Rex's changelog: story 93 and
-  compressed terminal data (phase 1), stories 94-96 (phase 3).
+  compressed terminal data (phase 1), stories 94-96 (phase 3). Done but
+  story 96, left out by the user's decision.
 
 ## Found while using
 
