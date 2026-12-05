@@ -28,6 +28,7 @@ import (
 const (
 	controlProtocol  = "rex.control.v1"
 	terminalProtocol = "rex.data.terminal.v1"
+	bytesProtocol    = "rex.data.bytes.v1"
 	apiRevision      = 31
 )
 

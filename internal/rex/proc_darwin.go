@@ -1,6 +1,8 @@
 package rex
 
 import (
+	"os"
+	"time"
 	"bytes"
 	"encoding/binary"
 	"fmt"
@@ -151,4 +153,14 @@ func terminalOf(pid int) string {
 		return ""
 	}
 	return fmt.Sprintf("/dev/ttys%03d", unix.Minor(uint64(uint32(k.Eproc.Tdev))))
+}
+
+// ctimeOf is when a file's contents or status last changed, its
+// ctime, which no program can set back.
+func ctimeOf(fi os.FileInfo) time.Time {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fi.ModTime()
+	}
+	return time.Unix(st.Ctimespec.Unix())
 }

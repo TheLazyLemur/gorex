@@ -59,6 +59,8 @@ var terminalMethods = func() map[string]*blockMethod {
 		bdef("modes", "List the modes programs can set in the terminal, such as the alternate screen, bracketed paste and mouse reporting, each with its name, number and whether it is on.", (*Server).terminalModes),
 		programStatusMethod(),
 		resumeRecordsMethod(),
+		bdef("download_begin", "Open a file of the terminal's machine for download, and issue a ticket for the rex.data.bytes.v1 data connection that carries its bytes. A relative path is from the working directory of the foreground process. Only regular files download.", (*Server).terminalDownload),
+		bdef("upload_begin", "Reserve a place on the terminal's machine for a file to upload, as one dropped on the terminal, and issue a ticket for the rex.data.bytes.v1 data connection that carries its bytes. Once its batch has arrived, the terminal types the files' paths, as if pasted.", (*Server).terminalUpload),
 		bdef("input_mode", "Tell how the terminal takes what is typed, such as whether it shows it; fails with not_found on Windows.", (*Server).terminalInputMode),
 	} {
 		out[m.name] = m

@@ -1,6 +1,7 @@
 package rex
 
 import (
+	"os"
 	"net"
 	"path/filepath"
 	"strings"
@@ -240,3 +241,7 @@ const noCtty = 0
 // terminalOf is empty on Windows.
 // shortcut: Rex's hook relays to a Windows console too; GoRex's hook reports nothing there until its agents run on Windows.
 func terminalOf(int) string { return "" }
+
+// ctimeOf is when a file last changed: Windows keeps no ctime, so
+// its modification time.
+func ctimeOf(fi os.FileInfo) time.Time { return fi.ModTime() }

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -95,4 +96,14 @@ func terminalOf(pid int) string {
 		return ""
 	}
 	return fmt.Sprintf("/dev/pts/%d", unix.Minor(uint64(dev))+256*(unix.Major(uint64(dev))-136))
+}
+
+// ctimeOf is when a file's contents or status last changed, its
+// ctime, which no program can set back.
+func ctimeOf(fi os.FileInfo) time.Time {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fi.ModTime()
+	}
+	return time.Unix(st.Ctim.Unix())
 }

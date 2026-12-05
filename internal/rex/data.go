@@ -219,7 +219,7 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request) {
 	who := peer(r).key()
 	// Compressed for a client that asks, as Rex compresses terminal data,
 	// though its guide says data connections never are.
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalProtocol}, CompressionMode: websocket.CompressionNoContextTakeover})
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalProtocol, bytesProtocol}, CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
 		return
 	}
@@ -236,10 +236,11 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var st *stream
+	var p pipe
 	var reason byte
 	switch {
 	case typ == websocket.MessageBinary && len(msg) >= 17 && msg[0] == msgHello:
-		st, reason = s.hello(string(msg[1:17]), who, ws)
+		st, p, reason = s.hello(string(msg[1:17]), who, ws)
 	case typ == websocket.MessageBinary && len(msg) >= 25 && msg[0] == msgResume:
 		st, reason = s.resume(string(msg[1:17]), binary.LittleEndian.Uint64(msg[17:25]), who, ws)
 	default:
@@ -247,6 +248,16 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request) {
 	}
 	if reason != 0 {
 		reject(reason)
+		return
+	}
+	if p != nil {
+		// shortcut: a byte stream cannot be resumed, though its WELCOME says how long it would wait, as Rex's does; keep one for a resume when a client needs it.
+		if ws.Write(ctx, websocket.MessageBinary, welcomeOf(newToken(), binary.LittleEndian.Uint64(newToken())|1)) != nil {
+			ws.CloseNow()
+			return
+		}
+		go keepalive(ctx, ws)
+		p(ctx, ws)
 		return
 	}
 	if st == nil {
@@ -300,47 +311,50 @@ func welcomeOf(token []byte, nonce uint64) []byte {
 	return m
 }
 
-// hello starts a stream from a ticket. A nil stream with no reason is a
-// data source the block lacks.
-func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, byte) {
+// hello starts a stream from a ticket, or returns the pipe of a byte
+// stream. Neither, with no reason, is a data source the block lacks.
+func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, pipe, byte) {
 	s.mu.Lock()
 	t := s.tickets[key]
 	delete(s.tickets, key)
 	if t == nil || time.Now().After(t.expires) || t.who != who {
 		s.mu.Unlock()
-		return nil, rejectUnknown
+		return nil, nil, rejectUnknown
 	}
 	_, live := s.ctrls[t.client]
 	rs, err := s.rsession(t.session)
 	if !live || err != nil {
 		s.mu.Unlock()
-		return nil, rejectUnknown
+		return nil, nil, rejectUnknown
 	}
 	if t.subprotocol != "" && t.subprotocol != ws.Subprotocol() {
 		s.mu.Unlock()
-		return nil, rejectSubprotocol
+		return nil, nil, rejectSubprotocol
 	}
 	b := s.blocks[t.block]
 	inSession := rs.hasBlock(t.block)
 	s.mu.Unlock()
 	if b == nil || !inSession {
-		return nil, rejectUnavailable
+		return nil, nil, rejectUnavailable
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for o := range b.streams {
 		if o.client == t.client && o.ref == t.ref {
 			if o.conn != nil {
-				return nil, rejectConnected
+				return nil, nil, rejectConnected
 			}
 			o.finish(websocket.StatusGoingAway, "data provider canceled", false)
 		}
 	}
 	if b.closed {
-		return nil, rejectUnavailable
+		return nil, nil, rejectUnavailable
+	}
+	if ws.Subprotocol() == bytesProtocol {
+		return nil, b.takePipe(t.ref), 0
 	}
 	if t.ref != terminalDataRef || ws.Subprotocol() != terminalProtocol {
-		return nil, 0
+		return nil, nil, 0
 	}
 	nonce := binary.LittleEndian.Uint64(newToken()) | 1
 	st := &stream{b: b, client: t.client, who: who, ref: t.ref, sub: ws.Subprotocol(), nonce: nonce,
@@ -349,7 +363,7 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, byte) {
 	// Rex's does; one taken inside an escape sequence carries its start.
 	snap, err := b.vt.Snapshot()
 	if err != nil {
-		return nil, rejectFailed
+		return nil, nil, rejectFailed
 	}
 	st.push(snap)
 	st.message(b.resizeMsg())
@@ -361,7 +375,7 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, byte) {
 	}
 	b.streams[st] = struct{}{}
 	b.reprocess.Store(true)
-	return st, 0
+	return st, nil, 0
 }
 
 // resume continues a stream on a new connection, from the byte the

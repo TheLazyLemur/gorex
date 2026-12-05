@@ -142,6 +142,11 @@ type block struct {
 	// reprocess asks the watch for a process_changed, as a client starts
 	// receiving the terminal's output.
 	reprocess atomic.Bool
+	// pipes are the byte streams tickets were issued for, by reference,
+	// and uploads the batches of files being uploaded, by ID; b.mu guards
+	// them.
+	pipes   map[string]pipe
+	uploads map[string]*uploadBatch
 }
 
 func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, error) {
