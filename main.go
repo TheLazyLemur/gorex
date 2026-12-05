@@ -118,6 +118,19 @@ func (s *shared) open() {
 			return
 		}
 	}
+	// The first launch, with no sessions yet, opens on the onboarding
+	// walkthrough, as Rex's does; the settings file then marks it done.
+	if firstRun && err == nil {
+		var list struct {
+			Sessions []struct{} `json:"sessions"`
+		}
+		if client.Call("session.list", map[string]any{}, &list) == nil && len(list.Sessions) == 0 {
+			if _, err := onboardingSession(client); err != nil {
+				log.Printf("Opening a terminal instead of onboarding: %v", err)
+			}
+		}
+		saveSettings()
+	}
 	a := s.restoreWindows()
 	if err != nil {
 		a.err = err.Error()

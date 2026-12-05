@@ -129,10 +129,16 @@ var prefs settings
 
 func settingsPath() string { return filepath.Join(rex.Dir(), "settings.json") }
 
+// firstRun is set when the app starts with no settings file: it has
+// never run with this data directory.
+var firstRun bool
+
 func loadSettings() {
-	if b, err := os.ReadFile(settingsPath()); err == nil {
+	b, err := os.ReadFile(settingsPath())
+	if err == nil {
 		json.Unmarshal(b, &prefs)
 	}
+	firstRun = os.IsNotExist(err)
 	settingsWritten.Store(modTime(settingsPath()))
 	if prefs.FontSize < 6 || prefs.FontSize > 40 {
 		prefs.FontSize = defaultFontSize

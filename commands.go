@@ -85,6 +85,7 @@ func (a *App) menu() *mygo.Menu {
 			item("client.tab.close", "", nil),
 			item("client.window.close", "", nil),
 			mygo.Separator(),
+			item("client.onboarding", "", nil),
 			item("client.agents.setup", "", nil),
 			mygo.Separator(),
 			item("client.diagnostics", "", nil),

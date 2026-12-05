@@ -75,6 +75,7 @@ func actionList() []*action {
 		{name: "client.palette.toggle", title: "Command Palette…", group: "App", run: func(a *App, _ map[string]any) { a.togglePalette(paletteActions) }},
 		{name: "client.settings", title: "Settings…", group: "App", run: func(a *App, _ map[string]any) { a.showSettings() }},
 		{name: "client.diagnostics", title: "Rex Diagnostics", group: "App", run: func(a *App, _ map[string]any) { a.showDiagnostics() }},
+		{name: "client.onboarding", title: "Open Onboarding Session…", group: "App", run: func(a *App, _ map[string]any) { a.openOnboarding() }},
 		{name: "client.visibility.toggle", title: "Toggle Visibility", group: "App", run: func(a *App, _ map[string]any) { a.toggleVisibility() }},
 		{name: "client.quick_terminal.toggle", title: "Toggle Quick Terminal", group: "App", run: func(a *App, _ map[string]any) { a.toggleQuickTerminal() }},
 		{name: "client.version.copy", title: "Copy Version Info", group: "App", run: func(a *App, _ map[string]any) { a.copyVersionInfo() }},

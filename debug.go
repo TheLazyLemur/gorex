@@ -15,7 +15,7 @@ import (
 // a binding spells it, through the keymap; "view" writes the session's
 // view into view.json, "text" the focused pane's screen into text.txt,
 // and "card" shows a tab's hover card. "import" imports a theme file, and
-// "edit-theme light" or "dark" opens the open Settings window's theme
+// "step NAME" moves a walkthrough to a step; "edit-theme light" or "dark" opens the open Settings window's theme
 // editor on a copy of that theme, its extended palette on and shown.
 func (a *App) debugHook() {
 	dir := os.Getenv("GOREX_DEBUG")
@@ -117,6 +117,13 @@ func (a *App) debug(dir, line string) {
 		switch verb {
 		case "tab":
 			win.Update(func() { a.selectTab(atoi(arg) - 1) })
+		case "step":
+			// It moves the focused walkthrough to a step, "-" the first.
+			win.Update(func() {
+				if t := a.tab(); t != nil && t.Focus != nil && t.Focus.walk != nil {
+					a.goStep(t.Focus, strings.TrimPrefix(arg, "-"))
+				}
+			})
 		case "focus":
 			win.Update(func() {
 				if t := a.tab(); t != nil {

@@ -95,6 +95,8 @@ type Pane struct {
 	startDir string
 	// name is the label someone gave the block, "" when none did.
 	name string
+	// walk is an onboarding block's walkthrough (onboarding.go).
+	walk *walk
 }
 
 // shared is what the app's windows share: one connection to the server,
@@ -680,6 +682,12 @@ func (a *App) blockEvent(id, name string, payload json.RawMessage) {
 				a.ring(p)
 			}
 		})
+	case "step_changed":
+		a.update(func() {
+			if p := a.panes[id]; p != nil {
+				a.takeStep(p, payload)
+			}
+		})
 	case "process_changed":
 		in, err := rex.ProcessChanged(id, payload)
 		if err == nil {
@@ -823,8 +831,11 @@ func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]
 			in := a.infos[id]
 			p = &Pane{ID: a.key(id), Block: id, Creator: blocks[id].CreatorName, info: in, startDir: in.Dir, fontSize: blocks[id].FontSize}
 			// The view sizes the terminal, and the block, as it draws it.
-			if p.Creator == rex.TerminalCreator {
+			switch p.Creator {
+			case rex.TerminalCreator:
 				a.attach(p, 80, 24)
+			case rex.OnboardingCreator:
+				a.loadWalk(p)
 			}
 			a.panes[id] = p
 		}
@@ -1208,6 +1219,8 @@ func (p *Pane) label() (name, detail string) {
 	switch {
 	case p.name != "":
 		return p.name, shortDir(p.info.Dir)
+	case p.Creator == rex.OnboardingCreator:
+		return "Get Started", "" // GoRex's title: Rex's is unpublished
 	case p.Creator != rex.TerminalCreator:
 		return p.Creator, ""
 	}

@@ -383,6 +383,10 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 			body.Opacity(float32(num(prefs.InactiveContent, 100) / 100))
 		}
 		body.Children(func() {
+			if p.Creator == rex.OnboardingCreator {
+				a.walkView(c, k, p)
+				return
+			}
 			if p.Creator != rex.TerminalCreator {
 				ui.Text(c, "GoRex cannot show "+p.Creator+" blocks.").FontSize(12.5).TextColor(k.text.Alpha(0.6)).Margin(10)
 				return

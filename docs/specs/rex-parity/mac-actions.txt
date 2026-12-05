@@ -22,7 +22,7 @@ Window	client.close	Close	cmd+w
 App	client.palette.toggle	Command Palette…	shift+cmd+p
 App	client.settings	Settings…	cmd+,
 App	client.diagnostics	Rex Diagnostics	shift+cmd+,
-App	client.onboarding	Open Onboarding Session…  # phase 7
+App	client.onboarding	Open Onboarding Session…
 App	client.permissions	Grant System Permissions…  # out of scope
 App	client.visibility.toggle	Toggle Visibility
 App	client.quick_terminal.toggle	Toggle Quick Terminal
