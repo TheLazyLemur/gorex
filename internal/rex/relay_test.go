@@ -25,7 +25,7 @@ func hookReport(t *testing.T, bin, sock, token, stdin string, args ...string) (p
 	target, env := guardedEnv(t, sock, nil, "__internal")
 	hook := fmt.Sprintf("%q -S %q --autostart=false __internal session-start --agent claude", bin, target)
 	env = append(env, programresume.TokenVar+"="+token, "REX_BLOCK=block:01a242b8-1583-7651-9fb4-000000000000", "HOOK="+hook, "HOOK_STDIN="+stdin)
-	p, err := startPTY(filepath.Join(resumer(t), "claude"), append([]string{"claude"}, args...), testDir(t), env, 80, 24)
+	p, err := startPTY("", filepath.Join(resumer(t), "claude"), append([]string{"claude"}, args...), testDir(t), env, 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}

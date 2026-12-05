@@ -198,6 +198,7 @@ func DiscardSessions(dir string) (bool, error) {
 // error at once when another server already runs in o.Dir.
 func ServeWith(o ServeOptions) error {
 	dir := o.Dir
+	setupCgroups()
 	if filepath.Base(filepath.Dir(o.StateDir)) == "machines" {
 		log.Printf("rex: another machine uses %s, so this machine keeps its state in %s", filepath.Dir(filepath.Dir(o.StateDir)), o.StateDir)
 	}

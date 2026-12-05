@@ -58,3 +58,8 @@ func accountShell() string {
 	_, sh, _ := strings.Cut(string(out), "UserShell:")
 	return strings.TrimSpace(sh)
 }
+
+// setupCgroups and inCgroup are Linux's alone.
+func setupCgroups() {}
+
+func inCgroup(string, *syscall.SysProcAttr) (string, func()) { return "", func() {} }

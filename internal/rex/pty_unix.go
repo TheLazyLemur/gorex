@@ -5,6 +5,7 @@ package rex
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,15 +16,17 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// pty is a pseudo-terminal and the process it runs.
+// pty is a pseudo-terminal and the process it runs, in cgroup when the
+// server gave it one.
 type pty struct {
 	master *os.File
 	cmd    *exec.Cmd
+	cgroup string
 }
 
 // startPTY runs argv (argv[0] as the program sees it, path the file) in a
-// new pseudo-terminal of cols×rows.
-func startPTY(path string, argv []string, dir string, env []string, cols, rows int) (*pty, error) {
+// new pseudo-terminal of cols×rows, for the block id.
+func startPTY(id, path string, argv []string, dir string, env []string, cols, rows int) (*pty, error) {
 	master, slaveName, err := openMaster()
 	if err != nil {
 		return nil, err
@@ -41,23 +44,44 @@ func startPTY(path string, argv []string, dir string, env []string, cols, rows i
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		dir, _ = os.UserHomeDir()
 	}
-	cmd := &exec.Cmd{Path: path, Args: argv, Dir: dir, Env: env, Stdin: slave, Stdout: slave, Stderr: slave}
-	// A session of its own whose controlling terminal is the slave, so that
-	// the terminal's signals reach the process group in the foreground.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
-	if err := cmd.Start(); err != nil {
+	command := func() *exec.Cmd {
+		cmd := &exec.Cmd{Path: path, Args: argv, Dir: dir, Env: env, Stdin: slave, Stdout: slave, Stderr: slave}
+		// A session of its own whose controlling terminal is the slave, so
+		// that the terminal's signals reach the process group in the
+		// foreground.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+		return cmd
+	}
+	cmd := command()
+	cgroup, started := inCgroup(id, cmd.SysProcAttr)
+	err = cmd.Start()
+	started()
+	if err != nil && cgroup != "" {
+		// A kernel before 5.7 cannot start a program in a cgroup.
+		log.Printf("rex: block %s shares the server's cgroup: %v", id, err)
+		os.Remove(cgroup)
+		cgroup, cmd = "", command()
+		err = cmd.Start()
+	}
+	if err != nil {
 		master.Close()
 		return nil, err
 	}
-	return &pty{master: master, cmd: cmd}, nil
+	return &pty{master: master, cmd: cmd, cgroup: cgroup}, nil
 }
 
 func (p *pty) read(b []byte) (int, error)  { return p.master.Read(b) }
 func (p *pty) write(b []byte) (int, error) { return p.master.Write(b) }
 
 // close closes the terminal's master: read ends, once it read what the
-// terminal had.
-func (p *pty) close() error { return p.master.Close() }
+// terminal had. Its cgroup goes too, unless a program that left the
+// terminal still runs in it, as Rex leaves it.
+func (p *pty) close() error {
+	if p.cgroup != "" {
+		os.Remove(p.cgroup)
+	}
+	return p.master.Close()
+}
 
 func (p *pty) resize(cols, rows int) error { return setSize(p.master, cols, rows) }
 

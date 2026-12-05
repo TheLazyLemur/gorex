@@ -195,7 +195,7 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 			log.Printf("rex: resuming %s in block %s by rule %s, as a job of %s", j.program, id, j.rule, kind)
 		}
 	}
-	p, err := startPTY(path, argv, dir, env, cols, rows)
+	p, err := startPTY(id, path, argv, dir, env, cols, rows)
 	if err != nil {
 		return nil, err
 	}

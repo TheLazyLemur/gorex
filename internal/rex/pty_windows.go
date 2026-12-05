@@ -31,7 +31,7 @@ type pty struct {
 
 // startPTY runs argv (argv[0] as the program sees it, path the file) in a
 // new pseudo console of cols×rows.
-func startPTY(path string, argv []string, dir string, env []string, cols, rows int) (*pty, error) {
+func startPTY(_, path string, argv []string, dir string, env []string, cols, rows int) (*pty, error) {
 	// The console reads what is typed from inR and writes what it shows to
 	// outW; the session writes to inW and reads outR.
 	var inR, inW, outR, outW windows.Handle
@@ -283,3 +283,6 @@ func canEnter(dir string) bool {
 	st, err := os.Stat(dir)
 	return err == nil && st.IsDir()
 }
+
+// setupCgroups is Linux's alone.
+func setupCgroups() {}
