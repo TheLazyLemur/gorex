@@ -45,15 +45,6 @@ func inspect(pid int) (p procInfo) {
 	if pid <= 0 {
 		return
 	}
-	if k, err := unix.SysctlKinfoProc("kern.proc.pid", pid); err == nil {
-		comm := k.Proc.P_comm[:]
-		if i := bytes.IndexByte(comm, 0); i >= 0 {
-			comm = comm[:i]
-		}
-		p.name = string(comm)
-		p.ppid = int(k.Eproc.Ppid)
-		p.zombie = k.Proc.P_stat == 5 // SZOMB
-	}
 	if raw, err := unix.SysctlRaw("kern.procargs2", pid); err == nil && len(raw) > 4 {
 		argc := int(binary.LittleEndian.Uint32(raw))
 		rest := raw[4:]
@@ -89,6 +80,18 @@ func inspect(pid int) (p procInfo) {
 			}
 			p.dir = string(path)
 		}
+	}
+	// Its state last: one that ended while it was read is counted so.
+	if k, err := unix.SysctlKinfoProc("kern.proc.pid", pid); err == nil {
+		comm := k.Proc.P_comm[:]
+		if i := bytes.IndexByte(comm, 0); i >= 0 {
+			comm = comm[:i]
+		}
+		p.name = string(comm)
+		p.ppid = int(k.Eproc.Ppid)
+		// SZOMB, or P_WEXIT: an exiting process has lost its path,
+		// arguments and directory before it is a zombie.
+		p.zombie = k.Proc.P_stat == 5 || k.Proc.P_flag&0x2000 != 0
 	}
 	if filepath.IsAbs(p.invoked) {
 		p.path, _ = filepath.EvalSymlinks(p.invoked)

@@ -15,7 +15,8 @@ type procInfo struct {
 	dir           string
 	path, invoked string
 	ppid          int
-	// zombie is set for a process that has exited but not been reaped.
+	// zombie is set for a process that has exited, or is exiting, but
+	// not been reaped.
 	zombie bool
 }
 
