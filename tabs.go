@@ -73,7 +73,7 @@ func tabWidth(c *ui.Context, t *Tab) float32 {
 	name, detail := t.label()
 	label, _ := c.MeasureText(0, tabLabel(name, detail, ui.Color{}, ui.Color{})...)
 	var tiles float32
-	if n := tileCount(false); n > 0 {
+	if n := tileCount(); n > 0 {
 		tiles = tileW + tileStep*float32(max(min(len(t.panes())-1, n-1), 0)) + 2
 	}
 	return min(max(6+tiles+9+label+9+18+10, tabMinW), tabMaxW)
@@ -243,33 +243,30 @@ func (a *App) tabMenu(m *ui.Menu, t *Tab) {
 // tiles draws a tab's program tiles: its focused pane's in front, and
 // its other panes' stacked behind.
 func (a *App) tiles(c *ui.Context, k *colors, t *Tab, active, inSidebar bool) {
-	n := tileCount(inSidebar)
+	n := tileCount()
 	if n == 0 {
 		return
 	}
 	front := t.Focus
-	var back []*Pane
-	for _, p := range t.panes() {
-		if p != front && len(back) < n-1 {
-			back = append(back, p)
-		}
-	}
 	mode := cmpOr(prefs.TabIconColor, "always")
 	tile := func(p *Pane) program {
 		coloured := mode == "always" || mode == "active_tabs" && active || mode == "active_panes" && active && p == front
 		return tileOf(p, themeOf(a.dark), coloured)
 	}
+	// The sidebar shows one tile, rim included in its 20 by 20, as Rex's.
 	if inSidebar {
 		ui.Box(c).Size(20, 20).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
-			for i := len(back) - 1; i >= 0; i-- {
-				in := float32(2 * (i + 1))
-				drawTile(pt, k.shadow, ui.Rect{X: r.X + in, Y: r.Y - in, W: r.W - 2*in, H: r.H}, tile(back[i]), false)
-			}
 			if front != nil {
-				drawTile(pt, k.shadow, r, tile(front), true)
+				drawTile(pt, k.shadow, ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, tile(front), true)
 			}
 		})
 		return
+	}
+	var back []*Pane
+	for _, p := range t.panes() {
+		if p != front && len(back) < n-1 {
+			back = append(back, p)
+		}
 	}
 	w := tileW + tileStep*float32(len(back)) + 2
 	ui.Box(c).Size(w, tileH+4).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -284,14 +281,9 @@ func (a *App) tiles(c *ui.Context, k *colors, t *Tab, active, inSidebar bool) {
 	})
 }
 
-// tileCount is how many tiles a tab shows, as Show Tab Icons says.
-func tileCount(inSidebar bool) int {
-	n := int(num(prefs.TabIconCount, 3))
-	if inSidebar {
-		n = min(n, 3)
-	}
-	return n
-}
+// tileCount is how many tiles a tab shows in the tab bar, as Show Tab
+// Icons says; 0 hides them in the sidebar too.
+func tileCount() int { return int(num(prefs.TabIconCount, 3)) }
 
 // tileOf is the program whose tile a pane shows, a shell's coloured as
 // Shell Icon Theme says, grey when not coloured.
