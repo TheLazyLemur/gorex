@@ -215,3 +215,26 @@ func TestSelectSessionWindow(t *testing.T) {
 		t.Errorf("showing %s at %s, want %s at %s", a.session, a.tab().WID, first, tab)
 	}
 }
+
+// TestUndoCloseOff checks that with Undo Close's Time limit Off, a tab
+// closed cannot be brought back.
+func TestUndoCloseOff(t *testing.T) {
+	// given
+	// ... the app with two tabs, Time limit Off
+	keepPrefs(t)
+	a, _ := newTestApp(t)
+	a.newTab(testShell.dir)
+	off := 0.0
+	prefs.UndoLimit = &off
+
+	// when
+	// ... the second tab closes and Undo Close runs
+	actionNamed("client.tab.close").run(a, nil)
+	actionNamed("session.undo_close").run(a, nil)
+
+	// then
+	// ... one tab is left
+	if len(a.tabs) != 1 {
+		t.Errorf("%d tabs", len(a.tabs))
+	}
+}

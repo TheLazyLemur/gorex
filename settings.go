@@ -83,7 +83,8 @@ type settings struct {
 	TabIconColor       string   `json:"tabIconColorMode,omitempty"`
 	ShellIconTheme     string   `json:"shellIconTheme,omitempty"`
 	TabIconCount       *float64 `json:"tabIconCount,omitempty"`
-	LastTab            string   `json:"lastTabClosing,omitempty"` // inferred
+	LastTab            string   `json:"lastTabClosing,omitempty"`     // inferred
+	UndoLimit          *float64 `json:"undoCloseTimeLimit,omitempty"` // inferred, seconds
 	PaneDensity        string   `json:"paneDensity,omitempty"`
 	PaneHeaders        string   `json:"paneHeaderVisibility,omitempty"`
 	SidebarTextSize    *float64 `json:"sidebarTextPointSize,omitempty"`

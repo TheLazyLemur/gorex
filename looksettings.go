@@ -35,7 +35,6 @@ const (
 	needsOptionKey = "it needs MyGo to tell which keyboard layouts' Option keys type characters"
 	needsIcons     = "Rex's alternate app icons are its artwork"
 	needsQuickBlur = "it needs MyGo to blur the quick terminal's backdrop"
-	undoUnknown    = "Rex's time limits are published neither on its Settings page nor in its app"
 )
 
 // choiceOf reads and writes a choice kept in p, def when unset.
@@ -192,7 +191,11 @@ func interfaceSettings() []*setting {
 			toggleOn(pg, "Window", "Preserve width when resizing sidebar", "interface.window.window_width", "Preserve Width When Resizing Sidebar",
 				"Showing or hiding the sidebar resizes the panes; off, the window grows or shrinks instead.", &prefs.KeepWindowWidth),
 			{page: pg, section: "Window", title: "Use a gesture to toggle the sidebar", later: needsGestures},
-			{page: pg, section: "Undo Close", title: "Time limit", later: undoUnknown},
+			// shortcut: no action: Rex's Change Undo Close Time came in build 2304, which is not
+			// installed here to read its name from; add it when it is.
+			number(pg, "Undo Close", "Time limit", "", "",
+				"How long, in seconds, a closed pane, tab or session can be brought back; 0 turns Undo Close off. The server keeps a close for a minute at most.",
+				&prefs.UndoLimit, 0, 300, 15, defaultUndoLimit),
 			number(pg, "Padding", "Padding X", "interface.pane_padding.horizontal", "Padding X",
 				"The space left and right of terminal text, in points.", &prefs.PaddingX, 0, 40, 1, defaultPadX),
 			number(pg, "Padding", "Padding Y", "interface.pane_padding.vertical", "Padding Y",

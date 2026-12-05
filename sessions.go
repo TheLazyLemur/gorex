@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -118,12 +119,32 @@ func (a *App) endSession() {
 	for _, s := range slices.Backward(list[:i]) {
 		near = append(near, s.ID)
 	}
-	if a.call("session.destroy", map[string]any{"undoable": true}, nil) != nil {
+	if a.call("session.destroy", map[string]any{"undoable": a.undoable()}, nil) != nil {
 		return
 	}
 	delete(a.attached, id)
 	a.forget()
 	a.showSession(a.freeSession(near))
+}
+
+// undoLimit is how long a close can be undone, as Undo Close's Time
+// limit says: none when Off.
+func undoLimit() time.Duration {
+	return time.Duration(num(prefs.UndoLimit, defaultUndoLimit)) * time.Second
+}
+
+// defaultUndoLimit is the Time limit's default, in seconds: the minute
+// the server keeps a close, "about a minute" as the guide says.
+const defaultUndoLimit = 60
+
+// undoable reports whether a close can be undone, as Undo Close's Time
+// limit says, noting when it was.
+func (a *App) undoable() bool {
+	if undoLimit() == 0 {
+		return false
+	}
+	a.closedAt = append(a.closedAt, time.Now())
+	return true
 }
 
 // undoClose reopens what the app closed last, a pane, a tab or a session,
@@ -132,9 +153,15 @@ func (a *App) undoClose() {
 	var out struct {
 		SessionID string `json:"session_id"`
 	}
+	if n := len(a.closedAt); n > 0 && time.Since(a.closedAt[n-1]) > undoLimit() {
+		return // past Undo Close's Time limit
+	}
 	if err := a.client.Call("client.undo_close", map[string]any{}, &out); err != nil {
 		log.Printf("client.undo_close: %v", err)
 		return
+	}
+	if n := len(a.closedAt); n > 0 {
+		a.closedAt = a.closedAt[:n-1]
 	}
 	if out.SessionID != a.session {
 		a.goToSession(out.SessionID)

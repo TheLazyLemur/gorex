@@ -105,6 +105,8 @@ type Pane struct {
 // attached to, and the keymap.
 type shared struct {
 	client *rex.Client
+	// closedAt are when the undoable closes were, the latest last.
+	closedAt []time.Time
 	// server is what server.status said of the server, and host the
 	// machine it runs on.
 	server struct {
@@ -1070,7 +1072,7 @@ func (a *App) endPane(p *Pane) {
 	if p.closed {
 		return
 	}
-	a.call("block.close", map[string]any{"block_id": p.Block, "undoable": true}, nil)
+	a.call("block.close", map[string]any{"block_id": p.Block, "undoable": a.undoable()}, nil)
 	a.sync()
 	a.autobalance()
 }
@@ -1082,7 +1084,7 @@ func (a *App) closeTab(t *Tab) {
 }
 
 func (a *App) endTab(t *Tab) {
-	a.call("session.close_window", map[string]any{"window_id": t.WID, "undoable": true}, nil)
+	a.call("session.close_window", map[string]any{"window_id": t.WID, "undoable": a.undoable()}, nil)
 	a.sync()
 }
 
