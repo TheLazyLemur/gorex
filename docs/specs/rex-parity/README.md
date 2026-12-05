@@ -152,6 +152,16 @@ phase's spec.
   and run on Linux and Windows. A feature that rests on macOS alone, such as
   Quick Look, exists only on macOS; elsewhere it is left out, not imitated,
   and the rest of the app works without it.
+- **GoRex's own copy of MyGo.** The app is built on MyGo, and GoRex keeps
+  a copy of it in `third_party/mygo`, which `go.mod` replaces it with, as
+  it does gopher-lua with `third_party/gopher-lua`. MyGo's terminal keeps
+  its scrollback, selection, search, link clicks, paste and colour palette
+  to itself, and Find, copy mode, ⌘-click, pasting files and themes need
+  them, so GoRex changes the copy where a feature needs it, in the same
+  commit as the app's side. Upstream's new versions are merged into the
+  copy by hand, when GoRex wants them; GoRex's changes may be offered
+  upstream as pull requests later. `third_party/mygo/README.md` names the
+  version it came from, and `git log -- third_party/mygo` GoRex's changes.
 
 ## Testing Decisions
 
