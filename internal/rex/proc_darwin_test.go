@@ -15,7 +15,7 @@ func TestExitingProcess(t *testing.T) {
 	// ... short-lived processes
 	var cmds []*exec.Cmd
 	for range 20 {
-		cmd := exec.Command("/bin/sleep", "0.01")
+		cmd := exec.Command("/bin/sleep", "0.1")
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
