@@ -133,6 +133,8 @@ type shared struct {
 	// server and connects to a new one, Client.Restart but in tests.
 	diag    *diagnostics
 	restart func(c *rex.Client, pid int) (*rex.Client, error)
+	// quick is the quick terminal's window, nil until it opens.
+	quickWin *App
 }
 
 // App is the state of one of GoRex's windows, which shows a session of
@@ -141,6 +143,8 @@ type App struct {
 	*shared
 	sidebarState
 	win *mygo.Window
+	// quick tells the quick terminal's window (visibility.go).
+	quick bool
 	// closeWindow closes the window, nil without one; tests set their own.
 	closeWindow func()
 	err         string
@@ -329,8 +333,10 @@ func (a *App) call(method string, params map[string]any, out any) error {
 // newWindow opens a window of the app's on a session, or with none, on
 // the server's first session no window shows, or a new one. A session
 // shows in one window at a time: the client has one stream of a block.
-func (s *shared) newWindow(session string) *App {
-	a := &App{shared: s}
+func (s *shared) newWindow(session string) *App { return s.openWindow(&App{shared: s}, session) }
+
+// openWindow opens a window of the app's, a, as newWindow does.
+func (s *shared) openWindow(a *App, session string) *App {
 	s.winMu.Lock()
 	s.windows = append(s.windows, a)
 	s.winMu.Unlock()
@@ -387,6 +393,9 @@ func (a *App) closed() {
 	s.windows = slices.DeleteFunc(s.windows, func(o *App) bool { return o == a })
 	last := len(s.windows) == 0
 	s.winMu.Unlock()
+	if s.quickWin == a {
+		s.quickWin = nil
+	}
 	a.win, a.closeWindow = nil, nil
 	if last {
 		s.client.Close()
@@ -395,19 +404,25 @@ func (a *App) closed() {
 }
 
 // front is the window actions without one of their own run in: the one
-// that had the focus last, else the one opened last; nil when none is
-// open. It asks no window, as the client's goroutine calls it while the
-// main thread may wait on the client.
+// that had the focus last, else the one opened last, the quick terminal
+// only when no other is open; nil when none is open. It asks no window,
+// as the client's goroutine calls it while the main thread may wait on
+// the client.
 func (s *shared) front() *App {
 	s.winMu.Lock()
 	defer s.winMu.Unlock()
 	if slices.Contains(s.windows, s.focused) {
 		return s.focused
 	}
+	for i := len(s.windows) - 1; i >= 0; i-- {
+		if !s.windows[i].quick {
+			return s.windows[i]
+		}
+	}
 	if len(s.windows) == 0 {
 		return nil
 	}
-	return s.windows[len(s.windows)-1]
+	return s.windows[0]
 }
 
 // eachWindow runs fn for each window, on its main thread.

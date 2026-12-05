@@ -38,6 +38,10 @@ type settings struct {
 	TabStyle string `json:"tabStyle,omitempty"`
 	// RecentPaths are the paths Insert Path typed, the latest first.
 	RecentPaths []string `json:"recentPaths,omitempty"`
+	// GlobalShortcuts are the keys of the global actions, by action, and
+	// QuickSession the quick terminal's session.
+	GlobalShortcuts map[string]string `json:"globalShortcuts,omitempty"`
+	QuickSession    string            `json:"quickTerminalSession,omitempty"`
 }
 
 const defaultFontSize = 11.6

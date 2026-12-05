@@ -37,6 +37,10 @@ func (a *App) editShortcut() {
 // it has beneath come off, another action recorded on the key loses it,
 // and the layer is kept in the settings.
 func (a *App) setShortcut(name, key string) {
+	if slices.Contains(globalActions, name) {
+		a.setGlobalShortcut(name, key)
+		return
+	}
 	l := &prefs.Shortcuts
 	l.Bindings = slices.DeleteFunc(l.Bindings, func(b keyBinding) bool {
 		return b.Action == name || key != "" && slices.Equal(b.Keys, []string{key})

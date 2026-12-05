@@ -111,12 +111,17 @@ func (s *shared) open() {
 		a.update(func() { s.host = h })
 	}()
 	go s.watchConnection(client)
+	s.registerGlobals()
 	a.debugHook()
 }
 
 // makeWindow gives the app's window its window on the screen. The first
 // one opens where the app's window was last.
 func (a *App) makeWindow() {
+	if a.quick {
+		a.makeQuickWindow()
+		return
+	}
 	opts := mygo.WindowOptions{
 		Title:                "GoRex",
 		Width:                1000,

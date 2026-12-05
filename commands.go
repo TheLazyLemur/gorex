@@ -143,6 +143,8 @@ func (a *App) menu() *mygo.Menu {
 			}},
 			mygo.Separator(),
 			item("client.window.fullscreen.toggle", "", nil),
+			item("client.visibility.toggle", "", nil),
+			item("client.quick_terminal.toggle", "", nil),
 			{Role: mygo.RoleToggleDevTools, Label: "Inspector", Hidden: !mygo.IsDev()},
 		}},
 		{Label: "Tabs", Submenu: append(tabItems, mygo.Separator(), item("client.tab.rename", "", nil),

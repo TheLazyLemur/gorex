@@ -24,8 +24,8 @@ App	client.settings	Settings…	cmd+,  # phase 7
 App	client.diagnostics	Rex Diagnostics	shift+cmd+,
 App	client.onboarding	Open Onboarding Session…  # phase 7
 App	client.permissions	Grant System Permissions…  # out of scope
-App	client.visibility.toggle	Toggle Visibility  # phase 4
-App	client.quick_terminal.toggle	Toggle Quick Terminal  # phase 4
+App	client.visibility.toggle	Toggle Visibility
+App	client.quick_terminal.toggle	Toggle Quick Terminal
 App	client.version.copy	Copy Version Info
 App	client.debug.copy	Copy Debug Info
 App	client.pair_device	Pair Device with QR Code…  # out of scope

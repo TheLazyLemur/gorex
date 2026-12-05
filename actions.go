@@ -53,6 +53,8 @@ func actionList() []*action {
 		{name: "client.close", title: "Close", group: "Window", run: func(a *App, _ map[string]any) { a.closeAny() }},
 		{name: "client.palette.toggle", title: "Command Palette…", group: "App", run: func(a *App, _ map[string]any) { a.togglePalette(paletteActions) }},
 		{name: "client.diagnostics", title: "Rex Diagnostics", group: "App", run: func(a *App, _ map[string]any) { a.showDiagnostics() }},
+		{name: "client.visibility.toggle", title: "Toggle Visibility", group: "App", run: func(a *App, _ map[string]any) { a.toggleVisibility() }},
+		{name: "client.quick_terminal.toggle", title: "Toggle Quick Terminal", group: "App", run: func(a *App, _ map[string]any) { a.toggleQuickTerminal() }},
 		{name: "client.version.copy", title: "Copy Version Info", group: "App", run: func(a *App, _ map[string]any) { a.copyVersionInfo() }},
 		{name: "client.debug.copy", title: "Copy Debug Info", group: "App", run: func(a *App, _ map[string]any) { a.copyDebugInfo() }},
 		{name: "client.notice.dismiss", title: "Dismiss Notice", group: "App", run: func(a *App, _ map[string]any) { a.dismissNotice() }},
