@@ -147,6 +147,7 @@ func actionList() []*action {
 		{name: "pane.go_to", title: "Go to Anything…", group: "Pane", run: func(a *App, _ map[string]any) { a.openList(paletteGoTo, switchBlocks) }},
 		{name: "pane.view_activity", title: "View Activity…", group: "Pane", run: func(a *App, _ map[string]any) { a.openList(paletteActivity, switchActivity) }},
 		{name: "pane.insert_path", title: "Insert Path…", group: "Pane", run: func(a *App, _ map[string]any) { a.togglePalette(paletteInsertPath) }},
+		{name: "pane.insert_file", title: "Insert File…", group: "Pane", run: func(a *App, _ map[string]any) { a.insertFile() }},
 		{name: "pane.copy_id", title: "Copy Block ID", group: "Pane", run: func(a *App, _ map[string]any) { a.copyPaneID() }},
 		{name: "pane.rename", title: "Rename Pane", group: "Pane", run: func(a *App, _ map[string]any) { a.togglePalette(paletteRenamePane) }},
 		{name: "pane.paste", title: "Paste into Pane", group: "Pane", run: func(a *App, _ map[string]any) { a.pastePane() }},

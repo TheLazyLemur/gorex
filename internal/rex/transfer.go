@@ -30,8 +30,8 @@ import (
 // is sent, and closes it.
 type pipe func(ctx context.Context, ws *websocket.Conn)
 
-// maxUpload is the largest file a terminal takes, as Rex's.
-const maxUpload = 100 << 20
+// MaxUpload is the largest file a terminal takes, as Rex's.
+const MaxUpload = 100 << 20
 
 // uploadBroken is the status an upload whose bytes break its size closes
 // with, as Rex's.
@@ -210,8 +210,8 @@ func (s *Server) terminalUpload(c *ctrl, b *block, in uploadIn) (uploadOut, erro
 		return uploadOut{}, apiErr(CodeBadRequest, "ref %q does not start with %q", in.Ref, "upload:")
 	case in.Size < 0:
 		return uploadOut{}, apiErr(CodeBadRequest, "size %d is negative", in.Size)
-	case in.Size > maxUpload:
-		return uploadOut{}, apiErr(CodeTooLarge, "the file is %d bytes, more than the %d a terminal accepts", in.Size, maxUpload)
+	case in.Size > MaxUpload:
+		return uploadOut{}, apiErr(CodeTooLarge, "the file is %d bytes, more than the %d a terminal accepts", in.Size, MaxUpload)
 	case in.Batch == "":
 		in.Index, in.Count = 0, 1
 	case in.Index < 0 || in.Index >= in.Count:
@@ -303,7 +303,7 @@ func (b *block) arrived(id string, batch *uploadBatch, index int, path string) {
 	delete(b.uploads, id)
 	var text strings.Builder
 	for _, p := range batch.paths {
-		text.WriteString(shellQuoted(p) + " ")
+		text.WriteString(ShellQuoted(p) + " ")
 	}
 	var typed []byte
 	if !b.closed {
@@ -317,9 +317,9 @@ func (b *block) arrived(id string, batch *uploadBatch, index int, path string) {
 // shellSafe are the characters a shell takes as they are in a word.
 var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_./,:@%+=-]$`)
 
-// shellQuoted is a path as a shell word, each other character after a
+// ShellQuoted is a path as a shell word, each other character after a
 // backslash, as Rex types it.
-func shellQuoted(p string) string {
+func ShellQuoted(p string) string {
 	var out strings.Builder
 	for _, r := range p {
 		if !shellSafe.MatchString(string(r)) && r < 0x80 {

@@ -29,6 +29,10 @@ type host interface {
 	setFocusKeys(keys []platform.KeyCombo)
 	updateAccessibility(tree *platform.AccessTree)
 	readClipboard() string
+	// readClipboardFiles and readClipboardImage are the local files and
+	// the image (PNG) on the clipboard, nil when it holds none.
+	readClipboardFiles() []string
+	readClipboardImage() []byte
 	writeClipboard(string)
 	startDrag()
 	startDataDrag(transfer.Data, any, transfer.DragOptions, float32, float32) error

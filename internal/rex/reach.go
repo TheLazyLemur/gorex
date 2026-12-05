@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -126,6 +127,85 @@ func (c *Client) Download(ctx context.Context, session, block, path, ifNoneMatch
 			return Downloaded{}, err
 		}
 	}
+}
+
+// Upload sends files of this machine to a terminal block's machine, one
+// batch through the block's upload_begin, in order: the terminal types
+// their paths once all arrived. sent hears how many bytes went in all.
+func (c *Client) Upload(ctx context.Context, session, block string, paths []string, sent func(int64)) error {
+	batch := strings.TrimPrefix(newID("x"), "x:")
+	var total int64
+	for i, p := range paths {
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		var n int64
+		err = c.uploadOne(ctx, session, block, f, batch, i, len(paths), func(k int64) { n = k; sent(total + k) })
+		f.Close()
+		if err != nil {
+			return err
+		}
+		total += n
+	}
+	return nil
+}
+
+// errUploadRefused is an upload whose bytes the terminal refused, in
+// Rex's words.
+var errUploadRefused = errors.New("The terminal refused the file. It may have changed while it was uploading.")
+
+// uploadOne sends a file as the index'th of a batch of count.
+func (c *Client) uploadOne(ctx context.Context, session, block string, f *os.File, batch string, index, count int, sent func(int64)) error {
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	args := map[string]any{"ref": "upload:" + strings.TrimPrefix(newID("x"), "x:"), "name": filepath.Base(f.Name()), "size": st.Size()}
+	if count > 1 {
+		args["batch"], args["index"], args["count"] = batch, index, count
+	}
+	var out struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := c.CallContext(ctx, TerminalCreator+".upload_begin", map[string]any{"session_id": session, "block_id": block, "args": args}, &out); err != nil {
+		return err
+	}
+	ws, err := c.openTicket(out.Ticket)
+	if err != nil {
+		return err
+	}
+	defer ws.CloseNow()
+	buf := make([]byte, maxDataMessage)
+	var n int64
+	for {
+		k, err := f.Read(buf)
+		if k > 0 {
+			if err := ws.Write(ctx, websocket.MessageBinary, buf[:k]); err != nil {
+				return err
+			}
+			n += int64(k)
+			sent(n)
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+	}
+	// An empty message ends the file; the terminal closes the stream.
+	if err := ws.Write(ctx, websocket.MessageBinary, nil); err != nil {
+		return err
+	}
+	_, _, err = ws.Read(ctx)
+	switch websocket.CloseStatus(err) {
+	case websocket.StatusNormalClosure:
+		return nil
+	case uploadBroken:
+		return errUploadRefused
+	}
+	return err
 }
 
 // openTicket opens a rex.data.bytes.v1 stream with a ticket a block

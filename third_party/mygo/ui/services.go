@@ -27,6 +27,24 @@ func (s Services) ReadClipboard() string {
 	}
 	return ""
 }
+// ReadClipboardFiles returns the paths of the local files on the
+// clipboard, as a file manager's Copy puts there, nil when it holds none.
+func (s Services) ReadClipboardFiles() []string {
+	if rt := s.owner.Value(); rt != nil && !rt.closed {
+		return rt.host.readClipboardFiles()
+	}
+	return nil
+}
+
+// ReadClipboardImage returns the image on the clipboard as PNG, nil when
+// it holds none.
+func (s Services) ReadClipboardImage() []byte {
+	if rt := s.owner.Value(); rt != nil && !rt.closed {
+		return rt.host.readClipboardImage()
+	}
+	return nil
+}
+
 func (s Services) WriteClipboard(text string) {
 	if rt := s.owner.Value(); rt != nil && !rt.closed {
 		rt.host.writeClipboard(text)

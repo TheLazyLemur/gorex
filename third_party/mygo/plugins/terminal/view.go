@@ -526,6 +526,9 @@ func (v *view) copy() {
 }
 
 func (v *view) paste() {
+	if v.t.opts.OnPaste != nil && v.t.opts.OnPaste() {
+		return
+	}
 	if text := v.services.ReadClipboard(); text != "" {
 		v.t.Paste(text)
 	}

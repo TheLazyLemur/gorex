@@ -23,6 +23,10 @@ type headless struct {
 	dark      bool
 	prefs     platform.Preferences
 	clipboard string
+	// clipFiles and clipImage are the files and the image on the
+	// clipboard, which tests set.
+	clipFiles []string
+	clipImage []byte
 	cursor    Cursor
 	ime       platform.TextInputState
 	focusKeys []platform.KeyCombo
@@ -80,6 +84,8 @@ func (h *headless) inputSource() string                        { return h.source
 func (h *headless) setInputSource(id string)                   { h.source = id }
 func (h *headless) startDrag()                                 {}
 func (h *headless) setDropFormats([]transfer.Format)           {}
+func (h *headless) readClipboardFiles() []string { return h.clipFiles }
+func (h *headless) readClipboardImage() []byte   { return h.clipImage }
 func (h *headless) readClipboard() string {
 	if r := h.reading; r != nil {
 		h.reading = nil
@@ -484,6 +490,21 @@ func (t *Tester) Clipboard() string { return t.h.clipboard }
 
 // SetClipboard sets the clipboard's text.
 func (t *Tester) SetClipboard(s string) { t.h.clipboard = s }
+
+// SetClipboardFiles puts the paths of local files on the clipboard, as
+// a file manager's Copy does.
+func (t *Tester) SetClipboardFiles(paths ...string) { t.h.clipFiles = paths }
+
+// SetClipboardImage puts an image, PNG, on the clipboard.
+func (t *Tester) SetClipboardImage(png []byte) { t.h.clipImage = png }
+
+// DropFiles drops files from another app at (x, y), and reports whether
+// an element took them.
+func (t *Tester) DropFiles(x, y float32, paths ...string) bool {
+	taken := t.rt.fileDrop(x, y, paths)
+	t.settle()
+	return taken
+}
 
 // PointerHidden reports whether the view hid the pointer until it moves.
 func (t *Tester) PointerHidden() bool { return t.h.pointerHidden }

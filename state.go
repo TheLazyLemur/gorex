@@ -931,6 +931,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		Transparent:   true,
 		Input:         func(e terminal.Event) { a.input(p, e) },
 		UnsafePaste:   a.confirmPaste,
+		OnPaste:       func() bool { return a.pasteFiles(p) },
 		OnClick:       func(c terminal.Click) bool { return a.clickLink(p, c) },
 		LinkMenu:      func(m *ui.Menu, c terminal.Click) { a.linkMenu(p, m, c) },
 		// The title, the bell and notifications come as the block's

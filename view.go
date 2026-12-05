@@ -414,6 +414,9 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 				return
 			}
 			tv := terminal.View(c, p.term).Fill()
+			if files := tv.DroppedFiles(); files != nil {
+				a.sendFiles(p, files)
+			}
 			// A theme chosen shows its background, as in Rex; the Default
 			// one is the card's.
 			if th := themeOf(a.dark); th.ID != "" {

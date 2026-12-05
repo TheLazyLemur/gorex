@@ -121,6 +121,11 @@ type Options struct {
 	// (Ghostty's rule). It calls paste to paste it anyway. It runs on the
 	// goroutine of the paste, the UI's for a view's.
 	UnsafePaste func(text string, paste func())
+	// OnPaste, when set, runs as a view pastes (Command+V, the Paste
+	// menu, a middle click), before it reads the clipboard's text, on the
+	// main thread, and reports whether it took the paste, as an app
+	// pasting the clipboard's files does.
+	OnPaste func() bool
 	// OnClick takes a Command+click (Control+click elsewhere) on a link
 	// or on text that may name a file, on the main thread, and reports
 	// whether it took it; else the click selects. It is where the

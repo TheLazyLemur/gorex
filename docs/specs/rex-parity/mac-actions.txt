@@ -111,7 +111,7 @@ Pane	pane.go_to	Go to Anything…	cmd+p
 Pane	pane.view_activity	View Activity…
 Pane	pane.insert_path	Insert Path…	ctrl+cmd+i
 Pane	pane.insert_photo	Insert Photo…  # 4.6c
-Pane	pane.insert_file	Insert File…  # 4.6c
+Pane	pane.insert_file	Insert File…
 Pane	pane.copy_id	Copy Block ID
 Pane	pane.rename	Rename Pane
 Pane	pane.paste	Paste into Pane

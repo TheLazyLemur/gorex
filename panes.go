@@ -252,9 +252,9 @@ func (a *App) copyPaneID() {
 }
 
 // pastePane pastes the clipboard into the focused pane's terminal,
-// bracketed when its program asks.
+// bracketed when its program asks, its files or image as their paths.
 func (a *App) pastePane() {
-	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.term != nil {
+	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.term != nil && !a.pasteFiles(t.Focus) {
 		if text := a.services.ReadClipboard(); text != "" {
 			t.Focus.term.Paste(text)
 		}
