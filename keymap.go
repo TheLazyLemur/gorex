@@ -182,7 +182,7 @@ func (a *App) press(k combo) {
 		return
 	}
 	cands, blocked, exclusive := a.candidates()
-	for _, b := range cands {
+	for _, b := range a.byWhen(cands) {
 		next := b.Keys[len(a.pending)]
 		if mods, key, ok := uiKeyOf(next); !ok || (combo{mods, key}) != k || !a.performs(b.Action) {
 			continue
@@ -262,6 +262,22 @@ func (a *App) catchKeys(c *ui.Context) {
 // server's, which go to the server.
 func (a *App) performs(name string) bool {
 	return name == rexlua.Forward || actionNamed(name) != nil || a.serverAction(name) != nil
+}
+
+// byWhen puts first the bindings of the actions that run only at times
+// and run now, and leaves out those that do not run now (action.when).
+func (a *App) byWhen(bs []keyBinding) []keyBinding {
+	var now, rest []keyBinding
+	for _, b := range bs {
+		act := actionNamed(b.Action)
+		switch {
+		case act == nil || act.when == nil:
+			rest = append(rest, b)
+		case act.when(a):
+			now = append(now, b)
+		}
+	}
+	return append(now, rest...)
 }
 
 // serverAction is one of the server's actions, as client.keymap lists
@@ -410,7 +426,7 @@ func (a *App) keysOf(name string, args map[string]any) []string {
 		return out
 	}
 	seen := map[string]bool{}
-	for _, b := range a.bound {
+	for _, b := range a.byWhen(a.bound) {
 		if b.Mode != "" || len(b.Keys) == 0 || seen[b.Keys[0]] || !a.performs(b.Action) {
 			continue
 		}

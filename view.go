@@ -31,6 +31,11 @@ func (a *App) view(c *ui.Context) {
 		a.winMu.Unlock()
 	}
 	a.runPosted()
+	// The menus show a key on the action it runs now (action.when).
+	if a.focusedWin && a.findOpen() != a.menuFind {
+		a.menuFind = a.findOpen()
+		a.keysChanged()
+	}
 	k := colorsOf(c)
 	if dark := c.Theme().Dark; !a.themed || dark != a.dark {
 		a.themed, a.dark = true, dark

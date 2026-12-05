@@ -23,6 +23,10 @@ type action struct {
 	// bare runs from menus and the palette without the arguments it
 	// requires otherwise, asking for them or taking a default.
 	bare bool
+	// when, if set, is when it runs: its keys are its own then, before
+	// any other binding's, and another's otherwise (Find's, while the find
+	// bar is open; ⇧⌘G being Go to Directory's while it is not, as in Rex).
+	when func(a *App) bool
 	run  func(a *App, args map[string]any)
 }
 
@@ -173,8 +177,8 @@ func actionList() []*action {
 		{name: "client.mode.exit", title: "Exit Mode", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(false) }},
 		{name: "client.mode.exit_all", title: "Exit All Modes", group: "Keys", run: func(a *App, _ map[string]any) { a.exitMode(true) }},
 		{name: "client.find.open", title: "Find…", group: "Find", run: func(a *App, _ map[string]any) { a.openFind() }},
-		{name: "client.find.next", title: "Find Next", group: "Find", repeats: true, run: func(a *App, _ map[string]any) { a.findStep(1) }},
-		{name: "client.find.previous", title: "Find Previous", group: "Find", repeats: true, run: func(a *App, _ map[string]any) { a.findStep(-1) }},
+		{name: "client.find.next", title: "Find Next", group: "Find", repeats: true, when: (*App).findOpen, run: func(a *App, _ map[string]any) { a.findStep(1) }},
+		{name: "client.find.previous", title: "Find Previous", group: "Find", repeats: true, when: (*App).findOpen, run: func(a *App, _ map[string]any) { a.findStep(-1) }},
 		{name: "client.font.increase", title: "Increase Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(1) }},
 		{name: "client.font.decrease", title: "Decrease Font Size", group: "View", repeats: true, run: func(a *App, _ map[string]any) { a.sizeFont(-1) }},
 		{name: "client.font.reset", title: "Reset Font Size", group: "View", run: func(a *App, _ map[string]any) { a.sizeFont(0) }},
@@ -216,7 +220,8 @@ type binding struct {
 }
 
 // bindings are in the order of Rex's list. A key two actions have is the
-// first one's.
+// first one's, but while an action that runs only at times runs
+// (action.when).
 var bindings = slices.Concat([]binding{
 	{mac: "shift+cmd+n", action: "client.window.new"},
 	{mac: "shift+cmd+w", action: "client.window.close"},

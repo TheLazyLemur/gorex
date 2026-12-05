@@ -106,6 +106,9 @@ func (a *App) openFind() {
 	a.find.focus = true
 }
 
+// findOpen reports whether the find bar is open for Find, not copy mode.
+func (a *App) findOpen() bool { return a.find != nil && !a.find.copy }
+
 // closeFind puts the find bar away, and its marks.
 func (a *App) closeFind() {
 	if a.find == nil {

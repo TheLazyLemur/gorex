@@ -127,8 +127,10 @@ type shared struct {
 	// makeWindow gives a new window its window on the screen; tests give
 	// none.
 	makeWindow func(a *App)
-	// menuKeys are the keys the menu bar runs, which shortcuts leaves.
+	// menuKeys are the keys the menu bar runs, which shortcuts leaves;
+	// menuFind whether the menus were made with the find bar open.
 	menuKeys map[string]bool
+	menuFind bool
 	// bound and keyModes are the keymap the server resolved for the app,
 	// nil until it has.
 	bound    []keyBinding
