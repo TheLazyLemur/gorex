@@ -36,6 +36,8 @@ type settings struct {
 	// puts the tabs on top, and "sidebar", or none, lists them in the
 	// sidebar, Rex's default.
 	TabStyle string `json:"tabStyle,omitempty"`
+	// RecentPaths are the paths Insert Path typed, the latest first.
+	RecentPaths []string `json:"recentPaths,omitempty"`
 }
 
 const defaultFontSize = 11.6

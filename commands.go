@@ -103,6 +103,9 @@ func (a *App) menu() *mygo.Menu {
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			item("client.palette.toggle", "", nil),
 			item("pane.go_to", "", nil),
+			item("pane.go_to_directory", "", nil),
+			item("pane.insert_path", "", nil),
+			item("pane.view_activity", "", nil),
 			mygo.Separator(),
 			item("pane.zoom", "", nil),
 			item("pane.balance", "", nil),
@@ -312,8 +315,11 @@ const (
 	// records a key for one.
 	paletteActions paletteKind = iota
 	paletteShortcut
-	// paletteGoTo is Go to Anything's, of panes.
+	// paletteGoTo is Go to Anything's, of sessions, tabs and panes, and
+	// paletteActivity View Activity…'s, of the panes reporting their
+	// status.
 	paletteGoTo
+	paletteActivity
 	// paletteSessions is Change Session…'s, of the server's sessions.
 	paletteSessions
 	// paletteRename takes Rename Session's new name, and paletteRenamePane
@@ -324,6 +330,10 @@ const (
 	paletteTabs
 	// palettePrompt asks the question an action's rex.ui asks (prompt.go).
 	palettePrompt
+	// paletteDirectory is Go to Directory…'s, of folders, and
+	// paletteInsertPath Insert Path…'s, of files and folders (paths.go).
+	paletteDirectory
+	paletteInsertPath
 )
 
 // togglePalette opens the palette of a kind, or closes it when that one
@@ -352,12 +362,14 @@ type paletteItem struct {
 	title, detail, keys string
 	group, glyph        string
 	run                 func()
+	// path is the file or folder of a row of paths, and complete the
+	// query Tab completes it to.
+	path, complete string
 }
 
 // paletteItems are the command palette's actions, in Rex's groups, Go to
-// Anything's panes, or Change Session…'s sessions.
-// shortcut: the palette leaves out actions that need arguments, and Go to
-// Anything finds panes only; phase 4 brings prompts and the rest of it.
+// Anything's sessions, tabs and panes, or Change Session…'s sessions.
+// shortcut: the palette leaves out actions that need arguments.
 func (a *App) paletteItems() []paletteItem {
 	var items []paletteItem
 	q := strings.ToLower(strings.TrimSpace(a.paletteQuery))
@@ -367,6 +379,12 @@ func (a *App) paletteItems() []paletteItem {
 		return nil
 	case palettePrompt:
 		return a.promptItems(match)
+	case paletteGoTo:
+		return a.goToItems(match)
+	case paletteActivity:
+		return a.activityItems(match)
+	case paletteDirectory, paletteInsertPath:
+		return a.pathItems(match)
 	case paletteTabs:
 		for _, t := range a.tabs {
 			name, detail := t.label()
@@ -408,23 +426,6 @@ func (a *App) paletteItems() []paletteItem {
 				run: a.choose(sa.Name, sa.Title, func() { a.runAction(sa.Name, nil, "palette") })})
 		}
 		return items
-	}
-	for ti, t := range a.tabs {
-		for _, p := range t.panes() {
-			name, detail := p.label()
-			if !match(fmt.Sprintf("%s %s tab %d", name, detail, ti+1)) {
-				continue
-			}
-			items = append(items, paletteItem{
-				title: name, detail: detail, glyph: paneProgram(p).Glyph,
-				keys: fmt.Sprintf("Tab %d", ti+1),
-				run: func() {
-					a.selectTab(ti)
-					a.focus(p)
-					a.focusReq = p
-				},
-			})
-		}
 	}
 	return items
 }
@@ -468,7 +469,10 @@ func (a *App) palette(c *ui.Context, k *colors) {
 	placeholder := map[paletteKind]string{
 		paletteActions:    "Type the name of an action…",
 		paletteShortcut:   "Type the name of the action whose shortcut to change…",
-		paletteGoTo:       "Type the name of a pane…",
+		paletteGoTo:       "Type the name of a session, tab or pane…",
+		paletteActivity:   "Type the name of a program or what it says…",
+		paletteDirectory:  "Type the path of a folder…",
+		paletteInsertPath: "Type the path of a file or folder…",
 		paletteSessions:   "Type the name of a session…",
 		paletteRename:     "Type a new session name",
 		paletteRenamePane: "Type a new pane name",
@@ -507,6 +511,7 @@ func (a *App) palette(c *ui.Context, k *colors) {
 			if in.Shortcut(0, ui.KeyUp) {
 				a.paletteSel, reveal = max(a.paletteSel-1, 0), true
 			}
+			a.pathKeys(c, in, items)
 			switch {
 			case in.Submitted() && a.paletteFor == paletteRename:
 				a.paletteOpen = false
@@ -528,7 +533,11 @@ func (a *App) palette(c *ui.Context, k *colors) {
 		listH := float32(min(max(len(items), 1)*34+headers*26+12, 384))
 		ui.Scroll(c).Height(listH).Padding(6).Children(func() {
 			if len(items) == 0 {
-				ui.Text(c, "No matches").FontSize(13).TextColor(k.textFaint).Padding(14)
+				why := "No matches"
+				if a.paletteWhy != "" && (a.paletteFor == paletteDirectory || a.paletteFor == paletteInsertPath) {
+					why = a.paletteWhy
+				}
+				ui.Text(c, why).FontSize(13).TextColor(k.textFaint).Padding(14)
 			}
 			for i, it := range items {
 				if it.group != "" && (i == 0 || items[i-1].group != it.group) {

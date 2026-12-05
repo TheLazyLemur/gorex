@@ -465,7 +465,8 @@ func TestCloseButtons(t *testing.T) {
 // it shows, and that the keys bring the selection back into view.
 func TestPaletteScrolls(t *testing.T) {
 	registerFonts()
-	a := &App{shared: &shared{}}
+	a := &App{shared: &shared{world: newWorld()}, session: "s"}
+	a.world.sessions = []sessionInfo{{ID: "s", Label: "work"}}
 	tab := &Tab{ID: 1}
 	for i := range 20 {
 		n := &Node{Pane: &Pane{ID: i, Tab: tab, Creator: rex.TerminalCreator, info: rex.BlockInfo{Shell: fmt.Sprintf("shell%02d", i)}}}

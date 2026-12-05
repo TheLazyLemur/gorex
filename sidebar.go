@@ -408,6 +408,23 @@ type activityRow struct {
 	rec     statusRecord
 }
 
+// activityRows are the panes whose programs report their status that
+// keep holds, in the sessions' and tabs' order.
+func (a *App) activityRows(keep func(ss sessionInfo, p *Pane, r statusRecord) bool) []activityRow {
+	var rows []activityRow
+	for _, ss := range a.worldSessions() {
+		tabs, _ := a.sessionTabs(ss.ID)
+		for _, t := range tabs {
+			for _, p := range t.panes() {
+				if r, ok := a.world.blockStatus(p.Block); ok && keep(ss, p, r) {
+					rows = append(rows, activityRow{ss, t, p, r})
+				}
+			}
+		}
+	}
+	return rows
+}
+
 func (a *App) activityMatches(ss sessionInfo, p *Pane, r statusRecord) bool {
 	name, detail := p.label()
 	return a.matches(ss.Label, name, detail, r.say(), r.App)
@@ -417,17 +434,7 @@ func (a *App) activityMatches(ss sessionInfo, p *Pane, r statusRecord) bool {
 // its status, grouped by priority, those that need the user first, or
 // by session.
 func (a *App) activityList(c *ui.Context, k *colors) {
-	var rows []activityRow
-	for _, ss := range a.worldSessions() {
-		tabs, _ := a.sessionTabs(ss.ID)
-		for _, t := range tabs {
-			for _, p := range t.panes() {
-				if r, ok := a.world.blockStatus(p.Block); ok && a.activityMatches(ss, p, r) {
-					rows = append(rows, activityRow{ss, t, p, r})
-				}
-			}
-		}
-	}
+	rows := a.activityRows(a.activityMatches)
 	if len(rows) == 0 {
 		ui.Text(c, "No processes are reporting activity").FontSize(12.5).TextColor(k.textFaint).Padding(10)
 		return

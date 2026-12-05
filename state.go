@@ -190,6 +190,8 @@ type App struct {
 	// paletteSessions are Change Session…'s sessions.
 	paletteFor      paletteKind
 	paletteSessions []sessionInfo
+	// paletteWhy says why Go to Directory or Insert Path lists nothing.
+	paletteWhy string
 	// prompt is the question of a script's the palette asks.
 	prompt    *shownPrompt
 	recording *recording
