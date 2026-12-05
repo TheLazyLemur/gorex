@@ -180,15 +180,15 @@ rex focus TARGET|DIRECTION [flags]
 	-w, --window WINDOW
 	--wrap
 
-rex forward [command] [flags]  # phase 6
+rex forward [command] [flags]
 	alias fwd
 
-rex forward close [FORWARD...] [flags]  # phase 6
+rex forward close [FORWARD...] [flags]
 	--all
 	--orphaned
 	-s, --session SESSION
 
-rex forward ls [flags]  # phase 6
+rex forward ls [flags]
 	alias list
 	-A, --all
 	--json
@@ -196,23 +196,23 @@ rex forward ls [flags]  # phase 6
 	-s, --session SESSION
 	--short (default true)
 
-rex forward new (-L|-R) ([bind_address:]port|socket):(host:hostport|socket)... [flags]  # phase 6
+rex forward new (-L|-R) ([bind_address:]port|socket):(host:hostport|socket)... [flags]
 	-L, --local stringArray
 	-R, --remote stringArray
 	-s, --session SESSION
 
-rex forward open [flags] (URL | [host:]port | BLOCK)  # phase 6
+rex forward open [flags] (URL | [host:]port | BLOCK)
 	-b, --bind ADDRESS (default 127.0.0.1)
 	-p, --port PORT
 	-s, --session SESSION
 	--url-only
 
-rex forward share [flags] (URL | [host:]port)  # phase 6
+rex forward share [flags] (URL | [host:]port)
 	-b, --bind ADDRESS (default 127.0.0.1)
 	-p, --port PORT
 	-s, --session SESSION
 
-rex forward ssh-agent [flags]  # phase 6
+rex forward ssh-agent [flags]
 	--agent PATH
 	-s, --session SESSION
 

@@ -1,16 +1,16 @@
 package rex
 
 import (
-	"os"
-	"time"
 	"bytes"
 	"encoding/binary"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"text/tabwriter"
 	"time"
 
@@ -41,6 +42,12 @@ func Main(args []string) int {
 	signal.Notify(interrupts, os.Interrupt)
 	go func() {
 		<-interrupts
+		// A command that ends itself when interrupted, as rex forward,
+		// says so.
+		if stop := g.interrupt.Load(); stop != nil {
+			(*stop)()
+			return
+		}
 		fmt.Fprintf(os.Stderr, "%s interrupted\n", g.errorLabel())
 		os.Exit(exitInterrupted)
 	}()
@@ -99,7 +106,7 @@ func newRoot(g *globals) *cobra.Command {
 	// Commands are listed, in help and completions, in Rex's order.
 	cobra.EnableCommandSorting = false
 	root.AddCommand(newCmd(g), lsCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g), killCmd(g),
-		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"), doCmd(g), openCmd(g),
+		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"), doCmd(g), openCmd(g), forwardCmd(g),
 		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), eventsCmd(g), waitCmd(g), apiCmd(g), actionsCmd(g),
 		serverCmd(g), configCmd(g), keymapCmd(g), hostsCmd(g), whoamiCmd(g), homeCmd(g), completionCmd(), terminfoCmd(), skillCmd(), versionCmd(), internalCmd())
 	asRex(root)
@@ -145,6 +152,9 @@ func usageLine(cmd *cobra.Command) string {
 
 // globals are the options every command takes.
 type globals struct {
+	// interrupt, when set, is what an interrupt does instead of ending
+	// the command with status 130.
+	interrupt atomic.Pointer[func()]
 	autostart bool
 	client    string
 	color     colorMode

@@ -1,8 +1,8 @@
 package rex
 
 import (
-	"os"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"

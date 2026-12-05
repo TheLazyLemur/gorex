@@ -1,0 +1,249 @@
+//go:build darwin || linux
+
+package rex
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// forwardTarget is a loopback server, the test binary's, that answers
+// what each connection sends, once it ends, with "got " and it: the
+// target of the forward cases, which name its address.
+var forwardTarget = sync.OnceValue(func() string {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				b, _ := io.ReadAll(c)
+				c.Write([]byte("got " + string(b)))
+			}()
+		}
+	}()
+	return ln.Addr().String()
+})
+
+// forwardCases are unit 6.2's rex forward (story 114): forwards that
+// open, listen here or on the server and carry a connection to a
+// loopback port, until interrupted; and those a session holds, listed
+// and closed.
+func forwardCases() []cliCase {
+	target := forwardTarget()
+	_, port, _ := net.SplitHostPort(target)
+	var w struct {
+		session string
+		mu      sync.Mutex
+		heard   string
+	}
+	// tunnels lists the session's tunnel blocks and what info says of each.
+	tunnels := func(t *testing.T, c *Client) []map[string]any {
+		var blocks struct {
+			Blocks []struct {
+				BlockID string `json:"block_id"`
+				Creator string `json:"creator_name"`
+			} `json:"blocks"`
+		}
+		must(t, c, "session.list_blocks", map[string]any{"session_id": w.session}, &blocks)
+		var out []map[string]any
+		for _, b := range blocks.Blocks {
+			if b.Creator == TunnelCreator {
+				var info map[string]any
+				must(t, c, "block.method", map[string]any{"session_id": w.session, "block_id": b.BlockID, "method": "info"}, &info)
+				out = append(out, info)
+			}
+		}
+		return out
+	}
+	// through talks to the forward's end here, or on the server, as the
+	// forward runs.
+	through := func(field string) func(t *testing.T, c *Client) {
+		return func(t *testing.T, c *Client) {
+			ts := tunnels(t, c)
+			if len(ts) != 1 {
+				t.Errorf("%d tunnels as the forward runs", len(ts))
+				return
+			}
+			conn, err := net.DialTimeout("tcp", ts[0][field].(string), 5*time.Second)
+			heard := fmt.Sprint(err)
+			if err == nil {
+				heard = talk(conn, "ping")
+			}
+			w.mu.Lock()
+			w.heard = heard
+			w.mu.Unlock()
+		}
+	}
+	// left is what came through, and the tunnels left as the command
+	// ended.
+	left := func(t *testing.T, c *Client) string {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		out := fmt.Sprintf("heard %s; %d tunnels left", w.heard, len(tunnels(t, c)))
+		w.heard = ""
+		return out
+	}
+	session := func(t *testing.T, c *Client) {
+		w.session, _ = catSession(t, c, "w")
+		must(t, c, "session.attach", map[string]any{"session_id": w.session}, nil)
+	}
+	// held makes tunnels, as a forward that was killed leaves them: one
+	// owned by the test's client, one of each flavor with no owner.
+	held := func(t *testing.T, c *Client) {
+		var a, b, d struct {
+			BlockID string `json:"block_id"`
+		}
+		must(t, c, "session.new_block", map[string]any{"session_id": w.session, "flavor": DialFlavor, "label": "fwd held", "options": map[string]any{"host": "localhost", "port": json.Number(port), "client_address": "127.0.0.1:1"}}, &a)
+		must(t, c, "session.new_block", map[string]any{"session_id": w.session, "flavor": ListenFlavor, "options": map[string]any{"client_target": "web:80"}}, &b)
+		must(t, c, "session.new_block", map[string]any{"session_id": w.session, "flavor": DialFlavor, "options": map[string]any{"host": "localhost", "port": 1}}, &d)
+		must(t, c, "session.disown_block", map[string]any{"session_id": w.session, "block_ids": []string{b.BlockID, d.BlockID}}, nil)
+	}
+	running := func(cc cliCase, during func(*testing.T, *Client), until string) cliCase {
+		cc.interrupted, cc.during, cc.until, cc.check = true, during, until, left
+		return cc
+	}
+	// Each server picks its own free port for a listen tunnel.
+	ports := regexp.MustCompile(`(127\.0\.0\.1|localhost):\d{5}\b`)
+	cases := []cliCase{
+		// no session yet
+		{args: []string{"forward", "ls"}},
+		{args: []string{"forward", "open", "--url-only", port}},
+		{args: []string{"forward", "ls"}, setup: session},
+		{args: []string{"forward", "ls", "--json"}},
+		{args: []string{"forward"}, exitOnly: true},
+		{args: []string{"fwd", "ls", "-A"}},
+		// forwards that run until interrupted
+		running(cliCase{args: []string{"forward", "open", "--url-only", port}}, through("client_address"), "http://"),
+		running(cliCase{args: []string{"forward", "open", "--url-only", "http://localhost:" + port + "/app?x=1#top"}}, through("client_address"), "http://"),
+		running(cliCase{args: []string{"forward", "open", "--url-only", "127.0.0.1:" + port}}, through("client_address"), "http://"),
+		running(cliCase{args: []string{"forward", "new", "-L", "0:" + target}}, through("client_address"), ""),
+		running(cliCase{args: []string{"forward", "new", "-R", "0:" + target}}, through("address"), ""),
+		running(cliCase{args: []string{"forward", "share", port}}, through("address"), ":"),
+		running(cliCase{args: []string{"forward", "share", "http://localhost:" + port + "/x"}}, through("address"), ":"),
+		// forwards refused
+		{args: []string{"forward", "new"}},
+		{args: []string{"forward", "new", "-L", "bogus"}},
+		{args: []string{"forward", "new", "-L", "0:localhost"}},
+		{args: []string{"forward", "open", "--url-only", "nope:xx"}},
+		{args: []string{"forward", "open", "--url-only"}},
+		{args: []string{"forward", "open", "--url-only", "-s", "nosuch", port}},
+		// forwards a session holds
+		{args: []string{"forward", "ls"}, setup: held},
+		{args: []string{"forward", "ls", "--json"}},
+		{args: []string{"forward", "ls", "-q"}},
+		{args: []string{"forward", "ls", "--short=false"}},
+		{args: []string{"forward", "list", "-s", "w"}},
+		{args: []string{"forward", "close", "nosuch"}},
+		{args: []string{"forward", "close"}},
+		{args: []string{"forward", "close", "--orphaned"}},
+		{args: []string{"forward", "ls"}},
+		{args: []string{"forward", "close", "--all"}},
+		{args: []string{"forward", "ls"}},
+	}
+	for i := range cases {
+		cases[i].prose = func(out string) string { return ports.ReplaceAllString(out, "${1}:<port>") }
+	}
+	return cases
+}
+
+func init() {
+	cliRuns = append(cliRuns, struct {
+		name  string
+		cases func() []cliCase
+	}{"forward", forwardCases})
+}
+
+// TestForwardBetweenServers checks rex forward and rex open between two
+// GoRex servers of this machine, as between a Mac and a remote host: an
+// app connected to one, the remote, opens the URLs rex open asks it to
+// there; and rex forward open, pointed at the remote, carries
+// connections to a loopback port of the other server, whose API answers
+// through it.
+func TestForwardBetweenServers(t *testing.T) {
+	// given
+	// ... a GoRex server listening on a loopback port besides its socket, another, the remote, and an app connected to the remote that owns a block there and keeps what it is asked to open
+	dir := testDir(t)
+	o := DefaultOptions(dir)
+	l, err := ParseListen("extra-listen", "127.0.0.1:0", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Extra = append(o.Extra, l)
+	other, _ := serveWith(t, o)
+	defer other.Shutdown()
+	apiPort := tcpAddress(t, other)
+	remoteDir := testDir(t)
+	app, _ := serveAt(t, remoteDir)
+	defer app.Shutdown()
+	session, block := catSession(t, app, "w")
+	must(t, app, "session.attach", map[string]any{"session_id": session}, nil)
+	must(t, app, "session.own_block", map[string]any{"session_id": session, "block_ids": []string{block}}, nil)
+	asked := make(chan string, 1)
+	app.OnEvent(func(e Event) {
+		var v struct {
+			CallID string          `json:"call_id"`
+			Args   json.RawMessage `json:"args"`
+		}
+		if e.Type == "client_perform_requested" && json.Unmarshal(e.Payload, &v) == nil {
+			asked <- string(v.Args)
+			go app.Call("client.reply", map[string]any{"call_id": v.CallID, "result": nil}, nil)
+		}
+	})
+
+	// when
+	// ... rex open runs in the remote's block, and rex forward open, pointed at the remote, forwards the other server's port while a client asks that server for its help through the forward
+	_, openErr, err := gorexCLI(t, socketIn(remoteDir), []string{"REX_BLOCK=" + block}, "", "open", "https://example.com/login")
+	if err != nil {
+		t.Fatalf("rex open: %v\n%s", err, openErr)
+	}
+	var help string
+	stdout, stderr, err := whileCLI(t, gorexCLIBin(t), socketIn(remoteDir), nil, app, func(t *testing.T, c *Client) {
+		var blocks struct {
+			Blocks []struct {
+				BlockID string `json:"block_id"`
+				Creator string `json:"creator_name"`
+			} `json:"blocks"`
+		}
+		must(t, c, "session.list_blocks", map[string]any{"session_id": session}, &blocks)
+		var info struct {
+			ClientAddress string `json:"client_address"`
+		}
+		for _, b := range blocks.Blocks {
+			if b.Creator == TunnelCreator {
+				must(t, c, "block.method", map[string]any{"session_id": session, "block_id": b.BlockID, "method": "info"}, &info)
+			}
+		}
+		resp, err := http.Get("http://" + info.ClientAddress + "/api/help")
+		if err != nil {
+			help = err.Error()
+			return
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		help = fmt.Sprintf("%d %t", resp.StatusCode, strings.Contains(string(b), `"session.create"`))
+	}, true, "http://", "forward", "open", "--url-only", apiPort)
+
+	// then
+	// ... the app was asked to open the URL, and the other server's help came through the forward, whose URL was printed
+	if got := <-asked; got != `{"url":"https://example.com/login"}` {
+		t.Errorf("the app was asked to open %s", got)
+	}
+	if err != nil || help != "200 true" || !strings.HasPrefix(stdout, "http://localhost:") {
+		t.Errorf("forward open printed %q, %q, %v; through it the help gave %q", stdout, stderr, err, help)
+	}
+}

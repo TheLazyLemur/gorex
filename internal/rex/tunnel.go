@@ -245,9 +245,9 @@ func listenTunnel(network, addr string) (net.Listener, error) {
 	return ln, nil
 }
 
-// connRef is a new reference of a connection's stream: conn: and 26
+// ConnRef is a new reference of a connection's stream: conn: and 26
 // base32 characters, as Rex's.
-func connRef() string {
+func ConnRef() string {
 	return "conn:" + base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(newToken())
 }
 
@@ -270,7 +270,7 @@ func (t *tun) accept() {
 			conn.Close()
 			continue
 		}
-		ref := connRef()
+		ref := ConnRef()
 		t.mu.Lock()
 		if t.closed {
 			t.mu.Unlock()

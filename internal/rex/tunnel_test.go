@@ -126,7 +126,7 @@ func tunnelTranscript(t *testing.T, c *Client, dir, target string) string {
 	// a dial tunnel to target, a connection through it, and its errors
 	dial := newBlock("dial", map[string]any{"host": host, "port": json.Number(port), "client_address": "127.0.0.1:1"})
 	info(dial)
-	fmt.Fprintf(&log, "through the dial tunnel: %s\n", streamTalk(open(dial, connRef()), "ping"))
+	fmt.Fprintf(&log, "through the dial tunnel: %s\n", streamTalk(open(dial, ConnRef()), "ping"))
 	info(dial)
 	newBlock("dial", map[string]any{"port": 1})
 	newBlock("dial", map[string]any{"host": "localhost"})
