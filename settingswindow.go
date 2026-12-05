@@ -279,7 +279,14 @@ func (w *settingsWindow) statusSwitches(c *ui.Context, k *colors, st *setting) {
 				w.apply(st, p)
 			}
 		}
-		ui.Checkbox(c, &p.Sound, "Sound").Disabled(true).Tooltip(laterText(needsSounds))
+		if ui.Checkbox(c, &p.Sound, "Sound").Changed() {
+			w.apply(st, p)
+		}
+		names := strings.Split(statusSoundOf, ", ")
+		if p.Sound && ui.Select(c, &p.SoundName, names).Width(110).Label(st.title+" sound").Changed() {
+			w.apply(st, p)
+			desktop.sound(p.SoundName, num(prefs.SoundVolume, 100))
+		}
 	})
 }
 

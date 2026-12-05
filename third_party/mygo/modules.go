@@ -53,6 +53,13 @@ func (ShellModule) Beep() {
 	onMain(func() { backend().Shell().Beep() })
 }
 
+// PlaySound plays a sound, a WAV file's bytes, without waiting for it to
+// end. It plays on macOS and Windows; elsewhere it returns an error.
+func (ShellModule) PlaySound(wav []byte) error {
+	needsApp("Shell.PlaySound")
+	return onMainValue(func() error { return backend().Shell().PlaySound(wav) })
+}
+
 // ClipboardModule reads and writes the system clipboard.
 type ClipboardModule struct{}
 

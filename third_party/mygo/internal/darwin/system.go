@@ -147,6 +147,27 @@ func (shell) TrashItem(path string) error {
 
 func (shell) Beep() { nsBeep() }
 
+// sounds are the sounds playing, kept until a later one replaces them.
+var sounds []id
+
+func (shell) PlaySound(wav []byte) error {
+	var err error
+	withPool(func() {
+		s := send(send(class("NSSound"), "alloc"), "initWithData:", uintptr(nsData(wav)))
+		if s == 0 {
+			err = errors.New("mygo: not a sound")
+			return
+		}
+		send(s, "play")
+		if len(sounds) >= 8 {
+			send(sounds[0], "release")
+			sounds = sounds[1:]
+		}
+		sounds = append(sounds, s)
+	})
+	return err
+}
+
 // Screen (NSScreen).
 
 type screen struct{}

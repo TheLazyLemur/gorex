@@ -208,6 +208,10 @@ func (shell) TrashItem(path string) error {
 
 func (shell) Beep() { gdkDisplayBeep(gdkDisplayGetDefault()) }
 
+// shortcut: GTK plays no sound data; use a sound library when Linux needs
+// one.
+func (shell) PlaySound([]byte) error { return errors.New("mygo: sounds do not play on Linux") }
+
 // Screen.
 
 type screen struct{}

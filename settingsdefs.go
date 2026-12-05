@@ -167,7 +167,6 @@ func later(unit, page, section string, titles ...string) []*setting {
 const (
 	phaseRemote   = "phase 6"
 	outOfScope    = "out of scope"
-	needsSounds   = "it needs sounds, which MyGo cannot play yet"
 	oneBuildOnly  = "not needed: GoRex's app and server are one build"
 	statusSoundOf = "attention, warning, error, success, ready, loading, tap"
 )
@@ -251,8 +250,10 @@ var settingsList = slices.Concat(
 			help: "While GoRex is in the background, a program's report raises a system notification, which opens its tab."},
 		{page: "notifications", section: "Program Activity", title: "Badge Dock icon", key: "notifications.activity.dock_badge", act: "Badge Dock Icon",
 			help: "The Dock icon counts the tabs whose programs wait, failed or finished unseen."},
-		{page: "notifications", section: "Program Activity", title: "Play sounds", later: needsSounds},
-		{page: "notifications", section: "Program Activity", title: "Sound volume", later: needsSounds},
+		toggleOn("notifications", "Program Activity", "Play sounds", "notifications.activity.sounds", "Play Activity Sounds",
+			"Programs that block, fail or finish play the sound their state names below.", &prefs.ActivitySounds),
+		number("notifications", "Program Activity", "Sound volume", "notifications.activity.sound_volume", "Activity Sound Volume",
+			"How loud the sounds play, in percent of their own volume.", &prefs.SoundVolume, 0, 200, 10, 100),
 	},
 	statusSettings(),
 	[]*setting{

@@ -168,8 +168,8 @@ Settings	client.setting.notifications.activity.tab_activity	Show Activity in Tab
 Settings	client.setting.notifications.activity.idle_in_activity	Include Idle Processes in Activity
 Settings	client.setting.notifications.activity.system_notifications	Show System Notifications
 Settings	client.setting.notifications.activity.dock_badge	Badge Dock Icon
-Settings	client.setting.notifications.activity.sounds	Play Activity Sounds  # phase 7, needs MyGo to play sounds
-Settings	client.setting.notifications.activity.sound_volume	Activity Sound Volume  # phase 7, needs MyGo to play sounds
+Settings	client.setting.notifications.activity.sounds	Play Activity Sounds
+Settings	client.setting.notifications.activity.sound_volume	Activity Sound Volume
 Settings	client.setting.notifications.activity.status_working	Working Status Activity
 Settings	client.setting.notifications.activity.status_blocked	Blocked Status Activity
 Settings	client.setting.notifications.activity.status_error	Error Status Activity

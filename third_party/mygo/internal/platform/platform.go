@@ -616,6 +616,8 @@ type Shell interface {
 	ShowItemInFolder(path string)
 	TrashItem(path string) error
 	Beep()
+	// PlaySound plays a WAV file's sound, without waiting for it to end.
+	PlaySound(wav []byte) error
 }
 
 // Display describes a monitor.

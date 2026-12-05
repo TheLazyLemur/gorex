@@ -701,6 +701,7 @@ func (shell) OpenPath(string) error     { return nil }
 func (shell) ShowItemInFolder(string)   {}
 func (shell) TrashItem(string) error    { return nil }
 func (shell) Beep()                     {}
+func (shell) PlaySound([]byte) error    { return nil }
 
 type power struct{ b *Backend }
 

@@ -53,6 +53,8 @@ type settings struct {
 	IdleInActivity       *bool                 `json:"showsIdleProgramsInActivity,omitempty"`
 	ActivityNotices      *bool                 `json:"showsProgramActivityNotifications,omitempty"`
 	ActivityDockBadge    *bool                 `json:"showsProgramActivityDockBadge,omitempty"`
+	ActivitySounds       *bool                 `json:"playsProgramActivitySounds,omitempty"`
+	SoundVolume          *float64              `json:"programActivitySoundVolume,omitempty"`
 	StatusPrefs          map[string]statusPref `json:"programActivityStatusPreferences,omitempty"`
 	TerminalNotices      *bool                 `json:"allowsTerminalNotifications,omitempty"`
 	ClientLabel          string                `json:"clientLabel,omitempty"`

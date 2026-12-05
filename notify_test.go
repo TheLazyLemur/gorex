@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,16 +12,18 @@ import (
 )
 
 // posted is what the tests' desktop was told: each notification shown,
-// as its ID and body, each one taken back, and the Dock badge's count.
+// as its ID and body, each one taken back, the Dock badge's count, and
+// each sound played, as its name and volume.
 var posted struct {
-	shown, closed []string
-	badge         int
+	shown, closed, sounds []string
+	badge                 int
 }
 
 func init() {
 	desktop.show = func(id, _, body string, _ func()) { posted.shown = append(posted.shown, id+" "+body) }
 	desktop.close = func(id string) { posted.closed = append(posted.closed, id) }
 	desktop.badge = func(n int) { posted.badge = n }
+	desktop.sound = func(name string, volume float64) { posted.sounds = append(posted.sounds, fmt.Sprint(name, " ", volume)) }
 }
 
 // inBackground has the app in the background, or back in front, for the
@@ -29,7 +32,7 @@ func inBackground(t *testing.T, back bool) {
 	t.Helper()
 	appFocused = func(a *App) bool { return !back }
 	t.Cleanup(func() { appFocused = func(a *App) bool { return a.win == nil || a.win.IsFocused() } })
-	posted.shown, posted.closed, posted.badge = nil, nil, 0
+	posted.shown, posted.closed, posted.sounds, posted.badge = nil, nil, nil, 0
 }
 
 // report has the shell print OSC 7501 reports, each a report's body,
@@ -164,5 +167,30 @@ func TestInstallForAgents(t *testing.T) {
 	// ... Claude Code has the skill, and a notice names it
 	if _, err := os.Stat(filepath.Join(home, ".claude", "skills", "rex", "SKILL.md")); err != nil || !shows(tt, "Claude Code") {
 		t.Errorf("skill: %v; texts %q", err, tt.Texts())
+	}
+}
+
+// TestActivitySounds checks that a program that blocks plays its state's
+// sound at Sound Volume, and one that works, whose state has no sound,
+// plays none.
+func TestActivitySounds(t *testing.T) {
+	// given
+	// ... an app in the background, its pane's shell ready, Sound Volume at half
+	keepPrefs(t)
+	a, tt := newTestApp(t)
+	inBackground(t, true)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	run(a, "client.setting.notifications.activity.sound_volume", map[string]any{"value": float64(50)})
+
+	// when
+	// ... the program works, then blocks
+	report(p, "state=working", "state=blocked")
+	waitFor(t, tt, "the blocked notification", func() bool { return len(posted.shown) > 0 })
+
+	// then
+	// ... the attention sound played once, at half volume
+	if !slices.Equal(posted.sounds, []string{"attention 50"}) {
+		t.Errorf("sounds %q", posted.sounds)
 	}
 }

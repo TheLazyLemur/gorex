@@ -35,6 +35,7 @@ var desktop = struct {
 	show  func(id, title, body string, clicked func())
 	close func(id string)
 	badge func(n int)
+	sound func(name string, volume float64)
 }{
 	show: func(id, title, body string, clicked func()) {
 		n := mygo.NewNotification(mygo.NotificationOptions{ID: id, Title: title, Body: body})
@@ -47,6 +48,11 @@ var desktop = struct {
 	},
 	close: func(id string) { mygo.NewNotification(mygo.NotificationOptions{ID: id}).Close() },
 	badge: func(n int) { mygo.App.SetBadgeCount(n) },
+	sound: func(name string, volume float64) {
+		if err := mygo.Shell.PlaySound(soundWAV(name, volume)); err != nil {
+			log.Printf("sound: %v", err)
+		}
+	},
 }
 
 // appFocused reports whether a window has the keyboard in the app in
@@ -226,6 +232,9 @@ func (a *App) announce(block string, rec *statusRecord, title, body string) {
 	}
 	if p := a.panes[block]; p != nil && rec == nil {
 		p.attention = true
+	}
+	if rec != nil && sounds(rec.State) {
+		desktop.sound(statusOf(rec.State).SoundName, num(prefs.SoundVolume, 100))
 	}
 	name := a.paneName(session, block)
 	id := terminalID(block)

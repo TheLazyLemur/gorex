@@ -27,6 +27,7 @@ var (
 	advapi32 = systemDLL("advapi32.dll")
 	versionD = systemDLL("version.dll")
 	ntdll    = systemDLL("ntdll.dll")
+	winmm    = systemDLL("winmm.dll")
 )
 
 func systemDirectory() string {
@@ -145,6 +146,7 @@ var (
 	procRegisterHotKey                = user32.NewProc("RegisterHotKey")
 	procUnregisterHotKey              = user32.NewProc("UnregisterHotKey")
 	procMessageBeep                   = user32.NewProc("MessageBeep")
+	procPlaySoundW                    = winmm.NewProc("PlaySoundW")
 	procMessageBoxW                   = user32.NewProc("MessageBoxW")
 	procFlashWindowEx                 = user32.NewProc("FlashWindowEx")
 	procSetLayeredWindowAttributes    = user32.NewProc("SetLayeredWindowAttributes")

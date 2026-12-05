@@ -5,6 +5,7 @@ package windows
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -310,6 +311,22 @@ func (shell) TrashItem(path string) error {
 }
 
 func (shell) Beep() { procMessageBeep.Call(0) }
+
+// playing is the sound playing, which PlaySound reads from memory until
+// it ends or another replaces it.
+var playing []byte
+
+func (shell) PlaySound(wav []byte) error {
+	const sndAsync, sndMemory = 0x0001, 0x0004
+	if len(wav) == 0 {
+		return errors.New("mygo: not a sound")
+	}
+	playing = wav
+	if r, _, err := procPlaySoundW.Call(uintptr(unsafe.Pointer(&playing[0])), 0, sndAsync|sndMemory); r == 0 {
+		return err
+	}
+	return nil
+}
 
 // Screen.
 

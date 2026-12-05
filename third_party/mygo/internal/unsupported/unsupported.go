@@ -114,6 +114,7 @@ func (shell) OpenPath(string) error     { return errUnsupported }
 func (shell) ShowItemInFolder(string)   {}
 func (shell) TrashItem(string) error    { return errUnsupported }
 func (shell) Beep()                     {}
+func (shell) PlaySound([]byte) error    { return errUnsupported }
 
 type screen struct{}
 
