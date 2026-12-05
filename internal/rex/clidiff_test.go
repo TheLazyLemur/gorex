@@ -188,9 +188,10 @@ var (
 	// appDir is the directory each app keeps its own files in, home.json
 	// among them.
 	appDir = regexp.MustCompile(`Library/Application( |%20)Support/(rex|GoRex)\b`)
-	// linuxAppDir is where each keeps its socket on Linux with no runtime
-	// directory: Rex in its state, GoRex in its own directory.
-	linuxAppDir = regexp.MustCompile(`\.local/state/rex/run/|\.config/GoRex/`)
+	// linuxAppDir is where each keeps home.json, and its socket with no
+	// runtime directory, on Linux: Rex in its state, GoRex in its own
+	// directory.
+	linuxAppDir = regexp.MustCompile(`\.local/state/rex/(run/)?|\.config/GoRex/`)
 	// cliVersion is the version a CLI says it is, as a client of the
 	// server; each CLI's is its own, of the same length so far.
 	cliVersion = regexp.MustCompile(`("name": "rex",\s*"version": "|\brex )\d+\.\d+\.\d+`)
