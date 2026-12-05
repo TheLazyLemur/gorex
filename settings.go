@@ -117,6 +117,8 @@ type settings struct {
 	FallbackFonts      string   `json:"terminalFallbackFontNames,omitempty"`
 	CursorBlink        string   `json:"terminalCursorBlink,omitempty"` // inferred
 	CursorStyle        string   `json:"terminalCursorStyle,omitempty"`
+	CursorInterval     *float64 `json:"terminalCursorBlinkIntervalMilliseconds,omitempty"`
+	CursorForced       bool     `json:"terminalCursorStyleForced,omitempty"`
 	KeyHints           *bool    `json:"showsKeySequenceHints,omitempty"`
 	OptionKey          string   `json:"terminalOptionKeyBehavior,omitempty"`
 	SelectionFG        string   `json:"terminalSelectionForeground,omitempty"`

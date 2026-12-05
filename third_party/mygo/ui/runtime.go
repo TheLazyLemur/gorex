@@ -172,8 +172,10 @@ type engine struct {
 	toastsPaused bool
 	toastFrame   uint64
 	toastPass    int
-	// mods are the modifiers of the last pointer event.
-	mods Modifiers
+	// mods are the modifiers of the last pointer event; rightAlt tells
+	// that the last key pressed came with the right Alt alone.
+	mods     Modifiers
+	rightAlt bool
 
 	consumed bool
 	// animating is set as a frame builds when something moves, for another

@@ -910,17 +910,19 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		a.setTheme(p, a.dark)
 	}
 	p.stream.OnData = func(int) { p.lastData.Store(time.Now().UnixNano()) }
-	cursor, noBlink := cursorOptions()
+	cursor, noBlink, interval, force := cursorOptions()
 	term, err := terminal.New(terminal.Options{
-		Conn:        answerless{p.stream},
-		Font:        p.font(),
-		Cursor:      cursor,
-		NoBlink:     noBlink,
-		OptionAsAlt: optionAsAlt(),
-		Theme:       lightTerm,
-		DarkTheme:   darkTerm,
-		Transparent: true,
-		Input:       func(e terminal.Event) { a.input(p, e) },
+		Conn:          answerless{p.stream},
+		Font:          p.font(),
+		Cursor:        cursor,
+		NoBlink:       noBlink,
+		BlinkInterval: interval,
+		ForceCursor:   force,
+		OptionAsAlt:   optionAsAlt(),
+		Theme:         lightTerm,
+		DarkTheme:     darkTerm,
+		Transparent:   true,
+		Input:         func(e terminal.Event) { a.input(p, e) },
 		// The title, the bell and notifications come as the block's
 		// events; a program that exits closes its block on the server,
 		// whose view takes the pane away.

@@ -494,7 +494,7 @@ func (v *view) cursorRect(ox, oy, cw, ch float32) (r ui.Rect, c, text ui.Color, 
 	if !cu.InView || !cu.Visible || v.preedit != "" {
 		return
 	}
-	if v.focused && cu.Blinking && time.Since(v.blinkStart)%(2*blinkPeriod) >= blinkPeriod {
+	if v.focused && cu.Blinking && v.blink > 0 && time.Since(v.blinkStart)%(2*v.blink) >= v.blink {
 		return
 	}
 	c = color(v.colors.Foreground)
@@ -518,6 +518,9 @@ func (v *view) cursorRect(ox, oy, cw, ch float32) (r ui.Rect, c, text ui.Color, 
 	r = ui.Rect{X: ox + float32(x)*cw, Y: oy + float32(cu.Y)*ch, W: w, H: ch}
 	px := 1 / v.scale
 	style := cu.Style
+	if v.forced != nil {
+		style = *v.forced
+	}
 	if !v.focused && style == vt.CursorBlock {
 		style = vt.CursorBlockHollow
 	}

@@ -68,16 +68,21 @@ type Options struct {
 	// Ghostty's themes). Without either, the terminal follows the window's
 	// light or dark appearance, with LightTheme and DarkTheme.
 	Theme, DarkTheme *Theme
-	// Cursor is the shape of the cursor, which programs may change, and
-	// NoBlink keeps it from blinking unless a program asks it to.
-	Cursor  CursorStyle
-	NoBlink bool
+	// Cursor is the shape of the cursor, which programs may change unless
+	// ForceCursor, and NoBlink keeps it from blinking unless a program
+	// asks it to. BlinkInterval is how long it shows, and hides, as it
+	// blinks: 600 ms when zero.
+	Cursor        CursorStyle
+	NoBlink       bool
+	BlinkInterval time.Duration
+	ForceCursor   bool
 	// Scrollback is about how many bytes of output the terminal keeps above
 	// the screen: 10 MB when zero, none when negative.
 	Scrollback int
-	// OptionAsAlt makes Option on macOS the Alt key of programs (Meta),
-	// rather than the key that types accented letters and symbols.
-	OptionAsAlt bool
+	// OptionAsAlt makes Option on macOS, or only its left or right key,
+	// the Alt key of programs (Meta), rather than the key that types
+	// accented letters and symbols, as Ghostty's macos-option-as-alt.
+	OptionAsAlt OptionAsAlt
 	// Transparent leaves the terminal's background undrawn, so that what
 	// is under the view shows through, as the window's material or an
 	// element's translucent background, as Ghostty's background-opacity
@@ -149,6 +154,21 @@ const (
 	CursorBar
 	CursorUnderline
 )
+
+// OptionAsAlt is which Option keys of macOS are programs' Alt key.
+type OptionAsAlt int
+
+const (
+	OptionComposes OptionAsAlt = iota
+	OptionAlt
+	OptionLeftAlt
+	OptionRightAlt
+)
+
+// alt reports whether Option, the right one when right, is Alt.
+func (o OptionAsAlt) alt(right bool) bool {
+	return o == OptionAlt || o == OptionLeftAlt && !right || o == OptionRightAlt && right
+}
 
 // Terminal is a terminal emulator and the program it runs. Its methods are
 // safe from any goroutine.
@@ -520,6 +540,28 @@ func (t *Terminal) SetFont(f Font) {
 	t.opts.Font = f
 	t.mu.Unlock()
 	t.redraw()
+}
+
+// SetCursor changes the cursor, as Options.Cursor, NoBlink,
+// BlinkInterval and ForceCursor: the cursor takes the new shape at once,
+// the one a program chose too.
+func (t *Terminal) SetCursor(style CursorStyle, noBlink bool, interval time.Duration, force bool) {
+	t.mu.Lock()
+	t.opts.Cursor, t.opts.NoBlink, t.opts.BlinkInterval, t.opts.ForceCursor = style, noBlink, interval, force
+	if t.term != nil {
+		t.term.SetDefaultCursor(vtCursor(style), !noBlink)
+		t.term.Write([]byte("\x1b[0 q")) // DECSCUSR 0: the default
+	}
+	t.mu.Unlock()
+	t.redraw()
+}
+
+// SetOptionAsAlt changes which Option keys are Alt, as
+// Options.OptionAsAlt.
+func (t *Terminal) SetOptionAsAlt(o OptionAsAlt) {
+	t.mu.Lock()
+	t.opts.OptionAsAlt = o
+	t.mu.Unlock()
 }
 
 // SetTheme changes the colors, as Options.Theme and DarkTheme.

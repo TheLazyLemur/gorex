@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"cmp"
 	"math"
 	"runtime"
 	"time"
@@ -86,7 +87,10 @@ type view struct {
 
 	focused    bool
 	blinkStart time.Time
-	caretCell  [2]int // the cursor's cell, for input methods
+	blink      time.Duration   // how long the cursor shows, and hides
+	forced     *vt.CursorStyle // the shape ForceCursor keeps
+	rightAlt   bool            // the key last pressed came with the right Option
+	caretCell  [2]int          // the cursor's cell, for input methods
 	// selecting tells that the primary button selects; reporting that a
 	// press went to the program, which gets the release too.
 	selecting, reporting bool
@@ -100,6 +104,9 @@ type pendingKey struct {
 	unshifted rune
 	mods      ui.Modifiers
 	repeat    bool
+	// sent is a key sent already, as Option as Alt on macOS, whose text
+	// the input method still types: dropped.
+	sent bool
 }
 
 // build updates the view as a frame builds.
@@ -123,6 +130,11 @@ func (v *view) build(c *ui.Context, e ui.Element) {
 			v.applied = theme
 		}
 		t.curTheme = theme
+		v.blink, v.forced = cmp.Or(t.opts.BlinkInterval, blinkPeriod), nil
+		if t.opts.ForceCursor {
+			s := vtCursor(t.opts.Cursor)
+			v.forced = &s
+		}
 		if focused != v.focused && (t.opts.Input != nil || t.term.Mode(vt.ModeFocusEvent)) {
 			t.input(Event{Type: "focus", Focused: focused}, vt.EncodeFocus(focused))
 		}
@@ -148,10 +160,11 @@ func (v *view) build(c *ui.Context, e ui.Element) {
 			v.preedit, v.pending = "", nil
 		}
 	}
-	// The cursor blinks, every 600 ms, while the terminal has the focus.
-	if v.focused && v.cursor.Blinking && v.cursor.Visible {
+	// The cursor blinks, every 600 ms unless set, while the terminal has
+	// the focus.
+	if v.focused && v.cursor.Blinking && v.cursor.Visible && v.blink > 0 {
 		since := c.Now().Sub(v.blinkStart)
-		c.After(blinkPeriod - since%blinkPeriod)
+		c.After(v.blink - since%v.blink)
 	}
 	if v.ticking {
 		c.After(40 * time.Millisecond)
@@ -253,6 +266,7 @@ func (v *view) keyDown(ev ui.InputEvent) bool {
 	t := v.t
 	mac := runtime.GOOS == "darwin"
 	mods, key := ev.Mods, ev.Key
+	v.rightAlt = ev.RightAlt
 	copyMods := ui.Ctrl | ui.Shift
 	if mac {
 		copyMods = ui.Super
@@ -273,7 +287,7 @@ func (v *view) keyDown(ev ui.InputEvent) bool {
 	if k == vt.KeyUnidentified {
 		return false
 	}
-	altMeta := mods&ui.Alt != 0 && (!mac || t.opts.OptionAsAlt)
+	altMeta := mods&ui.Alt != 0 && (!mac || t.opts.OptionAsAlt.alt(v.rightAlt))
 	// AltGr types text on Windows, where it is Control and Alt.
 	altGr := runtime.GOOS == "windows" && mods&(ui.Ctrl|ui.Alt) == ui.Ctrl|ui.Alt
 	if typesText(key) && (mods&(ui.Ctrl|ui.Alt) == 0 || mods&ui.Alt != 0 && !altMeta && mods&ui.Ctrl == 0 || altGr) {
@@ -295,6 +309,9 @@ func (v *view) keyDown(ev ui.InputEvent) bool {
 		action = vt.KeyRepeat
 	}
 	v.sendKey(vt.KeyEvent{Action: action, Key: k, Mods: vtMods(mods), Text: text, Unshifted: unshifted})
+	if mac && altMeta {
+		v.pending = &pendingKey{key: k, sent: true}
+	}
 	return true
 }
 
@@ -317,11 +334,14 @@ func (v *view) scrollPage(up bool) bool {
 }
 
 func (v *view) keyUp(ev ui.InputEvent) bool {
+	v.rightAlt = ev.RightAlt
 	k, unshifted := vtKey(ev.Key)
 	if k == vt.KeyUnidentified || ev.Mods&ui.Super != 0 {
 		return false
 	}
-	if p := v.pending; p != nil && p.key == k {
+	if p := v.pending; p != nil && p.key == k && p.sent {
+		v.pending = nil
+	} else if p != nil && p.key == k {
 		// No text came, as for Control, Alt and a letter on Windows,
 		// where they may type one: the key alone.
 		v.pending = nil
@@ -346,6 +366,9 @@ func (v *view) typed(text string) {
 	v.preedit = ""
 	p := v.pending
 	v.pending = nil
+	if p != nil && p.sent {
+		return
+	}
 	if p == nil {
 		// Text without a key: of an input method, or every key typing
 		// text on Linux.
@@ -399,7 +422,7 @@ func (v *view) encodeKey(k vt.KeyEvent, press bool) bool {
 			return false
 		}
 	}
-	v.keys.Sync(t.term, t.opts.OptionAsAlt)
+	v.keys.Sync(t.term, t.opts.OptionAsAlt.alt(v.rightAlt))
 	b := v.keys.Encode(k)
 	if len(b) == 0 {
 		return false

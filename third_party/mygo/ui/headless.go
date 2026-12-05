@@ -402,6 +402,14 @@ func (t *Tester) TypeKey(mods Modifiers, key Key, text string) {
 	t.send(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: platform.Key(key), Mods: platform.Modifiers(mods)})
 }
 
+// TypeKeyRightAlt is TypeKey with the right Alt (Option) key as the Alt
+// of mods, as macOS tells it.
+func (t *Tester) TypeKeyRightAlt(mods Modifiers, key Key, text string) {
+	t.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: platform.Key(key), Mods: platform.Modifiers(mods), RightAlt: true})
+	t.send(platform.SurfaceEvent{Kind: platform.TextInput, Text: text})
+	t.send(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: platform.Key(key), Mods: platform.Modifiers(mods), RightAlt: true})
+}
+
 // Type types text into the focused text input.
 func (t *Tester) Type(s string) {
 	t.send(platform.SurfaceEvent{Kind: platform.TextInput, Text: s})

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -122,7 +123,10 @@ func TestSettingActions(t *testing.T) {
 		{"terminal.shell.command", map[string]any{"value": "htop -d 10"}, func() any { return prefs.StartupCommand }, "htop -d 10", "terminalStartupCommand"},
 		{"interface.appearance.scheme", map[string]any{"value": "dark"}, func() any { return prefs.Appearance }, "dark", "appearance"},
 		{"terminal.cursor.blink", map[string]any{"value": "off"}, func() any { return prefs.CursorBlink }, "off", "terminalCursorBlink"},
-		{"terminal.cursor.blink", map[string]any{"value": "fast"}, func() any { return prefs.CursorBlink }, "off", "terminalCursorBlink"},
+		{"terminal.cursor.blink", map[string]any{"value": "custom"}, func() any { return prefs.CursorBlink }, "custom", "terminalCursorBlink"},
+		{"terminal.cursor.interval", map[string]any{"value": float64(250)}, func() any { _, _, d, _ := cursorOptions(); return d }, 250 * time.Millisecond, "terminalCursorBlinkIntervalMilliseconds"},
+		{"terminal.cursor.force", nil, func() any { return prefs.CursorForced }, true, "terminalCursorStyleForced"},
+		{"terminal.keyboard.option", map[string]any{"value": "automatic"}, func() any { return prefs.OptionKey }, "", "terminalCursorBlink"},
 	}
 
 	// when
@@ -147,7 +151,7 @@ func TestSettingActions(t *testing.T) {
 			t.Errorf("%s %v: got %v, want %v; in settings.json %v", c.action, c.args, got[i], c.want, kept[i])
 		}
 	}
-	if !strings.Contains(a.err, `"fast"`) {
+	if !strings.Contains(a.err, `"automatic"`) {
 		t.Errorf("error %q", a.err)
 	}
 }

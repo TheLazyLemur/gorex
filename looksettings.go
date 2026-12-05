@@ -1,10 +1,15 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"log"
+	"os/exec"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -26,15 +31,13 @@ const (
 	needsCellWidth = "it needs MyGo's terminal to widen or narrow its cells"
 	needsSmoothing = "it needs MyGo's terminal to turn font smoothing off"
 	needsColours   = "it needs MyGo's terminal to correct contrast, map colours to the theme and read colours as Display P3"
-	needsBlinkRate = "it needs MyGo's terminal to blink at a rate other than its own 600 ms"
-	needsCursorFix = "it needs MyGo's terminal to keep its cursor's shape when a program asks for another"
 	needsShaders   = "it needs MyGo's terminal to draw shaders"
 	needsSmooth    = "it needs MyGo's terminal to scroll and reflow by pixels"
 	needsSelection = "it needs MyGo's terminal to tell when a selection ends, and to animate and round it"
 	needsSelColour = "it needs MyGo's terminal to colour a selection with its cells' colours"
 	needsLinkHook  = "it needs MyGo's terminal to let the app decide before it opens a link"
 	needsAnchoring = "it needs MyGo's terminal to place its grid at the top or bottom of its view"
-	needsOptionKey = "it needs MyGo's terminal to tell the left and right Option keys apart, and the keyboard layout"
+	needsOptionKey = "it needs MyGo to tell which keyboard layouts' Option keys type characters"
 	needsIcons     = "Rex's alternate app icons are its artwork"
 	needsQuickBlur = "it needs MyGo to blur the quick terminal's backdrop"
 	undoUnknown    = "Rex's time limits are published neither on its Settings page nor in its app"
@@ -275,6 +278,9 @@ func generalSettings() []*setting {
 func terminalSettings() (typography, rest []*setting) {
 	const pg = "terminal"
 	fonts := func(st *setting) *setting { return then(st, func(s *shared) { s.fontsChanged() }) }
+	cursor := func(st *setting) *setting {
+		return then(st, func(s *shared) { s.eachTerm(func(t *terminal.Terminal) { t.SetCursor(cursorOptions()) }) })
+	}
 	typography = []*setting{
 		fonts(text(pg, "Typography", "Terminal font", "terminal.typography.font", "Terminal Font",
 			"The family of terminal text; left empty, GoRex's JetBrains Mono.", "JetBrains Mono", &prefs.FontName)),
@@ -297,25 +303,28 @@ func terminalSettings() (typography, rest []*setting) {
 		},
 		later(needsColours, pg, "Colors", "Improve text contrast", "Force theme palette for text", "Use Display P3 color space"),
 		[]*setting{
-			withLacks(choice(pg, "Cursor", "Blink speed", "terminal.cursor.blink", "Cursor Blink Speed",
-				"Whether the cursor blinks; for panes opened after the change.", &prefs.CursorBlink, "normal",
-				[]string{"off", "slow", "normal", "fast", "custom"}, []string{"Off", "Slow", "Normal", "Fast", "Custom"}),
-				map[string]string{"slow": needsBlinkRate, "fast": needsBlinkRate, "custom": needsBlinkRate}),
-			{page: pg, section: "Cursor", title: "Blink interval", later: needsBlinkRate},
-			choice(pg, "Cursor", "Cursor style", "terminal.cursor.style", "Cursor Style",
-				"The cursor's shape until a program asks for another; for panes opened after the change.", &prefs.CursorStyle, "block",
-				[]string{"block", "bar", "underline"}, []string{"Block", "Bar", "Underline"}),
-			{page: pg, section: "Cursor", title: "Force style", later: needsCursorFix},
+			cursor(choice(pg, "Cursor", "Blink speed", "terminal.cursor.blink", "Cursor Blink Speed",
+				"How fast the cursor blinks: as the system's text cursor, at a speed, at Blink interval, or not at all.", &prefs.CursorBlink, "normal",
+				[]string{"off", "system", "slow", "normal", "fast", "custom"}, []string{"Off", "System", "Slow", "Normal", "Fast", "Custom"})),
+			withShown(cursor(number(pg, "Cursor", "Blink interval", "terminal.cursor.interval", "Cursor Blink Interval",
+				"How long the cursor shows, and hides, as it blinks, in milliseconds.", &prefs.CursorInterval, 100, 2000, 50, blinkNormal)),
+				func() bool { return prefs.CursorBlink == "custom" }),
+			cursor(choice(pg, "Cursor", "Cursor style", "terminal.cursor.style", "Cursor Style",
+				"The cursor's shape, until a program asks for another.", &prefs.CursorStyle, "block",
+				[]string{"block", "bar", "underline"}, []string{"Block", "Bar", "Underline"})),
+			cursor(toggle(pg, "Cursor", "Force style", "terminal.cursor.force", "Force Cursor Style",
+				"The cursor keeps the shape above when a program asks for another.", &prefs.CursorForced)),
 		},
 		later(needsShaders, pg, "Cursor", "Cursor shaders", "Shader"),
 		[]*setting{
 			toggleOn(pg, "Keyboard", "Show key sequence hints", "terminal.keyboard.sequence_hints", "Show Key Sequence Hints",
 				"After the first key of a sequence, the keys that can come next show with what they do.", &prefs.KeyHints),
-			withLacks(choice(pg, "Keyboard", "Option key", "terminal.keyboard.option", "Option Key",
-				"Whether Option types special characters or is programs' Alt; for panes opened after the change.", &prefs.OptionKey, "composes_characters",
+			withLacks(then(choice(pg, "Keyboard", "Option key", "terminal.keyboard.option", "Option Key",
+				"Whether Option, or only its left or right key, is programs' Alt rather than typing special characters.", &prefs.OptionKey, "composes_characters",
 				[]string{"automatic", "composes_characters", "sends_alt", "left_sends_alt", "right_sends_alt"},
 				[]string{"Automatic", "Composes Characters", "Sends Alt", "Left Sends Alt", "Right Sends Alt"}),
-				map[string]string{"automatic": needsOptionKey, "left_sends_alt": needsOptionKey, "right_sends_alt": needsOptionKey}),
+				func(s *shared) { s.eachTerm(func(t *terminal.Terminal) { t.SetOptionAsAlt(optionAsAlt()) }) }),
+				map[string]string{"automatic": needsOptionKey}),
 			{page: pg, section: "Scrolling", title: "Smooth scrolling", later: needsSmooth},
 			{page: pg, section: "Resizing", title: "Smooth terminal resizing", later: needsSmooth},
 			{page: pg, section: "Selection", title: "Copy on selection", later: needsSelection},
@@ -520,14 +529,57 @@ func terminalFont() terminal.Font {
 	return f
 }
 
-// cursorOptions are the cursor's shape and blinking for a new terminal.
-func cursorOptions() (terminal.CursorStyle, bool) {
+// The cursor's blink intervals of Blink Speed, inferred: Rex publishes
+// none. Normal is Ghostty's.
+const (
+	blinkSlow   = 1000
+	blinkNormal = 600
+	blinkFast   = 300
+)
+
+// cursorOptions are the cursor's shape, blinking, blink interval and
+// whether its shape is forced, as the settings have them.
+func cursorOptions() (terminal.CursorStyle, bool, time.Duration, bool) {
 	style := map[string]terminal.CursorStyle{"bar": terminal.CursorBar, "underline": terminal.CursorUnderline}[prefs.CursorStyle]
-	return style, prefs.CursorBlink == "off"
+	ms := map[string]float64{"slow": blinkSlow, "fast": blinkFast, "custom": num(prefs.CursorInterval, blinkNormal), "system": systemBlink()}[prefs.CursorBlink]
+	return style, prefs.CursorBlink == "off", time.Duration(cmp.Or(ms, blinkNormal)) * time.Millisecond, prefs.CursorForced
 }
 
-// optionAsAlt reports whether Option is programs' Alt in new terminals.
-func optionAsAlt() bool { return prefs.OptionKey == "sends_alt" }
+// systemBlink is how long the system's text cursor shows as it blinks,
+// in milliseconds: macOS's NSTextInsertionPointBlinkPeriodOn when set,
+// else Normal's.
+// shortcut: read on macOS only, from defaults; ask MyGo for the
+// platform's caret blink time when Windows and Linux need it.
+var systemBlink = sync.OnceValue(func() float64 {
+	if runtime.GOOS != "darwin" {
+		return blinkNormal
+	}
+	out, err := exec.Command("/usr/bin/defaults", "read", "-g", "NSTextInsertionPointBlinkPeriodOn").Output()
+	ms, perr := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if err != nil || perr != nil || ms <= 0 {
+		return blinkNormal
+	}
+	return ms
+})
+
+// optionAsAlt is which Option keys are programs' Alt.
+func optionAsAlt() terminal.OptionAsAlt {
+	return map[string]terminal.OptionAsAlt{"sends_alt": terminal.OptionAlt, "left_sends_alt": terminal.OptionLeftAlt,
+		"right_sends_alt": terminal.OptionRightAlt}[prefs.OptionKey]
+}
+
+// eachTerm runs fn on every pane's terminal.
+func (s *shared) eachTerm(fn func(t *terminal.Terminal)) {
+	s.eachWindow(func(a *App) {
+		for _, t := range a.tabs {
+			for _, p := range t.panes() {
+				if p.term != nil {
+					fn(p.term)
+				}
+			}
+		}
+	})
+}
 
 // openAtLogin and setOpenAtLogin read and set whether the app opens at
 // login; tests, which must not register a login item, replace them.

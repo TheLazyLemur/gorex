@@ -449,6 +449,13 @@ func eventMods(ev id) platform.Modifiers {
 	return m
 }
 
+// rightAlt reports that the right Option key is held and the left one
+// not: the device-dependent bits of NSEvent's modifierFlags.
+func rightAlt(ev id) bool {
+	flags := uint(send(ev, "modifierFlags"))
+	return flags&0x40 != 0 && flags&0x20 == 0
+}
+
 // location returns where a mouse event happened, in the view's flipped
 // coordinates.
 func (s *surface) location(ev id) (float64, float64) {
@@ -727,7 +734,7 @@ func registerSurfaceClass() {
 			// giving the composition up, as GTK's and IMM32's filtering
 			// keeps them on Linux and Windows.
 			if !ime || !s.hasMarkedText() {
-				s.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), Mods: mods, Repeat: sendBool(ev, "isARepeat")})
+				s.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), Mods: mods, RightAlt: rightAlt(ev), Repeat: sendBool(ev, "isARepeat")})
 			}
 			// Input methods see the key while a text input has the focus;
 			// they answer with insertText: or setMarkedText:.
@@ -739,7 +746,7 @@ func registerSurfaceClass() {
 		}),
 		method("keyUp:", func(self id, _ objc.SEL, ev id) {
 			if s := b().surfaceOf(self); s != nil {
-				s.send(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: eventKey(ev), Mods: eventMods(ev)})
+				s.send(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: eventKey(ev), Mods: eventMods(ev), RightAlt: rightAlt(ev)})
 			}
 		}),
 		method("flagsChanged:", func(self id, _ objc.SEL, ev id) {

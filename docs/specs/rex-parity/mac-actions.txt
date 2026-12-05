@@ -225,9 +225,9 @@ Settings	client.setting.terminal.colors.contrast	Improve Text Contrast  # phase 
 Settings	client.setting.terminal.colors.palette	Force Theme Palette for Text  # phase 7, needs MyGo's terminal to map colours to the theme
 Settings	client.setting.terminal.colors.display_p3	Use Display P3 Color Space  # phase 7, needs MyGo's terminal to read colours as Display P3
 Settings	client.setting.terminal.cursor.blink	Cursor Blink Speed
-Settings	client.setting.terminal.cursor.interval	Cursor Blink Interval  # phase 7, needs MyGo's terminal to blink at other rates
+Settings	client.setting.terminal.cursor.interval	Cursor Blink Interval
 Settings	client.setting.terminal.cursor.style	Cursor Style
-Settings	client.setting.terminal.cursor.force	Force Cursor Style  # phase 7, needs MyGo's terminal to keep its cursor's shape
+Settings	client.setting.terminal.cursor.force	Force Cursor Style
 Settings	client.setting.terminal.cursor.shaders	Cursor Shaders  # phase 7, needs MyGo's terminal to draw shaders
 Settings	client.setting.terminal.cursor.shader	Cursor Shader  # phase 7, needs MyGo's terminal to draw shaders
 Settings	client.setting.terminal.keyboard.sequence_hints	Show Key Sequence Hints

@@ -38,10 +38,13 @@ const (
 
 // InputEvent is input an element takes as it comes (HandleInput).
 type InputEvent struct {
-	Kind   InputKind
-	Key    Key
-	Mods   Modifiers
-	Repeat bool
+	Kind InputKind
+	Key  Key
+	Mods Modifiers
+	// RightAlt tells that a key's Alt is the right Alt (Option) key
+	// alone, where the platform tells (macOS).
+	RightAlt bool
+	Repeat   bool
 	// Text of InputText, InputCompose and InputCommand, and Caret the
 	// rune of an InputCompose's caret.
 	Text  string

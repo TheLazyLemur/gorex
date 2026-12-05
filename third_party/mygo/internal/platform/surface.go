@@ -201,9 +201,12 @@ type SurfaceEvent struct {
 	Precise bool
 	Key     Key
 	Mods    Modifiers
-	Repeat  bool
-	Text    string
-	Caret   int
+	// RightAlt tells that a key's Alt is the right Alt (Option) key alone,
+	// where the platform tells the two apart (macOS).
+	RightAlt bool
+	Repeat   bool
+	Text     string
+	Caret    int
 	// Replace makes TextInput replace, and TextComposition compose over,
 	// the runes From to To of the last TextInputState.Text, instead of the
 	// selection.
