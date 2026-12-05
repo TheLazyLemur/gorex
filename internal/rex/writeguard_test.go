@@ -58,7 +58,7 @@ func guardCall(c *Client, method string, params json.RawMessage) error {
 	default:
 		return nil
 	}
-	g, err := guardClient(c.hc)
+	g, err := guardClient(c.hc, c.base)
 	if err != nil {
 		return err
 	}
@@ -68,10 +68,10 @@ func guardCall(c *Client, method string, params json.RawMessage) error {
 
 // guardClient connects through hc as a command line does, a client
 // Rex's client lists leave out, able to read every session.
-func guardClient(hc *http.Client) (*Client, error) {
+func guardClient(hc *http.Client, base string) (*Client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	g, err := sayHello(ctx, hc, clientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: Version})
+	g, err := sayHello(ctx, hc, base, clientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: Version}, "")
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +187,7 @@ func refuseLoginBlocks(c *Client, params json.RawMessage) error {
 		if login, ok := o["login"].(bool); ok && !login {
 			continue
 		}
-		g, err := guardClient(c.hc)
+		g, err := guardClient(c.hc, c.base)
 		if err != nil {
 			return err
 		}
@@ -318,7 +318,7 @@ func refuseLoginsAt(sock string, args []string) error {
 	if !slices.ContainsFunc(args, func(a string) bool { return slices.Contains(writers, a) }) || slices.Contains(args, "--help") || slices.Contains(args, "-h") {
 		return nil
 	}
-	g, err := guardClient(socketClient(sock))
+	g, err := guardClient(socketClient(sock), socketBase)
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
 		return nil
 	} else if err != nil {
