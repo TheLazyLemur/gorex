@@ -14,9 +14,6 @@ import (
 // out: each server gives its own version (TestTerminalVersion).
 const queries = `stty raw -echo; printf '\033[c\033[>c\033[=c\033[6n\033[?6n\033[?2004$p\033[4$p\033[?u\033]10;?\007\033]11;?\033\\\033]4;1;?\007\033[18t\033[14t\033[16t\033P$qm\033\\\033P+q544e;436f;636f6c6f7273;524742;5463;4d73;536d756c78;536574756c63;6b6273;6b63757531;736d637570;626f677573;6e616d65;696e646e\033\\\033[?996n\005\033[5n'; exec cat -v`
 
-// kittyPNG is a 1×1 red PNG, base64.
-const kittyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
-
 // kittyQueries asks about images of the Kitty graphics protocol in each
 // format and medium a shell can send: raw RGB, PNG, zlib, a file, a
 // temporary file and a bad payload, then shows the answers as cat -v does.

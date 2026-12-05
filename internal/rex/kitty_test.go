@@ -13,6 +13,9 @@ import (
 // TestKittyRewriteSplit checks that a Kitty graphics command naming a
 // PNG file is rewritten the same however a program's output is split
 // between reads.
+// kittyPNG is a 1×1 red PNG, base64.
+const kittyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+
 func TestKittyRewriteSplit(t *testing.T) {
 	// given
 	// ... output with a PNG file's command, a direct one and a quiet one
