@@ -244,22 +244,22 @@ func TestShortcutsPage(t *testing.T) {
 	st.Frame()
 
 	// when
-	// ... New Window's Record… is clicked, ⌃⌥N pressed, and Copy as Lua clicked once the keymap has it
-	if err := st.Click("Record a shortcut for New Window"); err != nil {
+	// ... Toggle Full Screen's Record… is clicked, ⌃⌥N pressed, and Copy as Lua clicked once the keymap has it
+	if err := st.Click("Record a shortcut for Toggle Full Screen"); err != nil {
 		t.Fatal(err)
 	}
 	st.Frame()
 	st.Key(ui.Ctrl|ui.Alt, ui.KeyN)
-	waitFor(t, tt, "the key in the keymap", func() bool { return slices.Contains(a.keysOf("client.window.new", nil), "ctrl+alt+n") })
+	waitFor(t, tt, "the key in the keymap", func() bool { return slices.Contains(a.keysOf("client.window.fullscreen.toggle", nil), "ctrl+alt+n") })
 	st.Frame()
 	if err := st.Click("Copy as Lua"); err != nil {
 		t.Fatal(err)
 	}
 
 	// then
-	// ... New Window keeps ⇧⌘N, gets ⌃⌥N from Settings, and the Lua binds it
-	if !shows(st, keyLabel("ctrl+alt+n")) || !shows(st, "Settings") || !shows(st, keyLabel("shift+cmd+n")) ||
-		!strings.Contains(st.Clipboard(), `rex.bind("ctrl+alt+n", "client.window.new")`) {
+	// ... Toggle Full Screen keeps its default key, gets ⌃⌥N from Settings, and the Lua binds it
+	if !shows(st, keyLabel("ctrl+alt+n")) || !shows(st, "Settings") || !shows(st, keyLabel(keysOf("client.window.fullscreen.toggle")[0].key())) ||
+		!strings.Contains(st.Clipboard(), `rex.bind("ctrl+alt+n", "client.window.fullscreen.toggle")`) {
 		t.Errorf("clipboard %q; texts %q", st.Clipboard(), st.Texts())
 	}
 }
@@ -268,21 +268,22 @@ func TestShortcutsPage(t *testing.T) {
 // back its key, which another action was given, taking it from that one.
 func TestResetShortcut(t *testing.T) {
 	// given
-	// ... ⌘T recorded for New Window, which takes it from New Tab
+	// ... New Tab's default key (⌘T on macOS) recorded for New Window, which takes it from New Tab
 	keepPrefs(t)
 	a, tt := newTestApp(t)
-	a.setShortcut("client.window.new", "cmd+t")
-	waitFor(t, tt, "the recorded key", func() bool { return slices.Contains(a.keysOf("client.window.new", nil), "cmd+t") })
-	a.removeShortcut("client.tab.new", []string{"cmd+t"}, "default")
+	key := keysOf("client.tab.new")[0].key()
+	a.setShortcut("client.window.new", key)
+	waitFor(t, tt, "the recorded key", func() bool { return slices.Contains(a.keysOf("client.window.new", nil), key) })
+	a.removeShortcut("client.tab.new", []string{key}, "default")
 
 	// when
 	// ... New Tab's shortcuts are reset
 	a.resetShortcut("client.tab.new")
-	waitFor(t, tt, "the key back", func() bool { return slices.Contains(a.keysOf("client.tab.new", nil), "cmd+t") })
+	waitFor(t, tt, "the key back", func() bool { return slices.Contains(a.keysOf("client.tab.new", nil), key) })
 
 	// then
-	// ... New Window has ⌘T no more, and nothing is recorded for New Tab
-	if slices.Contains(a.keysOf("client.window.new", nil), "cmd+t") || changed("client.tab.new") {
+	// ... New Window has the key no more, and nothing is recorded for New Tab
+	if slices.Contains(a.keysOf("client.window.new", nil), key) || changed("client.tab.new") {
 		t.Errorf("layer %+v", prefs.Shortcuts)
 	}
 }
