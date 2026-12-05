@@ -159,3 +159,7 @@ as they come up.
   session, each with its state and age ("Done 22h", "Idle 1m"); GoRex's
   is one flat list. `developer.experimental.new_quick_switcher` is a real
   setting, not "not needed". Unit 4.4d, the user's find (5 Dec).
+
+- A pane the app takes from the server's snapshot when it attaches (after
+  the app restarts) has no prompt marks, so Jump to Prompt finds none
+  until new output is marked. Found by 4.5's merge check.
