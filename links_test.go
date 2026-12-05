@@ -57,8 +57,10 @@ func at(x, w float32, n int) float32 { return x + (float32(n)+0.5)*w }
 
 // TestLinkClick checks that ⌘-click opens a web link a program printed,
 // a file it named relative to the pane's directory with a line number,
-// and a file whose name has a space, unquoted, as ls prints it; and
-// that a row running docker links no file (story 97).
+// and a file whose name has a space, unquoted, as ls prints it through
+// a pipeline whose first command ends before the rest, which leaves the
+// terminal a while to a process group with none left; and that a row
+// running docker links no file (story 97).
 func TestLinkClick(t *testing.T) {
 	// given
 	// ... a pane in a folder holding notes.txt and My Notes.txt, and a stand-in for the browser
@@ -80,7 +82,7 @@ func TestLinkClick(t *testing.T) {
 	x, y, w = shown(t, a, tt, "printf 'error at notes.txt:3: x\\n'", "error at")
 	tt.ClickAtWith(ui.Cmd, at(x, w, 10), y)
 	file := next(t, tt, browser)
-	x, y, w = shown(t, a, tt, "ls -1 | sort", "My Notes.txt")
+	x, y, w = shown(t, a, tt, "ls -1 | (sleep 0.5; sort)", "My Notes.txt")
 	tt.ClickAtWith(ui.Cmd, at(x, w, 1), y)
 	spaced := next(t, tt, browser)
 	x, y, w = shown(t, a, tt, "printf 'docker run notes.txt\\n'", "docker run")

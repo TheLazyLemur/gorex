@@ -460,7 +460,9 @@ func (c *Client) Blocks(session string) ([]BlockInfo, error) {
 }
 
 // ProcessChanged is what a block's process_changed event says runs in
-// it, as Blocks says it.
+// it, as Blocks says it; it fails for one that names no foreground, as
+// when the foreground has exited and the shell has not yet taken the
+// terminal back, which tells nothing of the block.
 func ProcessChanged(id string, payload json.RawMessage) (BlockInfo, error) {
 	var ev struct {
 		Foreground *procDesc  `json:"foreground"`
@@ -468,6 +470,9 @@ func ProcessChanged(id string, payload json.RawMessage) (BlockInfo, error) {
 	}
 	if err := json.Unmarshal(payload, &ev); err != nil {
 		return BlockInfo{}, err
+	}
+	if ev.Foreground == nil {
+		return BlockInfo{}, errors.New("no foreground")
 	}
 	// The last ancestor is the terminal's program, or the foreground is.
 	p := process{Child: ev.Foreground, Foreground: ev.Foreground}
