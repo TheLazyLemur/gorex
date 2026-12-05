@@ -107,6 +107,7 @@ func (a *App) view(c *ui.Context) {
 	a.recordShortcut(c, k)
 	a.closeAlert(c)
 	a.linkAlert(c)
+	a.pasteAlert(c)
 	if !a.quick {
 		a.keepWorkspace()
 	}

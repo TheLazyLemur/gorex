@@ -45,6 +45,12 @@ type host interface {
 	// post runs fn on the main thread soon; it is safe from any goroutine.
 	post(fn func())
 	openURL(url string, done func(error))
+	// hidePointer hides the pointer until it moves, as while typing;
+	// inputSource and setInputSource read and select the keyboard input
+	// source, "" where there are none to choose (platform.KeyboardSurface).
+	hidePointer()
+	inputSource() string
+	setInputSource(id string)
 	// popupMenu shows a context menu at (x, y) after the event being
 	// handled; chosen receives the ID of the item chosen.
 	popupMenu(m *platform.Menu, x, y float32, chosen func(id int))

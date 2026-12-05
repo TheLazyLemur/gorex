@@ -85,6 +85,9 @@ type view struct {
 	pending      *pendingKey
 	preedit      string
 	preeditCaret int
+	// source is the keyboard input source the user last typed in this
+	// terminal with, "" until another terminal took the focus from it.
+	source string
 
 	focused    bool
 	blinkStart time.Time
@@ -100,6 +103,12 @@ type view struct {
 	pointer              [2]float32
 	scrolled             float32 // scrolling not yet a whole row
 	ticking              bool    // an autoscroll tick is due
+	// anchor is the screen cell (column, row) where the pointer's last
+	// selection started, which a Shift-click extends from; extending tells
+	// that the primary button extends it.
+	anchor    [2]int
+	anchored  bool
+	extending bool
 }
 
 type pendingKey struct {
@@ -158,6 +167,9 @@ func (v *view) build(c *ui.Context, e ui.Element) {
 	if focused != v.focused {
 		v.focused = focused
 		v.blinkStart = c.Now()
+		if focused {
+			v.takeInputSource()
+		}
 		if !focused {
 			// Input methods drop their composition with the focus.
 			v.preedit, v.pending = "", nil
@@ -179,9 +191,35 @@ func (v *view) build(c *ui.Context, e ui.Element) {
 
 const blinkPeriod = 600 * time.Millisecond
 
+// focusedView is the terminal view that last had the keyboard, whose
+// input source the next to take it keeps for it. UI thread only.
+var focusedView *view
+
+// takeInputSource gives the view that just took the keyboard the input
+// source it had, keeping the one in use for the terminal it came from, as
+// each of Rex's terminals keeps its own. Coming back to the same terminal,
+// as from another app, changes nothing.
+func (v *view) takeInputSource() {
+	prev := focusedView
+	focusedView = v
+	cur := v.services.InputSource()
+	if prev == v || cur == "" {
+		return
+	}
+	if prev != nil {
+		prev.source = cur
+	}
+	if v.source != "" && v.source != cur {
+		v.services.SetInputSource(v.source)
+	}
+}
+
 // release frees what the view made of the library, once the terminal is
 // closed.
 func (v *view) release() {
+	if focusedView == v {
+		focusedView = nil
+	}
 	if v.keys != nil {
 		v.keys.Free()
 		v.keys = nil
@@ -246,6 +284,15 @@ func (v *view) input(ev ui.InputEvent) bool {
 		v.typed(ev.Text)
 		return true
 	case ui.InputCompose:
+		if p := v.pending; p != nil && ev.Text != "" {
+			// The key began a composition, as a dead key does: it
+			// types nothing yet.
+			action := vt.KeyPress
+			if p.repeat {
+				action = vt.KeyRepeat
+			}
+			v.sendKey(vt.KeyEvent{Action: action, Key: p.key, Mods: vtMods(p.mods), Unshifted: p.unshifted, Composing: true})
+		}
 		v.preedit, v.preeditCaret, v.pending = ev.Text, ev.Caret, nil
 		return true
 	case ui.InputCommand:
@@ -412,6 +459,7 @@ func (v *view) typed(text string) {
 func (v *view) sendKey(k vt.KeyEvent) {
 	if v.encodeKey(k, true) {
 		v.blinkStart = time.Now()
+		v.services.HidePointerUntilMoved()
 	}
 }
 
@@ -430,7 +478,9 @@ func (v *view) encodeKey(k vt.KeyEvent, press bool) bool {
 	}
 	v.keys.Sync(t.term, t.opts.OptionAsAlt.alt(v.rightAlt))
 	b := v.keys.Encode(k)
-	if len(b) == 0 {
+	if len(b) == 0 && !(k.Composing && t.opts.Input != nil) {
+		// Nothing to write; a composing key still goes on where the
+		// program runs (Options.Input), as Rex's app sends it.
 		return false
 	}
 	t.input(Event{Type: "key", Key: k}, b)
@@ -452,6 +502,7 @@ func (v *view) sendText(text string) {
 	t.mu.Unlock()
 	t.Send([]byte(text))
 	v.blinkStart = time.Now()
+	v.services.HidePointerUntilMoved()
 }
 
 func (v *view) copy() {
@@ -501,6 +552,17 @@ func (v *view) cellAt(x, y float32) (col, row int) {
 func (v *view) pointerEvent(ev ui.InputEvent) bool {
 	t := v.t
 	v.pointer = [2]float32{ev.X, ev.Y}
+	if ev.Kind == ui.InputPointerDown && ev.Button == 2 && !v.reporting {
+		// A middle click pastes, as Paste does, unless the program takes
+		// the mouse.
+		t.mu.Lock()
+		paste := t.term != nil && !(t.term.MouseTracking() && ev.Mods&ui.Shift == 0)
+		t.mu.Unlock()
+		if paste {
+			v.paste()
+			return true
+		}
+	}
 	// A link clicked opens once the lock is let go, as OpenURL may call
 	// the terminal.
 	var open string
@@ -556,8 +618,14 @@ func (v *view) pointerEvent(ev ui.InputEvent) bool {
 			return false
 		}
 		v.selecting = true
+		if _, shown := t.term.SelectionText(); shown && v.anchored && ev.Mods&ui.Shift != 0 {
+			// Shift-click extends the selection to the cell.
+			v.extending = true
+			v.extend(ref)
+			return true
+		}
 		if s, ok := v.gesture.Press(t.term, ref, px, py, uint64(time.Now().UnixNano())); ok {
-			t.term.SetSelection(&s)
+			v.setSelection(&s)
 		} else {
 			t.term.SetSelection(nil)
 		}
@@ -570,8 +638,12 @@ func (v *view) pointerEvent(ev ui.InputEvent) bool {
 		if !ok {
 			return true
 		}
+		if v.extending {
+			v.extend(ref)
+			return true
+		}
 		if s, ok := v.gesture.Drag(t.term, ref, px, py, v.geometry(), ev.Mods&ui.Alt != 0); ok {
-			t.term.SetSelection(&s)
+			v.setSelection(&s)
 		}
 		v.ticking = v.gesture.Autoscroll(t.term) != 0
 		return true
@@ -580,6 +652,10 @@ func (v *view) pointerEvent(ev ui.InputEvent) bool {
 			return false
 		}
 		v.selecting, v.ticking = false, false
+		if v.extending {
+			v.extending = false
+			return true
+		}
 		ref, ok := t.term.CellAt(col, row)
 		if ok {
 			v.gesture.Release(t.term, &ref)
@@ -592,6 +668,25 @@ func (v *view) pointerEvent(ev ui.InputEvent) bool {
 		return true
 	}
 	return false
+}
+
+// setSelection shows a selection the pointer made, and keeps where it
+// started for Shift-click; t.mu is held.
+func (v *view) setSelection(s *vt.Selection) {
+	t := v.t
+	t.term.SetSelection(s)
+	start, _ := s.Ends()
+	x, y, ok := t.term.ScreenPoint(start)
+	v.anchor, v.anchored = [2]int{x, y}, ok
+}
+
+// extend selects from the last selection's start to ref; t.mu is held.
+func (v *view) extend(ref vt.GridRef) {
+	t := v.t
+	if a, ok := t.term.ScreenRef(v.anchor[0], v.anchor[1]); ok {
+		s := vt.NewSelection(a, ref, false)
+		t.term.SetSelection(&s)
+	}
 }
 
 // geometry is the grid in pixels, for selection gestures.
@@ -611,7 +706,7 @@ func (v *view) autoscroll() {
 	t.term.ScrollBy(dir)
 	col, row := v.cellAt(v.pointer[0], v.pointer[1])
 	if s, ok := v.gesture.Tick(t.term, col, row, float64(v.pointer[0]*v.scale), float64(v.pointer[1]*v.scale), v.geometry(), false); ok {
-		t.term.SetSelection(&s)
+		v.setSelection(&s)
 	}
 }
 
@@ -632,6 +727,8 @@ func (v *view) report(ev ui.InputEvent) bool {
 	case ui.InputPointerDown:
 		action = vt.MousePress
 		v.reporting = true
+		// The program takes the click: a selection left from before goes.
+		t.term.SetSelection(nil)
 	case ui.InputPointerUp:
 		action = vt.MouseRelease
 		v.reporting = false

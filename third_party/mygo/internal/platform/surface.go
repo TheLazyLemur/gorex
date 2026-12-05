@@ -80,6 +80,17 @@ type MaterialSurface interface {
 	ShowsMaterial() bool
 }
 
+// KeyboardSurface is a Surface that hides the pointer while the user
+// types and selects keyboard input sources (macOS).
+type KeyboardSurface interface {
+	// HidePointerUntilMoved hides the pointer until it moves.
+	HidePointerUntilMoved()
+	// InputSource returns the ID of the keyboard input source in use, as
+	// "com.apple.keylayout.US"; SetInputSource selects one.
+	InputSource() string
+	SetInputSource(id string)
+}
+
 // IdleSurface is a Surface that can give back memory once frames stop.
 type IdleSurface interface {
 	// Idle tells that no frame came for a while: the surface may give

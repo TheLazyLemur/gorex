@@ -179,6 +179,9 @@ type App struct {
 	asking *closeQuestion
 	// linkAsk is the question asked before a link opens another app.
 	linkAsk *linkQuestion
+	// pasting is the question shown before a paste that could run
+	// commands, nil when none is.
+	pasting *pasteQuestion
 
 	// session is the server's session the window shows, and revision the
 	// revision of its view the tabs show.
@@ -930,6 +933,7 @@ func (a *App) attach(p *Pane, cols, rows int) {
 		DarkTheme:     darkTerm,
 		Transparent:   true,
 		Input:         func(e terminal.Event) { a.input(p, e) },
+		UnsafePaste:   a.confirmPaste,
 		// The title, the bell and notifications come as the block's
 		// events; a program that exits closes its block on the server,
 		// whose view takes the pane away.

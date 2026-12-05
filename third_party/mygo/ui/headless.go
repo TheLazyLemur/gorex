@@ -26,6 +26,10 @@ type headless struct {
 	ime       platform.TextInputState
 	opened    []string
 	openErr   error
+	// pointerHidden tells that the view hid the pointer until it moves;
+	// source is the keyboard input source, which tests choose.
+	pointerHidden bool
+	source        string
 	// later are what the view asked to run after the frame, as a window
 	// posts them to the main thread.
 	later  []func()
@@ -68,6 +72,9 @@ func (h *headless) setCursor(c Cursor)                         { h.cursor = c }
 func (h *headless) setTextInput(t platform.TextInputState)     { h.ime = t }
 func (h *headless) updateAccessibility(t *platform.AccessTree) { h.keepAccess(t) }
 func (h *headless) writeClipboard(s string)                    { h.clipboard = s }
+func (h *headless) hidePointer()                               { h.pointerHidden = true }
+func (h *headless) inputSource() string                        { return h.source }
+func (h *headless) setInputSource(id string)                   { h.source = id }
 func (h *headless) startDrag()                                 {}
 func (h *headless) setDropFormats([]transfer.Format)           {}
 func (h *headless) readClipboard() string {
@@ -362,6 +369,12 @@ func (t *Tester) ChooseMenuItem(path ...string) error {
 // CloseMenu closes the context menu shown without choosing an item.
 func (t *Tester) CloseMenu() { t.h.menu, t.h.chosen = nil, nil }
 
+// MiddleClickAt clicks at (x, y), in DIPs, with the middle button.
+func (t *Tester) MiddleClickAt(x, y float32) {
+	t.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: float64(x), Y: float64(y), Button: 2})
+	t.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: float64(x), Y: float64(y), Button: 2})
+}
+
 // Press presses (x, y) without releasing; Release releases it.
 func (t *Tester) Press(x, y float32) {
 	t.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: float64(x), Y: float64(y)})
@@ -372,8 +385,9 @@ func (t *Tester) Release(x, y float32) {
 	t.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: float64(x), Y: float64(y)})
 }
 
-// Move moves the pointer to (x, y).
+// Move moves the pointer to (x, y), which shows it if it was hidden.
 func (t *Tester) Move(x, y float32) {
+	t.h.pointerHidden = false
 	t.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: float64(x), Y: float64(y)})
 }
 
@@ -408,6 +422,15 @@ func (t *Tester) TypeKeyRightAlt(mods Modifiers, key Key, text string) {
 	t.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: platform.Key(key), Mods: platform.Modifiers(mods), RightAlt: true})
 	t.send(platform.SurfaceEvent{Kind: platform.TextInput, Text: text})
 	t.send(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: platform.Key(key), Mods: platform.Modifiers(mods), RightAlt: true})
+}
+
+// DeadKey presses a dead key, as a keyboard does: the key goes down, its
+// accent shows as a composition, which the next key's text ends, then the
+// key goes up.
+func (t *Tester) DeadKey(mods Modifiers, key Key, accent string) {
+	t.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: platform.Key(key), Mods: platform.Modifiers(mods)})
+	t.send(platform.SurfaceEvent{Kind: platform.TextComposition, Text: accent, Caret: len([]rune(accent))})
+	t.send(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: platform.Key(key), Mods: platform.Modifiers(mods)})
 }
 
 // Type types text into the focused text input.
@@ -451,6 +474,16 @@ func (t *Tester) Clipboard() string { return t.h.clipboard }
 
 // SetClipboard sets the clipboard's text.
 func (t *Tester) SetClipboard(s string) { t.h.clipboard = s }
+
+// PointerHidden reports whether the view hid the pointer until it moves.
+func (t *Tester) PointerHidden() bool { return t.h.pointerHidden }
+
+// InputSource returns the ID of the keyboard input source, which starts
+// "", and SetInputSource selects one, as the user does from the menu bar.
+func (t *Tester) InputSource() string { return t.h.source }
+
+// SetInputSource selects a keyboard input source by its ID.
+func (t *Tester) SetInputSource(id string) { t.h.source = id }
 
 // Cursor returns the pointer shape the view shows.
 func (t *Tester) Cursor() Cursor { return t.h.cursor }

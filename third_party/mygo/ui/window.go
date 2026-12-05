@@ -400,6 +400,25 @@ func (h *windowHost) setCursor(c Cursor) { h.conn.Surface.SetCursor(platform.Cur
 
 func (h *windowHost) setTextInput(t platform.TextInputState) { h.conn.Surface.SetTextInput(t) }
 
+func (h *windowHost) hidePointer() {
+	if k, ok := h.conn.Surface.(platform.KeyboardSurface); ok {
+		k.HidePointerUntilMoved()
+	}
+}
+
+func (h *windowHost) inputSource() string {
+	if k, ok := h.conn.Surface.(platform.KeyboardSurface); ok {
+		return k.InputSource()
+	}
+	return ""
+}
+
+func (h *windowHost) setInputSource(id string) {
+	if k, ok := h.conn.Surface.(platform.KeyboardSurface); ok {
+		k.SetInputSource(id)
+	}
+}
+
 func (h *windowHost) updateAccessibility(tree *platform.AccessTree) {
 	h.conn.Surface.UpdateAccessibility(tree)
 }

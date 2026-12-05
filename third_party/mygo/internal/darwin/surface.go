@@ -607,7 +607,7 @@ func registerSurfaceClass() {
 			return s.nativeDataEvent(info, platform.DataDrop)
 		}),
 	}
-	classDef("MyGoSurfaceView", "NSView", []string{"NSTextInputClient"}, append(append(methods, accessViewMethods()...), []objc.MethodDef{
+	classDef("MyGoSurfaceView", "NSView", []string{"NSTextInputClient", "NSTextInputTraits"}, append(append(append(methods, accessViewMethods()...), inputTraits()...), []objc.MethodDef{
 		method("isFlipped", func(self id, _ objc.SEL) bool { return true }),
 		method("acceptsFirstResponder", func(self id, _ objc.SEL) bool { return true }),
 		method("acceptsFirstMouse:", func(self id, _ objc.SEL, ev id) bool { return true }),
@@ -838,6 +838,48 @@ func registerSurfaceClass() {
 		}),
 		method("doCommandBySelector:", func(self id, _ objc.SEL, cmd objc.SEL) {}),
 	}...))
+}
+
+// inputTraits are the view's NSTextInputTraits: an element taking keys
+// itself, as a terminal, with no text for the system to edit, gets no
+// Writing Tools, spelling, smart quotes, completions or predictions, as
+// Rex's terminals get none; text inputs keep the system's defaults.
+func inputTraits() []objc.MethodDef {
+	plain := func(self id) bool {
+		s := theBackend.surfaceOf(self)
+		return s != nil && s.input.Active && s.input.Client == nil
+	}
+	var defs []objc.MethodDef
+	for _, name := range []string{"autocorrectionType", "spellCheckingType", "smartQuotesType", "textCompletionType", "inlinePredictionType"} {
+		defs = append(defs, method(name, func(self id, _ objc.SEL) int {
+			if plain(self) {
+				return 1 // NSTextInputTraitTypeNo
+			}
+			return 0 // NSTextInputTraitTypeDefault
+		}))
+	}
+	return append(defs, method("writingToolsBehavior", func(self id, _ objc.SEL) int {
+		if plain(self) {
+			return -1 // NSWritingToolsBehaviorNone
+		}
+		return 0 // NSWritingToolsBehaviorDefault
+	}))
+}
+
+// HidePointerUntilMoved hides the pointer until it moves.
+func (s *surface) HidePointerUntilMoved() {
+	send(class("NSCursor"), "setHiddenUntilMouseMoves:", 1)
+}
+
+// InputSource returns the ID of the keyboard input source the view's
+// input context uses.
+func (s *surface) InputSource() string {
+	return stringOf(send(send(s.view, "inputContext"), "selectedKeyboardInputSource"))
+}
+
+// SetInputSource selects the keyboard input source of an ID.
+func (s *surface) SetInputSource(id string) {
+	send(send(s.view, "inputContext"), "setSelectedKeyboardInputSource:", uintptr(nsString(id)))
 }
 
 // dragPoint returns where a drag is, in the view's coordinates.

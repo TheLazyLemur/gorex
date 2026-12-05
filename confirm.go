@@ -83,3 +83,35 @@ func (a *App) closeAlert(c *ui.Context) {
 		a.asking = nil
 	}
 }
+
+// pasteQuestion is what the window asks before a paste that could run
+// commands: the paste it holds back.
+type pasteQuestion struct {
+	paste func()
+	open  bool
+}
+
+// confirmPaste holds back a paste that could run commands before the user
+// sees it, a terminal's Options.UnsafePaste, until the user answers the
+// question pasteAlert asks, as Rex asks. Pastes while it asks are dropped.
+func (a *App) confirmPaste(_ string, paste func()) {
+	if a.pasting == nil {
+		a.pasting = &pasteQuestion{paste: paste, open: true}
+		a.services.Invalidate()
+	}
+}
+
+// pasteAlert shows the question confirmPaste asks, in Rex's words: Paste
+// pastes, Cancel or Escape drops the paste.
+func (a *App) pasteAlert(c *ui.Context) {
+	q := a.pasting
+	if q == nil {
+		return
+	}
+	if ui.AlertDialog(c, &q.open, "Paste Unsafe Text?", "This paste could run commands before you can review them. Paste it anyway?", "Cancel", "Paste") == 1 {
+		a.later(c, q.paste)
+	}
+	if !q.open {
+		a.pasting = nil
+	}
+}

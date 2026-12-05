@@ -116,6 +116,13 @@ type Options struct {
 	// goroutine of the input, the UI's for a view's, in the order of the
 	// input, and must not call the terminal.
 	Input func(Event)
+
+	// UnsafePaste, when set, takes a paste that could run commands before
+	// the user sees it, in place of pasting it: one with a line break, if
+	// the program does not bracket pastes, or with the end of a bracket
+	// (Ghostty's rule). It calls paste to paste it anyway. It runs on the
+	// goroutine of the paste, the UI's for a view's.
+	UnsafePaste func(text string, paste func())
 }
 
 // Event is input for the program, as Options.Input takes it. Type is key,
@@ -639,6 +646,32 @@ func (t *Terminal) Send(data []byte) {
 // Paste pastes text, bracketed when the program asks (mode 2004), so that
 // it does not run as commands as it would typed.
 func (t *Terminal) Paste(text string) {
+	t.mu.Lock()
+	if t.term == nil {
+		t.mu.Unlock()
+		return
+	}
+	if t.opts.UnsafePaste != nil && !pasteSafe(text, t.term.Mode(vt.ModeBracketedPaste)) {
+		t.mu.Unlock()
+		t.opts.UnsafePaste(text, func() { t.paste(text) })
+		return
+	}
+	t.mu.Unlock()
+	t.paste(text)
+}
+
+// pasteSafe reports whether pasting text cannot run a command before the
+// user sees it, by Ghostty's rule: a bracketed paste unless it holds the
+// bracket's end, otherwise one with no line break.
+func pasteSafe(text string, bracketed bool) bool {
+	if strings.Contains(text, "\x1b[201~") {
+		return false
+	}
+	return bracketed || !strings.ContainsAny(text, "\r\n")
+}
+
+// paste pastes text, whatever it holds.
+func (t *Terminal) paste(text string) {
 	t.mu.Lock()
 	if t.term == nil {
 		t.mu.Unlock()

@@ -47,6 +47,7 @@ const (
 	wmKeyDown            = 0x0100
 	wmKeyUp              = 0x0101
 	wmChar               = 0x0102
+	wmDeadChar           = 0x0103
 	wmSysKeyDown         = 0x0104
 	wmSysKeyUp           = 0x0105
 	wmSysChar            = 0x0106
@@ -548,6 +549,16 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 		}
 		s.send(platform.SurfaceEvent{Kind: platform.TextInput, Text: string(rune(c))})
 		return 0, true
+	case wmDeadChar:
+		// A dead key, AltGr's too: its accent waits for the next key. An
+		// element taking keys itself, as a terminal, sees it as a
+		// composition, so that it knows the key typed nothing yet and
+		// does not type the key alone; text inputs take the accented
+		// letter WM_CHAR brings.
+		if s.input.Active && s.input.Client == nil {
+			s.send(platform.SurfaceEvent{Kind: platform.TextComposition, Text: string(rune(wp))})
+			return 0, true
+		}
 	case wmImeSetContext:
 		r, _, _ := procDefWindowProcW.Call(hwnd, uintptr(m), wp, lp&^iscShowUICompWindow)
 		return r, true
