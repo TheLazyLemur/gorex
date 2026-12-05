@@ -206,20 +206,18 @@ func (s *Server) configActions() []clientAction {
 // ScriptEvent is an event as a script's handlers have it, when it is one
 // they hear: a session's event, by its type, a block's, by its full and
 // short names and as block_event, or the server's, by its type. The end
-// of the session the script hears is its last.
-// shortcut: a block's event's ev is guessed from a session event's, as no
-// block event Rex sends was seen in a probe; check it with a terminal's
-// bell or pwd_changed.
+// of the session the script hears is its last. A block's event's ev is
+// block_event's fields with its own payload's beside them.
 func ScriptEvent(e Event, session string, all bool) (rexlua.Event, bool) {
 	fields := map[string]json.RawMessage{}
 	ev := rexlua.Event{Names: []string{e.Type}}
-	payload, source := e.Payload, "server"
+	typ, payload, source := e.Type, e.Payload, "server"
 	if e.Type == "session_event" {
 		var se SessionEvent
 		if json.Unmarshal(e.Payload, &se) != nil {
 			return rexlua.Event{}, false
 		}
-		ev.Names, ev.SessionID, payload, source = []string{se.Event.Type}, se.SessionID, se.Event.Payload, "session"
+		ev.Names, ev.SessionID, typ, payload, source = []string{se.Event.Type}, se.SessionID, se.Event.Type, se.Event.Payload, "session"
 		fields["session_id"], _ = json.Marshal(se.SessionID)
 		if se.Event.Type == "block_event" {
 			var be struct {
@@ -234,8 +232,9 @@ func ScriptEvent(e Event, session string, all bool) (rexlua.Event, bool) {
 			if short, ok := strings.CutPrefix(full, "com.superlogical."); ok {
 				ev.Names = append(ev.Names, short)
 			}
-			ev.BlockID, payload, source = be.BlockID, be.Payload, "block"
+			ev.BlockID, payload = be.BlockID, be.Payload
 			fields["block_id"], _ = json.Marshal(be.BlockID)
+			fields["creator_name"], _ = json.Marshal(be.Creator)
 			fields["name"], _ = json.Marshal(be.Name)
 		}
 	}
@@ -258,7 +257,7 @@ func ScriptEvent(e Event, session string, all bool) (rexlua.Event, bool) {
 	if len(payload) > 0 {
 		fields["payload"] = payload
 	}
-	fields["type"], _ = json.Marshal(ev.Names[0])
+	fields["type"], _ = json.Marshal(typ)
 	fields["source"], _ = json.Marshal(source)
 	ev.Fields, _ = json.Marshal(fields)
 	return ev, true

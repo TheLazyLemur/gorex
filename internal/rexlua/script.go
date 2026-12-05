@@ -289,16 +289,14 @@ func (s *Script) fire() (int, bool) {
 
 // handle runs an event's handlers.
 func (s *Script) handle(e Event) (int, bool) {
-	for _, name := range e.Names {
-		for _, fn := range s.r.listeners[name] {
-			ctx := s.L.NewTable()
-			ctx.RawSetString("session_id", lua.LString(e.SessionID))
-			if e.BlockID != "" {
-				ctx.RawSetString("block_id", lua.LString(e.BlockID))
-			}
-			if code, done := s.work(fn, Scope{SessionID: e.SessionID, BlockID: e.BlockID}, ctx, fromJSON(s.L, e.Fields)); done {
-				return code, true
-			}
+	for _, fn := range s.r.listening(e.Names) {
+		ctx := s.L.NewTable()
+		ctx.RawSetString("session_id", lua.LString(e.SessionID))
+		if e.BlockID != "" {
+			ctx.RawSetString("block_id", lua.LString(e.BlockID))
+		}
+		if code, done := s.work(fn, Scope{SessionID: e.SessionID, BlockID: e.BlockID}, ctx, fromJSON(s.L, e.Fields)); done {
+			return code, true
 		}
 	}
 	return 0, e.Last
@@ -481,15 +479,41 @@ func (r *run) startTimer(L *lua.LState, fn string, every bool) int {
 	return 1
 }
 
+// listener is a handler rex.on set, the nth.
+type listener struct {
+	fn *lua.LFunction
+	n  int
+}
+
 // on is rex.on(event, fn).
 func (r *run) on(L *lua.LState) int {
 	name, fn := L.CheckString(1), L.CheckFunction(2)
 	if r.listeners == nil {
-		r.listeners = map[string][]*lua.LFunction{}
+		r.listeners = map[string][]listener{}
 	}
-	r.listeners[name] = append(r.listeners[name], fn)
+	r.listeners[name] = append(r.listeners[name], listener{fn, r.nListen})
 	r.nListen++
 	return 0
+}
+
+// listening are the handlers of an event known by names, in the order
+// Rex's run them: those set for its own names in the order they were
+// set, then those set for block_event.
+func (r *run) listening(names []string) []*lua.LFunction {
+	var own, all []listener
+	for _, name := range names {
+		if name == "block_event" {
+			all = append(all, r.listeners[name]...)
+		} else {
+			own = append(own, r.listeners[name]...)
+		}
+	}
+	slices.SortFunc(own, func(a, b listener) int { return a.n - b.n })
+	var out []*lua.LFunction
+	for _, l := range append(own, all...) {
+		out = append(out, l.fn)
+	}
+	return out
 }
 
 // wait is rex.wait(event[, filter][, timeout]): the first event of that

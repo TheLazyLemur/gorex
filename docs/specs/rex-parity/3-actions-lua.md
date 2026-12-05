@@ -191,8 +191,11 @@ for a program, and a reload waits for it rather than failing it (since
 phase 4, an action waiting for a `rex.ui` answer lets the file's Lua go,
 and a reload then fails it). Output
 given to an `rex.exec.start` function arrives while `h:wait` waits.
-Which app performs a client's action when several are connected, and a
-block event's `ev`, are unprobed guesses.
+Which app performs a client's action when several are connected is an
+unprobed guess. A block event's `ev`, as a probe of Rex found, is
+`block_event`'s fields (`creator_name` too, `type` `block_event`, `source`
+`session`) with its own payload's beside them; its handlers run those of
+its own names in the order they were set, then those of `block_event`.
 
 `client.set_script` loads a client's scripts into the server, as Rex's
 does: in one Lua state per client, without `print`, `require`, `io`,

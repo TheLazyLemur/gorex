@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 )
@@ -44,6 +45,11 @@ func doCases() []cliCase {
 			must(t, c, "session.attach", map[string]any{"session_id": w.session}, nil)
 			must(t, c, "session.set_label", map[string]any{"session_id": w.session, "label": label}, nil)
 		}
+	}
+	// belled opens a window whose program rings the bell.
+	belled := func(t *testing.T, c *Client) {
+		must(t, c, "session.attach", map[string]any{"session_id": w.session}, nil)
+		must(t, c, "session.new_window", map[string]any{"session_id": w.session, "layout": json.RawMessage(`{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","printf '\\007'; exec sleep 600"],"cwd":"/tmp"}}}`)}, nil)
 	}
 	return []cliCase{
 		// results and errors
@@ -193,6 +199,8 @@ func doCases() []cliCase {
 		{args: []string{"do", "--for", "5s", "-e", "rex.on('session_label_changed', function(ctx, ev) print(rex.json.encode({ctx=ctx, ev=ev})) print(rex.session.view{}.label) rex.stop(4) end)"}, env: inBlock, during: labelled("four")},
 		{args: []string{"do", "--for", "1s", "-e", "rex.on('session_label_changed', function(ctx, ev) error('handler boom') end)"}, env: inBlock, during: labelled("five")},
 		{args: []string{"do", "--fail-fast", "--for", "5s", "-e", "rex.on('session_label_changed', function(ctx, ev) error('handler boom') end)"}, env: inBlock, during: labelled("six")},
+		// a block's event: its ev, and its handlers, those of block_event last
+		{args: []string{"do", "--for", "10s", "-e", "rex.on('block_event', function(ctx, ev) if ev.name == 'bell' then print('block_event', rex.json.encode({ctx=ctx, ev=ev})) rex.stop(0) end end) rex.on('com.superlogical.terminal.bell', function(ctx, ev) print('full') end) rex.on('terminal.bell', function() print('short') end)"}, env: inSession, during: belled},
 		// what the configuration file does nothing with in a script
 		e("rex.bind('ctrl+g', 'pane.zoom') rex.mode('x') rex.unbind('ctrl+g') return {rex.bindings(), rex.modes()}"),
 		e("rex.bind('ctrl+g', 'pane.zoom') return {rex.unbind('ctrl+g'), rex.unbind('ctrl+h'), rex.unbind{'ctrl+g', 'ctrl+j'}}"),

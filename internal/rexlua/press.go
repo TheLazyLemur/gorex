@@ -255,22 +255,20 @@ func (k *Runtime) Handle(e Event, host Host) []error {
 	L := k.L
 	k.r.host, k.r.scope = host, Scope{SessionID: e.SessionID, BlockID: e.BlockID}
 	var errs []error
-	for _, name := range e.Names {
-		for _, fn := range k.r.listeners[name] {
-			ctx, cancel := gocontext.WithTimeout(gocontext.Background(), 5*time.Second)
-			L.SetContext(ctx)
-			c := L.NewTable()
-			c.RawSetString("session_id", lua.LString(e.SessionID))
-			if e.BlockID != "" {
-				c.RawSetString("block_id", lua.LString(e.BlockID))
-			}
-			if err := L.CallByParam(lua.P{Fn: fn, Protect: true}, c, fromJSON(L, e.Fields)); err != nil {
-				errs = append(errs, k.r.luaError(err))
-			}
-			L.RemoveContext()
-			cancel()
-			k.r.endWork(0)
+	for _, fn := range k.r.listening(e.Names) {
+		ctx, cancel := gocontext.WithTimeout(gocontext.Background(), 5*time.Second)
+		L.SetContext(ctx)
+		c := L.NewTable()
+		c.RawSetString("session_id", lua.LString(e.SessionID))
+		if e.BlockID != "" {
+			c.RawSetString("block_id", lua.LString(e.BlockID))
 		}
+		if err := L.CallByParam(lua.P{Fn: fn, Protect: true}, c, fromJSON(L, e.Fields)); err != nil {
+			errs = append(errs, k.r.luaError(err))
+		}
+		L.RemoveContext()
+		cancel()
+		k.r.endWork(0)
 	}
 	return errs
 }

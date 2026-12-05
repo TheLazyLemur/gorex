@@ -134,7 +134,7 @@ type run struct {
 	script *Script
 	// listeners are the handlers rex.on set, by event name, in the order
 	// they came, nListen of them.
-	listeners map[string][]*lua.LFunction
+	listeners map[string][]listener
 	nListen   int
 	// thread is the coroutine of the action Act runs, which rex.ui may
 	// yield, and asked the question it yields.
