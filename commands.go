@@ -187,8 +187,10 @@ func (a *App) closeAny() {
 	}
 }
 
+// closeWindowNow closes the window, but not while it asks before closing
+// work (confirmClose): a close shortcut then closes nothing.
 func (a *App) closeWindowNow() {
-	if a.closeWindow != nil {
+	if a.closeWindow != nil && a.asking == nil {
 		a.closeWindow()
 	}
 }

@@ -148,6 +148,8 @@ type App struct {
 	// closeWindow closes the window, nil without one; tests set their own.
 	closeWindow func()
 	err         string
+	// asking is the question shown before closing work, nil when none is.
+	asking *closeQuestion
 
 	// session is the server's session the window shows, and revision the
 	// revision of its view the tabs show.
@@ -973,8 +975,15 @@ func direction(vertical bool) string {
 	return "horizontal"
 }
 
-// closePane closes a pane and ends its block.
+// closePane closes a pane and ends its block, asking first when its
+// program may still be wanted (confirmClose).
 func (a *App) closePane(p *Pane) {
+	if !p.closed {
+		a.confirmClose("this pane", []*Pane{p}, func() { a.endPane(p) })
+	}
+}
+
+func (a *App) endPane(p *Pane) {
 	if p.closed {
 		return
 	}
@@ -982,8 +991,13 @@ func (a *App) closePane(p *Pane) {
 	a.sync()
 }
 
-// closeTab closes a tab and ends the blocks of its panes.
+// closeTab closes a tab and ends the blocks of its panes, asking first
+// as closePane does.
 func (a *App) closeTab(t *Tab) {
+	a.confirmClose("this tab", t.panes(), func() { a.endTab(t) })
+}
+
+func (a *App) endTab(t *Tab) {
 	a.call("session.close_window", map[string]any{"window_id": t.WID, "undoable": true}, nil)
 	a.sync()
 }

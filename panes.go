@@ -33,13 +33,19 @@ func (a *App) moveTabTo(args map[string]any) {
 	}
 }
 
-// closeOtherTabs closes every tab but t, so that each can be undone.
+// closeOtherTabs closes every tab but t, so that each can be undone,
+// asking first as closeTab does.
 func (a *App) closeOtherTabs(t *Tab) {
-	for _, o := range slices.Clone(a.tabs) {
-		if o != t {
-			a.closeTab(o)
-		}
+	others := slices.DeleteFunc(slices.Clone(a.tabs), func(o *Tab) bool { return o == t })
+	var panes []*Pane
+	for _, o := range others {
+		panes = append(panes, o.panes()...)
 	}
+	a.confirmClose("the other tabs", panes, func() {
+		for _, o := range others {
+			a.endTab(o)
+		}
+	})
 }
 
 // transferTab moves the selected tab, its programs running on, to the
@@ -168,17 +174,18 @@ func (a *App) movePane(args map[string]any) {
 }
 
 // closeOtherPanes closes every pane of the selected tab but the focused
-// one, so that each can be undone.
+// one, so that each can be undone, asking first as closePane does.
 func (a *App) closeOtherPanes() {
 	t := a.tab()
 	if t == nil || t.Focus == nil {
 		return
 	}
-	for _, p := range t.panes() {
-		if p != t.Focus {
-			a.closePane(p)
+	others := slices.DeleteFunc(t.panes(), func(p *Pane) bool { return p == t.Focus })
+	a.confirmClose("the other panes", others, func() {
+		for _, p := range others {
+			a.endPane(p)
 		}
-	}
+	})
 }
 
 // movePaneToNewTab moves the focused pane, its program running on, into a

@@ -341,8 +341,13 @@ func (a *App) sidebarTabMenu(m *ui.Menu, session string, t *Tab) {
 	}
 }
 
-// closeSidebarTab closes a session's tab so that it can be undone.
+// closeSidebarTab closes a session's tab so that it can be undone,
+// asking first as closeTab does.
 func (a *App) closeSidebarTab(session string, t *Tab) {
+	a.confirmClose("this tab", t.panes(), func() { a.endSidebarTab(session, t) })
+}
+
+func (a *App) endSidebarTab(session string, t *Tab) {
 	a.client.Call("session.close_window", map[string]any{"session_id": session, "window_id": t.WID, "undoable": true}, nil)
 	if session == a.session {
 		a.sync()

@@ -58,8 +58,17 @@ func (a *App) renameSession(name string) {
 
 // closeSession destroys the window's session, so that Undo Close can
 // bring it back, and shows the session after it, else the one before,
-// that no other window shows, else a new one, as session.close does.
+// that no other window shows, else a new one, as session.close does. It
+// asks first as closeTab does.
 func (a *App) closeSession() {
+	var panes []*Pane
+	for _, t := range a.tabs {
+		panes = append(panes, t.panes()...)
+	}
+	a.confirmClose("this session", panes, a.endSession)
+}
+
+func (a *App) endSession() {
 	id := a.session
 	list := a.sessions()
 	i := slices.IndexFunc(list, func(s sessionInfo) bool { return s.ID == id })

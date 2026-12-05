@@ -78,6 +78,7 @@ func (a *App) view(c *ui.Context) {
 	}
 	a.palette(c, k)
 	a.recordShortcut(c, k)
+	a.closeAlert(c)
 	// The window's title, which the Window menu and Mission Control show,
 	// is the active tab's.
 	if t := a.tab(); t != nil && a.win != nil {
