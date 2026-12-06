@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +63,20 @@ func (j *resumeJob) prepare(path string, argv, env []string) ([]string, []string
 			return argv, env, err
 		}
 		return []string{rawLine + line}, env, nil
+	case "bash.exe":
+		if !msysBash(path) {
+			return argv, env, errShellUnsupported
+		}
+		line, err := gitBashJob(j.argv, j.vars)
+		if err != nil {
+			return argv, env, err
+		}
+		return append(argv[:1], "--posix", "-c", line), env, nil
+	case "nu.exe":
+		if !nuRunsJobs(path) {
+			return argv, env, errShellUnsupported
+		}
+		return append(argv[:1], "--execute", nuJob("", j.argv, j.vars)), env, nil
 	}
 	kind := shellKind(path)
 	if kind != "zsh" && kind != "bash" && kind != "fish" && (kind != "nu" || !nuRunsJobs(path)) {
@@ -327,7 +343,12 @@ try { do --env $f ...(do $args) } catch {|e| if $e.exit_code? == null { print --
 // a first prompt have run: only a nushell that runs them runs a job.
 const nuHookProbe = `def --env --wrapped main [_, p: string, ...a: string] {
 let p = ($p | str substring --utf-8-bytes 1..); let a = ($a | str substring --utf-8-bytes 1..)
-$env.config.hooks.pre_prompt = ['print --no-newline "rex-nu-hook "']
+` + nuProbeRun + `
+}`
+
+// nuProbeRun runs $p with the arguments $a once the hooks of a first
+// prompt have run.
+const nuProbeRun = `$env.config.hooks.pre_prompt = ['print --no-newline "rex-nu-hook "']
 do --env {|run|
 let h = $env.config.hooks
 ` + nuHooks + `mut l = []
@@ -337,11 +358,12 @@ for x in (do $flat ($h.env_change | get $k)) { $l = $l ++ [(do $wrap $x $k)] }
 for x in (do $flat $h.pre_prompt?) { $l = $l ++ [(do $wrap $x null)] }
 let d = $h.display_output?
 $env.config.hooks.display_output = [{|| $env.config.hooks.display_output = $d }] ++ $l ++ [$run]
-} {|| exec $p ...$a }
-}`
+} {|| exec $p ...$a }`
 
 // nuJobRunners holds, by nushell's path, whether it runs nuHookProbe,
-// probed once as Rex does: nushell before 0.115 runs no hook there.
+// probed once as Rex does: nushell before 0.115 runs no hook there. On
+// Windows, as in Rex, the probe takes its arguments in the script, which
+// nushell 0.114 runs too.
 var nuJobRunners sync.Map
 
 // nuRunsJobs says whether the nushell sh runs a job.
@@ -350,16 +372,23 @@ func nuRunsJobs(sh string) bool {
 	if !probed {
 		// A nushell that hangs fails the probe rather than holding up the block.
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		out, err := exec.CommandContext(ctx, sh, "--no-config-file", "--no-std-lib", "--commands", nuHookProbe, "--", "x/bin/echo", "xrex-nu-probe", "x*").Output()
+		args, want := []string{"--commands", nuHookProbe, "--", "x/bin/echo", "xrex-nu-probe", "x*"}, "rex-nu-hook rex-nu-probe *\n"
+		if runtime.GOOS == "windows" {
+			cmd := nuString(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"))
+			args = []string{"--commands", "do --env {|p, a|\n" + nuProbeRun + "\n} " + cmd + " " + nuList([]string{"/d", "/c", "echo", "rex-nu-probe", "*"})}
+			want = "rex-nu-hook rex-nu-probe *\r\n"
+		}
+		out, err := exec.CommandContext(ctx, sh, append([]string{"--no-config-file", "--no-std-lib"}, args...)...).Output()
 		cancel()
-		runs = err == nil && string(out) == "rex-nu-hook rex-nu-probe *\n"
+		runs = err == nil && string(out) == want
 		nuJobRunners.Store(sh, runs)
 	}
 	return runs.(bool)
 }
 
 // nuJob is the job.nu of a nushell job in dir that runs argv with vars,
-// which nushell sources once its startup files have run: it puts itself
+// which nushell sources once its startup files have run, or with no dir
+// the script nushell runs from its command line: it puts itself
 // in the first prompt's pre_prompt hooks, after the others and the
 // pre_execution hooks, then runs them again once the program has ended,
 // as for a command the user typed.
@@ -388,6 +417,10 @@ run-external $n ...$a; null
 	if len(vars) > 0 {
 		args += " " + nuList(kv)
 	}
+	rm := "try { ^rm -rf -- $d } catch {|e| print --stderr $e.rendered }\n"
+	if dir == "" {
+		rm = ""
+	}
 	return "do --env {|d, n, a, line" + params + "|\n" + nuHooks + `let h = $env.config.hooks
 let o = $h.pre_prompt?
 let pre = (do $flat $o | each {|x| do $wrap $x null })
@@ -395,8 +428,7 @@ let exe = (do $flat $h.pre_execution? | each {|x| do $wrap $x null })
 let edit = if ($exe | is-empty) { [] } else { [{|| commandline edit --replace $line }] }
 let run = {||
 if ($exe | is-not-empty) { commandline edit --replace '' }
-try { ^rm -rf -- $d } catch {|e| print --stderr $e.rendered }
-sleep 10ms
+` + rm + `sleep 10ms
 let t = (date now)
 ` + run + `if $e.exit_code? != null { $e.exit_code } else {
 print --stderr $"Error: ($e.details?.labels?.0?.text? | default $e.msg)"; 1
@@ -452,6 +484,77 @@ func nuWord(s string) string {
 		return s
 	}
 	return nuQuote(s)
+}
+
+// msysBash says whether the bash.exe at path is an MSYS bash, as Git
+// Bash's is: beside msys-2.0.dll, or Git's launcher above it.
+func msysBash(path string) bool {
+	dir := filepath.Dir(path)
+	for _, dll := range []string{filepath.Join(dir, "msys-2.0.dll"), filepath.Join(dir, "..", "usr", "bin", "msys-2.0.dll")} {
+		if _, err := os.Stat(dll); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// gitBashJob is the -c script of an MSYS bash that runs argv with vars:
+// an interactive bash reads the user's startup files, runs the prompt's
+// hooks and becomes the program, and once that has ended the user's
+// shell starts. As in Rex, a word or variable MSYS could rewrite on its
+// way to a Windows program is unsupported: one with a / or \ (a variable
+// only with a /), and PATH.
+func gitBashJob(argv, vars []string) (string, error) {
+	if slices.ContainsFunc(argv, func(w string) bool { return strings.ContainsAny(w, `/\`) }) {
+		return "", errShellUnsupported
+	}
+	if slices.ContainsFunc(vars, func(kv string) bool {
+		k, v, _ := strings.Cut(kv, "=")
+		return strings.EqualFold(k, "PATH") || strings.Contains(v, "/")
+	}) {
+		return "", errEnvUnsupported
+	}
+	words := []string{bashBytes(gitBashRun), "gorex-resume", strconv.Itoa(len(vars))}
+	for _, w := range append(slices.Clone(vars), argv...) {
+		words = append(words, bashBytes(w))
+	}
+	// Ctrl+C stops the program, not this shell, which then starts the user's.
+	return "trap : INT; /usr/bin/bash +m -ic " + strings.Join(words, " ") + "; exec /usr/bin/bash", nil
+}
+
+// gitBashRun is the script of gitBashJob's interactive bash, given the
+// number of variables, the variables and the command.
+const gitBashRun = `__gorex_hooks() {
+  builtin local c
+  if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 )); then
+    for c in "${PROMPT_COMMAND[@]}"; do builtin eval "$c"; done
+  else
+    builtin eval "${PROMPT_COMMAND-}"
+  fi
+}
+__gorex_hooks
+builtin unset -f __gorex_hooks
+__gorex_n=$1
+builtin shift
+while (( __gorex_n-- > 0 )); do
+  builtin export -- "$1"
+  builtin shift
+done
+builtin unset __gorex_n
+builtin exec -- "$@"
+`
+
+// bashBytes is s as a word of bash's command line, each byte a \x escape
+// in bash's ANSI-C quotes, which MSYS reads from a Windows command line
+// unchanged.
+func bashBytes(s string) string {
+	var b strings.Builder
+	b.WriteString("$'")
+	for i := range len(s) {
+		fmt.Fprintf(&b, `\x%02x`, s[i])
+	}
+	b.WriteString("'")
+	return b.String()
 }
 
 // rawLine starts an argv's one word that is a whole Windows command line,
