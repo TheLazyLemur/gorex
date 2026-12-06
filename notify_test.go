@@ -38,13 +38,19 @@ func inBackground(t *testing.T, back bool) {
 }
 
 // report has the shell print OSC 7501 reports, each a report's body,
-// one a command.
+// one a command. The shell writes them itself, as a report is the work of
+// the program that wrote it, which ends with it.
 func report(p *Pane, reports ...string) {
 	var b strings.Builder
 	for _, r := range reports {
-		b.WriteString(`printf '\033]7501;` + r + `\033\\'` + "\n")
+		b.WriteString(testShell.say("\033]7501;"+r+"\033\\") + "\r")
 	}
 	p.stream.Write([]byte(b.String()))
+}
+
+// printOut has p's shell run a program that writes text.
+func printOut(p *Pane, text string) {
+	p.stream.Write([]byte(standinLine(hexStep(text)) + "\r"))
 }
 
 // TestNotificationRules checks Rex's rules for agents' notifications: a
@@ -123,7 +129,7 @@ func TestNoticeBanner(t *testing.T) {
 
 	// when
 	// ... the first tab's program sends an OSC 9 notification, then Dismiss Notice runs
-	p.stream.Write([]byte(`printf '\033]9;tests passed\033\\'` + "\n"))
+	printOut(p, "\033]9;tests passed\033\\")
 	waitFor(t, tt, "the notice", func() bool { return shows(tt, "tests passed") })
 	named := shows(tt, "builds")
 	badged := posted.badge

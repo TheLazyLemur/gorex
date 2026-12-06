@@ -17,11 +17,11 @@ import (
 func TestPointerInput(t *testing.T) {
 	// given
 	// ... a pane whose program turned on mouse reports, SGR's format and
-	// bracketed paste, and whose terminal echoes what it reads
+	// bracketed paste, and writes what it reads, as cat -v shows it
 	a, tt := newTestApp(t)
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	p.term.Send([]byte(`printf '\033[?1000h\033[?1006h\033[?2004hREADY\n'; exec cat` + "\r"))
+	p.term.Send([]byte(standinLine("raw", hexStep("\033[?1000h\033[?1006h\033[?2004hREADY\r\n"), "catv") + "\r"))
 	waitFor(t, tt, "the program", func() bool { return strings.Contains(p.term.Text(), "\nREADY") })
 	tt.Frame()
 	b := p.bounds
@@ -63,7 +63,7 @@ func catPane(t *testing.T, a *App, tt *ui.Tester, line string) (p *Pane, cell, o
 	t.Helper()
 	p = a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	p.term.Send([]byte("printf '" + line + `\nREADY\n'; exec cat` + "\r"))
+	p.term.Send([]byte(standinLine(hexStep(line+"\nREADY\n"), "cat") + "\r"))
 	waitFor(t, tt, "the program", func() bool { return strings.Contains(p.term.Text(), "\nREADY") })
 	tt.Frame()
 	caret, ok := tt.TextCaret()

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +33,17 @@ func TestMain(m *testing.M) {
 	rex.CheckCall = refuseLoginBlocks
 	// No server a test runs lends this account's SSH agent.
 	os.Unsetenv("SSH_AUTH_SOCK")
+	os.Setenv(escVar, "\033")
+	dir, err := os.MkdirTemp("", "gorex-standin")
+	if err != nil {
+		panic(err)
+	}
+	standinBin = filepath.Join(dir, map[bool]string{false: "standin", true: "standin.exe"}[runtime.GOOS == "windows"])
+	if out, err := exec.Command("go", "build", "-o", standinBin, "gorex/internal/rex/testdata/standin").CombinedOutput(); err != nil {
+		panic(fmt.Sprintf("building standin: %v\n%s", err, out))
+	}
 	code := m.Run()
+	os.RemoveAll(dir)
 	for _, fn := range afterTests {
 		fn()
 	}
