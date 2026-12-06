@@ -90,7 +90,11 @@ func dialAppWith(ctx context.Context, endpoint string, hc *http.Client) (*Client
 // sessions and blocks, or makes it a new client once the token has
 // expired, as after the server started again.
 func (c *Client) Resume(ctx context.Context) (*Client, error) {
-	return sayHello(ctx, c.hc, c.base, c.info, c.token)
+	r, err := sayHello(ctx, c.hc, c.base, c.info, c.token)
+	if err == nil {
+		r.local = c.local
+	}
+	return r, err
 }
 
 // A TunnelDialer connects to TCP addresses through dial tunnels of its

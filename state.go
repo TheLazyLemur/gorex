@@ -705,7 +705,7 @@ func (s *shared) onEvent(h *hostConn, e rex.Event) {
 	ws := slices.Clone(s.windows)
 	s.winMu.Unlock()
 	for _, w := range ws {
-		w.onEvent(e)
+		w.onEvent(h, e)
 	}
 }
 
@@ -724,10 +724,10 @@ func (a *App) sessionGone(id string) {
 	}
 }
 
-// onEvent takes an event of a session, on the client's goroutine: a view
-// of the window's session newer than the tabs show is fetched on the main
-// thread, and a block's events reach its pane there.
-func (a *App) onEvent(e rex.Event) {
+// onEvent takes an event of a session on host h, on its client's
+// goroutine: a view of the window's session newer than the tabs show is
+// fetched on the main thread, and a block's events reach its pane there.
+func (a *App) onEvent(h *hostConn, e rex.Event) {
 	var se rex.SessionEvent
 	if e.Type != "session_event" || json.Unmarshal(e.Payload, &se) != nil {
 		return
@@ -752,14 +752,14 @@ func (a *App) onEvent(e rex.Event) {
 			Payload json.RawMessage `json:"payload"`
 		}
 		if json.Unmarshal(se.Event.Payload, &be) == nil {
-			a.blockEvent(be.BlockID, be.Name, be.Payload)
+			a.blockEvent(h, be.BlockID, be.Name, be.Payload)
 		}
 	}
 }
 
-// blockEvent takes an event of a block's: its title, its bell, and what
-// runs in it.
-func (a *App) blockEvent(id, name string, payload json.RawMessage) {
+// blockEvent takes an event of a block's on host h: its title, its bell,
+// and what runs in it.
+func (a *App) blockEvent(h *hostConn, id, name string, payload json.RawMessage) {
 	var ev struct {
 		Title string `json:"title"`
 	}
@@ -784,7 +784,7 @@ func (a *App) blockEvent(id, name string, payload json.RawMessage) {
 			}
 		})
 	case "process_changed":
-		in, err := rex.ProcessChanged(id, payload)
+		in, err := h.client.ProcessChanged(id, payload)
 		if err == nil {
 			a.update(func() { a.applyOne(in) })
 		}

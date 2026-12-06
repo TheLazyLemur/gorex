@@ -282,6 +282,32 @@ func TestSwitchHost(t *testing.T) {
 	}
 }
 
+// TestHostChipOfRemoteHost checks that the host chip's popover in a
+// window showing a host names none of this machine's details: Rex's API
+// sends no machine's model, chip or memory.
+func TestHostChipOfRemoteHost(t *testing.T) {
+	// given
+	// ... the app, knowing this machine's details, showing a host's session
+	a, tt := newTestApp(t)
+	a.host = rex.HostInfo{Name: "here", Model: "Test Mac", Chip: "Test Chip", Memory: 16 << 30, OS: "Test OS", User: "tester"}
+	putHost(t, "devbox", remoteServer(t))
+	pick(t, a, tt, "client.host.switch", "devbox", func() bool { return len(a.hosts) == 1 })
+	waitFor(t, tt, "the host's session", func() bool { return a.remote != nil && a.session != "" })
+
+	// when
+	// ... the sidebar, which takes the title bar's place, is hidden and the host chip clicked
+	a.noSidebar = true
+	tt.Frame()
+	click(t, tt, "Host devbox")
+
+	// then
+	// ... its popover names the host and none of this machine's details
+	shown := slices.ContainsFunc([]string{"Test Mac", "Test Chip", "16 GB", "Test OS", "tester"}, tt.HasText)
+	if !a.hostOpen || shown {
+		t.Errorf("open %v, this machine's details shown %v; texts %q", a.hostOpen, shown, tt.Texts())
+	}
+}
+
 // TestHostKeepsKeymap checks that the keys this machine's configuration
 // file binds work on a host that has no configuration file, as Rex's.
 func TestHostKeepsKeymap(t *testing.T) {

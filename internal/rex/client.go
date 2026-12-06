@@ -30,6 +30,7 @@ type Client struct {
 	token string       // the last welcome's reconnect token
 	info  clientInfo   // what the hello said
 	ID    string       // the client's ID, from the welcome
+	local bool         // the server is this machine's own, reached by Dial
 
 	mu       sync.Mutex
 	nextID   int64 // the last request ID issued
@@ -85,7 +86,11 @@ func Dial() (*Client, error) { return dialApp(httpClient) }
 func dialApp(hc *http.Client) (*Client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), helloTimeout)
 	defer cancel()
-	return sayHello(ctx, hc, socketBase, appInfo(), "")
+	c, err := sayHello(ctx, hc, socketBase, appInfo(), "")
+	if err == nil {
+		c.local = true
+	}
+	return c, err
 }
 
 // DialCLI connects to the server listening on the socket or pipe sock,
@@ -472,16 +477,16 @@ func (c *Client) Blocks(session string) ([]BlockInfo, error) {
 		if err := c.Call(TerminalCreator+".process", map[string]any{"session_id": session, "block_id": b.ID}, &p); err != nil {
 			continue // closed meanwhile
 		}
-		out = append(out, p.info(b.ID))
+		out = append(out, p.info(b.ID, c.local))
 	}
 	return out, nil
 }
 
-// ProcessChanged is what a block's process_changed event says runs in
-// it, as Blocks says it; it fails for one that names no foreground, as
-// when the foreground has exited and the shell has not yet taken the
-// terminal back, which tells nothing of the block.
-func ProcessChanged(id string, payload json.RawMessage) (BlockInfo, error) {
+// ProcessChanged is what a block's process_changed event from c's server
+// says runs in it, as Blocks says it; it fails for one that names no
+// foreground, as when the foreground has exited and the shell has not
+// yet taken the terminal back, which tells nothing of the block.
+func (c *Client) ProcessChanged(id string, payload json.RawMessage) (BlockInfo, error) {
 	var ev struct {
 		Foreground *procDesc  `json:"foreground"`
 		Ancestors  []procDesc `json:"ancestors"`
@@ -497,10 +502,12 @@ func ProcessChanged(id string, payload json.RawMessage) (BlockInfo, error) {
 	if n := len(ev.Ancestors); n > 0 {
 		p.Child = &ev.Ancestors[n-1]
 	}
-	return p.info(id), nil
+	return p.info(id, c.local), nil
 }
 
-func (p process) info(id string) BlockInfo {
+// info is what p says runs in block id, with the foreground's arguments
+// when the server is local.
+func (p process) info(id string, local bool) BlockInfo {
 	in := BlockInfo{ID: id, Exited: p.LastExit != nil}
 	if p.Child == nil {
 		return in
@@ -516,10 +523,12 @@ func (p process) info(id string) BlockInfo {
 	if in.Dir == "" && !in.Idle {
 		in.Dir = p.Child.CWD
 	}
-	// shortcut: Rex never sends a program's arguments, which name an ssh
-	// connection's host; the server is local, so they are read here. A
-	// remote server (phase 6) needs another way, or none.
-	in.Args = inspect(p.Foreground.PID).args
+	// Rex never sends a program's arguments, which can hold secrets. A
+	// local server's are read here, as they name an ssh connection's host;
+	// a remote server's PIDs are not this machine's.
+	if local {
+		in.Args = inspect(p.Foreground.PID).args
+	}
 	return in
 }
 
@@ -936,8 +945,6 @@ func (s *Stream) Size() (cols, rows int) {
 	return s.cols, s.rows
 }
 
-// Host describes the machine the server runs on, which is this one.
-// shortcut: Rex's API has no machine's model, chip or memory, and GoRex's
-// server is always local, so the app reads them here; a remote host
-// (phase 6) needs them from its server.
+// Host describes this machine, which runs the app's own server. Rex's API
+// has no machine's model, chip or memory, so a remote host has none.
 func Host() HostInfo { return hostInfo() }
