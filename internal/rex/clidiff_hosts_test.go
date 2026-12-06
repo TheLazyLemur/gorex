@@ -105,6 +105,13 @@ func hostsCases() []cliCase {
 		share(session, "--bind", "*", "9"),
 		share(nil, "--bind", "*", "http://localhost:9/x"),
 		share(nil, "9"),
+		// rex cp names a known host by its label before a colon, as -S
+		// does; the helper's own -S names another server.
+		c("hosts", "add", "cphost", "<tcp>"),
+		{args: []string{"-S", "cphost", "cp", "<dir>/f", "cphost:<dir>/g"}, env: home, files: map[string]string{"f": "f\n"}, setup: session},
+		c("-S", "cphost", "cp", "cphost:<dir>/g", ":<dir>/f", "<dir>/x"),
+		c("cp", "<dir>/f", "cphost:<dir>/h"),
+		c("cp", "<dir>/f", "nohost:<dir>/h"),
 	}
 }
 

@@ -71,6 +71,8 @@ type Server struct {
 	quitOnce    sync.Once
 	httpSrv     *http.Server
 
+	staging stagingRecords
+
 	tsOp       sync.Mutex // one built-in Tailscale change at a time
 	tsNode     *tailnetNode
 	tsStatus   tailscaleStatus
@@ -278,6 +280,9 @@ func ServeWith(o ServeOptions) error {
 		s.opts.Config = rexlua.ConfigPath()
 	}
 	s.loadConfig()
+	if !o.NoFS {
+		sweepStaging(o.StateDir)
+	}
 	os.Remove(filepath.Join(o.Dir, "layout.json")) // an old app version's
 	if o.Restore {
 		s.load()

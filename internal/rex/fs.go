@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"bufio"
 	"context"
+	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -139,6 +141,85 @@ type fsEntry struct {
 	info       fs.FileInfo
 }
 
+// Counts are how many top-level entries a copy's tar holds, how many
+// entries in all, and how many bytes of file content.
+type Counts struct {
+	Roots   int64 `json:"roots"`
+	Entries int64 `json:"entries"`
+	Size    int64 `json:"size"`
+}
+
+// RuleError is a copy that breaks one of rex cp's rules, as a directory
+// without recursion does, rather than one that failed.
+type RuleError string
+
+func (e RuleError) Error() string { return string(e) }
+
+// copyErr is a copy's failure as the fs block answers it.
+func copyErr(err error) error {
+	var rule RuleError
+	if !errors.As(err, &rule) && errors.Is(err, fs.ErrNotExist) {
+		return apiErr(CodeNotFound, "not found: %v", err)
+	}
+	return apiErr(CodeBadRequest, "%v", err)
+}
+
+// collectTree finds what a copy of roots, absolute paths each named in
+// errors as shown names it, sends: each a top-level entry named by the
+// last element of its path, a symbolic link followed, and a directory,
+// with recursion, with all it holds, links in it kept as links and
+// devices, FIFOs and sockets in it skipped.
+func collectTree(roots, shown []string, recursive bool) ([]fsEntry, Counts, error) {
+	var entries []fsEntry
+	n := Counts{Roots: int64(len(roots))}
+	named := map[string]string{}
+	for i, root := range roots {
+		st, err := os.Stat(root)
+		switch {
+		case err != nil:
+			return nil, n, err
+		case st.IsDir() && !recursive:
+			return nil, n, RuleError(shown[i] + ": is a directory; copying one needs recursion")
+		case !st.IsDir() && !st.Mode().IsRegular():
+			return nil, n, RuleError(shown[i] + ": is not a file or a directory, so it cannot be copied")
+		}
+		name := filepath.Base(root)
+		if other, ok := named[name]; ok {
+			return nil, n, RuleError(fmt.Sprintf("%s: has the same name as %s, so one would replace the other", shown[i], other))
+		}
+		named[name] = shown[i]
+		entries = append(entries, fsEntry{name: name, path: root, info: st})
+		if !st.IsDir() {
+			continue
+		}
+		err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || p == root {
+				return err
+			}
+			fi, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if !fi.IsDir() && !fi.Mode().IsRegular() && fi.Mode()&fs.ModeSymlink == 0 {
+				return nil
+			}
+			rel, _ := filepath.Rel(root, p)
+			entries = append(entries, fsEntry{name: name + "/" + filepath.ToSlash(rel), path: p, info: fi})
+			return nil
+		})
+		if err != nil {
+			return nil, n, err
+		}
+	}
+	for _, e := range entries {
+		if e.info.Mode().IsRegular() {
+			n.Size += e.info.Size()
+		}
+	}
+	n.Entries = int64(len(entries))
+	return entries, n, nil
+}
+
 // fsDownload finds what a client asked for and issues a ticket for the
 // tar of it.
 func (s *Server) fsDownload(c *ctrl, b *block, in fsDownloadIn) (fsDownloadOut, error) {
@@ -167,59 +248,13 @@ func (s *Server) fsDownload(c *ctrl, b *block, in fsDownloadIn) (fsDownloadOut, 
 		}
 		roots = append(roots, matches...)
 	}
-	var entries []fsEntry
-	out := fsDownloadOut{Roots: int64(len(roots))}
-	named := map[string]string{}
-	for _, root := range roots {
-		// A source that is a symbolic link is followed.
-		st, err := os.Stat(root)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return fsDownloadOut{}, apiErr(CodeNotFound, "not found: %v", err)
-		case err != nil:
-			return fsDownloadOut{}, apiErr(CodeBadRequest, "%v", err)
-		case st.IsDir() && !in.Recursive:
-			return fsDownloadOut{}, apiErr(CodeBadRequest, "%s: is a directory; copying one needs recursion", root)
-		case !st.IsDir() && !st.Mode().IsRegular():
-			return fsDownloadOut{}, apiErr(CodeBadRequest, "%s: is not a file or a directory, so it cannot be copied", root)
-		}
-		name := filepath.Base(root)
-		if other, ok := named[name]; ok {
-			return fsDownloadOut{}, apiErr(CodeBadRequest, "%s: has the same name as %s, so one would replace the other", root, other)
-		}
-		named[name] = root
-		entries = append(entries, fsEntry{name: name, path: root, info: st})
-		if !st.IsDir() {
-			continue
-		}
-		err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || p == root {
-				return err
-			}
-			fi, err := d.Info()
-			if err != nil {
-				return err
-			}
-			// Devices, FIFOs and sockets inside a directory are skipped.
-			if !fi.IsDir() && !fi.Mode().IsRegular() && fi.Mode()&fs.ModeSymlink == 0 {
-				return nil
-			}
-			rel, _ := filepath.Rel(root, p)
-			entries = append(entries, fsEntry{name: name + "/" + filepath.ToSlash(rel), path: p, info: fi})
-			return nil
-		})
-		if err != nil {
-			return fsDownloadOut{}, apiErr(CodeBadRequest, "%v", err)
-		}
+	entries, n, err := collectTree(roots, roots, in.Recursive)
+	if err != nil {
+		return fsDownloadOut{}, copyErr(err)
 	}
-	for _, e := range entries {
-		if e.info.Mode().IsRegular() {
-			out.Size += e.info.Size()
-		}
-	}
-	out.Entries = int64(len(entries))
+	out := fsDownloadOut{Roots: n.Roots, Entries: n.Entries, Size: n.Size}
 	t := s.bytesTicket(c, b, in.Ref, func(ctx context.Context, ws *websocket.Conn) {
-		if err := sendTar(ctx, ws, entries); err != nil {
+		if err := sendTar(ctx, ws, entries, func(Counts) {}); err != nil {
 			log.Printf("rex: download %s from block %s: %v", in.Ref, b.id, err)
 			ws.Close(websocket.StatusInternalError, "data provider failed")
 			return
@@ -243,11 +278,29 @@ func (w tarOut) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// sendTar sends a tar of entries, then the empty message that ends it.
-// Ownership is left out, as Rex leaves it.
-func sendTar(ctx context.Context, ws *websocket.Conn, entries []fsEntry) error {
+// progressReader reads r, telling progress of each read.
+type progressReader struct {
+	r    io.Reader
+	n    *Counts
+	tell func(Counts)
+}
+
+func (p progressReader) Read(b []byte) (int, error) {
+	k, err := p.r.Read(b)
+	if k > 0 {
+		p.n.Size += int64(k)
+		p.tell(*p.n)
+	}
+	return k, err
+}
+
+// sendTar sends a tar of entries, then the empty message that ends it,
+// telling progress of what went. Ownership is left out, as Rex leaves it.
+func sendTar(ctx context.Context, ws *websocket.Conn, entries []fsEntry, progress func(Counts)) error {
 	bw := bufio.NewWriterSize(tarOut{ctx, ws}, maxDataMessage)
 	tw := tar.NewWriter(bw)
+	var done Counts
+	buf := make([]byte, maxDataMessage)
 	for _, e := range entries {
 		fi := e.info
 		h := &tar.Header{Name: e.name, Mode: int64(fi.Mode().Perm()), ModTime: fi.ModTime(), Typeflag: tar.TypeReg, Format: tar.FormatPAX}
@@ -266,18 +319,19 @@ func sendTar(ctx context.Context, ws *websocket.Conn, entries []fsEntry) error {
 		if err := tw.WriteHeader(h); err != nil {
 			return err
 		}
-		if h.Typeflag != tar.TypeReg {
-			continue
+		if h.Typeflag == tar.TypeReg {
+			f, err := os.Open(e.path)
+			if err != nil {
+				return err
+			}
+			_, err = io.CopyBuffer(tw, progressReader{f, &done, progress}, buf)
+			f.Close()
+			if err != nil {
+				return err
+			}
 		}
-		f, err := os.Open(e.path)
-		if err != nil {
-			return err
-		}
-		_, err = io.Copy(tw, f)
-		f.Close()
-		if err != nil {
-			return err
-		}
+		done.Entries++
+		progress(done)
 	}
 	if err := tw.Close(); err != nil {
 		return err
@@ -315,27 +369,9 @@ func (s *Server) fsUpload(c *ctrl, b *block, in fsUploadIn) (fsUploadOut, error)
 	if err != nil {
 		return fsUploadOut{}, err
 	}
-	mustBeDir := strings.HasSuffix(in.Path, "/") || strings.HasSuffix(in.Path, string(filepath.Separator))
-	// into is the directory the entries go in; rename, when not empty, the
-	// name the one top-level entry takes there.
-	into, rename := dest, ""
-	if st, err := os.Stat(dest); err != nil || !st.IsDir() {
-		switch {
-		case mustBeDir:
-			return fsUploadOut{}, apiErr(CodeBadRequest, "%s: is not a directory", dest)
-		case in.Roots > 1:
-			return fsUploadOut{}, apiErr(CodeBadRequest, "%s: is not a directory, and %d sources cannot share one name", dest, in.Roots)
-		}
-		into, rename = filepath.Dir(dest), filepath.Base(dest)
-		st, err := os.Stat(into)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return fsUploadOut{}, apiErr(CodeNotFound, "not found: %v", err)
-		case err != nil:
-			return fsUploadOut{}, apiErr(CodeBadRequest, "%v", err)
-		case !st.IsDir():
-			return fsUploadOut{}, apiErr(CodeBadRequest, "%s: is inside %s, which is not a directory", dest, into)
-		}
+	into, rename, err := copyDest(dest, mustBeDir(in.Path), in.Roots)
+	if err != nil {
+		return fsUploadOut{}, copyErr(err)
 	}
 	free, err := freeBytes(into)
 	if err != nil {
@@ -347,7 +383,16 @@ func (s *Server) fsUpload(c *ctrl, b *block, in fsUploadIn) (fsUploadOut, error)
 	t := s.bytesTicket(c, b, in.Ref, func(ctx context.Context, ws *websocket.Conn) {
 		// Nothing comes the other way.
 		ws.Write(ctx, websocket.MessageBinary, nil)
-		if err := receiveTar(ctx, ws, into, rename, in); err != nil {
+		ws.SetReadLimit(maxDataMessage)
+		err := func() error {
+			stage, err := newStaging(into)
+			if err != nil {
+				return err
+			}
+			defer s.recordStaging(stage)()
+			return receiveTar(&tarIn{ctx: ctx, ws: ws}, stage, into, rename, Counts{in.Roots, in.Entries, in.Size}, func(Counts) {})
+		}()
+		if err != nil {
 			log.Printf("rex: upload %s to block %s: %v", in.Ref, b.id, err)
 			ws.Close(uploadBroken, "data stream broke a rule")
 			return
@@ -355,6 +400,135 @@ func (s *Server) fsUpload(c *ctrl, b *block, in fsUploadIn) (fsUploadOut, error)
 		ws.Close(websocket.StatusNormalClosure, "")
 	})
 	return fsUploadOut{Ticket: t.Ticket, ExpiresInMS: t.ExpiresInMS, Path: dest}, nil
+}
+
+// mustBeDir reports whether a copy's destination ends with a separator,
+// which says it must be a directory.
+func mustBeDir(dest string) bool {
+	return strings.HasSuffix(dest, "/") || strings.HasSuffix(dest, string(filepath.Separator))
+}
+
+// copyDest is where a copy of roots top-level entries to dest, a clean
+// absolute path, puts them: into, a directory, each under its own name,
+// or, when rename is not empty, the one entry there under that name.
+func copyDest(dest string, mustBeDir bool, roots int64) (into, rename string, err error) {
+	st, err := os.Stat(dest)
+	switch {
+	case err == nil && st.IsDir():
+		return dest, "", nil
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return "", "", err
+	case mustBeDir:
+		return "", "", RuleError(dest + ": is not a directory")
+	case roots > 1:
+		return "", "", RuleError(fmt.Sprintf("%s: is not a directory, and %d sources cannot share one name", dest, roots))
+	}
+	into = filepath.Dir(dest)
+	if st, err := os.Stat(into); err != nil {
+		return "", "", err
+	} else if !st.IsDir() {
+		return "", "", RuleError(fmt.Sprintf("%s: is inside %s, which is not a directory", dest, into))
+	}
+	return into, filepath.Base(dest), nil
+}
+
+// stagingPrefix starts the name of a staging directory, which a copy
+// fills beside its destination before moving what it holds in place.
+const stagingPrefix = ".rex-fs-"
+
+// newStaging makes a staging directory in into, named as Rex names its.
+func newStaging(into string) (string, error) {
+	p := filepath.Join(into, stagingPrefix+base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(newToken()))
+	return p, os.Mkdir(p, 0o700)
+}
+
+// stagingRecords keeps, while an upload fills a staging directory, a
+// file in the state directory naming it, so that the next server removes
+// what a crash left: fs-staging/<pid>-<instance>/<name>, holding its path,
+// with .locks/<pid>-<instance> locked while the server runs.
+type stagingRecords struct {
+	once sync.Once
+	dir  string   // empty when they cannot be kept
+	lock *os.File // held, never closed
+}
+
+// recordStaging records stage until the returned func is called.
+func (s *Server) recordStaging(stage string) func() {
+	r := &s.staging
+	r.once.Do(func() {
+		root, name := filepath.Join(s.opts.StateDir, "fs-staging"), s.stateName()
+		err := os.MkdirAll(filepath.Join(root, ".locks"), 0o700)
+		if err == nil {
+			r.lock, err = os.OpenFile(filepath.Join(root, ".locks", name), os.O_CREATE|os.O_RDWR, 0o600)
+		}
+		if err == nil {
+			err = LockFile(r.lock)
+		}
+		if err == nil {
+			err = os.Mkdir(filepath.Join(root, name), 0o700)
+		}
+		if err != nil {
+			log.Printf("rex: the fs block will not record staging directories: %v", err)
+			return
+		}
+		r.dir = filepath.Join(root, name)
+	})
+	if r.dir == "" {
+		return func() {}
+	}
+	p := filepath.Join(r.dir, filepath.Base(stage))
+	if err := os.WriteFile(p, []byte(stage), 0o600); err != nil {
+		log.Printf("rex: recording an fs staging directory: %v", err)
+		return func() {}
+	}
+	return func() { os.Remove(p) }
+}
+
+// staleRecords names the record directories of servers, by pid and
+// instance.
+var staleRecords = regexp.MustCompile(`^[0-9]+-[0-9a-f]{16}$`)
+
+// sweepStaging removes the staging directories that servers which ended
+// before their uploads did recorded in stateDir, and the records, but
+// those of a server that still runs, whose lock is held.
+func sweepStaging(stateDir string) {
+	root := filepath.Join(stateDir, "fs-staging")
+	dirs, _ := os.ReadDir(root)
+	for _, d := range dirs {
+		if d.IsDir() && staleRecords.MatchString(d.Name()) {
+			sweepRecords(root, d.Name())
+		}
+	}
+}
+
+// sweepRecords removes what the server name recorded in root, unless it
+// still runs. A record names a directory only by its absolute path and
+// its own name, a staging directory's.
+func sweepRecords(root, name string) {
+	lockPath := filepath.Join(root, ".locks", name)
+	if f, err := os.OpenFile(lockPath, os.O_RDWR, 0); err == nil {
+		if LockFile(f) != nil {
+			f.Close()
+			return
+		}
+		defer func() {
+			f.Close()
+			os.Remove(lockPath)
+		}()
+	}
+	dir := filepath.Join(root, name)
+	records, _ := os.ReadDir(dir)
+	for _, r := range records {
+		b, err := os.ReadFile(filepath.Join(dir, r.Name()))
+		p := string(b)
+		if err != nil || !strings.HasPrefix(r.Name(), stagingPrefix) || !filepath.IsAbs(p) || filepath.Base(p) != r.Name() {
+			continue
+		}
+		if err := os.RemoveAll(p); err != nil {
+			log.Printf("rex: removing a stale fs staging directory: %v", err)
+		}
+	}
+	os.RemoveAll(dir)
 }
 
 // tarIn reads a data connection's binary messages as one stream,
@@ -390,22 +564,17 @@ type stagedDir struct {
 	mod  time.Time
 }
 
-// receiveTar takes a tar into a staging directory beside its destination,
-// then moves it in place, so that a copy that fails changes nothing.
-func receiveTar(ctx context.Context, ws *websocket.Conn, into, rename string, in fsUploadIn) error {
-	ws.SetReadLimit(maxDataMessage)
-	r := &tarIn{ctx: ctx, ws: ws}
-	// shortcut: a staging directory a crash leaves behind stays, where Rex records them to clean up; record them if crashes leave litter.
-	stage, err := os.MkdirTemp(into, ".rex-cp-")
-	if err != nil {
-		return err
-	}
+// receiveTar takes a tar of want from r into stage, a staging directory
+// in into, then moves it in place, so that a copy that fails changes
+// nothing, and removes stage. It tells progress of what came.
+func receiveTar(r io.Reader, stage, into, rename string, want Counts, progress func(Counts)) error {
 	defer os.RemoveAll(stage)
 	tr := tar.NewReader(r)
 	var roots []string
 	var dirs []stagedDir
 	isDir := map[string]bool{}
-	var entries, size int64
+	var done Counts
+	var seen int64
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -415,15 +584,15 @@ func receiveTar(ctx context.Context, ws *websocket.Conn, into, rename string, in
 			return err
 		}
 		name := strings.TrimSuffix(h.Name, "/")
-		if entries++; entries > in.Entries {
-			return fmt.Errorf("the tar has more than the %d entries announced", in.Entries)
+		if seen++; seen > want.Entries {
+			return fmt.Errorf("the tar has more than the %d entries announced", want.Entries)
 		}
 		if name == "" || path.Clean(name) != name || path.IsAbs(name) || name == ".." || strings.HasPrefix(name, "../") {
 			return fmt.Errorf("%q is not a relative path", h.Name)
 		}
 		if parent := path.Dir(name); parent == "." {
-			if roots = append(roots, name); int64(len(roots)) > in.Roots {
-				return fmt.Errorf("the tar has more than the %d top-level entries announced", in.Roots)
+			if roots = append(roots, name); int64(len(roots)) > want.Roots {
+				return fmt.Errorf("the tar has more than the %d top-level entries announced", want.Roots)
 			}
 		} else if !isDir[parent] {
 			return fmt.Errorf("%s is inside %s, which is not a directory of the tar", name, parent)
@@ -444,15 +613,17 @@ func receiveTar(ctx context.Context, ws *websocket.Conn, into, rename string, in
 				return err
 			}
 		case tar.TypeReg:
-			if size += h.Size; size > in.Size {
-				return fmt.Errorf("the tar has more than the %d bytes announced", in.Size)
+			if h.Size > want.Size-done.Size {
+				return fmt.Errorf("the tar has more than the %d bytes announced", want.Size)
 			}
-			if err := writeStaged(p, tr, h); err != nil {
+			if err := writeStaged(p, progressReader{tr, &done, progress}, h); err != nil {
 				return err
 			}
 		default:
 			return fmt.Errorf("%s is neither a file, a directory nor a symbolic link", name)
 		}
+		done.Entries++
+		progress(done)
 	}
 	if _, err := io.Copy(io.Discard, r); err != nil {
 		return err
@@ -544,8 +715,131 @@ func plan(from, to string, moves *[][2]string) error {
 	case there.IsDir():
 		return fmt.Errorf("%s: is a directory, and the copy has a file of that name", to)
 	case staged.IsDir():
-		return fmt.Errorf("%s: is a file, and the copy has a directory of that name", to)
+		return fmt.Errorf("%s: is not a directory, and the copy has a directory of that name", to)
 	}
 	*moves = append(*moves, [2]string{from, to})
+	return nil
+}
+
+// stateName names what this server keeps in a directory of the state
+// directory shared with other servers: its pid and the start of its
+// instance's ID, as Rex names its.
+func (s *Server) stateName() string {
+	return fmt.Sprintf("%d-%s", os.Getpid(), strings.ReplaceAll(s.instance, "-", "")[:16])
+}
+
+// Tree is what a copy from this machine sends.
+type Tree struct {
+	entries []fsEntry
+	Counts
+}
+
+// CollectTree finds what a copy of paths, each a file or, with
+// recursion, a directory of this machine, sends, as an fs block finds
+// what it sends: a failure that breaks a rule is a RuleError, naming the
+// path as given.
+func CollectTree(paths []string, recursive bool) (*Tree, error) {
+	roots := make([]string, len(paths))
+	for i, p := range paths {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return nil, err
+		}
+		roots[i] = abs
+	}
+	entries, n, err := collectTree(roots, paths, recursive)
+	return &Tree{entries, n}, err
+}
+
+// errCopyRefused is an upload the fs block refused, in Rex's words.
+var errCopyRefused = errors.New("the server refused the upload: a file would have replaced a directory or a directory a file, or the server could not create one of the entries (the server's log says which); nothing was changed")
+
+// BeginUpload asks an fs block for a ticket to send t to dest, a path of
+// its machine.
+func (c *Client) BeginUpload(ctx context.Context, session, block, dest string, t *Tree) (string, error) {
+	var out fsUploadOut
+	in := fsUploadIn{Ref: "upload:" + newUUID(), Path: dest, Roots: t.Roots, Entries: t.Entries, Size: t.Size}
+	err := c.CallContext(ctx, FSCreator+".upload_begin", map[string]any{"session_id": session, "block_id": block, "args": in}, &out)
+	return out.Ticket, err
+}
+
+// SendTree sends t with an upload's ticket, telling progress of what
+// went, until the block has put all of it in place.
+func (c *Client) SendTree(ctx context.Context, ticket string, t *Tree, progress func(Counts)) error {
+	ws, err := c.openTicket(ticket)
+	if err != nil {
+		return err
+	}
+	defer ws.CloseNow()
+	// The block's close comes while the tar still goes when it refuses it.
+	closed := make(chan error, 1)
+	go func() {
+		for {
+			if _, _, err := ws.Read(ctx); err != nil {
+				closed <- err
+				return
+			}
+		}
+	}()
+	sent := sendTar(ctx, ws, t.entries, progress)
+	err = <-closed
+	switch websocket.CloseStatus(err) {
+	case websocket.StatusNormalClosure:
+		return sent
+	case uploadBroken:
+		return errCopyRefused
+	}
+	if sent != nil {
+		return sent
+	}
+	return err
+}
+
+// Download is what an fs block's download_begin said it sends.
+type Download struct {
+	Ticket string `json:"ticket"`
+	Counts
+}
+
+// BeginDownload asks an fs block for a ticket for the tar of paths of its
+// machine, patterns among them.
+func (c *Client) BeginDownload(ctx context.Context, session, block string, paths []string, recursive bool) (Download, error) {
+	var out Download
+	in := fsDownloadIn{Ref: "download:" + newUUID(), Paths: paths, Recursive: recursive}
+	err := c.CallContext(ctx, FSCreator+".download_begin", map[string]any{"session_id": session, "block_id": block, "args": in}, &out)
+	return out, err
+}
+
+// ReceiveTree takes a download to dest, a path of this machine, as an
+// fs block takes an upload, telling progress of what came: a failure
+// that breaks a rule is a RuleError.
+func (c *Client) ReceiveTree(ctx context.Context, d Download, dest string, progress func(Counts)) error {
+	abs, err := filepath.Abs(dest)
+	if err != nil {
+		return err
+	}
+	into, rename, err := copyDest(abs, mustBeDir(dest), d.Roots)
+	if err != nil {
+		return err
+	}
+	ws, err := c.openTicket(d.Ticket)
+	if err != nil {
+		return err
+	}
+	defer ws.CloseNow()
+	// Nothing goes the other way.
+	if err := ws.Write(ctx, websocket.MessageBinary, nil); err != nil {
+		return err
+	}
+	stage, err := newStaging(into)
+	if err != nil {
+		return err
+	}
+	if err := receiveTar(&tarIn{ctx: ctx, ws: ws}, stage, into, rename, d.Counts, progress); err != nil {
+		return err
+	}
+	if _, _, err := ws.Read(ctx); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+		return err
+	}
 	return nil
 }

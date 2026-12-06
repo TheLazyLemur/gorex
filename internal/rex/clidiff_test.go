@@ -82,6 +82,7 @@ var cliRuns = []struct {
 	{"config", configCases},
 	{"do", doCases},
 	{"skill", skillCases},
+	{"cp", cpCases},
 }
 
 // keptSessions is a case listing the sessions cliBaseCases keep, made

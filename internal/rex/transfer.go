@@ -235,7 +235,7 @@ func (s *Server) terminalUpload(c *ctrl, b *block, in uploadIn) (uploadOut, erro
 		// shortcut: Rex takes an empty name too, and what it names the file then is unprobed; GoRex calls it upload.
 		name = "upload"
 	}
-	dest := filepath.Join(s.opts.StateDir, "uploads", fmt.Sprintf("%d-%s", os.Getpid(), strings.ReplaceAll(s.instance, "-", "")[:16]), strings.TrimPrefix(b.id, "block:"),
+	dest := filepath.Join(s.opts.StateDir, "uploads", s.stateName(), strings.TrimPrefix(b.id, "block:"),
 		strings.TrimPrefix(in.Ref, "upload:"), name)
 	if err := os.MkdirAll(s.opts.StateDir, 0o700); err != nil {
 		return uploadOut{}, apiErr(CodeInternal, "%v", err)

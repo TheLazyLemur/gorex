@@ -290,6 +290,7 @@ func fsTranscript(t *testing.T, c *Client, dir string) string {
 	upload("dst/file", 1, 1, 3, uploadTar("file", "new"))
 	upload("dst/new/", 1, 1, 1, uploadTar("x", "x"))
 	upload("dst/nosuch/x", 1, 1, 1, uploadTar("x", "x"))
+	upload("dst/file/x", 1, 1, 1, uploadTar("x", "x"))
 	upload("dst/many", 2, 2, 2, uploadTar("p", "p", "q", "q"))
 	upload("dst", 1, 2, 1, uploadTar("file/", "", "file/x", "x"))
 	upload("dst", 1, 1, 1, uploadTar("keep", "k", "extra", "e"))
@@ -392,6 +393,72 @@ func TestNoFS(t *testing.T) {
 	// then
 	// ... each leaves the fs block out alike
 	if rex != gorex {
+		t.Errorf("Rex:\n%s\nGoRex:\n%s", rex, gorex)
+	}
+}
+
+// staleStaging leaves in stateDir what servers that crashed during
+// uploads leave of their staging directories in dir, and what a server
+// still running keeps, whose lock held stays held.
+func staleStaging(t *testing.T, stateDir, dir string) *os.File {
+	t.Helper()
+	stage := func(name string) string {
+		writeFile(t, filepath.Join(dir, name, "f"), "f")
+		return filepath.Join(dir, name)
+	}
+	record := func(server, name, path string) {
+		writeFile(t, filepath.Join(stateDir, "fs-staging", server, name), path)
+	}
+	crashed, live := "12345-00112233445566ff", "999-0123456789abcdef"
+	writeFile(t, filepath.Join(stateDir, "fs-staging", ".locks", crashed), "")
+	writeFile(t, filepath.Join(stateDir, "fs-staging", ".locks", live), "")
+	record(crashed, ".rex-fs-AAAAAAAAAAAAAAAAAAAAAAAAAA", stage(".rex-fs-AAAAAAAAAAAAAAAAAAAAAAAAAA"))
+	record(crashed, ".rex-fs-short", stage(".rex-fs-short"))
+	record(crashed, ".rex-fs-CCCCCCCCCCCCCCCCCCCCCCCCCC", stage(".rex-fs-EEEEEEEEEEEEEEEEEEEEEEEEEE"))
+	record(crashed, "other", stage("other"))
+	record(crashed, ".rex-fs-relative", "relative/.rex-fs-relative")
+	record("777-aabbccddeeff0011", ".rex-fs-BBBBBBBBBBBBBBBBBBBBBBBBBB", stage(".rex-fs-BBBBBBBBBBBBBBBBBBBBBBBBBB"))
+	record("12-ab", ".rex-fs-DDDDDDDDDDDDDDDDDDDDDDDDDD", stage(".rex-fs-DDDDDDDDDDDDDDDDDDDDDDDDDD"))
+	record(live, ".rex-fs-LLLLLLLLLLLLLLLLLLLLLLLLLL", stage(".rex-fs-LLLLLLLLLLLLLLLLLLLLLLLLLL"))
+	lock, err := os.OpenFile(filepath.Join(stateDir, "fs-staging", ".locks", live), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := LockFile(lock); err != nil {
+		t.Fatal(err)
+	}
+	return lock
+}
+
+// TestStaleStaging checks that a server, as it starts, removes the
+// staging directories that servers which crashed during uploads
+// recorded, and their records, as Rex's does: those a record names by
+// its absolute path and its own name, a staging directory's, but not
+// those of a server that still runs.
+func TestStaleStaging(t *testing.T) {
+	// given
+	// ... for a throwaway Rex and a GoRex server, a state directory with
+	// the records of crashed servers and of one still running
+	testHome(t)
+	rexState, rexDir := filepath.Join(testDir(t), "state"), testDir(t)
+	defer staleStaging(t, rexState, rexDir).Close()
+	ourState, ourDir := filepath.Join(testDir(t), "state"), testDir(t)
+	defer staleStaging(t, ourState, ourDir).Close()
+
+	// when
+	// ... each server starts with that state directory
+	startRex(t, "--state-dir", rexState)
+	o := DefaultOptions(testDir(t))
+	o.StateDir = ourState
+	ours, _ := serveWith(t, o)
+	defer ours.Shutdown()
+
+	// then
+	// ... each leaves the same staging directories and records
+	left := func(state, dir string) string {
+		return strings.ReplaceAll(treeListing(dir)+treeListing(filepath.Join(state, "fs-staging")), dir, "<dir>")
+	}
+	if rex, gorex := left(rexState, rexDir), left(ourState, ourDir); rex != gorex {
 		t.Errorf("Rex:\n%s\nGoRex:\n%s", rex, gorex)
 	}
 }
