@@ -4,6 +4,7 @@ package rex
 
 import (
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 )
@@ -29,6 +30,16 @@ func hostsCases() []cliCase {
 	own := func(args ...string) cliCase {
 		return cliCase{args: args, env: func() []string { return []string{"HOME=<dir>"} }}
 	}
+	// share has rex forward share run through the server reached over
+	// TCP, until interrupted, each server listening on a free port.
+	ports := regexp.MustCompile(`(127\.0\.0\.1|localhost):\d{5}\b`)
+	share := func(setup func(*testing.T, *Client), args ...string) cliCase {
+		cc := c(append([]string{"-S", "http://<tcp>", "forward", "share"}, args...)...)
+		cc.setup, cc.interrupted, cc.until = setup, true, ":"
+		cc.prose = func(out string) string { return ports.ReplaceAllString(out, "${1}:<port>") }
+		return cc
+	}
+	session := func(t *testing.T, c *Client) { catSession(t, c, "w") }
 	return []cliCase{
 		c("hosts"),
 		c("hosts", "list", "--json"),
@@ -89,6 +100,11 @@ func hostsCases() []cliCase {
 		away("hosts", "--json"),
 		away("home"),
 		away("home", "--json"),
+		// Listening on every interface, a forward is shown at the server's
+		// host as the CLI reached it.
+		share(session, "--bind", "*", "9"),
+		share(nil, "--bind", "*", "http://localhost:9/x"),
+		share(nil, "9"),
 	}
 }
 

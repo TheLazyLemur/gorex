@@ -347,7 +347,6 @@ func ParseForwardTarget(arg string) (ForwardTarget, error) {
 	}
 	host, port, err := net.SplitHostPort(hostPort)
 	if err != nil {
-		// shortcut: Rex's forward open takes a terminal block too, forwarding to the port its programs listen on; GoRex's has no terminal.ports yet.
 		return t, fmt.Errorf("target %q: want a URL, host:port or a port", arg)
 	}
 	n, err := strconv.Atoi(port)
@@ -358,11 +357,10 @@ func ParseForwardTarget(arg string) (ForwardTarget, error) {
 	return t, nil
 }
 
-// At is the target's URL with its host and port changed to where the
-// forward listens, as Rex shows it: localhost for a loopback address.
-func (t ForwardTarget) At(address string) string {
-	_, port, _ := net.SplitHostPort(address)
+// At is the target's URL with its host and port changed to hostPort,
+// where the forward is reached.
+func (t ForwardTarget) At(hostPort string) string {
 	u := *t.URL
-	u.Host = "localhost:" + port
+	u.Host = hostPort
 	return u.String()
 }

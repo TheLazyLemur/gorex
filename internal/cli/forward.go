@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -131,7 +133,7 @@ type fwd struct {
 
 // forwarding runs forwards until interrupted, or until each one's block
 // closes; started runs once they all listen.
-func (g *globals) forwarding(session string, specs []fwdSpec, started func([]*fwd) error) error {
+func (g *globals) forwarding(session string, specs []fwdSpec, started func(*conn, []*fwd) error) error {
 	host, _ := os.Hostname()
 	rex.CLILabel, _, _ = strings.Cut(host, ".")
 	s, err := g.connect()
@@ -199,7 +201,7 @@ func (g *globals) forwarding(session string, specs []fwdSpec, started func([]*fw
 			go s.accept(ctx, t.SessionID, f)
 		}
 	}
-	if err := started(all); err != nil {
+	if err := started(s, all); err != nil {
 		return err
 	}
 	// Interrupted, it closes its forwards' blocks and ends, as Rex's.
@@ -280,12 +282,7 @@ func listenHere(spec fwdSpec) (net.Listener, error) {
 		}
 		path = filepath.Join(home, rest)
 	}
-	// shortcut: a stale socket at the path fails the forward; Rex's replaces one nothing listens on. Replace it as the server's listen tunnel does.
-	ln, err := net.Listen("unix", path)
-	if err == nil {
-		err = os.Chmod(path, 0o600)
-	}
-	return ln, err
+	return rex.ListenTunnel("unix", path)
 }
 
 // accept carries each connection to a -L forward's listener through its
@@ -354,7 +351,7 @@ func forwardNewCmd(g *globals) *cobra.Command {
 				}
 				specs = append(specs, spec)
 			}
-			return g.forwarding(session, specs, func([]*fwd) error { return nil })
+			return g.forwarding(session, specs, func(*conn, []*fwd) error { return nil })
 		},
 	}
 	cmd.Flags().StringArrayVarP(&local, "local", "L", nil, "take connections here, on a port or socket, and have the server connect them to host:hostport or a socket")
@@ -376,6 +373,19 @@ func (o *oneForward) flags(cmd *cobra.Command) {
 	cmd.Flags().StringVarP(&o.session, "session", "s", "", "hold the forward's tunnel block in `SESSION`")
 }
 
+// reachedAt is where a forward listening on address is reached, as Rex
+// shows it: at localhost for 127.0.0.1, at everywhere for every
+// interface, else at address.
+func reachedAt(address, everywhere string) string {
+	host, port, _ := net.SplitHostPort(address)
+	if ip := net.ParseIP(host); host == "127.0.0.1" {
+		host = "localhost"
+	} else if ip != nil && ip.IsUnspecified() {
+		host = everywhere
+	}
+	return net.JoinHostPort(host, port)
+}
+
 func (o *oneForward) spec(remote bool, t rex.ForwardTarget) fwdSpec {
 	bind := o.bind
 	if bind == "*" {
@@ -393,11 +403,16 @@ func forwardOpenCmd(g *globals) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := parseTarget(args[0])
+			session := o.session
+			// A word that is not a port names a terminal block.
+			if n, nerr := strconv.Atoi(args[0]); !strings.Contains(args[0], ":") && (nerr != nil || n < 1 || n > 65535) {
+				t, session, err = g.terminalTarget(o.session, args[0])
+			}
 			if err != nil {
 				return err
 			}
-			return g.forwarding(o.session, []fwdSpec{o.spec(false, t)}, func(fs []*fwd) error {
-				u := t.At(fs[0].address)
+			return g.forwarding(session, []fwdSpec{o.spec(false, t)}, func(_ *conn, fs []*fwd) error {
+				u := t.At(reachedAt(fs[0].address, "localhost"))
 				fmt.Fprintln(cmd.OutOrStdout(), u)
 				if !urlOnly {
 					openURL(u, cmd.ErrOrStderr())
@@ -422,13 +437,16 @@ func forwardShareCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return g.forwarding(o.session, []fwdSpec{o.spec(true, t)}, func(fs []*fwd) error {
-				shown := t.At(fs[0].address)
-				if !strings.Contains(args[0], "://") {
-					_, port, _ := net.SplitHostPort(fs[0].address)
-					shown = "localhost:" + port
+			return g.forwarding(o.session, []fwdSpec{o.spec(true, t)}, func(s *conn, fs []*fwd) error {
+				// Every interface is shown as the server's host, as the CLI reached it.
+				server, err := url.Parse(s.endpoint)
+				if err != nil {
+					return err
 				}
-				// shortcut: with --bind '*' Rex shows the server's host as the CLI reached it; GoRex shows localhost.
+				shown := reachedAt(fs[0].address, cmp.Or(server.Hostname(), "localhost"))
+				if strings.Contains(args[0], "://") {
+					shown = t.At(shown)
+				}
 				fmt.Fprintln(cmd.OutOrStdout(), shown)
 				return nil
 			})
@@ -436,6 +454,69 @@ func forwardShareCmd(g *globals) *cobra.Command {
 	}
 	o.flags(cmd)
 	return cmd
+}
+
+// terminalTarget is what rex forward open forwards to for a terminal
+// block: the port its programs listen on, at the first of its addresses,
+// and the block's session.
+func (g *globals) terminalTarget(session, block string) (rex.ForwardTarget, string, error) {
+	type listening struct {
+		Port    int    `json:"port"`
+		Address string `json:"address"`
+		PID     int    `json:"pid"`
+	}
+	type process struct {
+		PID  int    `json:"pid"`
+		Name string `json:"name"`
+		Path string `json:"path"`
+	}
+	t := rex.ForwardTarget{URL: &url.URL{Scheme: "http"}}
+	s, err := g.connect()
+	if err != nil {
+		return t, "", err
+	}
+	defer s.Close()
+	found, err := s.blocks(where{session: session}, block)
+	if err != nil {
+		return t, "", err
+	}
+	b := found[0]
+	var out struct {
+		Ports     []listening `json:"ports"`
+		Processes []process   `json:"processes"`
+	}
+	if err := s.call("block.method", map[string]any{"session_id": b.SessionID, "block_id": b.BlockID, "method": "ports"}, &out); err != nil {
+		return t, "", err
+	}
+	// ports sorts by port, then address: a port's first address leads.
+	ports := slices.CompactFunc(out.Ports, func(a, b listening) bool { return a.Port == b.Port })
+	// A program on every interface is reached at loopback.
+	host := func(p listening) string {
+		switch ip := net.ParseIP(p.Address); {
+		case ip == nil || !ip.IsUnspecified():
+			return p.Address
+		case ip.To4() != nil:
+			return "127.0.0.1"
+		}
+		return "::1"
+	}
+	switch len(ports) {
+	case 0:
+		return t, "", fail(exitFailed, "no program in block %q is listening on a TCP port", block)
+	case 1:
+		t.Host, t.Port = host(ports[0]), ports[0].Port
+		return t, b.SessionID, nil
+	}
+	e := fail(exitFailed, "the programs in block %q listen on %d ports; forward one with:", block, len(ports))
+	for _, p := range ports {
+		line := "  rex forward open " + net.JoinHostPort(host(p), strconv.Itoa(p.Port))
+		// shortcut: a process is shown by its path, else its name; what Rex shows for one with neither, or for a script, is unprobed.
+		if i := slices.IndexFunc(out.Processes, func(q process) bool { return q.PID == p.PID }); i >= 0 {
+			line += "  (" + cmp.Or(out.Processes[i].Path, out.Processes[i].Name) + ")"
+		}
+		e.lines = append(e.lines, line)
+	}
+	return t, "", e
 }
 
 // openURL opens a URL as rex forward open does: an http or https one
