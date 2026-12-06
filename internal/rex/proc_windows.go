@@ -29,9 +29,11 @@ func inspect(pid int) (p procInfo) {
 	buf := make([]uint16, windows.MAX_LONG_PATH)
 	n := uint32(len(buf))
 	if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) == nil {
+		// As Rex: a Windows program is invoked by its image's path.
 		p.path = windows.UTF16ToString(buf[:n])
-		p.name = exeName(p.path)
+		p.name, p.invoked = exeName(p.path), p.path
 	}
+	p.user = accountOf(h)
 	p.args = processArgs(h)
 	var info processBasicInformation
 	if windows.NtQueryInformationProcess(h, windows.ProcessBasicInformation, unsafe.Pointer(&info), uint32(unsafe.Sizeof(info)), nil) == nil {
@@ -39,6 +41,25 @@ func inspect(pid int) (p procInfo) {
 		p.dir, p.env = processParams(h, info.PebBaseAddress)
 	}
 	return p
+}
+
+// accountOf is DOMAIN\name of the account the process behind h runs as,
+// empty when it cannot be read.
+func accountOf(h windows.Handle) string {
+	var tok windows.Token
+	if windows.OpenProcessToken(h, windows.TOKEN_QUERY, &tok) != nil {
+		return ""
+	}
+	defer tok.Close()
+	u, err := tok.GetTokenUser()
+	if err != nil {
+		return ""
+	}
+	name, domain, _, err := u.User.Sid.LookupAccount("")
+	if err != nil {
+		return ""
+	}
+	return domain + `\` + name
 }
 
 // exeName is path's last element without a trailing .exe, in any case.

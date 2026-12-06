@@ -14,6 +14,7 @@ type procInfo struct {
 	args, env     []string
 	dir           string
 	path, invoked string
+	user          string // the account, where the system says it alone
 	ppid          int
 	zombie        bool
 }

@@ -292,7 +292,7 @@ func (in TerminalSize) check() (termSize, error) {
 // describe describes a process as Rex's process method does.
 func describe(pid int) processDesc {
 	p := inspect(pid)
-	d := processDesc{PID: pid, UserID: uidOf(pid), Name: p.name, Path: p.path, InvokedPath: p.invoked, CWD: p.dir}
+	d := processDesc{PID: pid, UserID: uidOf(pid), User: p.user, Name: p.name, Path: p.path, InvokedPath: p.invoked, CWD: p.dir}
 	if runtime.GOOS != "windows" {
 		d.User = userName(d.UserID)
 	}
