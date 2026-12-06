@@ -166,7 +166,7 @@ func (r *run) jsonEncode(L *lua.LState) int {
 		indent = lua.LVAsBool(L.GetField(opts, "indent"))
 	case *lua.LNilType:
 	default:
-		return failed(L, "rex.json.encode: options is a table, not "+opts.Type().String())
+		return failed(L, "rex.json.encode: options must be a table, got "+opts.Type().String())
 	}
 	b, err := encodeJSON(L.Get(1), indent)
 	if err != nil {
