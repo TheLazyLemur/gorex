@@ -514,7 +514,10 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 	set("TERM_PROGRAM", "rex")
 	set("TERM_PROGRAM_VERSION", Version)
 	set("REX_BLOCK", id)
-	set("REX_SERVER", Endpoint(sock))
+	if sock != "" {
+		// A server listening on TCP alone gives none, as Rex's.
+		set("REX_SERVER", Endpoint(sock))
+	}
 	if binDir != "" {
 		set("REX_BIN_DIR", binDir)
 		set("PATH", binDir+string(os.PathListSeparator)+vals["PATH"])

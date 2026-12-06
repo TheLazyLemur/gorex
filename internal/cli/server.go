@@ -57,7 +57,7 @@ var passed = []string{"allow-anonymous", "tailscale-allow-tailnet-members", "tai
 // --listen and --exit-empty, for run.
 func (r *runFlags) register(f *pflag.FlagSet, run bool) {
 	if run {
-		f.StringVar(&r.listen, "listen", "", "listen on `ENDPOINT`, a unix:// address; GoRex's own socket when left out")
+		f.StringVar(&r.listen, "listen", "", "listen on `ENDPOINT`, a unix:// socket, or host:port or http://host:port with --allow-anonymous; GoRex's own socket when left out")
 	}
 	f.StringArrayVar(&r.extra, "extra-listen", nil, "listen on `ENDPOINT` too: a unix:// socket, or host:port or http://host:port with --allow-anonymous; give it again for more")
 	f.Var(&r.mode, "socket-mode", "give the socket the permissions `MODE`, of its owner and group alone; 0600 when left out")
@@ -100,12 +100,9 @@ func serverRunCmd() *cobra.Command {
 		Short: "Run GoRex's server in the foreground until it stops",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			sock := rex.SocketPath()
-			if r.listen != "" {
-				var err error
-				if sock, err = socketOf(r.listen); err != nil {
-					return fail(exitFailed, "%v", err)
-				}
+			sock, primary, err := r.primary()
+			if err != nil {
+				return err
 			}
 			extra, err := r.extraListens()
 			if err != nil {
@@ -117,7 +114,7 @@ func serverRunCmd() *cobra.Command {
 			}
 			r.logTo(os.Stderr)
 			err = rex.ServeWith(rex.ServeOptions{
-				Dir: rex.ServerDir(r.stateDir, sock), Socket: sock, Restore: r.restore, Config: r.config,
+				Dir: rex.ServerDir(r.stateDir, cmp.Or(primary.Endpoint, rex.Endpoint(sock))), Socket: sock, Primary: primary, Restore: r.restore, Config: r.config,
 				ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode),
 				MaxSessions: r.maxSessions, MaxBlocks: r.maxBlocks, MaxWindows: r.maxWindows, MaxPanes: r.maxPanes,
 				BinDir: binDir(), Extra: extra, StateDir: cmp.Or(rex.MachineDir(r.stateDir), rex.Dir()), Tailscale: ts,
@@ -132,18 +129,57 @@ func serverRunCmd() *cobra.Command {
 	return cmd
 }
 
+// primary is where --listen asks the server to listen: its socket, or
+// else a TCP endpoint, checked as Rex's. Its own socket when it is left out.
+func (r runFlags) primary() (string, rex.Listen, error) {
+	if r.listen == "" {
+		return rex.SocketPath(), rex.Listen{}, nil
+	}
+	if strings.HasPrefix(r.listen, "npipe://") {
+		sock, err := socketPath(r.listen)
+		if err != nil {
+			return "", rex.Listen{}, fail(exitFailed, "%v", err)
+		}
+		return sock, rex.Listen{}, nil
+	}
+	l, err := rex.ParseListen(r.listen)
+	if err != nil {
+		return "", l, usageError{err.Error()}
+	}
+	if l.Network == "unix" {
+		return l.Address, rex.Listen{}, nil
+	}
+	if err := r.anonymous("listen", l); err != nil {
+		// As Rex's, which refuses it once the command line is read.
+		return "", l, fail(exitFailed, "%v", err)
+	}
+	return "", l, nil
+}
+
 // extraListens are the --extra-listen endpoints, checked; a mistake in
 // one is a mistake in the command line, as in Rex.
 func (r runFlags) extraListens() ([]rex.Listen, error) {
 	var out []rex.Listen
 	for _, e := range r.extra {
-		l, err := rex.ParseListen("extra-listen", e, r.allowAnonymous)
+		l, err := rex.ParseListen(e)
+		if err == nil {
+			err = r.anonymous("extra-listen", l)
+		}
 		if err != nil {
-			return nil, usageError{err.Error()}
+			return nil, usageError{fmt.Sprintf("invalid --extra-listen %q: %v", e, err)}
 		}
 		out = append(out, l)
 	}
 	return out, nil
+}
+
+// anonymous refuses a TCP endpoint of flag without --allow-anonymous, as
+// it would let in anyone who reaches it.
+func (r runFlags) anonymous(flag string, l rex.Listen) error {
+	if l.Network != "tcp" || r.allowAnonymous {
+		return nil
+	}
+	return fmt.Errorf("rex server run: --%s %s is a TCP endpoint whose callers GoRex cannot identify. Every connection would be admitted anonymously with full access. To serve it anyway: rex server run --%s %s --allow-anonymous. For identified remote access: --tailscale (built-in Tailscale)", flag, l.Endpoint, flag, l.Endpoint)
 }
 
 // tailscaleOptions are built-in Tailscale's flags, checked, with the
@@ -384,7 +420,7 @@ func serverStopCmd(g *globals) *cobra.Command {
 				return err
 			}
 			w := cmd.OutOrStdout()
-			saved := rex.ServerDir(stateDir, t.sock)
+			saved := rex.ServerDir(stateDir, rex.Endpoint(t.sock))
 			s, err := g.running()
 			if err != nil {
 				if !discard {

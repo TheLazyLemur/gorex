@@ -83,8 +83,11 @@ const idleTimeout = 10 * time.Minute
 // ServeOptions are how a server runs, as rex server run's flags set them.
 type ServeOptions struct {
 	// Dir holds the server's lock and saved sessions, and Socket is where
-	// it listens; ServerDir gives the directory for a socket.
+	// it listens; ServerDir gives the directory for its endpoint.
 	Dir, Socket string
+	// Primary is the TCP endpoint it listens on in place of a socket,
+	// when Socket is empty.
+	Primary Listen
 	// Restore starts the saved sessions again and saves them; without it
 	// the server starts with none and saves nothing.
 	Restore bool
@@ -142,22 +145,23 @@ func Serve(binDir string) error {
 	return ServeWith(o)
 }
 
-// ServerDir is the directory the server listening on sock keeps its lock
-// and saved sessions in: GoRex's own directory for its own socket, else,
-// as Rex keeps a server's, servers/<SHA-256 of its endpoint>/snapshot
-// below stateDir, GoRex's own directory when stateDir is empty.
-func ServerDir(stateDir, sock string) string {
-	if stateDir == "" && sock == SocketPath() {
+// ServerDir is the directory the server whose primary endpoint is
+// endpoint keeps its lock and saved sessions in: GoRex's own directory
+// for its own socket, else, as Rex keeps a server's, servers/<SHA-256 of
+// its endpoint>/snapshot below stateDir, GoRex's own directory when
+// stateDir is empty.
+func ServerDir(stateDir, endpoint string) string {
+	if stateDir == "" && endpoint == Endpoint(SocketPath()) {
 		return Dir()
 	}
-	return filepath.Join(serversDir(stateDir), endpointHash(sock), "snapshot")
+	return filepath.Join(serversDir(stateDir), endpointHash(endpoint), "snapshot")
 }
 
 // DetachedLog is where the server listening on sock logs when rex server
 // start launched it, as Rex keeps it: servers/<SHA-256 of its
 // endpoint>.log below stateDir, GoRex's own directory when it is empty.
 func DetachedLog(stateDir, sock string) string {
-	return filepath.Join(serversDir(stateDir), endpointHash(sock)+".log")
+	return filepath.Join(serversDir(stateDir), endpointHash(Endpoint(sock))+".log")
 }
 
 func serversDir(stateDir string) string {
@@ -167,8 +171,8 @@ func serversDir(stateDir string) string {
 	return filepath.Join(MachineDir(stateDir), "servers")
 }
 
-func endpointHash(sock string) string {
-	sum := sha256.Sum256([]byte(Endpoint(sock)))
+func endpointHash(endpoint string) string {
+	sum := sha256.Sum256([]byte(endpoint))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -208,35 +212,47 @@ func ServeWith(o ServeOptions) error {
 	}
 
 	sock := o.Socket
-	ln, err := systemdListener(sock)
+	var lns []net.Listener
+	var listeners []listener
 	// systemd made the socket and removes it, as gorex.socket's
 	// RemoveOnStop=yes says.
-	fromSystemd := ln != nil
-	if err == nil && !fromSystemd {
-		ln, err = listenLocal(sock)
-	}
-	if err != nil {
-		return err
-	}
-	lns := []net.Listener{ln}
+	fromSystemd := false
 	defer func() {
 		for _, ln := range lns {
 			ln.Close()
 		}
 	}()
-	if o.SocketMode != 0 {
-		if err := chmodSocket(sock, o.SocketMode); err != nil {
+	extra := o.Extra
+	if sock == "" {
+		if o.Primary.Network != "tcp" {
+			panic("rex: a server with no socket needs a TCP endpoint")
+		}
+		extra = append([]Listen{o.Primary}, extra...)
+	} else {
+		ln, err := systemdListener(sock)
+		fromSystemd = ln != nil
+		if err == nil && !fromSystemd {
+			ln, err = listenLocal(sock)
+		}
+		if err != nil {
 			return err
 		}
+		lns = append(lns, ln)
+		if o.SocketMode != 0 {
+			if err := chmodSocket(sock, o.SocketMode); err != nil {
+				return err
+			}
+		}
+		listeners = append(listeners, listener{Endpoint: Endpoint(sock), Addresses: []string{sock}, Transport: localTransport, Admission: "peer_credentials"})
 	}
-	listeners := []listener{{Endpoint: Endpoint(sock), Addresses: []string{sock}, Transport: localTransport, Admission: "peer_credentials", Primary: true}}
-	for _, l := range o.Extra {
+	for _, l := range extra {
 		ln, info, err := listenExtra(l)
 		if err != nil {
 			return fmt.Errorf("listening on %s: %w", l.Endpoint, err)
 		}
 		lns, listeners = append(lns, ln), append(listeners, info)
 	}
+	listeners[0].Primary = true
 
 	unlimited := func(n int) int {
 		if n <= 0 {
@@ -279,7 +295,7 @@ func ServeWith(o ServeOptions) error {
 		}
 	}()
 
-	log.Printf("rex: serving on %s (pid %d)", sock, os.Getpid())
+	log.Printf("rex: serving on %s (pid %d)", listeners[0].Endpoint, os.Getpid())
 	notifyReady()
 	s.serve(lns)
 
@@ -297,7 +313,7 @@ func ServeWith(o ServeOptions) error {
 	for _, b := range blocks {
 		b.kill()
 	}
-	if !fromSystemd {
+	if sock != "" && !fromSystemd {
 		os.Remove(sock)
 	}
 	for _, l := range o.Extra {
