@@ -196,8 +196,9 @@ func (f serverFacts) print(w io.Writer, endpoint string, account bool) {
 	}
 	json.Unmarshal(f.who.Principal, &p)
 	fmt.Fprintf(w, "you: %s over %s", p.Display, p.Transport)
-	// As Rex's: a Unix peer's address, "@" on Linux, is not shown.
-	if p.RemoteAddr != "" && p.Transport != "unix" {
+	// As Rex's: a local peer's address, "@" on Linux or the server's
+	// own pipe on Windows, is not shown.
+	if p.RemoteAddr != "" && p.Transport != "unix" && p.Transport != "named_pipe" {
 		fmt.Fprintf(w, " from %s", p.RemoteAddr)
 	}
 	if account {
