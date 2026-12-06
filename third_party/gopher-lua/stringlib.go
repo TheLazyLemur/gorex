@@ -394,7 +394,7 @@ func strMatch(L *LState) int {
 	}
 	if len(mds) == 0 {
 		L.Push(LNil)
-		return 0
+		return 1
 	}
 	return pushCaptures(L, mds[0], str, true)
 }
