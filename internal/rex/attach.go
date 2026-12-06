@@ -185,12 +185,14 @@ func (s *Server) detach(c *ctrl, rs *rsession) []*block {
 	return closed
 }
 
-// releaseAll gives up the client's claims on the session's blocks,
-// reporting whether a block in a window changed owner.
+// releaseAll gives up the client's claims on the session's blocks and
+// the sizes it asked of them, reporting whether a block in a window
+// changed owner.
 func (s *Server) releaseAll(c *ctrl, rs *rsession) bool {
 	changed := false
 	for _, id := range rs.model.blockIDs() {
 		if b := s.blocks[id]; b != nil {
+			delete(b.desired, c)
 			changed = s.release(rs, b, c, "disconnect") && rs.placedIn(id) != nil || changed
 		}
 	}
