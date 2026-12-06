@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -197,8 +198,9 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 	v := Verdict{Trusted: true, Rule: rule.Name, Command: cmd}
 	for _, name := range rule.KeptEnv() {
 		for _, kv := range l.Env {
-			if strings.HasPrefix(kv, name+"=") {
-				v.Env = append(v.Env, kv)
+			// Windows names a variable in any case; the rule's name is kept.
+			if k, val, _ := strings.Cut(kv, "="); k == name || runtime.GOOS == "windows" && strings.EqualFold(k, name) {
+				v.Env = append(v.Env, name+"="+val)
 				break
 			}
 		}

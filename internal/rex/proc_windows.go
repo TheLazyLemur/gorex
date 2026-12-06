@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -35,7 +36,7 @@ func inspect(pid int) (p procInfo) {
 	var info processBasicInformation
 	if windows.NtQueryInformationProcess(h, windows.ProcessBasicInformation, unsafe.Pointer(&info), uint32(unsafe.Sizeof(info)), nil) == nil {
 		p.ppid = int(info.InheritedFromUniqueProcessID)
-		p.dir = processDir(h, info.PebBaseAddress)
+		p.dir, p.env = processParams(h, info.PebBaseAddress)
 	}
 	return p
 }
@@ -59,6 +60,16 @@ type unicodeString struct {
 // processArgs is the argument vector of the process behind h, nil when
 // it cannot be read.
 func processArgs(h windows.Handle) []string {
+	args, err := windows.DecomposeCommandLine(processCommandLine(h))
+	if err != nil || len(args) == 0 {
+		return nil
+	}
+	return args
+}
+
+// processCommandLine is the command line of the process behind h, as it
+// was started; "" when it cannot be read.
+func processCommandLine(h windows.Handle) string {
 	buf := make([]byte, 4096)
 	for {
 		var need uint32
@@ -67,24 +78,19 @@ func processArgs(h windows.Handle) []string {
 			break
 		}
 		if err != windows.STATUS_INFO_LENGTH_MISMATCH || int(need) <= len(buf) || need >= 1<<20 {
-			return nil
+			return ""
 		}
 		buf = make([]byte, need)
 	}
 	head := int(unsafe.Sizeof(unicodeString{}))
 	if len(buf) < head {
-		return nil
+		return ""
 	}
 	s := (*unicodeString)(unsafe.Pointer(&buf[0]))
 	if s.Length == 0 || head+int(s.Length) > len(buf) {
-		return nil
+		return ""
 	}
-	text := unsafe.Slice((*uint16)(unsafe.Pointer(&buf[head])), s.Length/2)
-	args, err := windows.DecomposeCommandLine(windows.UTF16ToString(text))
-	if err != nil {
-		return nil
-	}
-	return args
+	return windows.UTF16ToString(unsafe.Slice((*uint16)(unsafe.Pointer(&buf[head])), s.Length/2))
 }
 
 // processBasicInformation is Windows's PROCESS_BASIC_INFORMATION with
@@ -98,36 +104,49 @@ type processBasicInformation struct {
 	InheritedFromUniqueProcessID uintptr
 }
 
-// processDir is the working directory of the process behind h, read from
-// its PEB at peb; "" when it cannot be read.
-func processDir(h windows.Handle, peb uintptr) string {
+// processParams are the working directory and environment of the process
+// behind h, read from its PEB at peb; empty when they cannot be read.
+func processParams(h windows.Handle, peb uintptr) (dir string, env []string) {
 	// A 32-bit process keeps 32-bit structures elsewhere: not worth reading.
 	var wow bool
 	if windows.IsWow64Process(h, &wow) != nil || wow || peb == 0 {
-		return ""
+		return "", nil
 	}
 	read := func(at uintptr, to unsafe.Pointer, size uintptr) bool {
 		return windows.ReadProcessMemory(h, at, (*byte)(to), size, nil) == nil
 	}
 	var params uintptr
 	if !read(peb+unsafe.Offsetof(windows.PEB{}.ProcessParameters), unsafe.Pointer(&params), unsafe.Sizeof(params)) || params == 0 {
-		return ""
+		return "", nil
 	}
 	// CurrentDirectory is a CURDIR, which opens with its path's UNICODE_STRING.
 	var cwd unicodeString
-	if !read(params+unsafe.Offsetof(windows.RTL_USER_PROCESS_PARAMETERS{}.CurrentDirectory), unsafe.Pointer(&cwd), unsafe.Sizeof(cwd)) || cwd.Length == 0 {
-		return ""
+	if read(params+unsafe.Offsetof(windows.RTL_USER_PROCESS_PARAMETERS{}.CurrentDirectory), unsafe.Pointer(&cwd), unsafe.Sizeof(cwd)) && cwd.Length > 0 {
+		text := make([]uint16, cwd.Length/2)
+		if read(cwd.Buffer, unsafe.Pointer(&text[0]), uintptr(len(text))*2) {
+			dir = windows.UTF16ToString(text)
+			// Windows ends the directory with a backslash; a drive root keeps it.
+			if len(dir) > 3 {
+				dir = strings.TrimSuffix(dir, `\`)
+			}
+		}
 	}
-	text := make([]uint16, cwd.Length/2)
-	if len(text) == 0 || !read(cwd.Buffer, unsafe.Pointer(&text[0]), uintptr(len(text))*2) {
-		return ""
+	// The environment is NUL-terminated entries, then a NUL.
+	var block, size uintptr
+	if read(params+unsafe.Offsetof(windows.RTL_USER_PROCESS_PARAMETERS{}.Environment), unsafe.Pointer(&block), unsafe.Sizeof(block)) &&
+		read(params+unsafe.Offsetof(windows.RTL_USER_PROCESS_PARAMETERS{}.EnvironmentSize), unsafe.Pointer(&size), unsafe.Sizeof(size)) &&
+		block != 0 && size >= 2 && size < 1<<20 {
+		text := make([]uint16, size/2)
+		if read(block, unsafe.Pointer(&text[0]), uintptr(len(text))*2) {
+			for _, kv := range strings.Split(string(utf16.Decode(text)), "\x00") {
+				if kv == "" {
+					break
+				}
+				env = append(env, kv)
+			}
+		}
 	}
-	dir := windows.UTF16ToString(text)
-	// Windows ends the directory with a backslash; a drive root keeps it.
-	if len(dir) > 3 {
-		dir = strings.TrimSuffix(dir, `\`)
-	}
-	return dir
+	return dir, env
 }
 
 // procTree is one snapshot of the system's processes.

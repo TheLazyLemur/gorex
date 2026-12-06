@@ -4,6 +4,8 @@ package rex
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf16"
 )
 
 // A restored terminal whose program a trust rule lets run again starts
@@ -31,8 +35,12 @@ type resumeJob struct {
 	rule    string
 }
 
-// errShellUnsupported is a shell GoRex cannot start a job in.
-var errShellUnsupported = errors.New("shell_unsupported")
+// errShellUnsupported is a shell GoRex cannot start a job in, and
+// errEnvUnsupported a job whose variables it cannot set there.
+var (
+	errShellUnsupported = errors.New("shell_unsupported")
+	errEnvUnsupported   = errors.New("env_unsupported")
+)
 
 // shellKind is the kind of shell a program is, by its name.
 func shellKind(path string) string {
@@ -43,6 +51,17 @@ func shellKind(path string) string {
 // arguments and environment the shell starts with; login says whether
 // it starts as a login shell, whose profile the job then reads.
 func (j *resumeJob) prepare(path string, argv, env []string) ([]string, []string, error) {
+	// Windows shells take the job on their command line, as Rex's do.
+	switch strings.ToLower(filepath.Base(path)) {
+	case "powershell.exe", "pwsh.exe":
+		return append(argv[:1], "-NoLogo", "-NoExit", "-EncodedCommand", powershellJob(j.argv, j.vars)), env, nil
+	case "cmd.exe":
+		line, err := cmdJob(path, j.argv, j.vars)
+		if err != nil {
+			return argv, env, err
+		}
+		return []string{rawLine + line}, env, nil
+	}
 	kind := shellKind(path)
 	if kind != "zsh" && kind != "bash" && kind != "fish" && (kind != "nu" || !nuRunsJobs(path)) {
 		return argv, env, errShellUnsupported
@@ -433,4 +452,194 @@ func nuWord(s string) string {
 		return s
 	}
 	return nuQuote(s)
+}
+
+// rawLine starts an argv's one word that is a whole Windows command line,
+// written as is: cmd.exe reads its own, which no argv quoting gives.
+const rawLine = "\x00"
+
+// powershellJob is the -EncodedCommand of a PowerShell job that runs argv
+// with vars, as Rex's: it finds the program as PowerShell would, in the
+// PATH vars keep when they keep one, and starts it with the arguments it
+// was given, through cmd.exe for a batch file, then waits for it.
+func powershellJob(argv, vars []string) string {
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	exe := make([]string, len(argv)-1)
+	for i, w := range argv[1:] {
+		exe[i] = winArg(w)
+	}
+	bat, batOK := "", "$true"
+	for _, w := range argv[1:] {
+		bat += " " + batArg(w)
+		if strings.ContainsAny(w, "\r\n") {
+			bat, batOK = "", "$false"
+			break
+		}
+	}
+	varsDecode, varsSet, pathStart, pathEnd := "", "", "", ""
+	if len(vars) > 0 {
+		varsDecode = "\n$rex_e = $rex_u.GetString([System.Convert]::FromBase64String('" + b64(strings.Join(vars, "\x00")) + "')).Split([char]0)"
+		varsSet = psVarsSet
+	}
+	for _, kv := range vars {
+		if k, v, _ := strings.Cut(kv, "="); strings.EqualFold(k, "PATH") {
+			pathStart, pathEnd = strings.Replace(psPathStart, "@PATH@", b64(v), 1), psPathEnd
+		}
+	}
+	script := strings.NewReplacer("@NAME@", b64(argv[0]), "@EXEARGS@", b64(strings.Join(exe, " ")), "@BATARGS@", b64(bat),
+		"@BATOK@", batOK, "@VARSDECODE@", varsDecode, "@PATHSTART@", pathStart, "@PATHEND@", pathEnd, "@VARSSET@", varsSet).Replace(psJob)
+	u := utf16.Encode([]rune(script))
+	b := make([]byte, 2*len(u))
+	for i, c := range u {
+		binary.LittleEndian.PutUint16(b[2*i:], c)
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+const psJob = `& {
+$rex_u = [System.Text.Encoding]::UTF8
+$rex_n = $rex_u.GetString([System.Convert]::FromBase64String('@NAME@'))
+$rex_a = $rex_u.GetString([System.Convert]::FromBase64String('@EXEARGS@'))
+$rex_b = $rex_u.GetString([System.Convert]::FromBase64String('@BATARGS@'))
+$rex_bok = @BATOK@@VARSDECODE@@PATHSTART@
+$rex_c = $ExecutionContext.InvokeCommand.GetCommand($rex_n, [System.Management.Automation.CommandTypes]::Application)@PATHEND@
+if ($null -eq $rex_c) {
+$Host.UI.WriteErrorLine("The term '" + $rex_n + "' is not recognized as the name of a program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.")
+return
+}
+$rex_p = $rex_c.Path
+$rex_x = [System.IO.Path]::GetExtension($rex_p)
+$rex_s = [System.Diagnostics.ProcessStartInfo]::new()
+$rex_s.UseShellExecute = $false
+$rex_s.WorkingDirectory = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath@VARSSET@
+if ($rex_x -eq '.exe' -or $rex_x -eq '.com') {
+$rex_s.FileName = $rex_p
+$rex_s.Arguments = $rex_a
+} elseif ($rex_x -eq '.bat' -or $rex_x -eq '.cmd') {
+if (-not $rex_bok) {
+$Host.UI.WriteErrorLine("'" + $rex_p + "' is a batch file, and its arguments cannot be passed to a batch file unchanged.")
+return
+}
+$rex_s.FileName = [System.Environment]::SystemDirectory + '\cmd.exe'
+$rex_s.Arguments = '/e:ON /v:OFF /d /c ""' + $rex_p.Replace('%', '%%cd:~,%') + '"' + $rex_b + '"'
+} else {
+$Host.UI.WriteErrorLine("'" + $rex_p + "' is not a program that can be run directly.")
+return
+}
+try {
+} finally {
+$rex_r = [System.Diagnostics.Process]::Start($rex_s)
+$rex_r.WaitForExit()
+$global:LASTEXITCODE = $rex_r.ExitCode
+$rex_r.Dispose()
+}
+}`
+
+const psVarsSet = `
+foreach ($rex_v in $rex_e) {
+$rex_i = $rex_v.IndexOf('=')
+$rex_s.EnvironmentVariables[$rex_v.Substring(0, $rex_i)] = $rex_v.Substring($rex_i + 1)
+}`
+
+const psPathStart = `
+$rex_o = [System.Environment]::GetEnvironmentVariable('PATH')
+try {
+[System.Environment]::SetEnvironmentVariable('PATH', $rex_u.GetString([System.Convert]::FromBase64String('@PATH@')))`
+
+const psPathEnd = `
+} finally {
+[System.Environment]::SetEnvironmentVariable('PATH', $rex_o)
+}`
+
+// cmdJob is the command line of a cmd.exe at path that runs argv with
+// vars, as Rex's: /k runs it as a command typed at the prompt, under a
+// cmd.exe of its own that sets the variables first when there are any.
+// A word cmd.exe would read something in is unsupported, as a variable
+// it cannot set unchanged is; % is written so that cmd.exe reads it as %.
+func cmdJob(path string, argv, vars []string) (string, error) {
+	words := make([]string, len(argv))
+	for i, w := range argv {
+		if strings.ContainsAny(w, "!&()<>^|") || strings.ContainsFunc(w, func(r rune) bool { return r != '\t' && unicode.IsControl(r) }) {
+			return "", errShellUnsupported
+		}
+		words[i] = cmdPercent(winArg(w))
+	}
+	line := filepath.Base(path) + "/k@"
+	if len(vars) > 0 {
+		if strings.ContainsAny(path, " \t\"!%&()<>^|") {
+			return "", errEnvUnsupported
+		}
+		sets := make([]string, len(vars))
+		for i, kv := range vars {
+			if strings.ContainsAny(kv, "!\"") || strings.ContainsFunc(kv, unicode.IsControl) {
+				return "", errEnvUnsupported
+			}
+			// Read twice: by this cmd.exe's /k, then by the one it starts.
+			sets[i] = "set " + cmdEscape(cmdEscape(kv))
+		}
+		line += path + " /d /c " + strings.Join(sets, "^&") + "^& "
+	}
+	return line + strings.Join(words, " "), nil
+}
+
+// cmdEscape escapes s for a cmd.exe command line: its operators with ^.
+func cmdEscape(s string) string {
+	return cmdPercent(strings.NewReplacer("^", "^^", "&", "^&", "|", "^|", "<", "^<", ">", "^>", "(", "^(", ")", "^)").Replace(s))
+}
+
+// cmdPercent writes each % of s as %%cd:~,%, a % then an empty variable
+// expansion, which cmd.exe reads as % even in a line it expands.
+func cmdPercent(s string) string { return strings.ReplaceAll(s, "%", "%%cd:~,%") }
+
+// winArg quotes s as a word of a Windows command line, as
+// syscall.EscapeArg does, though Rex quotes a word with a newline, \v or
+// \r too.
+func winArg(s string) string {
+	if s == "" {
+		return `""`
+	}
+	if !strings.ContainsAny(s, " \t\n\v\r\"\\") {
+		return s
+	}
+	quote := strings.ContainsAny(s, " \t\n\v\r")
+	return quoted(s, quote, `\"`)
+}
+
+// batArg quotes s as a word of a batch file's arguments, as Rex does:
+// bare only when cmd.exe reads nothing in it and it ends with no \,
+// else in quotes, a " doubled.
+func batArg(s string) string {
+	if s != "" && !strings.HasSuffix(s, `\`) && !strings.ContainsAny(s, " \"%!&'(),;<=>[]^`{|}~") &&
+		!strings.ContainsFunc(s, unicode.IsControl) {
+		return s
+	}
+	return cmdPercent(quoted(s, true, `""`))
+}
+
+// quoted is s with the backslashes before each " doubled and the " as
+// quote writes it, in quotes when inQuotes, its last backslashes then
+// doubled too.
+func quoted(s string, inQuotes bool, quote string) string {
+	var b strings.Builder
+	if inQuotes {
+		b.WriteByte('"')
+	}
+	slashes := 0
+	for _, r := range s {
+		switch r {
+		case '\\':
+			slashes++
+			b.WriteRune(r)
+			continue
+		case '"':
+			b.WriteString(strings.Repeat(`\`, slashes) + quote)
+		default:
+			b.WriteRune(r)
+		}
+		slashes = 0
+	}
+	if inQuotes {
+		b.WriteString(strings.Repeat(`\`, slashes) + `"`)
+	}
+	return b.String()
 }
