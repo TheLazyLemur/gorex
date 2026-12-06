@@ -226,7 +226,8 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	if err != nil {
 		return newBlockOut{}, err
 	}
-	var o BlockOptions
+	// A tunnel or fs block reads its own options as it starts.
+	o := BlockOptions{raw: in.Options}
 	if len(in.Options) > 0 && string(in.Options) != "null" && cr != tunnel && cr != fsCreator {
 		if err := json.Unmarshal(in.Options, &o); err != nil {
 			return newBlockOut{}, apiErr(CodeBadRequest, "options: %v", err)
@@ -247,13 +248,8 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	}
 	var layout *LayoutNode
 	var started []*block
-	if cr == tunnel || cr == fsCreator {
-		var b *block
-		if cr == tunnel {
-			b, err = s.startTunnel(newID("block"), string(in.SessionID), in.Flavor, in.Options)
-		} else {
-			b, err = s.startFS(newID("block"), in.Options)
-		}
+	if cr == fsCreator {
+		b, err := s.startFS(newID("block"), in.Options)
 		if err != nil {
 			return newBlockOut{}, err
 		}
@@ -261,7 +257,7 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 			label = strings.TrimPrefix(in.Flavor, cr.name+".")
 		}
 		layout, started = &LayoutNode{Block: &LayoutBlock{ID: b.id, Label: label}}, []*block{b}
-	} else if layout, started, err = s.start(&LayoutNode{Block: &LayoutBlock{Flavor: in.Flavor, Options: &o, Label: label}}); err != nil {
+	} else if layout, started, err = s.start(string(in.SessionID), &LayoutNode{Block: &LayoutBlock{Flavor: in.Flavor, Options: &o, Label: label}}); err != nil {
 		return newBlockOut{}, err
 	}
 	s.mu.Lock()

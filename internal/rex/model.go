@@ -120,9 +120,10 @@ func (c *ctrl) hears(id, typ string) bool {
 	return c.conn != nil && (ok || c.scope == "all" || c.scope == "session" && typ != "block_event")
 }
 
-// start starts the blocks of a layout a request gives, returning the
-// layout with their IDs; if one fails, those it started end.
-func (s *Server) start(req *LayoutNode) (*LayoutNode, []*block, error) {
+// start starts the blocks of a layout a request gives, for a session,
+// returning the layout with their IDs; if one fails, those it started
+// end.
+func (s *Server) start(session string, req *LayoutNode) (*LayoutNode, []*block, error) {
 	var started []*block
 	var walk func(n *LayoutNode) (*LayoutNode, error)
 	walk = func(n *LayoutNode) (*LayoutNode, error) {
@@ -141,7 +142,7 @@ func (s *Server) start(req *LayoutNode) (*LayoutNode, []*block, error) {
 		if n.Block.Options != nil {
 			o = *n.Block.Options
 		}
-		b, err := s.startBlock(newID("block"), n.Block.Flavor, o)
+		b, err := s.startBlock(newID("block"), session, n.Block.Flavor, o)
 		if err != nil {
 			return nil, err
 		}
@@ -786,6 +787,8 @@ type savedSession struct {
 	// Flavors are the blocks' flavors; a block saved before blocks kept
 	// theirs is a shell.
 	Flavors map[string]string `json:"flavors"`
+	// Tunnels are the tunnels' options, as they came.
+	Tunnels map[string]json.RawMessage `json:"tunnels,omitempty"`
 	// Resume are the programs a trust rule lets the blocks start again.
 	Resume map[string]savedResume `json:"resume,omitempty"`
 }
@@ -836,9 +839,15 @@ func (s *Server) save() {
 			if blk == nil {
 				continue
 			}
-			// A tunnel or fs block, which runs no program, keeps its flavor
-			// alone: it does not start again.
 			st.Sessions[i].Flavors[id] = blk.flavor
+			if blk.tun != nil {
+				if st.Sessions[i].Tunnels == nil {
+					st.Sessions[i].Tunnels = map[string]json.RawMessage{}
+				}
+				st.Sessions[i].Tunnels[id] = blk.tun.raw
+			}
+			// An fs block, which runs no program, keeps its flavor alone:
+			// it does not start again.
 			if blk.tun != nil || blk.fsDir != "" {
 				continue
 			}
@@ -906,7 +915,7 @@ func (s *Server) load() {
 			// its command is not run again, though a program a trust rule
 			// lets resume starts as the shell's first job.
 			o := ss.Blocks[id]
-			o.Command, o.Args = nil, nil
+			o.Command, o.Args, o.raw = nil, nil, ss.Tunnels[id]
 			if o.Shell == "none" {
 				o.Shell = ""
 			}
@@ -923,7 +932,7 @@ func (s *Server) load() {
 			if flavor == "" {
 				flavor = ShellFlavor
 			}
-			blk, err := s.startBlock(id, flavor, o)
+			blk, err := s.startBlock(id, rs.model.ID, flavor, o)
 			if err != nil {
 				log.Printf("rex: starting block %s again: %v", id, err)
 				return false

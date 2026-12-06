@@ -101,6 +101,7 @@ type tun struct {
 	listen               bool
 	network, addr        string // what a dial tunnel connects to, or where a listen tunnel listens
 	requested            string
+	raw                  json.RawMessage // its options, as they came, to start again with
 	clientAddr, clientTo string
 	agentFor             string // the session whose SSH agent a listen tunnel is, if it is one
 	ln                   net.Listener
@@ -133,7 +134,7 @@ func (s *Server) startTunnel(id, session, flavor string, raw json.RawMessage) (*
 		}
 		return nil
 	}
-	t := &tun{s: s, pending: map[string]net.Conn{}, conns: map[net.Conn]struct{}{}}
+	t := &tun{s: s, raw: raw, pending: map[string]net.Conn{}, conns: map[net.Conn]struct{}{}}
 	var path string
 	if flavor == DialFlavor {
 		var o dialOptions

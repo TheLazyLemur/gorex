@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -48,6 +49,28 @@ func answering(network, addr string) string {
 	return ln.Addr().String()
 }
 
+// tunnelsIn lists a session's tunnel blocks, what info says of each with
+// its ID.
+func tunnelsIn(t *testing.T, c *Client, session string) []map[string]any {
+	var blocks struct {
+		Blocks []struct {
+			BlockID string `json:"block_id"`
+			Creator string `json:"creator_name"`
+		} `json:"blocks"`
+	}
+	must(t, c, "session.list_blocks", map[string]any{"session_id": session}, &blocks)
+	var out []map[string]any
+	for _, b := range blocks.Blocks {
+		if b.Creator == TunnelCreator {
+			var info map[string]any
+			must(t, c, "block.method", map[string]any{"session_id": session, "block_id": b.BlockID, "method": "info"}, &info)
+			info["block_id"] = b.BlockID
+			out = append(out, info)
+		}
+	}
+	return out
+}
+
 // forwardCases are unit 6.2's rex forward (story 114): forwards that
 // open, listen here or on the server and carry a connection to a
 // loopback port, until interrupted; and those a session holds, listed
@@ -61,25 +84,7 @@ func forwardCases() []cliCase {
 		mu      sync.Mutex
 		heard   string
 	}
-	// tunnels lists the session's tunnel blocks and what info says of each.
-	tunnels := func(t *testing.T, c *Client) []map[string]any {
-		var blocks struct {
-			Blocks []struct {
-				BlockID string `json:"block_id"`
-				Creator string `json:"creator_name"`
-			} `json:"blocks"`
-		}
-		must(t, c, "session.list_blocks", map[string]any{"session_id": w.session}, &blocks)
-		var out []map[string]any
-		for _, b := range blocks.Blocks {
-			if b.Creator == TunnelCreator {
-				var info map[string]any
-				must(t, c, "block.method", map[string]any{"session_id": w.session, "block_id": b.BlockID, "method": "info"}, &info)
-				out = append(out, info)
-			}
-		}
-		return out
-	}
+	tunnels := func(t *testing.T, c *Client) []map[string]any { return tunnelsIn(t, c, w.session) }
 	hear := func(network, addr string) {
 		conn, err := net.DialTimeout(network, addr, 5*time.Second)
 		heard := fmt.Sprint(err)
@@ -154,6 +159,51 @@ func forwardCases() []cliCase {
 		ln.(*net.UnixListener).SetUnlinkOnClose(false)
 		ln.Close()
 	}
+	// carried is how many of the session's tunnels a client carries.
+	carried := func(t *testing.T, c *Client) int {
+		var blocks struct {
+			Blocks []struct {
+				Creator string `json:"creator_name"`
+				Owner   string `json:"owner"`
+			} `json:"blocks"`
+		}
+		must(t, c, "session.list_blocks", map[string]any{"session_id": w.session}, &blocks)
+		n := 0
+		for _, b := range blocks.Blocks {
+			if b.Creator == TunnelCreator && b.Owner != "" {
+				n++
+			}
+		}
+		return n
+	}
+	// killed leaves blocks as killed forwards do, made by a client that
+	// has gone: a -L forward's from <dir>/take.sock to the target, a -R
+	// forward's on <dir>/rtake.sock to it, and one no forward here makes.
+	killed := func(t *testing.T, c *Client) {
+		var st statusOut
+		must(t, c, "server.status", map[string]any{}, &st)
+		sock := st.Listeners[0].Addresses[0]
+		dir := filepath.Dir(sock)
+		gone, err := dialSocket(sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		must(t, gone, "session.attach", map[string]any{"session_id": w.session}, nil)
+		must(t, gone, "session.new_block", map[string]any{"session_id": w.session, "flavor": DialFlavor, "label": "fwd -L take", "options": map[string]any{"host": "127.0.0.1", "port": json.Number(port), "client_address": filepath.Join(dir, "take.sock")}}, nil)
+		must(t, gone, "session.new_block", map[string]any{"session_id": w.session, "flavor": ListenFlavor, "label": "fwd -R take", "options": map[string]any{"path": filepath.Join(dir, "rtake.sock"), "client_target": target}}, nil)
+		must(t, gone, "session.new_block", map[string]any{"session_id": w.session, "flavor": DialFlavor, "label": "lonely", "options": map[string]any{"host": "127.0.0.1", "port": 1}}, nil)
+		gone.Close()
+		for deadline := time.Now().Add(5 * time.Second); carried(t, c) != 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		}
+	}
+	// counted tells how many tunnels a client carries, of how many, as the
+	// forward runs.
+	counted := func(t *testing.T, c *Client) {
+		heard := fmt.Sprintf("%d of %d tunnels carried", carried(t, c), len(tunnels(t, c)))
+		w.mu.Lock()
+		w.heard = heard
+		w.mu.Unlock()
+	}
 	// listening opens a window whose block, label, runs a Python script,
 	// and waits until ports lists want of its addresses and ports.
 	listening := func(label, script string, want int) func(t *testing.T, c *Client) {
@@ -212,6 +262,11 @@ func forwardCases() []cliCase {
 		running(cliCase{args: []string{"forward", "share", "--bind", "*", port}}, through("address"), ":"),
 		running(cliCase{args: []string{"forward", "open", "--url-only", "--bind", "::1", port}}, through("client_address"), "http://"),
 		running(cliCase{args: []string{"forward", "new", "-L", "<dir>/stale.sock:" + target}, setup: stale}, through("client_address"), ""),
+		// the same forwards again take over the blocks killed ones left,
+		// and the others left are warned of
+		running(cliCase{args: []string{"forward", "new", "-L", "<dir>/take.sock:" + target}, setup: killed}, counted, ""),
+		running(cliCase{args: []string{"forward", "new", "-R", "<dir>/rtake.sock:" + target}}, counted, ""),
+		{args: []string{"forward", "close", "--orphaned"}},
 		// forwards to the port a terminal's program listens on, the first
 		// of its addresses
 		running(cliCase{args: []string{"forward", "open", "--url-only", "web"}, setup: listening("web", webScript, 2)}, through("client_address"), "http://"),
@@ -349,5 +404,54 @@ func TestForwardBetweenServers(t *testing.T) {
 	}
 	if err != nil || help != "200 true" || !strings.HasPrefix(stdout, "http://localhost:") {
 		t.Errorf("forward open printed %q, %q, %v; through it the help gave %q", stdout, stderr, err, help)
+	}
+}
+
+// TestForwardAfterTheServerRestarts checks that rex forward new, once the
+// server it reached stops and starts again, keeping its sessions,
+// reconnects and carries on with the same blocks, as Rex's does: the
+// tunnels start again with their session, a -R one on port 0 on a new
+// port.
+func TestForwardAfterTheServerRestarts(t *testing.T) {
+	// given
+	// ... a GoRex server that keeps its sessions, and a rex forward new of a -L and a -R forward to a loopback target in its session
+	dir := testDir(t)
+	c, done := serveAt(t, dir)
+	session, _ := catSession(t, c, "w")
+	must(t, c, "session.attach", map[string]any{"session_id": session}, nil)
+	target := forwardTarget()
+	var before, after []map[string]any
+	var heard []string
+
+	// when
+	// ... the server stops and starts again as the forwards run, and once they are carried again, a connection is made to each
+	_, stderr, err := whileCLI(t, gorexCLIBin(t), socketIn(dir), nil, c, func(t *testing.T, c *Client) {
+		before = tunnelsIn(t, c, session)
+		c.Shutdown()
+		<-done
+		again, _ := serveAt(t, dir)
+		t.Cleanup(func() { again.Shutdown() })
+		must(t, again, "session.attach", map[string]any{"session_id": session}, nil)
+		// Started again, a tunnel has had no owner until one takes it.
+		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			if after = tunnelsIn(t, again, session); len(after) == 2 && after[0]["last_owner"] != nil && after[1]["last_owner"] != nil {
+				break
+			}
+		}
+		for _, address := range []any{after[0]["client_address"], after[1]["address"]} {
+			conn, err := net.DialTimeout("tcp", fmt.Sprint(address), 5*time.Second)
+			if err != nil {
+				heard = append(heard, err.Error())
+				continue
+			}
+			heard = append(heard, talk(conn, "ping"))
+		}
+	}, true, "", "forward", "new", "-s", "w", "-L", "0:"+target, "-R", "0:"+target)
+
+	// then
+	// ... the same two blocks are the forwards', each carried by the command's new client, and each carries its connection
+	ids := func(ts []map[string]any) string { return fmt.Sprint(ts[0]["block_id"], ts[1]["block_id"]) }
+	if err != nil || len(before) != 2 || len(after) != 2 || ids(after) != ids(before) || !slices.Equal(heard, []string{`"got ping" <nil>`, `"got ping" <nil>`}) {
+		t.Errorf("before %v, after %v; heard %q; ended %v, %q", before, after, heard, err, stderr)
 	}
 }
