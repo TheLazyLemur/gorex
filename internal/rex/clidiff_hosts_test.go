@@ -126,7 +126,7 @@ func TestCLIDifferentialHosts(t *testing.T) {
 		server := func(t *testing.T) (string, *Client) {
 			dir := testDir(t)
 			o := DefaultOptions(dir)
-			l, err := ParseListen("extra-listen", "127.0.0.1:0", true)
+			l, err := ParseListen("127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
 			}

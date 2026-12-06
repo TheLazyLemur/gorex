@@ -270,15 +270,6 @@ func (g *globals) target() (target, error) {
 	return target{sock: sock, endpoint: rex.Endpoint(sock), own: sock == own}, nil
 }
 
-// socketOf is the socket or pipe of a unix:// or npipe:// address.
-func socketOf(addr string) (string, error) {
-	if !isSocket(addr) {
-		// shortcut: server run's --listen takes a socket alone; Rex's takes a TCP address too. Make it one when a server's primary endpoint needs to be one.
-		return "", fmt.Errorf("GoRex's server listens on a unix:// or npipe:// address only, not %q; add a TCP address with --extra-listen", addr)
-	}
-	return socketPath(addr)
-}
-
 // conn is a connection to the server, and where it is.
 type conn struct {
 	*rex.Client

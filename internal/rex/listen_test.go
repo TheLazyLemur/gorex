@@ -4,7 +4,12 @@ package rex
 
 import (
 	"context"
+	"net"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -20,7 +25,7 @@ func TestExtraListeners(t *testing.T) {
 	dir := testDir(t)
 	o := DefaultOptions(dir)
 	for _, e := range []string{"unix://" + filepath.Join(dir, "extra.sock"), "127.0.0.1:0"} {
-		l, err := ParseListen("extra-listen", e, true)
+		l, err := ParseListen(e)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,5 +75,78 @@ func TestExtraListeners(t *testing.T) {
 	}
 	if localErr == nil {
 		t.Error("a TCP client stopped the server")
+	}
+}
+
+// TestDifferentialPrimaryTCP checks that a server whose --listen is a TCP
+// address, with --allow-anonymous, listens there alone, as Rex's does:
+// it lists it as its primary endpoint, lets its callers in anonymously,
+// and gives its terminals no REX_SERVER, as they have no socket to reach.
+func TestDifferentialPrimaryTCP(t *testing.T) {
+	// given
+	// ... Rex's CLI and GoRex's, and for each a free loopback port
+	rexBin, err := exec.LookPath("rex")
+	if err != nil {
+		t.Skip("no rex on PATH")
+	}
+	testHome(t)
+	bins := map[string][]string{"Rex": {rexBin, "--no-fs"}, "GoRex": {gorexCLIBin(t)}}
+
+	// when
+	// ... each runs a server listening on its port alone, which is asked
+	// who it is and how it listens, and a terminal there that runs no
+	// shell writes the names of its Rex variables to a file
+	got := map[string]string{}
+	for name, bin := range bins {
+		dir := testDir(t)
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := ln.Addr().String()
+		ln.Close()
+		cmd := exec.Command(bin[0], append([]string{"server", "run", "--listen", addr, "--allow-anonymous", "--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "init.lua")}, bin[1:]...)...)
+		for _, kv := range os.Environ() {
+			if !strings.HasPrefix(kv, "REX_") {
+				cmd.Env = append(cmd.Env, kv)
+			}
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			cmd.Process.Signal(syscall.SIGTERM)
+			cmd.Wait()
+		})
+		var c *Client
+		for deadline := time.Now().Add(10 * time.Second); c == nil && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			c, _ = DialURL(context.Background(), "http://"+addr)
+		}
+		if c == nil {
+			t.Fatalf("%s's server did not listen on %s", name, addr)
+		}
+		defer c.Close()
+		var st statusOut
+		var who whoamiOut
+		must(t, c, "server.status", map[string]any{}, &st)
+		must(t, c, "server.whoami", map[string]any{}, &who)
+		out := filepath.Join(dir, "env")
+		newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool),
+			Command: []string{"/bin/sh", "-c", `env | grep '^REX_' | cut -d= -f1 | sort > "$0.tmp"; mv "$0.tmp" "$0"; sleep 600`, out}, Dir: testWork}}})
+		var vars []byte
+		for deadline := time.Now().Add(10 * time.Second); vars == nil && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			vars, _ = os.ReadFile(out)
+		}
+		got[name] = strings.NewReplacer(addr, "<addr>").Replace(indent(st.Listeners) + "\n" + who.Principal.Kind + " " + who.Principal.Transport + "\n" + strings.Join(strings.Fields(string(vars)), " "))
+	}
+
+	// then
+	// ... both list the address as their primary endpoint alone, let the
+	// caller in anonymously over TCP, and give the terminal no REX_SERVER
+	if got["GoRex"] != got["Rex"] {
+		t.Errorf("GoRex's server:\n%s\nRex's:\n%s", got["GoRex"], got["Rex"])
+	}
+	if !strings.Contains(got["Rex"], `"primary": true`) || !strings.Contains(got["Rex"], "REX_BLOCK") || strings.Contains(got["Rex"], "REX_SERVER") {
+		t.Errorf("Rex's server:\n%s", got["Rex"])
 	}
 }
