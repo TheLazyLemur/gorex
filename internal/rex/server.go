@@ -201,7 +201,7 @@ func ServeWith(o ServeOptions) error {
 	// Closed last, releasing the lock once everything else has gone: the
 	// next server retries until then.
 	defer lock.Close()
-	if err := lockFile(lock); err != nil {
+	if err := LockFile(lock); err != nil {
 		return errors.New("rex: a server already runs")
 	}
 

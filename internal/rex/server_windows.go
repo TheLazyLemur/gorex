@@ -31,9 +31,9 @@ func listenLocal(pipe string) (net.Listener, error) {
 // being set by listenLocal's security descriptor.
 func chmodSocket(string, os.FileMode) error { return nil }
 
-// lockFile takes an exclusive lock on f's first byte, failing at once if
+// LockFile takes an exclusive lock on f's first byte, failing at once if
 // another process holds it. The lock lasts while f stays open.
-func lockFile(f *os.File) error {
+func LockFile(f *os.File) error {
 	var o windows.Overlapped
 	return windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &o)
 }

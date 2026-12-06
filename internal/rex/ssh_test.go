@@ -5,6 +5,8 @@ package rex
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"gorex/internal/fakessh"
@@ -12,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -145,6 +148,137 @@ func TestSSHFallsBackToDialStdio(t *testing.T) {
 	if err != nil || !strings.Contains(stdout, `"`+remoteSocket(remote)+`"`) || !strings.Contains(string(calls), "__internal dial-stdio") {
 		t.Errorf("rex -S ssh://noforward server status: %v %q %q; ssh ran:\n%s", err, stdout, stderr, calls)
 	}
+}
+
+// TestSSHRemembersARefusedForward checks that a command reaching a host
+// that refused an earlier command's forward goes straight to dial-stdio,
+// as Rex's does.
+func TestSSHRemembersARefusedForward(t *testing.T) {
+	// given
+	// ... a host with GoRex's rex that refused an earlier command's forward
+	env, _, log := fakeSSH(t, true)
+	sshCLI(t, env, "-S", "ssh://noforward", "ls")
+	os.Remove(log)
+
+	// when
+	// ... another command reaches it
+	_, stderr, err := sshCLI(t, env, "-S", "ssh://noforward", "ls")
+	calls, _ := os.ReadFile(log)
+
+	// then
+	// ... it reaches the host's server through dial-stdio, trying no forward
+	if err != nil || strings.Contains(string(calls), " -L ") || !strings.Contains(string(calls), "__internal dial-stdio") {
+		t.Errorf("rex -S ssh://noforward ls: %v %q; ssh ran:\n%s", err, stderr, calls)
+	}
+}
+
+// TestSSHRetriesAForwardRefusedADayAgo checks that a refusal is
+// remembered for a day, as Rex's is: after it, a command forwards again,
+// and one that works forgets the refusal.
+func TestSSHRetriesAForwardRefusedADayAgo(t *testing.T) {
+	// given
+	// ... a host remembered as refusing the forward a day and a minute ago
+	env, _, log := fakeSSH(t, true)
+	state := filepath.Join(Dir(), "host-endpoints.json")
+	refused := time.Now().Add(-24*time.Hour - time.Minute).UTC().Format(time.RFC3339)
+	if err := os.WriteFile(state, fmt.Appendf(nil, `{"version":1,"hosts":{},"ssh_forward_refused":{"ssh://devbox":%q}}`, refused), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... a command reaches it
+	_, stderr, err := sshCLI(t, env, "-S", "ssh://devbox", "ls")
+	calls, _ := os.ReadFile(log)
+	kept, _ := os.ReadFile(state)
+
+	// then
+	// ... it forwards again, and the refusal is forgotten
+	if err != nil || !strings.Contains(string(calls), " -L ") || strings.Contains(string(kept), "ssh_forward_refused") {
+		t.Errorf("rex -S ssh://devbox ls: %v %q; ssh ran:\n%s\nthe state file holds:\n%s", err, stderr, calls, kept)
+	}
+}
+
+// TestSSHForwardSocketBehindALock checks that the command holding a
+// host's lock forwards the host's own socket, named as Rex names it, and
+// that a command beside it forwards one under a folder of its own.
+func TestSSHForwardSocketBehindALock(t *testing.T) {
+	// given
+	// ... rex events forwarding to a host
+	env, remote, log := fakeSSH(t, true)
+	events := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "-S", "ssh://devbox", "events")
+	if err := events.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { events.Process.Signal(syscall.SIGINT); events.Wait() }()
+	first := untilForwarding(t, log)
+
+	// when
+	// ... rex ls reaches the host while it runs
+	ls := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "-S", "ssh://devbox", "ls")
+	out, err := ls.CombinedOutput()
+
+	// then
+	// ... events forwards the host's socket, and ls one in its own folder
+	sum := sha256.Sum256([]byte("ssh://devbox\x00" + remoteSocket(remote)))
+	name := hex.EncodeToString(sum[:8]) + ".sock"
+	want := []string{first, filepath.Join(filepath.Dir(first), fmt.Sprintf("p%d", ls.Process.Pid), "ssh", name)}
+	if got := forwardSockets(log); err != nil || filepath.Base(first) != name || !slices.Equal(got, want) {
+		t.Errorf("rex ls beside rex events: %v %q; forwarded %q, want %q", err, out, got, want)
+	}
+}
+
+// TestSSHForwardEndsWithItsCommand checks that a command's forward ends
+// when the command is killed by a signal it cannot catch, as Rex's does.
+func TestSSHForwardEndsWithItsCommand(t *testing.T) {
+	// given
+	// ... rex events forwarding to a host
+	env, _, log := fakeSSH(t, true)
+	events := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "-S", "ssh://devbox", "events")
+	if err := events.Start(); err != nil {
+		t.Fatal(err)
+	}
+	untilForwarding(t, log)
+
+	// when
+	// ... it is killed
+	events.Process.Kill()
+	events.Wait()
+
+	// then
+	// ... its forward ends too
+	if left := fakessh.Running(log); len(left) > 0 {
+		t.Errorf("killed rex events left its forward running: %v", left)
+	}
+}
+
+// forwardSockets are the sockets here that the forwards logged to log
+// listen on, in the order they were made.
+func forwardSockets(log string) []string {
+	b, _ := os.ReadFile(log)
+	var socks []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if _, fwd, ok := strings.Cut(l, " -L "); ok {
+			local, _, _ := strings.Cut(fwd, ":")
+			socks = append(socks, local)
+		}
+	}
+	return socks
+}
+
+// untilForwarding waits until the first forward logged to log listens,
+// and returns its socket.
+func untilForwarding(t *testing.T, log string) string {
+	t.Helper()
+	for i := 0; i < 1000; i++ {
+		if socks := forwardSockets(log); len(socks) > 0 {
+			if _, err := os.Stat(socks[0]); err == nil {
+				return socks[0]
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("no forward listened; ssh ran:\n%s", strings.Join(forwardSockets(log), "\n"))
+	return ""
 }
 
 // TestSSHFailures checks how a host that cannot be reached is reported:

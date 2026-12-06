@@ -217,25 +217,28 @@ func (r *sshRoute) hold(ctx context.Context) error {
 	if err := r.findServer(ctx); err != nil {
 		return err
 	}
-	if err := r.startForward(ctx); err != nil {
+	switch c, refused, err := r.forwardTo(ctx); {
+	case err != nil:
 		return err
-	}
-	c, err := rex.DialCLIVia(ctx, func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", r.local) })
-	if err == nil {
+	case !refused:
 		c.Close()
 		return nil
-	}
-	if !r.refused() {
-		return err
 	}
 	r.mu.Lock()
 	fwd, done := r.forward, r.fwdDone
 	r.forward = nil
 	r.mu.Unlock()
-	fwd.Process.Kill()
-	<-done
-	os.Remove(r.local)
-	l, err := net.Listen("unix", r.local)
+	// No forward runs when the host's refusal was remembered.
+	if fwd != nil {
+		fwd.Process.Kill()
+		<-done
+	}
+	local, err := r.forwardSocket()
+	if err != nil {
+		return err
+	}
+	os.Remove(local)
+	l, err := net.Listen("unix", local)
 	if err != nil {
 		return err
 	}
