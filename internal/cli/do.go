@@ -577,6 +577,8 @@ func (h *cliHost) Call(method string, args json.RawMessage) (json.RawMessage, er
 	err := h.s.CallContext(ctx, method, args, &out)
 	var api *rex.APIError
 	switch {
+	case errors.As(err, &api) && api.Code == rex.CodeMethodNotFound:
+		return nil, &rexlua.NoMethod{Msg: fmt.Sprintf("stream response \"control-%d\" failed: %s (status=%d code=%s)", n, api.Msg, api.Status, api.Code)}
 	case errors.As(err, &api):
 		return nil, fmt.Errorf("stream response \"control-%d\" failed: %s (status=%d code=%s)", n, api.Msg, api.Status, api.Code)
 	case err != nil:

@@ -26,6 +26,9 @@ func (h luaHost) Call(method string, args json.RawMessage) (json.RawMessage, err
 	data, err := h.s.run(h.c, method, args)
 	if err != nil {
 		var ae *APIError
+		if errors.As(err, &ae) && ae.Code == CodeMethodNotFound {
+			return nil, &rexlua.NoMethod{Msg: ae.Msg}
+		}
 		if errors.As(err, &ae) {
 			return nil, errors.New(ae.Msg)
 		}

@@ -3,8 +3,10 @@ package rexlua
 import (
 	gocontext "context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	lua "github.com/yuin/gopher-lua"
@@ -58,6 +60,13 @@ type Queued struct {
 	Args   json.RawMessage `json:"args,omitempty"`
 }
 
+// NoMethod is a Call's error for a method the server does not have,
+// which rex.session and rex.client raise, as Rex's do, where other
+// failures are returned.
+type NoMethod struct{ Msg string }
+
+func (e *NoMethod) Error() string { return e.Msg }
+
 // maxDepth is how deep rex.invoke may nest.
 const maxDepth = 16
 
@@ -68,9 +77,8 @@ func init() {
 	bodies["rex.client.queue"] = (*run).queue
 	bodies["rex.server"] = (*run).server
 	bodies["rex.servers"] = (*run).servers
-	for _, m := range members["session"] {
-		bodies["rex.session."+m] = func(r *run, L *lua.LState) int { return r.sessionCall(L, r.scope.Server, m) }
-	}
+	forwarded["session"] = (*run).sessionCall
+	forwarded["client"] = (*run).clientCall
 }
 
 // call is rex.call(method[, args]).
@@ -85,10 +93,27 @@ func (r *run) callOn(L *lua.LState, server string) int {
 // sessionCall is rex.session.<method>(args) on a server: the session
 // filled in when args leaves it out and the server holds it.
 func (r *run) sessionCall(L *lua.LState, server, method string) int {
-	return r.request(L, server, "rex.session."+method, "session."+method, L.Get(1), func(t map[string]any) {
+	return r.request(L, server, "rex.session."+method, "session."+method, L.Get(1), func(t map[string]any) error {
 		if _, ok := t["session_id"]; !ok && r.scope.SessionID != "" && server == r.scope.Server {
 			t["session_id"] = r.scope.SessionID
 		}
+		return nil
+	})
+}
+
+// clientCall is rex.client.<method>(args) on a server: the client the
+// work is for filled in when args leaves it out, and without one, nil
+// and why, as Rex's.
+func (r *run) clientCall(L *lua.LState, server, method string) int {
+	return r.request(L, server, "rex.client."+method, "client."+method, L.Get(1), func(t map[string]any) error {
+		if _, ok := t["client_id"]; ok {
+			return nil
+		}
+		if r.scope.ClientID == "" {
+			return errors.New("no client asked for this work: pass client_id")
+		}
+		t["client_id"] = r.scope.ClientID
+		return nil
 	})
 }
 
@@ -105,9 +130,7 @@ func (r *run) server(L *lua.LState) int {
 	}
 	t, session, block := L.NewTable(), L.NewTable(), L.NewTable()
 	t.RawSetString("call", L.NewFunction(func(L *lua.LState) int { return r.callOn(L, name) }))
-	for _, m := range members["session"] {
-		session.RawSetString(m, L.NewFunction(func(L *lua.LState) int { return r.sessionCall(L, name, m) }))
-	}
+	r.forward(L, session, "session", works, func(L *lua.LState, m string) int { return r.sessionCall(L, name, m) })
 	block.RawSetString("call", L.NewFunction(func(L *lua.LState) int { return r.blockCallOn(L, name) }))
 	t.RawSetString("session", session)
 	t.RawSetString("block", block)
@@ -159,8 +182,9 @@ func (r *run) blockCallOn(L *lua.LState, server string) int {
 }
 
 // request calls method on a server for the function fn with v as its
-// arguments, an empty object when v is nil; fill completes a table's.
-func (r *run) request(L *lua.LState, server, fn, method string, v lua.LValue, fill func(map[string]any)) int {
+// arguments, an empty object when v is nil; fill completes a table's,
+// or fails the call.
+func (r *run) request(L *lua.LState, server, fn, method string, v lua.LValue, fill func(map[string]any) error) int {
 	args, err := goValue(v)
 	if err != nil {
 		return failed(L, err.Error())
@@ -169,7 +193,9 @@ func (r *run) request(L *lua.LState, server, fn, method string, v lua.LValue, fi
 		args = map[string]any{}
 	}
 	if t, ok := args.(map[string]any); ok && fill != nil {
-		fill(t)
+		if err := fill(t); err != nil {
+			return failed(L, err.Error())
+		}
 	}
 	return r.send(L, server, fn, method, args)
 }
@@ -189,6 +215,10 @@ func (r *run) send(L *lua.LState, server, fn, method string, args any) int {
 		err = fmt.Errorf("%s: no server named %q here", fn, server)
 	} else {
 		out, err = r.host.Call(method, b)
+	}
+	var nm *NoMethod
+	if base, name, _ := strings.Cut(method, "."); errors.As(err, &nm) && fn == "rex."+method && forwarded[base] != nil {
+		L.RaiseError("%s: no such method%s", method, didYouMean(name, members[base]))
 	}
 	if err != nil {
 		if r.ctx == clientLoad {
@@ -283,4 +313,44 @@ func (r *run) queue(L *lua.LState) int {
 		L.RaiseError("rex.client.queue: only an action queues client actions, which its result carries; a function bound to a key cannot")
 	}
 	return 0
+}
+
+// didYouMean is what a misspelt name is told of: the nearest of names,
+// as Rex's suggests one, else nothing.
+func didYouMean(name string, names []string) string {
+	best, near := "", 3
+	for _, n := range names {
+		if d := distance(name, n); d <= min(2, len(n)/3) && d < near {
+			best, near = n, d
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return ". Did you mean " + best + "?"
+}
+
+// distance is the edits between a and b, a swap of two neighbours one.
+func distance(a, b string) int {
+	d := make([][]int, len(a)+1)
+	for i := range d {
+		d[i] = make([]int, len(b)+1)
+		d[i][0] = i
+	}
+	for j := range d[0] {
+		d[0][j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			d[i][j] = min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+cost)
+			if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
+				d[i][j] = min(d[i][j], d[i-2][j-2]+1)
+			}
+		}
+	}
+	return d[len(a)][len(b)]
 }
