@@ -65,8 +65,9 @@ func openCases() []cliCase {
 		}
 	}
 	// heard is what the app was asked since the case before, each test
-	// directory as <dir>.
-	testDirPath := regexp.MustCompile(`/tmp/rex\d+`)
+	// directory as <dir>: in /tmp, or Windows's Temp, its separators
+	// slashes in a URL and doubled backslashes in JSON.
+	testDirPath := regexp.MustCompile(`(/tmp|Temp)(/|\\\\)rex\d+`)
 	heard := func(*testing.T, *Client) string {
 		w.mu.Lock()
 		defer w.mu.Unlock()
@@ -97,6 +98,7 @@ func openCases() []cliCase {
 		open(inBlock, "-v", "<dir>/report.txt", "<dir>/notes v2.md"),
 		open(inBlock, "-v", "<dir>"),
 		open(inBlock, "-v", "nosuch"),
+		open(inBlock, "-v", "x:y"),
 		open(inBlock, "-v", "https://example.com/x", "<dir>/nosuch.txt"),
 		open(inBlock, "-v", "http://localhost:3000/login"),
 		// an app that refuses
