@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -102,6 +103,10 @@ func (t *tailscaled) listen(l Listen) ([]net.Listener, listener, error) {
 		// loopback address, on the port it came to.
 		if host != "" {
 			return nil, info, fmt.Errorf("tailscaled uses userspace networking, which delivers connections for every tailnet address to 127.0.0.1, so GoRex cannot listen on %s alone; use tailnet://:%s", host, port)
+		}
+		if runtime.GOOS != "linux" {
+			// Elsewhere loopbackUID cannot tell tailscaled's connections from anyone's.
+			return nil, info, errors.New("tailscaled uses userspace networking, which tailnet:// supports only on Linux; run tailscaled with a TUN device, or use GoRex's own Tailscale node with rex server tailscale on")
 		}
 		ln, err := net.Listen("tcp4", "127.0.0.1:"+port)
 		if err != nil {
