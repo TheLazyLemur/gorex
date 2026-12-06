@@ -34,16 +34,16 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/pairing/dial", servePairingDial)
 	mux.HandleFunc("GET /api/help", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(apiHelp{HTTP: endpoints{"/api/help", "/api/control", "/api/data", "/llms.txt", "/llms.html"}, HelpAll: helpAll()})
+		json.NewEncoder(w).Encode(apiHelp{HTTP: endpoints{"/api/help", "/api/control", "/api/data", "/llms.txt", "/llms.html"}, HelpAll: helpAll(s.offered())})
 	})
 	mux.HandleFunc("GET /llms.txt", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		w.Write([]byte(llmsText()))
+		w.Write([]byte(llmsText(s.offered())))
 	})
 	mux.HandleFunc("GET /llms.html", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// shortcut: the guide is shown as its Markdown, preformatted, where Rex renders it; render it if anyone reads it in a browser.
-		fmt.Fprintf(w, "<!doctype html>\n<meta charset=\"utf-8\">\n<title>GoRex API</title>\n<pre>%s</pre>\n", html.EscapeString(llmsText()))
+		fmt.Fprintf(w, "<!doctype html>\n<meta charset=\"utf-8\">\n<title>GoRex API</title>\n<pre>%s</pre>\n", html.EscapeString(llmsText(s.offered())))
 	})
 	return mux
 }

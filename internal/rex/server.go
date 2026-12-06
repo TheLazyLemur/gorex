@@ -116,6 +116,9 @@ type ServeOptions struct {
 	StateDir string
 	// Tailscale is how built-in Tailscale starts.
 	Tailscale TailscaleOptions
+	// NoFS leaves out the fs block, so that no client copies files to or
+	// from this machine, as Rex's --no-fs.
+	NoFS bool
 }
 
 // DefaultOptions are how the app's server runs: in GoRex's directory,

@@ -826,10 +826,10 @@ func (s *Server) save() {
 			if blk == nil {
 				continue
 			}
-			// A tunnel, which runs no program, keeps its flavor alone: it
-			// does not start again.
+			// A tunnel or fs block, which runs no program, keeps its flavor
+			// alone: it does not start again.
 			st.Sessions[i].Flavors[id] = blk.flavor
-			if blk.tun != nil {
+			if blk.tun != nil || blk.fsDir != "" {
 				continue
 			}
 			if blk.walk != nil {

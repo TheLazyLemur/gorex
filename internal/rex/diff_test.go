@@ -759,7 +759,7 @@ func startRex(t *testing.T, flags ...string) string {
 	testHome(t)
 	dir := testDir(t)
 	cmd := exec.Command(bin, append([]string{"server", "run", "--listen", "unix://" + filepath.Join(dir, "server.sock"),
-		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "init.lua"), "--no-fs"}, flags...)...)
+		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "init.lua")}, flags...)...)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "REX_") && !strings.HasPrefix(kv, "OSC7577_TOKEN=") {
 			cmd.Env = append(cmd.Env, kv)
