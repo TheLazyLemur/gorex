@@ -4,51 +4,71 @@ package rex
 
 import (
 	"fmt"
+	"net/url"
+	"path/filepath"
+	"runtime"
 	"strings"
 )
 
-// stateScript prints, with its input unseen, a title, a directory, a
-// copy to the clipboard, its environment, coloured lines, a line that
-// wraps and modes, then waits.
-const stateScript = `stty -echo; printf '\033]2;diff title\007\033]7;file://localhost/tmp\007\033]52;c;aGVsbG8gY2xpcA==\007'
-printf 'env %s %s %s %s %s\n' "$A" "$B" "${TMPDIR-unset}" "$HOME" "$0"; i=0
-while [ $i -lt 12 ]; do printf 'line %d \033[1;3%dmcolour\033[0m  \n' $i $((i % 8)); i=$((i + 1)); done
-printf 'a long line that wraps around the forty column edge of this block\n\033[?2004h\033[?1hEND'; sleep 600`
+// stateBlock is a 40×10 block that prints, with its input unseen, a
+// title, a directory, a copy to the clipboard, its environment, coloured
+// lines, a line that wraps and modes, then waits. It starts its program
+// as no login program: on macOS Rex starts a login program under login,
+// which then owns the terminal's foreground, and GoRex does not.
+var stateBlock = func() string {
+	var lines strings.Builder
+	for i := range 12 {
+		fmt.Fprintf(&lines, "line %d \x1b[1;3%dmcolour\x1b[0m  \n", i, i%8)
+	}
+	lines.WriteString("a long line that wraps around the forty column edge of this block\n\x1b[?2004h\x1b[?1hEND")
+	return program(`,"env":{"A":"x","B":3,"TMPDIR":null,"HOME":null}`, "noecho",
+		"print", "\x1b]2;diff title\a\x1b]7;file://localhost/tmp\a\x1b]52;c;aGVsbG8gY2xpcA==\aenv ",
+		"printenv", "A", "print", " ", "printenv", "B", "print", " ", "printenv", "TMPDIR", "print", " ", "printenv", "HOME",
+		"print", "\n"+lines.String(), "sleep", "600")
+}()
 
-// stateBlock is a 40×10 block running stateScript. It starts the
-// script as no login program: on macOS Rex starts a login program under
-// login, which then owns the terminal's foreground, and GoRex does not.
-var stateBlock = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c",` + jsonString(stateScript) +
-	`],"cwd":"/tmp","size":{"columns":40,"rows":10},"env":{"A":"x","B":3,"TMPDIR":null,"HOME":null}}}}`
+// catSteps print coloured lines, more than a 40×10 block shows, and a
+// title, then echo what is typed, unseen, a line at a time. Scenarios
+// end a typed line with \r, as Enter does: a Windows console ends a line
+// at \r alone, and a Unix terminal reads \r as \n.
+var catSteps = func() []string {
+	var b strings.Builder
+	b.WriteString("\x1b]2;cat\a\x1b[?2004h")
+	for i := range 14 {
+		fmt.Fprintf(&b, "line %d \x1b[1;3%dmcolour\x1b[0m\n", i, i%8)
+	}
+	return []string{"noecho", "print", b.String() + "END", "cat"}
+}()
 
-// catScript prints coloured lines, more than a 40×10 block shows, and a
-// title, then echoes what is typed, unseen, a line at a time.
-const catScript = `stty -echo; printf '\033]2;cat\007\033[?2004h'; i=0
-while [ $i -lt 14 ]; do printf 'line %d \033[1;3%dmcolour\033[0m\n' $i $((i % 8)); i=$((i + 1)); done
-printf 'END'; exec cat`
+// altSteps draw on the alternate screen, then wait.
+var altSteps = []string{"noecho", "print", "\x1b[?1049h\x1b[Hfull screen\x1b[5;3Hdrawn END", "sleep", "600"}
 
-// altScript draws on the alternate screen, then waits.
-const altScript = `stty -echo; printf '\033[?1049h\033[Hfull screen\033[5;3Hdrawn END'; sleep 600`
+// catV shows what it reads, as cat -v does, after setting modes.
+func catV(modes string) []string { return []string{"raw", "print", modes + "READY", "catv"} }
 
-// catV shows what it reads, as cat -v does, once a newline ends it,
-// after setting modes.
-func catV(modes string) string {
-	return `stty raw -echo; printf '` + modes + `READY'; exec cat -v`
+// program is a 40×10 block running standin with steps, as no login
+// program.
+func program(more string, steps ...string) string {
+	return `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":` + standinJSON(steps...) +
+		`,"cwd":` + jsonString(testWork) + `,"size":{"columns":40,"rows":10}` + more + `}}}`
 }
 
-// program is a 40×10 block running a script, as no login program.
-func program(script string, more string) string {
+// shProgram is a 40×10 block running a script of /bin/sh, as no login
+// program, for what only a Unix program does.
+func shProgram(script string, more string) string {
 	return `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c",` + jsonString(script) +
 		`],"cwd":"/tmp","size":{"columns":40,"rows":10}` + more + `}}}`
 }
 
-// movedBlock starts in /tmp, moves to /usr and reports /sbin as its
-// directory, so that a block taking any of them shows which.
-var movedBlock = program(`cd /usr; printf '\033]7;file://localhost/sbin\007READY'; exec sleep 600`, "")
+// movedDirs are the directory movedBlock moves to and the one it reports.
+var movedDirs = map[bool][2]string{false: {"/usr", "/sbin"}, true: {`C:\Windows`, `C:\Windows\System32`}}[runtime.GOOS == "windows"]
 
-// noDir is a layout of one block given no directory, which becomes
-// sleep once it has started.
-const noDir = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","exec sleep 600"]}}}`
+// movedBlock starts in testWork, moves to one directory and reports
+// another, so that a block taking any of them shows which.
+var movedBlock = program("", "cd", movedDirs[0], "print", "\x1b]7;"+(&url.URL{Scheme: "file", Host: "localhost", Path: filepath.ToSlash(movedDirs[1])}).String()+"\aREADY", "sleep", "600")
+
+// noDir is a layout of one block given no directory, which sleeps.
+var noDir = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":` + standinJSON("sleep", "600") + `}}}`
 
 // portsScript listens on 127.0.0.1 and ::1, then forks a child that
 // shares those sockets, one that leaves the terminal's session to listen
@@ -118,17 +138,17 @@ var scenarios = []scenario{
 	// looked at, but a child holding its parent's sockets is not listed;
 	// a program that has exited has no ports.
 	{"ports", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("exec python3 -c '"+portsScript+"'", "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram("exec python3 -c '"+portsScript+"'", "") + `}`},
 		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, tm("ports"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
-		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("exit 3", "") + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("", "exit", "3") + `}`},
 		{actor, tm("process") + " until exit_code", `{"session_id":"session#1","block_id":"block#2"}`},
 		{actor, tm("ports"), `{"session_id":"session#1","block_id":"block#2"}`},
 	}},
 	// A reply too large is cut to fit, with an id to read it whole by,
 	// which a second call while nothing changes gives again.
 	{"a truncated ports reply", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("exec python3 -c '"+manyPortsScript+"'", "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram("exec python3 -c '"+manyPortsScript+"'", "") + `}`},
 		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, tm("ports"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 		{actor, tm("ports"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
@@ -137,7 +157,7 @@ var scenarios = []scenario{
 	// A relative path is from the program's working directory, or the
 	// home directory once it has exited.
 	{"list_dir", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(listDirScript, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram(listDirScript, "") + `}`},
 		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"files":true}}`},
@@ -148,7 +168,7 @@ var scenarios = []scenario{
 		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"path":"f1/x"}}`},
 		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"path":"noperm"}}`},
 		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"path":"broken"}}`},
-		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("exit 3", "") + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("", "exit", "3") + `}`},
 		{actor, tm("process") + " until exit_code", `{"session_id":"session#1","block_id":"block#2"}`},
 		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#2","args":{"path":"list-dir"}}`},
 	}},
@@ -161,7 +181,7 @@ var scenarios = []scenario{
 	// A window moves to session#2, which the observer hears too, the
 	// actor attached to it or not.
 	{"transfer a window", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("exec sleep 600", "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", "sleep", "600") + `}`},
 		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
 		{actor, "session.new_window", `{"session_id":"session#1","window_label":"two","layout":` + sh + `}`},
 		{actor, "session.create", `{"label":"to"}`},
@@ -216,18 +236,18 @@ var scenarios = []scenario{
 	// A block given no directory starts in the home directory, whatever
 	// directory the block it splits, or the focused one, started in, moved
 	// to or reported.
-	// A process mid-exec has its new name before its arguments, in Rex
-	// as in GoRex: a block's process is waited for until its argv0 shows.
+	// A block's process is waited for until it is standin, not the
+	// process that starts it.
 	{"a block given no directory", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + movedBlock + `}`},
 		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + noDir + `}`},
-		{actor, tm("process") + " until argv0:sleep", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, tm("process") + " until standin", `{"session_id":"session#1","block_id":"block#2"}`},
 		{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"block#1","direction":"vertical","side":"after","layout":` + noDir + `}`},
-		{actor, tm("process") + " until argv0:sleep", `{"session_id":"session#1","block_id":"block#3"}`},
+		{actor, tm("process") + " until standin", `{"session_id":"session#1","block_id":"block#3"}`},
 		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + noDir + `}`},
-		{actor, tm("process") + " until argv0:sleep", `{"session_id":"session#1","block_id":"block#4"}`},
+		{actor, tm("process") + " until standin", `{"session_id":"session#1","block_id":"block#4"}`},
 	}},
 	{"windows and splits", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
@@ -333,20 +353,20 @@ var scenarios = []scenario{
 	// by its program's exit, session.close_window or block.close, not to
 	// the pane or window beside it.
 	{"focus after a program exits", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("read x", "") + `}`},
-		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("read x", "") + `}`},
-		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("read x", "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", "readline") + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("", "readline") + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("", "readline") + `}`},
 		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#3"}`},
 		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#2"}`},
-		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#2","args":{"data":"\n"}}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#2","args":{"data":"\r"}}`},
 		{actor, "session.view until revision:7", `{"session_id":"session#1"}`},
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("read x", "") + `}`},
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("read x", "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", "readline") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", "readline") + `}`},
 		{actor, "session.focus_window", `{"session_id":"session#1","window_id":"window#3"}`},
 		{actor, "session.focus_window", `{"session_id":"session#1","window_id":"window#1"}`},
 		{actor, "session.focus_window", `{"session_id":"session#1","window_id":"window#2"}`},
-		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#4","args":{"data":"\n"}}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#4","args":{"data":"\r"}}`},
 		{actor, "session.view until revision:12", `{"session_id":"session#1"}`},
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
@@ -443,28 +463,28 @@ var scenarios = []scenario{
 		{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 	}},
 	{"clear and reset", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catSteps...) + `}`},
 		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
 		{actor, tm("clear"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
-		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"MARK1\n"}}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"MARK1\r"}}`},
 		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"MARK1"}`},
 		{actor, tm("format") + " until MARK1", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 		{actor, tm("reset"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 		{actor, tm("title"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 		{actor, tm("modes"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
-		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"MARK2\n"}}`},
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"MARK2\r"}}`},
 		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"MARK2"}`},
 		{actor, tm("format") + " until MARK2", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(altScript, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", altSteps...) + `}`},
 		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#2","args":{}}`},
 		{actor, tm("clear"), `{"session_id":"session#1","block_id":"block#2","args":{}}`},
 		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#2","args":{}}`},
 	}},
 	{"themes", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catSteps...) + `}`},
 		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
 		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"foreground":"#d6deeb","background":"011627","cursor":"#80a4c2","palette":["1=#ef5350","255=ffffff"],"scheme":"dark"}}`},
@@ -479,12 +499,12 @@ var scenarios = []scenario{
 		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"foreground":"red"}}`},
 		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"palette":["256=#000000"]}}`},
 		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"scheme":"blue"}}`},
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, `,"theme":{"background":"#102030"}`) + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`,"theme":{"background":"#102030"}`, catSteps...) + `}`},
 		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#2","until":"theme"}`},
 		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#2","args":{"format":"html"}}`},
 	}},
 	{"cell size", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catSteps...) + `}`},
 		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
 		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
 		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":40,"rows":10,"cell_width_px":10,"cell_height_px":20}}`},
@@ -495,7 +515,7 @@ var scenarios = []scenario{
 		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":41,"rows":10,"cell_width_px":10}}`},
 	}},
 	{"input events", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(`\033[?1h\033[?2004h\033[?1004h\033[?1002h\033[?1006h`), "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catV("\x1b[?1h\x1b[?2004h\x1b[?1004h\x1b[?1002h\x1b[?1006h")...) + `}`},
 		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"key","payload":{"key":"arrow_up","mods":"","consumed_mods":"","text":"","unshifted_codepoint":0,"composing":false,"action":"press"}}}`},
 		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"paste","payload":{"text":"a\nb"}}}`},
@@ -526,7 +546,7 @@ var scenarios = []scenario{
 		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{"type":"wheel","payload":{"x":2,"y":3,"delta_x":-2,"delta_y":20,"delta_mode":"pixel","mods":"alt"}}}`},
 		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"END\n"}}`},
 		{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1"}`},
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(""), "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catV("")...) + `}`},
 		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#2"}`},
 		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"key","payload":{"key":"arrow_up","mods":"","consumed_mods":"","text":"","unshifted_codepoint":0,"composing":false,"action":"press"}}}`},
 		{actor, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"paste","payload":{"text":"a\nb"}}}`},
@@ -642,11 +662,11 @@ func formatAreaSteps() []call {
 	}
 	part := `{"area":{"from":{"tag":"active","x":0,"y":1},"to":{"tag":"active","x":3,"y":1}}}`
 	steps := []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catSteps...) + `}`},
 		{observer, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":` + part + `}`},
 		{actor, "block.method", `{"session_id":"session#1","block_id":"block#1","method":"format","args":` + part + `}`},
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(altScript, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", altSteps...) + `}`},
 		{observer, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#2"}`},
 	}
 	for _, args := range []string{part,
@@ -676,7 +696,8 @@ func formatAreaSteps() []call {
 // inputMethodSteps send the terminal's input method every kind of part,
 // through client.action, to a program with bracketed paste on and to one
 // with it off, then parts it refuses, which send nothing: z would show,
-// and as a method.
+// and as a method. The observer waits for output, so that the actor's
+// request ids, which ordered_after gives, are the same on each server.
 func inputMethodSteps() []call {
 	parts := `{"parts":[{"text":"a\u001b[A"},{"paste":"x\u0003y\u001b\tz\nq\r"},{"paste":""},{"text":""},{"text":"b","paste":null},` +
 		`{"key":"ctrl+c"},{"key":"enter"},{"key":"up"},{"key":"a"},{"key":"shift+a"},{"key":"alt+b"},{"key":"f5"},{"key":"ENTER"},{"key":"[KeyQ]"},{"key":"ctrl+shift+x"}]}`
@@ -684,10 +705,10 @@ func inputMethodSteps() []call {
 		return call{actor, "client.action", fmt.Sprintf(`{"session_id":"session#1","block_id":"block#%d","action":%q,"args":%s}`, block, tm("input"), args)}
 	}
 	steps := []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(`\033[?2004h`), "") + `}`},
-		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(""), "") + `}`},
-		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catV("\x1b[?2004h")...) + `}`},
+		{observer, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catV("")...) + `}`},
+		{observer, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#2"}`},
 		{actor, tm("input"), `{"session_id":"session#1","block_id":"block#2","args":{"parts":[{"text":"z"}]}}`},
 		{actor, "block.method", `{"session_id":"session#1","block_id":"block#2","method":"input","args":{}}`},
 		input(1, parts),

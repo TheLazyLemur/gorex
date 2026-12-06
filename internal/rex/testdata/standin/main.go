@@ -4,19 +4,30 @@
 // takes one:
 //
 //	cd DIR          changes its directory to DIR
+//	pwd             writes its directory
 //	print TEXT      writes TEXT
+//	eprint TEXT     writes TEXT to its standard error
+//	seq N WIDTH     writes the numbers 1 to N, each a line, with zeros
+//	                before them to WIDTH digits
 //	repeat N TEXT   writes TEXT N times
 //	sleep SECONDS   waits
 //	cat             copies its input to its output until the input ends
 //	catv            cat, showing control characters as cat -v does
+//	discard         reads its input for ever, past its ends, and drops it;
+//	                the keys that interrupt, quit or suspend a program do
+//	                nothing, and interrupting keeps what was typed
 //	raw             puts its terminal in raw mode, without echo
+//	noecho          turns its terminal's echo off, as stty -echo does
 //	readline        reads its input up to the end of a line
 //	titles          sets its terminal's title to each line it reads, until
 //	                its input ends
+//	printenv NAME   writes the variable NAME's value, or unset
 //	env FILE        writes its environment to FILE, a line a variable, sorted
 //	touch FILE      makes FILE, empty
 //	exit N          ends with status N
 //	kill            kills itself, as SIGKILL does
+//	term            sends itself SIGTERM, or, where there are no signals,
+//	                kills itself
 package main
 
 import (
@@ -26,6 +37,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/term"
@@ -59,6 +71,18 @@ func main() {
 			}
 		case "print":
 			os.Stdout.WriteString(next())
+		case "eprint":
+			os.Stderr.WriteString(next())
+		case "seq":
+			n, width := int(number()), int(number())
+			var b strings.Builder
+			for i := 1; i <= n; i++ {
+				fmt.Fprintf(&b, "%0*d\n", width, i)
+			}
+			os.Stdout.WriteString(b.String())
+		case "pwd":
+			dir, _ := os.Getwd()
+			os.Stdout.WriteString(dir)
 		case "repeat":
 			n := int(number())
 			os.Stdout.WriteString(strings.Repeat(next(), n))
@@ -77,6 +101,19 @@ func main() {
 			}
 		case "raw":
 			if _, err := term.MakeRaw(int(os.Stdin.Fd())); err != nil {
+				fmt.Fprintln(os.Stderr, "standin:", err)
+				os.Exit(1)
+			}
+		case "discard":
+			holdOn()
+			buf := make([]byte, 4096)
+			for {
+				if _, err := os.Stdin.Read(buf); err != nil && err != io.EOF {
+					break
+				}
+			}
+		case "noecho":
+			if err := noEcho(); err != nil {
 				fmt.Fprintln(os.Stderr, "standin:", err)
 				os.Exit(1)
 			}
@@ -101,6 +138,12 @@ func main() {
 				os.Stdout.WriteString("\x1b]0;" + string(line) + "\a")
 				line = line[:0]
 			}
+		case "printenv":
+			v, ok := os.LookupEnv(next())
+			if !ok {
+				v = "unset"
+			}
+			os.Stdout.WriteString(v)
 		case "env":
 			file, env := next(), os.Environ()
 			slices.Sort(env)
@@ -121,6 +164,12 @@ func main() {
 		case "kill":
 			p, _ := os.FindProcess(os.Getpid())
 			p.Kill()
+			time.Sleep(time.Hour)
+		case "term":
+			p, _ := os.FindProcess(os.Getpid())
+			if p.Signal(syscall.SIGTERM) != nil {
+				p.Kill()
+			}
 			time.Sleep(time.Hour)
 		case "exit":
 			os.Exit(int(number()))

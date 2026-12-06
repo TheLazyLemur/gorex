@@ -16,10 +16,10 @@ var keptLabels = []string{"a", "abc", "big"}
 
 // catForever is a command that reads what it is given, printing nothing,
 // so that a block shows only the terminal's echo of what was typed, and
-// outlives the keys that end programs, as ctrl+c and ctrl+d. noflsh
-// keeps ctrl+c from dropping the echo of keys the server has not yet read.
-// It prints > once it is ready.
-var catForever = []string{"/bin/sh", "-c", "stty noflsh; trap '' INT QUIT TSTP; printf '>'; while :; do cat >/dev/null; done"}
+// outlives the keys that end programs, as ctrl+c and ctrl+d, which keep
+// the echo of keys the server has not yet read. It prints > once it is
+// ready.
+var catForever = standin("print", ">", "discard")
 
 // scratch ends every session but the kept ones, and makes w afresh: a
 // first window with blocks one and two side by side, one focused, and a
@@ -211,11 +211,11 @@ func commandCases() []cliCase {
 		fresh(t, c)
 		shows := func(label, modes string) *LayoutNode {
 			return &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: label, Options: &BlockOptions{Shell: "none", Login: new(bool),
-				Command: []string{"/bin/sh", "-c", "stty raw -echo; printf '" + modes + ">'; exec cat -uv"}}}}
+				Command: standin("raw", "print", modes+">", "catv")}}}
 		}
 		var out newWindowOut
 		must(t, c, "session.new_window", map[string]any{"session_id": w.session, "layout": &LayoutNode{Split: &LayoutSplit{Direction: "horizontal", Ratio: 0.5,
-			Before: shows("raw", ""), After: shows("paste", `\033[?2004h`)}}}, &out)
+			Before: shows("raw", ""), After: shows("paste", "\x1b[?2004h")}}}, &out)
 		w.blocks["raw"], w.blocks["paste"] = string(out.BlockIDs[0]), string(out.BlockIDs[1])
 		for _, b := range out.BlockIDs {
 			var shown struct {
@@ -234,8 +234,8 @@ func commandCases() []cliCase {
 	}
 	cat := append([]string{"--shell=none", "--"}, catCmd...)
 	with := func(args ...string) []string { return append(args, cat...) }
-	sh := func(script string, args ...string) []string {
-		return append(args, "--shell=none", "--", "/bin/sh", "-c", script)
+	steps := func(steps []string, args ...string) []string {
+		return append(append(args, "--shell=none", "--"), standin(steps...)...)
 	}
 	cases := []cliCase{
 		// Bad command lines, which end before anything connects.
@@ -314,9 +314,10 @@ func commandCases() []cliCase {
 		{args: with("new", "--json", "n2"), before: fresh, check: sessions},
 		// Without a label the server makes one up, which differs.
 		{args: with("new"), before: fresh},
-		{args: []string{"new", "n3", "-c", "/tmp", "--env", "FOO=bar", "--env", "HOME", "--env", "NOPE_UNSET", "--env", "A=1", "--env", "A=2,B=3",
-			"--shell=none", "--", "/bin/sh", "-c", `printf '[%s|%s|%s|%s|%s]' "$FOO" "$PWD" "${HOME:+home}" "${NOPE_UNSET-unset}" "$A"; exec cat`}, before: fresh, check: printed},
-		{args: sh("exit 0", "new", "n4", "--keep-open"), before: fresh, check: sessions},
+		{args: []string{"new", "n3", "-c", testWork, "--env", "FOO=bar", "--env", "HOME", "--env", "NOPE_UNSET", "--env", "A=1", "--env", "A=2,B=3",
+			"--shell=none", "--", standinBin, "print", "[", "printenv", "FOO", "print", "|", "pwd", "print", "|", "printenv", "HOME", "print", "|", "printenv", "NOPE_UNSET",
+			"print", "|", "printenv", "A", "print", "]", "cat"}, before: fresh, check: printed},
+		{args: steps([]string{"exit", "0"}, "new", "n4", "--keep-open"), before: fresh, check: sessions},
 		// A --shell other than none starts a login program, which in Rex
 		// reads the account's own startup files: the tests run none.
 		{args: with("new", "n7", "--shell", ""), before: fresh, check: sessions},
@@ -331,12 +332,12 @@ func commandCases() []cliCase {
 		{args: with("run", "-s", "nosuch"), before: fresh},
 		{args: with("run"), before: fresh, env: inOne, check: sessions},
 		{args: with("run"), before: fresh},
-		{args: sh("exit 3", "run", "-s", "w", "--wait"), before: fresh},
-		{args: sh("exit 0", "run", "-s", "w", "--wait", "--json"), before: fresh},
-		{args: sh("exit 5", "run", "-s", "w", "--wait", "--keep-open"), before: fresh},
-		{args: sh("kill -9 $$", "run", "-s", "w", "--wait"), before: fresh},
-		{args: sh("exit 130", "run", "-s", "w", "--wait"), before: fresh},
-		{args: sh("sleep 0.3; exit 2", "run", "-s", "w", "--wait", "--split", "below"), before: fresh},
+		{args: steps([]string{"exit", "3"}, "run", "-s", "w", "--wait"), before: fresh},
+		{args: steps([]string{"exit", "0"}, "run", "-s", "w", "--wait", "--json"), before: fresh},
+		{args: steps([]string{"exit", "5"}, "run", "-s", "w", "--wait", "--keep-open"), before: fresh},
+		{args: steps([]string{"kill"}, "run", "-s", "w", "--wait"), before: fresh},
+		{args: steps([]string{"exit", "130"}, "run", "-s", "w", "--wait"), before: fresh},
+		{args: steps([]string{"sleep", "0.3", "exit", "2"}, "run", "-s", "w", "--wait", "--split", "below"), before: fresh},
 		{args: []string{"run", "-s", "w", "--shell=none", "--", "/nonexistent/program"}, before: fresh, check: sessions},
 
 		// split
@@ -346,7 +347,7 @@ func commandCases() []cliCase {
 		{args: with("split", "-s", "w", "-b", "two", "--split", "left"), before: fresh, check: sessions},
 		{args: with("split", "-s", "w", "-b", "nosuch"), before: fresh},
 		{args: with("split"), before: fresh, env: inOne, check: sessions},
-		{args: sh("exit 4", "split", "-s", "w", "--wait"), before: fresh},
+		{args: steps([]string{"exit", "4"}, "split", "-s", "w", "--wait"), before: fresh},
 
 		// send
 		{args: []string{"send", "-s", "w", "hello"}, before: fresh, check: typed},
@@ -469,7 +470,7 @@ var noServerCommandCases = []cliCase{
 // bigSession makes big, whose one block, bigblock, holds more than one
 // reply carries.
 func bigSession(t *testing.T, c *Client) {
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: "bigblock", Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", "seq -f %070g 1 20000; exec cat"}}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: "bigblock", Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin("seq", "20000", "70", "cat")}}}
 	var out struct {
 		ID      string `json:"session_id"`
 		Windows []struct {

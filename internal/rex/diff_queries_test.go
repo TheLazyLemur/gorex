@@ -14,10 +14,10 @@ import (
 	"go.mitchellh.com/libghostty"
 )
 
-// queries asks the terminal what programs ask it, in raw mode, and shows
+// queries ask the terminal what programs ask it, in raw mode, and show
 // the answers as cat -v does, the last one DSR 5's. XTVERSION is left
 // out: each server gives its own version (TestTerminalVersion).
-const queries = `stty raw -echo; printf '\033[c\033[>c\033[=c\033[6n\033[?6n\033[?2004$p\033[4$p\033[?u\033]10;?\007\033]11;?\033\\\033]4;1;?\007\033[18t\033[14t\033[16t\033P$qm\033\\\033P+q544e;436f;636f6c6f7273;524742;5463;4d73;536d756c78;536574756c63;6b6273;6b63757531;736d637570;626f677573;6e616d65;696e646e\033\\\033[?996n\005\033[5n'; exec cat -v`
+var queries = []string{"raw", "print", "\x1b[c\x1b[>c\x1b[=c\x1b[6n\x1b[?6n\x1b[?2004$p\x1b[4$p\x1b[?u\x1b]10;?\a\x1b]11;?\x1b\\\x1b]4;1;?\a\x1b[18t\x1b[14t\x1b[16t\x1bP$qm\x1b\\\x1bP+q544e;436f;636f6c6f7273;524742;5463;4d73;536d756c78;536574756c63;6b6273;6b63757531;736d637570;626f677573;6e616d65;696e646e\x1b\\\x1b[?996n\x05\x1b[5n", "catv"}
 
 // kittyQueries asks about images of the Kitty graphics protocol in each
 // format and medium a shell can send: raw RGB, PNG, zlib, a file, a
@@ -58,18 +58,18 @@ printf '\033_Ga=q,i=45,q=1,t=f,f=100;%s\033\\END' "$(printf %s /nonexistent/x.pn
 // as Rex's does, so that no client's terminal needs to.
 var queryScenarios = []scenario{
 	{"terminal queries", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(queries, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", queries...) + `}`},
 		{actor, tm("format") + " until [0n", `{"session_id":"session#1","block_id":"block#1"}`},
 	}},
 	{"kitty graphics stream", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(kittyStream, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram(kittyStream, "") + `}`},
 		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
 		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"\n"}}`},
 		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"END"}`},
 	}},
 	{"kitty graphics queries", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(kittyQueries, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram(kittyQueries, "") + `}`},
 		{actor, tm("format") + " until [0n", `{"session_id":"session#1","block_id":"block#1"}`},
 	}},
 }
