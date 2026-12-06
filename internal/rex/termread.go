@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"sync"
@@ -17,22 +18,126 @@ import (
 // copies kept for reading in parts.
 
 type formatIn struct {
-	Format               string `json:"format,omitempty" jsonschema:"text for plain text, html for HTML with inline styles, or vt for escape sequences that draw the screen with its colours and styles; text when left out."`
-	Trim                 bool   `json:"trim,omitempty" jsonschema:"Remove the spaces that end each line."`
-	Unwrap               bool   `json:"unwrap,omitempty" jsonschema:"Join the lines the terminal wrapped, so that each line is one the program wrote."`
-	ExtraCharsets        bool   `json:"extra_charsets,omitempty" jsonschema:"With vt, include the character sets chosen."`
-	ExtraCursor          bool   `json:"extra_cursor,omitempty" jsonschema:"With vt, include where the cursor is."`
-	ExtraHyperlink       bool   `json:"extra_hyperlink,omitempty" jsonschema:"With vt, include the hyperlink in effect at the cursor."`
-	ExtraKeyboard        bool   `json:"extra_keyboard,omitempty" jsonschema:"With vt, include keyboard modes such as modifyOtherKeys."`
-	ExtraKittyKeyboard   bool   `json:"extra_kitty_keyboard,omitempty" jsonschema:"With vt, include the Kitty keyboard protocol's state."`
-	ExtraModes           bool   `json:"extra_modes,omitempty" jsonschema:"With vt, include the modes that differ from their defaults."`
-	ExtraPalette         bool   `json:"extra_palette,omitempty" jsonschema:"With vt, include the colour palette."`
-	ExtraProtection      bool   `json:"extra_protection,omitempty" jsonschema:"With vt, include the character protection mode."`
-	ExtraPwd             bool   `json:"extra_pwd,omitempty" jsonschema:"With vt, include the working directory reported."`
-	ExtraScrollingRegion bool   `json:"extra_scrolling_region,omitempty" jsonschema:"With vt, include the scrolling region."`
-	ExtraStyle           bool   `json:"extra_style,omitempty" jsonschema:"With vt, include the text style in effect at the cursor."`
-	ExtraTabstops        bool   `json:"extra_tabstops,omitempty" jsonschema:"With vt, include the tab stops."`
-	MaxBytes             int    `json:"max_bytes,omitempty" jsonschema:"The most bytes of content, measured as a JSON string, up to 983040. When more remains, the result has an id, and blob_read gives the rest. Zero or left out, the whole output, or too_large when it does not fit."`
+	Area                 *formatArea `json:"area,omitempty" jsonschema:"Only this part of the terminal, both ends included, given in either order; the whole scrollback and live screen when left out. Servers before API revision 37 ignore it."`
+	Format               string      `json:"format,omitempty" jsonschema:"text for plain text, html for HTML with inline styles, or vt for escape sequences that draw the screen with its colours and styles; text when left out."`
+	Trim                 bool        `json:"trim,omitempty" jsonschema:"Remove the spaces that end each line."`
+	Unwrap               bool        `json:"unwrap,omitempty" jsonschema:"Join the lines the terminal wrapped, so that each line is one the program wrote."`
+	ExtraCharsets        bool        `json:"extra_charsets,omitempty" jsonschema:"With vt, include the character sets chosen."`
+	ExtraCursor          bool        `json:"extra_cursor,omitempty" jsonschema:"With vt, include where the cursor is."`
+	ExtraHyperlink       bool        `json:"extra_hyperlink,omitempty" jsonschema:"With vt, include the hyperlink in effect at the cursor."`
+	ExtraKeyboard        bool        `json:"extra_keyboard,omitempty" jsonschema:"With vt, include keyboard modes such as modifyOtherKeys."`
+	ExtraKittyKeyboard   bool        `json:"extra_kitty_keyboard,omitempty" jsonschema:"With vt, include the Kitty keyboard protocol's state."`
+	ExtraModes           bool        `json:"extra_modes,omitempty" jsonschema:"With vt, include the modes that differ from their defaults."`
+	ExtraPalette         bool        `json:"extra_palette,omitempty" jsonschema:"With vt, include the colour palette."`
+	ExtraProtection      bool        `json:"extra_protection,omitempty" jsonschema:"With vt, include the character protection mode."`
+	ExtraPwd             bool        `json:"extra_pwd,omitempty" jsonschema:"With vt, include the working directory reported."`
+	ExtraScrollingRegion bool        `json:"extra_scrolling_region,omitempty" jsonschema:"With vt, include the scrolling region."`
+	ExtraStyle           bool        `json:"extra_style,omitempty" jsonschema:"With vt, include the text style in effect at the cursor."`
+	ExtraTabstops        bool        `json:"extra_tabstops,omitempty" jsonschema:"With vt, include the tab stops."`
+	MaxBytes             int         `json:"max_bytes,omitempty" jsonschema:"The most bytes of content, measured as a JSON string, up to 983040. When more remains, the result has an id, and blob_read gives the rest. Zero or left out, the whole output, or too_large when it does not fit."`
+}
+
+// formatArea is a part of the terminal for format.
+type formatArea struct {
+	From      *position `json:"from,omitempty" jsonschema:"The first cell, cursor or a point; the first cell of the scrollback when left out."`
+	To        *position `json:"to,omitempty" jsonschema:"The last cell, cursor or a point; the last cell of the live screen when left out."`
+	Rectangle bool      `json:"rectangle,omitempty" jsonschema:"Whether the area is the block of cells with from and to at opposite corners, rather than every cell between them read as text."`
+}
+
+// position is a cell of the terminal: the string cursor, or a point whose
+// tag says where x and y count from.
+type position struct {
+	name string
+	Tag  string `json:"tag"`
+	X    uint16 `json:"x"`
+	Y    uint32 `json:"y"`
+}
+
+func (p *position) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		return json.Unmarshal(b, &p.name)
+	}
+	type point position
+	return json.Unmarshal(b, (*point)(p))
+}
+
+// pointTags are the tags a position's point may have.
+var pointTags = map[string]libghostty.PointTag{"active": libghostty.PointTagActive, "screen": libghostty.PointTagScreen, "history": libghostty.PointTagHistory}
+
+// check refuses a position, the area's end named end, that is neither
+// the cursor nor a point.
+func (p *position) check(end string) error {
+	if p == nil {
+		return nil
+	}
+	_, known := pointTags[p.Tag]
+	switch {
+	case p.name == "cursor":
+		return nil
+	case p.name != "":
+		return apiErr(CodeBadRequest, "input: validating: area: %s: unknown position %q, want \"cursor\" or a point such as {\"tag\": \"active\", \"x\": 0, \"y\": 0}", end, p.name)
+	case p.Tag == "":
+		return apiErr(CodeBadRequest, "input: validating: area: %s: position has no tag, want \"active\", \"screen\", or \"history\"", end)
+	case !known:
+		return apiErr(CodeBadRequest, "input: validating: area: %s: unknown position tag %q, want \"active\", \"screen\", or \"history\"", end, p.Tag)
+	}
+	return nil
+}
+
+// point is the cell p names in t, the area's end named end, or fails
+// when the cell lies outside the terminal.
+func (p *position) point(t *libghostty.Terminal, end string) (libghostty.Point, error) {
+	if p.name == "cursor" {
+		x, _ := t.CursorX()
+		y, _ := t.CursorY()
+		return libghostty.Point{Tag: libghostty.PointTagActive, X: x, Y: uint32(y)}, nil
+	}
+	tag := pointTags[p.Tag]
+	cols, _ := t.Cols()
+	active, _ := t.Rows()
+	screen, _ := t.TotalRows()
+	history, _ := t.ScrollbackRows()
+	rows := map[libghostty.PointTag]uint{libghostty.PointTagActive: uint(active), libghostty.PointTagScreen: screen, libghostty.PointTagHistory: history}[tag]
+	switch {
+	case p.X >= cols:
+		return libghostty.Point{}, apiErr(CodeBadRequest, "%s: position %s %d,%d is outside the terminal, which is %d columns wide", end, p.Tag, p.X, p.Y, cols)
+	case rows == 0:
+		return libghostty.Point{}, apiErr(CodeBadRequest, "%s: position %s %d,%d is outside the terminal, which has no %s rows", end, p.Tag, p.X, p.Y, p.Tag)
+	case uint(p.Y) >= rows:
+		return libghostty.Point{}, apiErr(CodeBadRequest, "%s: position %s %d,%d is outside the terminal, whose %s rows are numbered 0 to %d", end, p.Tag, p.X, p.Y, p.Tag, rows-1)
+	}
+	return libghostty.Point{Tag: tag, X: p.X, Y: p.Y}, nil
+}
+
+// selection is the area of t that a, if set, covers.
+func (a *formatArea) selection(t *libghostty.Terminal) (*libghostty.Selection, error) {
+	if a == nil {
+		return nil, nil
+	}
+	cols, _ := t.Cols()
+	rows, _ := t.Rows()
+	from, to := libghostty.Point{Tag: libghostty.PointTagScreen}, libghostty.Point{Tag: libghostty.PointTagActive, X: cols - 1, Y: uint32(rows) - 1}
+	var err error
+	if a.From != nil {
+		if from, err = a.From.point(t, "from"); err != nil {
+			return nil, err
+		}
+	}
+	if a.To != nil {
+		if to, err = a.To.point(t, "to"); err != nil {
+			return nil, err
+		}
+	}
+	start, err := t.GridRef(from)
+	if err != nil {
+		return nil, err
+	}
+	end, err := t.GridRef(to)
+	if err != nil {
+		return nil, err
+	}
+	// The formatter takes the ends in order; Rex takes them either way.
+	return t.SelectionOrdered(&libghostty.Selection{Start: *start, End: *end, Rectangle: a.Rectangle}, libghostty.SelectionOrderForward)
 }
 
 // formatOut is format's result: total and eof go only with max_bytes,
@@ -161,6 +266,13 @@ func (s *Server) terminalFormat(_ *ctrl, b *block, in formatIn) (formatOut, erro
 	case in.MaxBytes < 0:
 		return formatOut{}, apiErr(CodeBadRequest, "input: validating: max_bytes %d is negative", in.MaxBytes)
 	}
+	if in.Area != nil {
+		for _, err := range []error{in.Area.From.check("from"), in.Area.To.check("to")} {
+			if err != nil {
+				return formatOut{}, err
+			}
+		}
+	}
 	var extras libghostty.FormatterExtras
 	if f == libghostty.FormatterFormatVT {
 		for flag, on := range map[libghostty.FormatterExtras]bool{
@@ -180,10 +292,16 @@ func (s *Server) terminalFormat(_ *ctrl, b *block, in formatIn) (formatOut, erro
 	var out []byte
 	err := errors.New("the terminal has closed")
 	if !b.closed {
-		out, err = format(b.vt, libghostty.WithFormatterFormat(f), libghostty.WithFormatterTrim(in.Trim),
-			libghostty.WithFormatterUnwrap(in.Unwrap), libghostty.WithFormatterExtras(extras))
+		var sel *libghostty.Selection
+		if sel, err = in.Area.selection(b.vt); err == nil {
+			out, err = format(b.vt, libghostty.WithFormatterFormat(f), libghostty.WithFormatterTrim(in.Trim),
+				libghostty.WithFormatterUnwrap(in.Unwrap), libghostty.WithFormatterExtras(extras), libghostty.WithFormatterSelection(sel))
+		}
 	}
 	b.mu.Unlock()
+	if ae := (*APIError)(nil); errors.As(err, &ae) {
+		return formatOut{}, err
+	}
 	if err != nil {
 		return formatOut{}, apiErr(CodeInternal, "formatting the terminal: %v", err)
 	}
