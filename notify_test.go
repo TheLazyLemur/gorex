@@ -161,7 +161,7 @@ func TestInstallForAgents(t *testing.T) {
 	}
 	e, err := agentskill.ThisAccount()
 	plan, _ := agentskill.Setup(e, agentskill.Options{DryRun: true})
-	outside := slices.DeleteFunc(slices.Clone(plan.Steps), func(st agentskill.Step) bool { return strings.HasPrefix(st.Path, home+"/") || st.Path == "" })
+	outside := slices.DeleteFunc(slices.Clone(plan.Steps), func(st agentskill.Step) bool { return strings.HasPrefix(st.Path, home+string(filepath.Separator)) || st.Path == "" })
 	if err != nil || len(outside) > 0 {
 		t.Fatalf("setup would write outside the test's home: %v %+v", err, outside)
 	}
