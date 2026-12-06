@@ -146,3 +146,48 @@ func TestBrowser(t *testing.T) {
 		})
 	}
 }
+
+// TestDifferentialNushellArgs checks that a command run through nushell
+// gets its arguments as given, true, null and flags too, on a throwaway
+// Rex and a GoRex server: through Rex's trampoline where nushell runs it,
+// else started directly.
+func TestDifferentialNushellArgs(t *testing.T) {
+	// given
+	// ... a throwaway Rex and a GoRex server, and nushell
+	nu, err := exec.LookPath("nu")
+	if err != nil {
+		t.Skip("no nu on PATH")
+	}
+	testHome(t)
+	rexDir, ourDir := startRex(t), testDir(t)
+	c, _ := serveAt(t, ourDir)
+	defer c.Shutdown()
+	rex, err := dialSocket(filepath.Join(rexDir, "server.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rex.Close()
+	args := []string{"true", "false", "null", "--flag", "-x", "a b", "", "$HOME", "x*", "1.5", "[1]"}
+
+	// when
+	// ... each runs, through nushell, a program that writes its arguments to a file
+	got := map[string]string{}
+	for name, srv := range map[string]*Client{"Rex": rex, "GoRex": c} {
+		out := filepath.Join(testDir(t), "args")
+		cmd := append([]string{"/bin/sh", "-c", `f=$1; shift; printf '[%s]' "$@" > "$f.tmp"; mv "$f.tmp" "$f"; sleep 600`, "sh", out}, args...)
+		newSession(t, srv, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: nu, Login: new(bool), Command: cmd, Dir: testWork}}})
+		for deadline := time.Now().Add(10 * time.Second); got[name] == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			b, _ := os.ReadFile(out)
+			got[name] = string(b)
+		}
+	}
+
+	// then
+	// ... each got them unchanged
+	want := "[true][false][null][--flag][-x][a b][][$HOME][x*][1.5][[1]]"
+	for _, name := range []string{"Rex", "GoRex"} {
+		if got[name] != want {
+			t.Errorf("%s's program got %s, want %s", name, got[name], want)
+		}
+	}
+}

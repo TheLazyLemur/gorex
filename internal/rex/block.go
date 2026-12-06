@@ -354,6 +354,9 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 	case len(o.Command) > 0 && runtime.GOOS != "windows":
 		// The shell reads its startup files, then becomes the program.
 		args := []string{shell()}
+		if filepath.Base(args[0]) == "nu" {
+			return nuCommand(args[0], o)
+		}
 		if o.Login == nil || *o.Login {
 			args = append(args, "-l")
 		}
@@ -373,6 +376,40 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 		argv[0] = "-" + filepath.Base(o.Shell) // a login shell, as terminal apps start it
 	}
 	return path, argv, name, err
+}
+
+// nuTrampoline runs its arguments as a program, each after a byte that
+// keeps nushell from reading it as a flag or a value, true or null say:
+// nushell has no "$@".
+const nuTrampoline = `def --wrapped main [_, p: string, ...a: string] { exec ($p | str substring --utf-8-bytes 1..) ...($a | str substring --utf-8-bytes 1..) }`
+
+// nuTrampolines holds, by nushell's path, whether it runs nuTrampoline,
+// probed once as Rex does: an older nushell runs no main for --commands.
+var nuTrampolines sync.Map
+
+// nuCommand returns the program o's command runs through the nushell sh,
+// started directly when sh does not run nuTrampoline, as in Rex.
+func nuCommand(sh string, o BlockOptions) (path string, argv []string, name string, err error) {
+	runs, probed := nuTrampolines.Load(sh)
+	if !probed {
+		out, err := exec.Command(sh, "--no-config-file", "--no-std-lib", "--commands", nuTrampoline, "--", "x/bin/echo", "xrex-nu-probe", "x*").Output()
+		runs = err == nil && string(out) == "rex-nu-probe *\n"
+		nuTrampolines.Store(sh, runs)
+	}
+	if !runs.(bool) {
+		log.Printf("rex: %s runs no trampoline, starting %s directly", sh, o.Command[0])
+		return shellCommand(o.Command)
+	}
+	args := []string{sh}
+	if o.Login == nil || *o.Login {
+		args = append(args, "--login")
+	}
+	args = append(args, "--commands", nuTrampoline, "--")
+	for _, w := range o.Command {
+		args = append(args, "x"+w)
+	}
+	path, argv, _, err = shellCommand(args)
+	return path, argv, filepath.Base(o.Command[0]), err
 }
 
 // newVT makes a terminal of the server's.
