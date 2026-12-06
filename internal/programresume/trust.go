@@ -3,6 +3,7 @@ package programresume
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -411,8 +412,8 @@ func expand(dir, home string) string {
 	if dir == "~" {
 		return home
 	}
-	if rest, ok := strings.CutPrefix(dir, "~/"); ok {
-		return filepath.Join(home, rest)
+	if len(dir) > 1 && dir[0] == '~' && os.IsPathSeparator(dir[1]) {
+		return filepath.Join(home, dir[2:])
 	}
 	return dir
 }

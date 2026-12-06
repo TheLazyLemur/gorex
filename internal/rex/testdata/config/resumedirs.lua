@@ -1,0 +1,23 @@
+-- The directories of Program Resume rules: relative, empty, another
+-- account's home, of the wrong type, set as a member, and sound ones.
+-- A path starting with / is not absolute on Windows.
+rex.set("resume.trust.rel", { command = { "a" }, dir = "usr" })
+rex.set("resume.trust.later", { command = { "b" }, dir = { "/usr", "x/y" } })
+rex.set("resume.trust.empty", { command = { "c" }, dir = { "x/y", "" } })
+rex.set("resume.trust.other", { command = { "d" }, dir = { "~bob", "x/y" } })
+rex.set("resume.trust.back", { command = { "e" }, dir = "~\\w" })
+rex.set("resume.trust.none", { command = { "f" }, dir = {} })
+rex.set("resume.trust.number", { command = { "g" }, dir = 5 })
+rex.set("resume.trust.yes", { command = { "h" }, dir = true })
+rex.set("resume.trust.mixed", { command = { "i" }, dir = { "/a", 5 } })
+rex.set("resume.trust.hole", { command = { "j" }, dir = { [2] = "/a" } })
+rex.set("resume.trust.keyed", { command = { "k" }, dir = { x = "/a" } })
+rex.set("resume.trust.member", { command = { "l" }, dir = "~" })
+rex.set("resume.trust.member.dir", "rel")
+rex.set("resume.trust.flagsfirst", { flags = 5, dir = "x" })
+rex.set("resume.trust.anyfirst", { command = { "m", rex.match.any }, dir = "x" })
+rex.set("resume.trust.home", { command = { "n" }, dir = "~" })
+rex.set("resume.trust.homesub", { command = { "o" }, dir = { "~/w", "~/../x", "~/" } })
+rex.set("resume.trust.root", { command = { "p" }, dir = { "/", "/a/", "/a" } })
+rex.set("resume.trust.anywhere", { command = { "q" }, dir = false })
+rex.set("resume.trust.quoted", { command = { "r", "a b", "x\\y", "a!b", "_-.~^:=+@%/", "" }, dir = { "/a b", "/a,b", "/é", "/x" } })
