@@ -92,7 +92,8 @@ func TestDifferentialServers(t *testing.T) {
 			if len(reload.Diagnostics) != 0 {
 				t.Errorf("%s found the configuration wrong: %v", name, reload.Diagnostics)
 			}
-			block := map[string]any{"flavor": ShellFlavor, "options": map[string]any{"shell": "none", "command": []string{testShell}, "login": false}}
+			// standin sets no title: cmd.exe's console sets one a moment after it starts, which the block case would race.
+			block := map[string]any{"flavor": ShellFlavor, "options": map[string]any{"shell": "none", "command": standin("sleep", "600"), "login": false}}
 			var made struct {
 				ID string `json:"session_id"`
 			}
