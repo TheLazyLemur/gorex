@@ -70,14 +70,18 @@ func configCheckCmd() *cobra.Command {
 
 // printReport writes a check's report for people to read.
 func printReport(w io.Writer, r checkReport) error {
-	others := 0
+	// Rules are shown with the rules, the other settings here.
+	var others []rexlua.Setting
 	for _, st := range r.Settings {
-		if !strings.HasPrefix(st.Key, "resume.") {
-			others++
+		if !strings.HasPrefix(st.Key, "resume.trust.") {
+			others = append(others, st)
 		}
 	}
 	fmt.Fprintf(w, "path: %s\nexists: %s\nbindings: %d\nremovals: %d\nmodes: %d\nactions: %d\nsettings: %d\n",
-		r.Path, yesNo(r.Exists), r.Bindings, r.Removals, r.Modes, len(r.Actions), others)
+		r.Path, yesNo(r.Exists), r.Bindings, r.Removals, r.Modes, len(r.Actions), len(others))
+	for _, st := range others {
+		fmt.Fprintf(w, "  %s = %v (%s)\n", st.Key, st.Value, st.Source)
+	}
 	if r.SettingsIncomplete {
 		fmt.Fprintln(w, "  The file stopped with an error, so the settings above are only those it made before it did.")
 	}
