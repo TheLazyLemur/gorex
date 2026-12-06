@@ -52,6 +52,7 @@ type tailscaleStatus struct {
 	Account             tailscaleLogin `json:"account,omitzero" jsonschema:"The account the device signed in with."`
 	TailnetName         string         `json:"tailnet_name,omitempty" jsonschema:"The tailnet's name."`
 	AllowTailnetMembers bool           `json:"allow_tailnet_members" jsonschema:"Whether any member the tailnet's rules allow may connect."`
+	Outbound            bool           `json:"outbound,omitempty" jsonschema:"Whether commands and apps on the server's machine may connect to tailnet devices through the device; left out when not, or while built-in Tailscale is off."`
 	Tags                []string       `json:"tags,omitempty" jsonschema:"The device's tags."`
 	HTTPS               tailscaleHTTPS `json:"https,omitzero" jsonschema:"The device's HTTPS listener."`
 	ControlURL          string         `json:"control_url,omitempty" jsonschema:"The control server, when not Tailscale's own."`
