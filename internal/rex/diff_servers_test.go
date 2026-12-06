@@ -34,6 +34,9 @@ var serversCases = []serversCase{
 	{action: "unlisted", listed: true},
 	{action: "names", listed: true},
 	{action: "here", listed: true},
+	{action: "exec", listed: true, server: "other", session: true},
+	{action: "exec", listed: true},
+	{action: "exectimeout", listed: true, server: "other", session: true},
 }
 
 // TestDifferentialServers checks configuration file actions that call
@@ -110,12 +113,20 @@ func TestDifferentialServers(t *testing.T) {
 					Args   json.RawMessage `json:"args"`
 				}
 				json.Unmarshal(e.Payload, &p)
+				asked := anyID.ReplaceAllString(normal.Replace("asked "+p.Server+" "+p.Method+" "+string(p.Args)), "<made>")
 				outMu.Lock()
-				out = append(out, normal.Replace("asked "+p.Server+" "+p.Method+" "+string(p.Args)))
+				// A program's end is polled for as long as it runs, as many times as that takes.
+				if len(out) == 0 || out[len(out)-1] != asked {
+					out = append(out, asked)
+				}
 				outMu.Unlock()
 				go func() {
 					var res json.RawMessage
 					reply := map[string]any{"call_id": p.CallID}
+					// The client starts no login shell, which would read the account's startup files.
+					if p.Method == "session.new_block" {
+						p.Args = json.RawMessage(strings.Replace(string(p.Args), `"exit":`, `"login":false,"exit":`, 1))
+					}
 					if err := other.Call(p.Method, p.Args, &res); err != nil {
 						reply["error"] = map[string]any{"code": "internal", "message": "the call failed"}
 					} else {
