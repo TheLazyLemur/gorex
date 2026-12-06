@@ -2,17 +2,21 @@ package rex
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
 )
 
 // TestTailnetOnWindowsLikeRex checks a server's tailnet listeners on
@@ -85,6 +89,68 @@ func fakeTailscaled(t *testing.T, tun bool) string {
 		fmt.Fprintf(w, `{"Version":"1.80.0","TUN":%t,"BackendState":"Running","TailscaleIPs":["127.0.0.1"],"Self":{"ID":"n1","HostName":"h","DNSName":"h.gorex-test.ts.net.","UserID":1,"TailscaleIPs":["127.0.0.1"],"Online":true}}`, tun)
 	}))
 	return pipe
+}
+
+// TestElevatedPipeAdmitsElevatedAlone checks that a server with
+// administrator rights, as one started from a terminal opened with Run as
+// administrator is, refuses its user's programs without them: a client
+// of the same account at Medium integrity cannot open its pipe.
+func TestElevatedPipeAdmitsElevatedAlone(t *testing.T) {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("the test runs without administrator rights, so its server has none to guard")
+	}
+	// given
+	// ... a server with the test's administrator rights, and this thread acting as the test's account at Medium integrity
+	dir := testDir(t)
+	c, _ := serveAt(t, dir)
+	defer c.Shutdown()
+	medium := mediumToken(t)
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	// when
+	// ... the pipe is opened as the account at Medium integrity, then with the rights again
+	if err := windows.SetThreadToken(nil, medium); err != nil {
+		t.Fatal(err)
+	}
+	_, lowered := winio.DialPipe(socketIn(dir), nil)
+	if err := windows.RevertToSelf(); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := winio.DialPipe(socketIn(dir), nil)
+
+	// then
+	// ... only the open with the rights succeeds
+	if !errors.Is(lowered, windows.ERROR_ACCESS_DENIED) || err != nil {
+		t.Errorf("at Medium integrity: %v; with the rights: %v", lowered, err)
+	}
+	if conn != nil {
+		conn.Close()
+	}
+}
+
+// mediumToken is an impersonation token of the test's own account at
+// Medium integrity, as a program started without administrator rights has.
+func mediumToken(t *testing.T) windows.Token {
+	t.Helper()
+	var self, tok windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY, &self); err != nil {
+		t.Fatal(err)
+	}
+	defer self.Close()
+	if err := windows.DuplicateTokenEx(self, windows.MAXIMUM_ALLOWED, nil, windows.SecurityImpersonation, windows.TokenImpersonation, &tok); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tok.Close() })
+	sid, err := windows.CreateWellKnownSid(windows.WinMediumLabelSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	label := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: sid, Attributes: windows.SE_GROUP_INTEGRITY}}
+	if err := windows.SetTokenInformation(tok, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&label)), label.Size()); err != nil {
+		t.Fatal(err)
+	}
+	return tok
 }
 
 // TestParsePipeListen checks the named pipes ParseListen takes and
