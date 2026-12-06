@@ -128,7 +128,8 @@ rex.bind("ctrl+e", "type_a")
 
 	// then
 	// ... the pane got the action's a before the x
-	if s := p.term.Text(); !strings.Contains(s, testShell.prompt+" ax") {
+	// cmd.exe puts no space after its prompt.
+	if s := p.term.Text(); !strings.Contains(s, testShell.prompt+" ax") && !strings.Contains(s, testShell.prompt+"ax") {
 		t.Errorf("screen %q, want ax after the prompt", s)
 	}
 }
