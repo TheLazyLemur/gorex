@@ -72,6 +72,7 @@ type block struct {
 	titleBy, pwdBy  *processRef // who set the title, and reported the directory
 	results, copies *blobs
 	status          map[string]*statusRecord // OSC 7501 records by ID
+	reports         uint64                   // OSC 7501 reports read
 
 	token       string // OSC 7577's signing token; "" when no sessions are kept to resume
 	resume      []*resumeRecord
