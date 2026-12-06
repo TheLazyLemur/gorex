@@ -2,7 +2,10 @@
 
 package rex
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // stateScript prints, with its input unseen, a title, a directory, a
 // copy to the clipboard, its environment, coloured lines, a line that
@@ -455,6 +458,43 @@ var scenarios = []scenario{
 		{actor, "block.event", `{"session_id":"session#1","block_id":"block:01a23af2-0000-7000-8000-000000000000","event":{"type":"paste"}}`},
 		{stranger, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"paste"}}`},
 	}},
+	{"input method", inputMethodSteps()},
+}
+
+// inputMethodSteps send the terminal's input method every kind of part,
+// through client.action, to a program with bracketed paste on and to one
+// with it off, then parts it refuses, which send nothing: z would show.
+// Called as a method, input needs revision 35, newer than the
+// connection's, whatever its arguments.
+func inputMethodSteps() []call {
+	parts := `{"parts":[{"text":"a\u001b[A"},{"paste":"x\u0003y\u001b\tz\nq\r"},{"paste":""},{"text":""},{"text":"b","paste":null},` +
+		`{"key":"ctrl+c"},{"key":"enter"},{"key":"up"},{"key":"a"},{"key":"shift+a"},{"key":"alt+b"},{"key":"f5"},{"key":"ENTER"},{"key":"[KeyQ]"},{"key":"ctrl+shift+x"}]}`
+	input := func(block int, args string) call {
+		return call{actor, "client.action", fmt.Sprintf(`{"session_id":"session#1","block_id":"block#%d","action":%q,"args":%s}`, block, tm("input"), args)}
+	}
+	steps := []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(`\033[?2004h`), "") + `}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(""), "") + `}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, tm("input"), `{"session_id":"session#1","block_id":"block#2","args":{"parts":[{"text":"z"}]}}`},
+		{actor, "block.method", `{"session_id":"session#1","block_id":"block#2","method":"input","args":{}}`},
+		input(1, parts),
+		input(1, `{"parts":[{"paste":"echo hi"},{"key":"enter"}]}`),
+		input(2, parts),
+		input(2, `{"parts":[{"paste":"echo hi"},{"key":"enter"}]}`),
+	}
+	for _, args := range []string{`{"parts":[]}`, `{"parts":null}`, `{}`, `{"parts":"x"}`, `{"parts":[{}]}`, `{"parts":[{"text":null}]}`, `{"parts":[{"foo":"z"}]}`,
+		`{"parts":[{"text":"z","key":"enter"}]}`, `{"parts":[{"key":"nope"}]}`, `{"parts":[{"key":""}]}`, `{"parts":[{"key":"é"}]}`, `{"parts":[{"text":"z"},{"key":"nope"}]}`} {
+		steps = append(steps, input(2, args))
+	}
+	for _, b := range []string{"block#1", "block#2"} {
+		steps = append(steps,
+			call{actor, tm("write"), `{"session_id":"session#1","block_id":"` + b + `","args":{"data":"END\n"}}`},
+			call{actor, tm("format") + " until END", `{"session_id":"session#1","block_id":"` + b + `"}`},
+		)
+	}
+	return steps
 }
 
 // noSessionSteps call each method that acts on a session with none:

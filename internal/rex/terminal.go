@@ -9,12 +9,15 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
+
+	"gorex/internal/keys"
 )
 
 // blockMethod is a method a creator's blocks provide, called by its
@@ -61,6 +64,7 @@ var terminalMethods = func() map[string]*blockMethod {
 		resumeRecordsMethod(),
 		bdef("download_begin", "Open a file of the terminal's machine for download, and issue a ticket for the rex.data.bytes.v1 data connection that carries its bytes. A relative path is from the working directory of the foreground process. Only regular files download.", (*Server).terminalDownload),
 		bdef("upload_begin", "Reserve a place on the terminal's machine for a file to upload, as one dropped on the terminal, and issue a ticket for the rex.data.bytes.v1 data connection that carries its bytes. Once its batch has arrived, the terminal types the files' paths, as if pasted.", (*Server).terminalUpload),
+		bdef("input", "Type text, pastes and key presses into the terminal in one write, so nothing else typed lands between them; a paste then enter submits whether or not the program has bracketed paste on. A part of a kind the server does not know fails the call, and nothing is sent.", (*Server).terminalInput),
 		bdef("input_mode", "Tell how the terminal takes what is typed, such as whether it shows it; fails with not_found on Windows.", (*Server).terminalInputMode),
 	} {
 		out[m.name] = m
@@ -84,6 +88,19 @@ type writeIn struct {
 
 type writeOut struct {
 	BytesWritten int `json:"bytes_written" jsonschema:"How many bytes were queued: data's length in UTF-8."`
+}
+
+// inputRevision is the API revision input came with.
+const inputRevision = 35
+
+type inputIn struct {
+	Parts []inputPart `json:"parts" jsonschema:"What to send, in order, each part one of text, paste or key, all in one write."`
+}
+
+type inputPart struct {
+	Text  *string `json:"text,omitempty" jsonschema:"Text to send as it is, as write's data, escape sequences and all."`
+	Paste *string `json:"paste,omitempty" jsonschema:"Text to send as a paste: in paste markers when the program has bracketed paste on, else with each newline a carriage return; control characters that could act as commands become spaces."`
+	Key   *string `json:"key,omitempty" jsonschema:"A key to press and release, written as a key binding is, as enter or ctrl+c; encoded for the program's keyboard modes, past every key binding."`
 }
 
 type processOut struct {
@@ -114,6 +131,64 @@ type processDesc struct {
 func (s *Server) terminalWrite(_ *ctrl, b *block, in writeIn) (writeOut, error) {
 	b.input([]byte(in.Data))
 	return writeOut{BytesWritten: len(in.Data)}, nil
+}
+
+// terminalInput encodes every part before it sends any, so that a part
+// it refuses sends nothing.
+func (s *Server) terminalInput(_ *ctrl, b *block, in inputIn) (writeOut, error) {
+	if len(in.Parts) == 0 {
+		return writeOut{}, apiErr(CodeBadRequest, "invalid input: parts is empty, so there is nothing to send")
+	}
+	var data []byte
+	for i, p := range in.Parts {
+		var part []byte
+		var err error
+		switch {
+		case len(slices.DeleteFunc([]*string{p.Text, p.Paste, p.Key}, func(v *string) bool { return v == nil })) > 1:
+			return writeOut{}, apiErr(CodeBadRequest, "invalid input: parts[%d] has more than one of text, paste, and key, but each part must have exactly one", i)
+		case p.Text != nil:
+			part = []byte(*p.Text)
+		case p.Paste != nil:
+			payload, _ := json.Marshal(pasteEvent{Text: *p.Paste})
+			part, err = b.encode("paste", payload)
+		case p.Key != nil:
+			part, err = b.encodePress(i, *p.Key)
+		default:
+			return writeOut{}, apiErr(CodeBadRequest, "invalid input: parts[%d] has none of text, paste, or key, so nothing was sent (the caller may be newer than this server)", i)
+		}
+		if err != nil {
+			return writeOut{}, err
+		}
+		data = append(data, part...)
+	}
+	if len(data) > 0 {
+		b.input(data)
+	}
+	return writeOut{BytesWritten: len(data)}, nil
+}
+
+// encodePress encodes the press and release of a key written as a key
+// binding is, the input method's part i.
+func (b *block) encodePress(i int, binding string) ([]byte, error) {
+	k, err := keys.ParseEvent(binding)
+	if err != nil {
+		return nil, apiErr(CodeBadRequest, "invalid input: parts[%d]: key %q: %v", i, binding, err)
+	}
+	var out []byte
+	for _, action := range []string{"press", "release"} {
+		k.Action = action
+		if action == "release" {
+			// A key types nothing as it is let go.
+			k.Text, k.ConsumedMods = "", ""
+		}
+		payload, _ := json.Marshal(k)
+		data, err := b.encode("key", payload)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, data...)
+	}
+	return out, nil
 }
 
 // terminalResize keeps the size a client asks for, and sizes the block

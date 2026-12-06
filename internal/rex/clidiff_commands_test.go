@@ -235,6 +235,7 @@ func commandCases() []cliCase {
 		{args: []string{"send", "a", "b"}},
 		{args: []string{"send"}},
 		{args: []string{"send", ""}},
+		{args: []string{"send", "--submit", ""}},
 		{args: []string{"capture", "extra"}},
 		{args: []string{"capture", "--format=bad"}},
 		{args: []string{"capture", "--format", "TEXT"}},
