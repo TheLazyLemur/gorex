@@ -259,7 +259,10 @@ func (r *run) loadModule(L *lua.LState) int {
 		if err != nil {
 			L.RaiseError("%s", err)
 		}
-		r.hash.Write(src)
+		// As Rex's, the hash goes on with the module's path, from the
+		// run's directory when it is under it, and its text, each after
+		// a NUL.
+		fmt.Fprintf(r.hash, "\x00%s\x00%s", strings.TrimPrefix(file, r.dir+string(os.PathSeparator)), src)
 		L.Push(fn)
 		return 1
 	}

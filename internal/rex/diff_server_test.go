@@ -148,9 +148,9 @@ func bindingSteps() []call {
 
 // configSteps load the configuration file at each server.config_reload:
 // none, then files that stop with an error, one that runs to its end,
-// and none again, each server's file init.lua in its directory. None
-// requires a module: Rex's hash covers a module's text in a way of its
-// own, which GoRex does not match.
+// and none again, each server's file init.lua in its directory. One
+// requires modules, one of which requires another, each in the hash in
+// the order they load.
 var configSteps = []call{
 	{actor, "client.keymap", `{"server_actions":"none"}`},
 	{actor, "server.status config", `{}`},
@@ -167,6 +167,10 @@ var configSteps = []call{
 	{actor, "config.use", `{"init.lua":"level0.lua"}`},
 	{actor, "server.config_reload", `{}`},
 	{actor, "client.keymap", `{"server_actions":"none"}`},
+	{actor, "config.use", `{"init.lua":{"text":"require(\"mods.good\")\nrequire(\"b\")\n"},"mods/good.lua":"mods/good.lua","b.lua":{"text":"require(\"a\")\n"},"a.lua":{"text":"return 1\n"}}`},
+	{actor, "server.config_reload", `{}`},
+	{actor, "client.keymap", `{"server_actions":"none"}`},
+	{actor, "server.status config", `{}`},
 	{actor, "config.use", `{"init.lua":"ok.lua"}`},
 	{stranger, "server.config_reload", `{}`},
 	{actor, "client.keymap", `{"server_actions":"none"}`},
