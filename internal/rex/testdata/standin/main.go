@@ -27,6 +27,7 @@
 //	printenv NAME   writes the variable NAME's value, or unset
 //	env FILE        writes its environment to FILE, a line a variable, sorted
 //	touch FILE      makes FILE, empty
+//	write FILE B64  makes FILE, holding what the base64 B64 decodes to
 //	exit N          ends with status N
 //	kill            kills itself, as SIGKILL does
 //	term            sends itself SIGTERM, or, where there are no signals,
@@ -34,6 +35,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -169,6 +171,16 @@ func main() {
 			}
 		case "touch":
 			if err := os.WriteFile(next(), nil, 0o600); err != nil {
+				fmt.Fprintln(os.Stderr, "standin:", err)
+				os.Exit(1)
+			}
+		case "write":
+			file := next()
+			b, err := base64.StdEncoding.DecodeString(next())
+			if err == nil {
+				err = os.WriteFile(file, b, 0o600)
+			}
+			if err != nil {
 				fmt.Fprintln(os.Stderr, "standin:", err)
 				os.Exit(1)
 			}
