@@ -416,11 +416,15 @@ func (b binding) owns() bool {
 }
 
 // accelerator is the key as a menu takes it: a key named by its place as
-// the key a US layout has there.
+// the key a US layout has there, "" for a place the window has no key
+// for.
 func accelerator(key string) string {
 	i := strings.LastIndexByte(key, '+') + 1
 	if name := key[i:]; len(name) > 2 && name[0] == '[' {
-		return key[:i] + codeNames[strings.Trim(name, "[]")]
+		if n, ok := codeNames[strings.Trim(name, "[]")]; ok {
+			return key[:i] + n
+		}
+		return ""
 	}
 	return key
 }
@@ -428,8 +432,9 @@ func accelerator(key string) string {
 // keyLabel is the key as the palette and tooltips show it: ⇧⌘D on macOS,
 // Ctrl+Shift+D elsewhere.
 func keyLabel(key string) string {
-	// The modifiers, then the key, which may be the + key.
-	k := accelerator(key)
+	// The modifiers, then the key, which may be the + key, or a place the
+	// window has no key for, shown as written, as [BrowserBack].
+	k := cmpOr(accelerator(key), key)
 	var parts []string
 	if i := strings.LastIndexByte(k[:len(k)-1], '+'); i >= 0 {
 		parts, k = strings.Split(k[:i], "+"), k[i+1:]
@@ -451,7 +456,10 @@ func keyLabel(key string) string {
 	if g, ok := map[string]string{"enter": "↩", "tab": "⇥", "left": "←", "right": "→", "up": "↑", "down": "↓", "-": "−"}[name]; ok {
 		name = g
 	}
-	b.WriteString(strings.ToUpper(name))
+	if !strings.HasPrefix(name, "[") {
+		name = strings.ToUpper(name)
+	}
+	b.WriteString(name)
 	return b.String()
 }
 

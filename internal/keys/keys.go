@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -27,14 +28,37 @@ var (
 )
 
 // named are the keys written by a name, lowercase, and how a key spells
-// each; f1 to f25 are read apart.
-var named = map[string]string{
-	"backspace": "backspace", "enter": "enter", "space": "space", "tab": "tab", "delete": "delete",
-	"end": "end", "home": "home", "insert": "insert", "esc": "esc", "escape": "esc",
-	"pageup": "pageup", "page_up": "pageup", "pagedown": "pagedown", "page_down": "pagedown",
-	"up": "up", "down": "down", "left": "left", "right": "right",
-	// The characters a binding uses for itself.
-	"plus": "+", "bracketleft": "[", "bracketright": "]",
+// each: those below, and each of keyCodes in snake case, as numpad_up;
+// f1 to f25 are read apart.
+var named = func() map[string]string {
+	m := map[string]string{
+		"backspace": "backspace", "enter": "enter", "space": "space", "tab": "tab", "delete": "delete",
+		"end": "end", "home": "home", "insert": "insert", "esc": "esc", "escape": "esc",
+		"pageup": "pageup", "page_up": "pageup", "pagedown": "pagedown", "page_down": "pagedown",
+		"up": "up", "down": "down", "left": "left", "right": "right",
+		"arrow_up": "up", "arrow_down": "down", "arrow_left": "left", "arrow_right": "right",
+		// The characters a binding uses for itself.
+		"plus": "+", "bracketleft": "[", "bracketright": "]",
+	}
+	for _, c := range keyCodes {
+		if _, ok := m[snake(c)]; !ok {
+			m[snake(c)] = snake(c)
+		}
+	}
+	return m
+}()
+
+// snake is a W3C code as client.key names its key, as numpad_up for
+// NumpadUp.
+func snake(code string) string {
+	var b strings.Builder
+	for i, r := range code {
+		if i > 0 && (unicode.IsUpper(r) || unicode.IsDigit(r) && !unicode.IsDigit(rune(code[i-1]))) {
+			b.WriteByte('_')
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
 }
 
 // chars are the characters a key may be, beside letters and digits:
@@ -44,21 +68,41 @@ const chars = "'+,-./;=>[\\]`"
 // Codes are the W3C codes of the keys a binding may name by their place,
 // as [KeyA].
 var Codes = func() []string {
-	codes := []string{
+	codes := append([]string{
 		"Backquote", "Backslash", "BracketLeft", "BracketRight", "Comma", "Equal", "IntlBackslash", "IntlRo", "IntlYen",
-		"Minus", "Period", "Quote", "Semicolon", "Slash", "Backspace", "CapsLock", "Enter", "Space", "Tab",
-		"Delete", "End", "Home", "Insert", "PageDown", "PageUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp",
-		"NumpadAdd", "NumpadComma", "NumpadDecimal", "NumpadDivide", "NumpadEnter", "NumpadEqual", "NumpadMultiply",
-		"NumpadSubtract", "Escape", "Pause",
-	}
+		"Minus", "Period", "Quote", "Semicolon", "Slash",
+	}, keyCodes...)
 	for i := 0; i <= 9; i++ {
-		codes = append(codes, fmt.Sprintf("Digit%d", i), fmt.Sprintf("Numpad%d", i))
+		codes = append(codes, fmt.Sprintf("Digit%d", i))
 	}
 	for r := 'A'; r <= 'Z'; r++ {
 		codes = append(codes, "Key"+string(r))
 	}
 	for i := 1; i <= 25; i++ {
 		codes = append(codes, fmt.Sprintf("F%d", i))
+	}
+	return codes
+}()
+
+// keyCodes are the W3C codes of the keys, f1 to f25 apart, that type no
+// character, which a binding may name by their place or by name.
+var keyCodes = func() []string {
+	codes := []string{
+		"Backspace", "CapsLock", "ContextMenu", "Enter", "Space", "Tab", "Convert", "KanaMode", "NonConvert",
+		"Delete", "End", "Help", "Home", "Insert", "PageDown", "PageUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowUp",
+		"NumLock", "NumpadAdd", "NumpadBackspace", "NumpadClear", "NumpadClearEntry", "NumpadComma", "NumpadDecimal",
+		"NumpadDivide", "NumpadEnter", "NumpadEqual", "NumpadMemoryAdd", "NumpadMemoryClear", "NumpadMemoryRecall",
+		"NumpadMemoryStore", "NumpadMemorySubtract", "NumpadMultiply", "NumpadParenLeft", "NumpadParenRight",
+		"NumpadSubtract", "NumpadSeparator", "NumpadUp", "NumpadDown", "NumpadRight", "NumpadLeft", "NumpadBegin",
+		"NumpadHome", "NumpadEnd", "NumpadInsert", "NumpadDelete", "NumpadPageUp", "NumpadPageDown",
+		"Escape", "Fn", "FnLock", "PrintScreen", "ScrollLock", "Pause", "BrowserBack", "BrowserFavorites",
+		"BrowserForward", "BrowserHome", "BrowserRefresh", "BrowserSearch", "BrowserStop", "Eject", "LaunchApp1",
+		"LaunchApp2", "LaunchMail", "MediaPlayPause", "MediaSelect", "MediaStop", "MediaTrackNext",
+		"MediaTrackPrevious", "Power", "Sleep", "AudioVolumeDown", "AudioVolumeMute", "AudioVolumeUp", "WakeUp",
+		"Copy", "Cut", "Paste",
+	}
+	for i := 0; i <= 9; i++ {
+		codes = append(codes, fmt.Sprintf("Numpad%d", i))
 	}
 	return codes
 }()
@@ -206,20 +250,13 @@ func ParseBinding(binding string) (mode string, keys []string, err error) {
 	return mode, keys, nil
 }
 
-// byName are the keys client.key names that a binding writes by a name of
-// its own, by client.key's name.
-var byName = map[string]string{
-	"enter": "enter", "tab": "tab", "backspace": "backspace", "escape": "esc", "delete": "delete", "insert": "insert",
-	"home": "home", "end": "end", "page_up": "pageup", "page_down": "pagedown", "space": "space",
-	"arrow_up": "up", "arrow_down": "down", "arrow_left": "left", "arrow_right": "right",
-}
-
 // Pressed spells a key pressed as a binding writes it, with mods, the
 // modifiers held as Order names them: as the keyboard's layout types it,
 // from unshifted, the code point it types without shift, and by its
-// place, from name, the key as client.key names it, as key_a. Either is
-// empty when no binding can name the key so.
-func Pressed(mods []string, name string, unshifted rune) (layout, place string) {
+// place, from name, the key as client.key names it, as key_a; and, for a
+// key that types no character, as numpad_up, by its name. Each is empty
+// when no binding can name the key so.
+func Pressed(mods []string, name string, unshifted rune) (layout, place, byName string) {
 	var b strings.Builder
 	for _, m := range Order {
 		for _, held := range mods {
@@ -229,14 +266,13 @@ func Pressed(mods []string, name string, unshifted rune) (layout, place string) 
 			}
 		}
 	}
+	byName, _ = keyName(name)
 	if unshifted == ' ' {
 		layout = "space"
 	} else if s, err := keyName(string(unshifted)); unshifted > ' ' && err == nil {
 		layout = s
-	} else if n, ok := byName[name]; ok {
-		layout = n
-	} else if n, err := keyName(name); strings.HasPrefix(name, "f") && err == nil {
-		layout = n
+	} else {
+		layout = byName
 	}
 	var code strings.Builder
 	for _, part := range strings.Split(name, "_") {
@@ -250,5 +286,8 @@ func Pressed(mods []string, name string, unshifted rune) (layout, place string) 
 	if layout != "" {
 		layout = b.String() + layout
 	}
-	return layout, place
+	if byName != "" {
+		byName = b.String() + byName
+	}
+	return layout, place, byName
 }

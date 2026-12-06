@@ -18,8 +18,8 @@ func spelt(binding string) string {
 	return strings.Join(keys, " ")
 }
 
-// TestParseBinding checks keys as a throwaway Rex 1.0.0 (build 2275)
-// spelt them, or the mistake it reported, for each written so;
+// TestParseBinding checks keys as a throwaway Rex 1.0.2-preview.1 spelt
+// them, or the mistake it reported, for each written so;
 // TestCLIDifferential compares many more with an installed Rex.
 func TestParseBinding(t *testing.T) {
 	// given
@@ -50,10 +50,18 @@ func TestParseBinding(t *testing.T) {
 		{"cmd+/", "cmd+/"},
 		{"foo", `unknown key "foo"`},
 		{"cmd+Return", `unknown key "Return"`},
-		{"cmd+arrow_left", `unknown key "arrow_left"`},
+		{"cmd+arrow_left", "cmd+left"},
+		{"Numpad_Up", "numpad_up"},
+		{"shift+launch_app_1", "shift+launch_app_1"},
+		{"cmd+[browserback]", "cmd+[BrowserBack]"},
+		{"[NumpadMemorySubtract]", "[NumpadMemorySubtract]"},
+		{"cmd+numpad0", `unknown key "numpad0"`},
+		{"cmd+key_a", `unknown key "key_a"`},
+		{"cmd+alt_left", `unknown key "alt_left"`},
+		{"cmd+[Lang1]", `unknown physical key "[Lang1]"`},
 		{"cmd+!", `unknown key "!"`},
 		{"cmd+f26", `unknown key "f26"`},
-		{"fn+a", `unknown key "fn"`},
+		{"fn+a", `key binding "fn+a" has multiple keys`},
 		{"a+fn", `key binding "a+fn" has multiple keys`},
 		{"cmd+shift", `key binding "cmd+shift" is missing a key`},
 		{"cmd+ ", `invalid key binding "cmd+ "`},

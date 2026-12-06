@@ -267,9 +267,9 @@ func pressKey(fns *rexlua.Runtime, in clientKeyIn, prefix []string, block string
 		}
 		mods = append(mods, m)
 	}
-	layout, place := keys.Pressed(mods, string(in.Key.Key), rune(in.Key.UnshiftedCodepoint))
+	layout, place, byName := keys.Pressed(mods, string(in.Key.Key), rune(in.Key.UnshiftedCodepoint))
 	var seqs [][]string
-	for _, k := range []string{layout, place} {
+	for _, k := range []string{layout, place, byName} {
 		if k != "" {
 			seqs = append(seqs, append(slices.Clone(prefix), k))
 		}

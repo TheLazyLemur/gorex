@@ -23,3 +23,12 @@
 {"key": {"key": "digit_1", "mods": "", "consumed_mods": "", "text": "1", "unshifted_codepoint": 49, "composing": false, "action": "press"}, "session_id": "session#1"}
 {"key": {"key": "digit_1", "mods": "shift", "consumed_mods": "shift", "text": "!", "unshifted_codepoint": 49, "composing": false, "action": "press"}, "session_id": "session#1"}
 {"key": {"key": "key_x", "mods": "", "consumed_mods": "", "text": "x", "unshifted_codepoint": 120, "composing": false, "action": "press"}, "prefix": ["nope"], "session_id": "session#1"}
+{"key": {"key": "numpad_up", "mods": "", "consumed_mods": "", "text": "", "unshifted_codepoint": 0, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "numpad_1", "mods": "", "consumed_mods": "", "text": "1", "unshifted_codepoint": 49, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "numpad_1", "mods": "", "consumed_mods": "", "text": "", "unshifted_codepoint": 0, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "browser_back", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 0, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "caps_lock", "mods": "", "consumed_mods": "", "text": "", "unshifted_codepoint": 0, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "media_play_pause", "mods": "", "consumed_mods": "", "text": "", "unshifted_codepoint": 0, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "numpad_enter", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 13, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "arrow_left", "mods": "alt", "consumed_mods": "", "text": "", "unshifted_codepoint": 0, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "f13", "mods": "", "consumed_mods": "", "text": "", "unshifted_codepoint": 0, "composing": false, "action": "press"}, "session_id": "session#1"}
