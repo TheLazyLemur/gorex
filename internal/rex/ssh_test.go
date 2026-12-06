@@ -534,15 +534,21 @@ func TestSSHOutputGone(t *testing.T) {
 }
 
 // TestServerInstallSSH checks that rex server install ssh://HOST puts
-// GoRex's rex in GoRex's own directory on the host, starts its server and
-// adds the host, and that rex server uninstall removes the rex again.
+// GoRex's rex in GoRex's own directory on the host, has it install
+// gorex.service and gorex.socket there as systemd user units, enabling the
+// socket and lingering, as Rex's install does with rex.socket, and adds
+// the host; and that rex server uninstall disables and removes the units
+// and the rex again.
 func TestServerInstallSSH(t *testing.T) {
 	// given
-	// ... a Linux host without GoRex, and this machine's own server, which keeps the hosts
+	// ... a Linux host with systemd and without GoRex, and this machine's own server, which keeps the hosts
 	env, remote, _ := fakeSSH(t, false)
 	fakebin := filepath.Join(remote, "fakebin")
 	os.MkdirAll(fakebin, 0o755)
 	os.WriteFile(filepath.Join(fakebin, "uname"), []byte("#!/bin/sh\ncase $1 in -s) echo Linux;; *) exec /usr/bin/uname \"$@\";; esac\n"), 0o755)
+	// systemctl and loginctl log their arguments; enabling the socket starts the server, as its first connection would.
+	os.WriteFile(filepath.Join(fakebin, "systemctl"), []byte("#!/bin/sh\necho \"systemctl $*\" >> \"$HOME/systemd.log\"\ncase \"$*\" in \"--user enable --now gorex.socket\") GODEBUG= \"$HOME/.local/share/gorex/bin/rex\" server start >/dev/null;; esac\n"), 0o755)
+	os.WriteFile(filepath.Join(fakebin, "loginctl"), []byte("#!/bin/sh\necho \"loginctl $*\" >> \"$HOME/systemd.log\"\n"), 0o755)
 	// The CLI copies the rex built for the host's platform, beside it.
 	cli := gorexCLIBin(t)
 	beside := filepath.Join(filepath.Dir(cli), "rex-linux-"+goArchOf(t))
@@ -551,20 +557,30 @@ func TestServerInstallSSH(t *testing.T) {
 	c, _ := serve(t, dir)
 	defer c.Shutdown()
 	installed := filepath.Join(remote, ".local", "share", "gorex", "bin", "rex")
+	units := filepath.Join(remote, ".config", "systemd", "user")
+	// The unit names the rex by its real path.
+	realRemote, _ := filepath.EvalSymlinks(remote)
+	exe := filepath.Join(realRemote, ".local", "share", "gorex", "bin", "rex")
 
 	// when
 	// ... GoRex is installed on the host, then uninstalled
 	stdout, stderr, err := gorexCLI(t, socketIn(dir), env, "", "server", "install", "--yes", "--label", "devbox", "ssh://devbox")
-	_, statErr := os.Stat(installed)
+	service, _ := os.ReadFile(filepath.Join(units, "gorex.service"))
+	socket, _ := os.ReadFile(filepath.Join(units, "gorex.socket"))
 	var hosts hostsListOut
 	c.Call("hosts.list", map[string]any{}, &hosts)
 	_, uninstallOut, uninstallErr := gorexCLI(t, socketIn(dir), env, "", "server", "uninstall", "--yes", "ssh://devbox")
 	_, goneErr := os.Stat(filepath.Dir(installed))
+	_, unitsErr := os.Stat(filepath.Join(units, "gorex.service"))
+	calls, _ := os.ReadFile(filepath.Join(remote, "systemd.log"))
 
 	// then
-	// ... the rex was there with a server answering, the host was added, and the rex is gone
-	if err != nil || statErr != nil || len(hosts.Hosts) != 1 || !strings.Contains(string(hosts.Hosts[0].raw), `"ssh://devbox"`) || uninstallErr != nil || goneErr == nil {
-		t.Errorf("install: %v %q %q (%v); hosts %s; uninstall: %v %q; the rex's folder: %v", err, stdout, stderr, statErr, indent(hosts.Hosts), uninstallErr, uninstallOut, goneErr)
+	// ... the units ran that rex on GoRex's socket with the cgroup delegated, the host was added, and the units and the rex are gone
+	wantCalls := fmt.Sprintf("systemctl --user show --property=Version\nsystemctl --user daemon-reload\nsystemctl --user enable --now gorex.socket\nloginctl enable-linger %d\nsystemctl --user disable --now gorex.socket gorex.service\nsystemctl --user daemon-reload\n", os.Getuid())
+	if err != nil || !strings.Contains(string(service), "\nExecStart=\""+exe+"\" server run --log-format text\n") || !strings.Contains(string(service), "\nDelegate=yes\n") ||
+		!strings.Contains(string(socket), "\nListenStream="+remoteSocket(remote)+"\n") || len(hosts.Hosts) != 1 || !strings.Contains(string(hosts.Hosts[0].raw), `"ssh://devbox"`) ||
+		uninstallErr != nil || goneErr == nil || unitsErr == nil || string(calls) != wantCalls {
+		t.Errorf("install: %v %q %q\n%s\n%s\nhosts %s; uninstall: %v %q; the rex's folder: %v; the units: %v\ncalls:\n%s", err, stdout, stderr, service, socket, indent(hosts.Hosts), uninstallErr, uninstallOut, goneErr, unitsErr, calls)
 	}
 }
 

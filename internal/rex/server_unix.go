@@ -4,6 +4,8 @@ package rex
 
 import (
 	"encoding/json"
+	"fmt"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -28,6 +30,60 @@ func listenLocal(sock string) (net.Listener, error) {
 		return nil, err
 	}
 	return ln, os.Chmod(sock, 0o600)
+}
+
+// systemdListener is the socket systemd passed the server, as
+// gorex.socket does, when it is sock; nil when systemd passed none. The
+// variables leave the server's environment, so terminals never see them.
+func systemdListener(sock string) (net.Listener, error) {
+	n, _ := strconv.Atoi(os.Getenv("LISTEN_FDS"))
+	mine := os.Getenv("LISTEN_PID") == strconv.Itoa(os.Getpid())
+	names := strings.Split(os.Getenv("LISTEN_FDNAMES"), ":")
+	for _, v := range []string{"LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"} {
+		os.Unsetenv(v)
+	}
+	if !mine {
+		return nil, nil
+	}
+	var found net.Listener
+	for i := range n {
+		fd := 3 + i
+		f := os.NewFile(uintptr(fd), "")
+		ln, err := net.FileListener(f) // a copy, closed on exec
+		f.Close()
+		if err != nil {
+			return nil, fmt.Errorf("systemd passed descriptor %d, which is not a socket the server can listen on: %w", fd, err)
+		}
+		if ln.Addr().String() != sock {
+			name := ""
+			if i < len(names) {
+				name = names[i]
+			}
+			ln.Close()
+			return nil, fmt.Errorf("systemd passed unix socket %s (descriptor %d, name %q), but no endpoint is configured to listen there", ln.Addr(), fd, name)
+		}
+		found = ln
+	}
+	return found, nil
+}
+
+// notifyReady tells systemd, when it waits to hear (Type=notify), that the
+// server takes clients now.
+func notifyReady() {
+	addr := os.Getenv("NOTIFY_SOCKET")
+	os.Unsetenv("NOTIFY_SOCKET")
+	if addr == "" {
+		return
+	}
+	c, err := net.Dial("unixgram", addr)
+	if err != nil {
+		log.Printf("rex: could not tell systemd the server is ready: %v", err)
+		return
+	}
+	defer c.Close()
+	if _, err := c.Write([]byte("READY=1")); err != nil {
+		log.Printf("rex: could not tell systemd the server is ready: %v", err)
+	}
 }
 
 // chmodSocket sets the socket's permissions.
