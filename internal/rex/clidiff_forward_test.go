@@ -288,6 +288,7 @@ func forwardCases() []cliCase {
 			{args: []string{"forward", "new", "-R", "<dir>/rtake.sock:" + target}},
 			{args: []string{"forward", "new", "-R", "/tmp/rtake.sock:" + target}},
 			{args: []string{"forward", "new", "-L", "0:/tmp/target.sock"}},
+			{args: []string{"forward", "new", "-R", "0:/tmp/here.sock"}},
 		}
 		agents = []cliCase{{args: []string{"forward", "ssh-agent", "--agent", agent}}}
 	}
