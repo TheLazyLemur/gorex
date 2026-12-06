@@ -126,7 +126,7 @@ func revisionOutcomes(t *testing.T, sock, dir string) []string {
 	}
 
 	// A session at the newest revision, with a minimized floating layer.
-	now, _ := dialRevision(t, sock, `{"type":"hello","api_revision":31}`)
+	now, _ := dialRevision(t, sock, `{"type":"hello","api_revision":37}`)
 	res, _ := now.call(t, "session.create", `{"label":"revs","initial_windows":[{"layout":`+sh+`}]}`)
 	var created struct {
 		SessionID      string `json:"session_id"`
@@ -153,7 +153,7 @@ func revisionOutcomes(t *testing.T, sock, dir string) []string {
 	writeFile(t, filepath.Join(dir, "init.lua"), string(text))
 	now.call(t, "server.config_reload", `{}`)
 
-	for _, rev := range []int{0, 1, 8, 9, 16, 17, 24, 31} {
+	for _, rev := range []int{0, 1, 8, 9, 16, 17, 24, 31, 32, 33, 35, 36, 37} {
 		c, _ := dialRevision(t, sock, fmt.Sprintf(`{"type":"hello","api_revision":%d,"client":{"kind":"app","name":"revisions"}}`, rev))
 		note := func(what string) func(json.RawMessage, *wireError) {
 			return func(res json.RawMessage, e *wireError) {
@@ -188,6 +188,20 @@ func revisionOutcomes(t *testing.T, sock, dir string) []string {
 		first, _ := c.call(t, "session.new_window", in(key))
 		again, _ := c.call(t, "session.new_window", in(key))
 		out = append(out, fmt.Sprintf("%d session.new_window twice with one key: the same window %v", rev, string(first) == string(again)))
+		note("input by its name")(c.call(t, tm("input"), in(`,"block_id":"`+block+`","args":{"parts":[{"text":""}]}`)))
+		note("format with a bad area")(c.call(t, tm("format"), in(`,"block_id":"`+block+`","args":{"format":"text","area":{"bogus":1}}`)))
+		res, _ = c.call(t, "session.list_blocks", in(""))
+		var listed struct {
+			Blocks []json.RawMessage `json:"blocks"`
+		}
+		json.Unmarshal(res, &listed)
+		out = append(out, fmt.Sprintf("%d session.list_blocks' first block: %s", rev, memberNames(listed.Blocks[0])))
+		var made struct {
+			BlockIDs []string `json:"block_ids"`
+		}
+		json.Unmarshal(first, &made)
+		c.call(t, "block.close", in(`,"block_id":"`+made.BlockIDs[0]+`","undoable":true`))
+		note("client.undo_close after an undoable close")(c.call(t, "client.undo_close", `{}`))
 		var asked actionOut
 		res, _ = now.call(t, "client.action", `{"action":"ask","args":{"fn":"input","spec":{"title":"T","timeout":0.2}}}`)
 		json.Unmarshal(res, &asked)

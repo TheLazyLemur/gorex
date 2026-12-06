@@ -86,7 +86,7 @@ func TestHandshake(t *testing.T) {
 		status      websocket.StatusCode
 		reason      string
 	}{
-		{"a newer revision only", `{"type":"hello","api_revision":40,"api_min_revision":35}`, websocket.StatusPolicyViolation, "no common API revision: server speaks 0 to 31, client needs 35 to 40; update the server"},
+		{"a newer revision only", `{"type":"hello","api_revision":40,"api_min_revision":38}`, websocket.StatusPolicyViolation, "no common API revision: server speaks 0 to 37, client needs 38 to 40; update the server"},
 		{"no hello", `{"type":"request","id":"1","method":"session.list"}`, websocket.StatusProtocolError, "protocol error"},
 		{"text that is not UTF-8", "{\"type\":\"hello\",\"api_revision\":31,\"x\":\"\xff\"}", websocket.StatusInvalidFramePayloadData, "protocol error"},
 		{"too large a message", `{"type":"hello","pad":"` + strings.Repeat("x", maxMessageBytes) + `"}`, websocket.StatusMessageTooBig, "read limited at"},
@@ -110,7 +110,7 @@ func TestHandshake(t *testing.T) {
 		t.Errorf("client ID %q", c.ID)
 	}
 	// ... a client of an older revision at its own, the server naming its newest
-	if string(olderWelcome["api_revision"]) != "30" || string(olderWelcome["api_server_revision"]) != "31" {
+	if string(olderWelcome["api_revision"]) != "30" || string(olderWelcome["api_server_revision"]) != "37" {
 		t.Errorf("an older client's welcome has api_revision %s and api_server_revision %s", olderWelcome["api_revision"], olderWelcome["api_server_revision"])
 	}
 	// ... with no api_min_revision, which Rex leaves out

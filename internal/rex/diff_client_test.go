@@ -45,22 +45,22 @@ const s1 = `"session_id":"session#1"`
 var undoBlockSteps = []call{
 	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
 	{actor, "session.new_split", `{` + s1 + `,"anchor_id":"block#1","direction":"horizontal","side":"after","ratio":0.3,"layout":` + sh + `,"focus":true}`},
-	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable_for_secs":60}`},
 	{actor, "client.undo_close", `{}`},
 	{actor, "session.view", `{` + s1 + `}`},
-	{actor, "block.close", `{` + s1 + `,"block_id":"block#1","undoable":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#1","undoable_for_secs":60}`},
 	{actor, "session.new_split", `{` + s1 + `,"anchor_id":"block#2","direction":"vertical","side":"after","layout":` + sh + `,"focus":true}`},
 	{actor, "client.undo_close", `{}`},
 	{actor, "session.view", `{` + s1 + `}`},
-	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable":true}`},
-	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable_for_secs":60}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable_for_secs":60}`},
 	{actor, "client.undo_close", `{}`},
 	{actor, "session.view", `{` + s1 + `}`},
 	{actor, "client.undo_close", `{}`},
 	{actor, "session.view", `{` + s1 + `}`},
 	{actor, "client.undo_close", `{}`},
 	{stranger, "client.undo_close", `{}`},
-	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable_for_secs":60}`},
 	{actor, "session.detach", `{` + s1 + `}`},
 	{actor, "client.undo_close", `{}`},
 }
@@ -71,16 +71,16 @@ var undoBlockSteps = []call{
 var undoFloatSteps = []call{
 	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
 	{actor, "session.new_layer", `{` + s1 + `,"bounds":[0.1,0.1,0.5,0.5],"focus":true,"layout":{"split":{"direction":"vertical","before":` + sh + `,"after":` + sh + `}}}`},
-	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable_for_secs":60}`},
 	{actor, "client.undo_close", `{}`},
 	{actor, "session.view", `{` + s1 + `}`},
 	{actor, "session.new_layer", `{` + s1 + `,"bounds":[0.5,0.5,0.4,0.4],"layout":` + sh + `}`},
 	{actor, "session.lower_layer", `{` + s1 + `,"layer_id":"layer#3"}`},
-	{actor, "block.close", `{` + s1 + `,"block_id":"block#4","undoable":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#4","undoable_for_secs":60}`},
 	{actor, "session.view", `{` + s1 + `}`},
 	{actor, "client.undo_close", `{}`},
 	{actor, "session.view", `{` + s1 + `}`},
-	{actor, "block.close", `{` + s1 + `,"block_id":"block#1","undoable":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#1","undoable_for_secs":60}`},
 	{actor, "session.view", `{` + s1 + `}`},
 	{actor, "client.undo_close", `{}`},
 	{actor, "session.view", `{` + s1 + `}`},
@@ -93,13 +93,13 @@ var undoWindowSteps = []call{
 	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
 	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
 	{actor, "session.zoom_block", `{` + s1 + `,"block_id":"block#2"}`},
-	{actor, "session.close_window", `{` + s1 + `,"window_id":"window#2","undoable":true}`},
-	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable":true}`},
+	{actor, "session.close_window", `{` + s1 + `,"window_id":"window#2","undoable_for_secs":60}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable_for_secs":60}`},
 	{actor, "client.undo_close", `{}`},
 	{actor, "client.undo_close", `{}`},
 	{actor, "session.view", `{` + s1 + `}`},
-	{stranger, "session.close_window", `{` + s1 + `,"window_id":"window#1","undoable":true}`},
-	{observer, "session.close_window", `{` + s1 + `,"window_id":"window#2","undoable":true}`},
+	{stranger, "session.close_window", `{` + s1 + `,"window_id":"window#1","undoable_for_secs":60}`},
+	{observer, "session.close_window", `{` + s1 + `,"window_id":"window#2","undoable_for_secs":60}`},
 	{actor, "client.undo_close", `{}`},
 	{observer, "session.detach", `{` + s1 + `}`},
 	{observer, "client.undo_close", `{}`},
@@ -110,9 +110,9 @@ var undoWindowSteps = []call{
 var undoSessionSteps = []call{
 	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
 	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
-	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable_for_secs":60}`},
 	{actor, "session.create", `{"label":"second"}`},
-	{actor, "session.destroy", `{` + s1 + `,"undoable":true}`},
+	{actor, "session.destroy", `{` + s1 + `,"undoable_for_secs":60}`},
 	{actor, "session.list", `{}`},
 	{actor, "client.undo_close", `{}`},
 	{actor, "session.list", `{}`},
@@ -123,7 +123,7 @@ var undoSessionSteps = []call{
 	{actor, "session.view", `{` + s1 + `}`},
 	{actor, "session.create", `{"label":"empty"}`},
 	{actor, "session.attach", `{"session_id":"session#3"}`},
-	{actor, "session.destroy", `{"session_id":"session#3","undoable":true}`},
+	{actor, "session.destroy", `{"session_id":"session#3","undoable_for_secs":60}`},
 	{actor, "client.undo_close", `{}`},
 	{actor, "session.detach", `{` + s1 + `}`},
 	{actor, "client.undo_close", `{}`},
@@ -131,8 +131,9 @@ var undoSessionSteps = []call{
 
 // undoForSecsSteps close blocks, a window and the session for the times
 // undoable_for_secs gives, 600 at most, and with undoable, which a
-// connection below revision 33 sends for 60 seconds; a time that is not
-// a whole number fails and closes nothing.
+// connection at revision 33 or later sends for nothing (one below sends
+// it for 60 seconds, as TestDifferentialRevisions checks); a time that is
+// not a whole number fails and closes nothing.
 var undoForSecsSteps = []call{
 	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
 	{actor, "session.new_split", `{` + s1 + `,"anchor_id":"block#1","direction":"horizontal","side":"after","layout":` + sh + `}`},

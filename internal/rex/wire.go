@@ -435,25 +435,6 @@ func (s *Server) serveRequest(c *ctrl, conn *wsConn, req request) {
 			payload, err = upgrade(name, payload, conn.rev)
 		}
 	}
-	// shortcut: input came with Rex's revision 35, newer than any GoRex
-	// speaks, so every connection is too old for it; it joins revisions
-	// once GoRex speaks 35.
-	if name == TerminalCreator+".input" {
-		err = apiErr(CodeRevisionTooLow, "method %q needs API revision %d, but this connection uses revision %d (the server supports %d to %d)",
-			req.Method, inputRevision, conn.rev, apiMinRevision, apiRevision)
-	}
-	// shortcut: format's area came with Rex's revision 37, newer than any
-	// GoRex speaks, so every connection's goes, as Rex drops it below 37;
-	// it joins revisions once GoRex speaks 37.
-	if v := any(nil); name == TerminalCreator+".format" && json.Unmarshal(payload, &v) == nil && hide(v, "/args/area") {
-		payload, _ = json.Marshal(v)
-	}
-	// shortcut: Rex's revision 33 replaced undoable with undoable_for_secs,
-	// newer than any GoRex speaks, so every connection's undoable is read
-	// as Rex reads one below 33; it joins revisions once GoRex speaks 33.
-	if name == "block.close" || name == "session.close_window" || name == "session.destroy" {
-		payload = undoableForSecs(payload)
-	}
 	var data any
 	if err == nil {
 		data, err = s.run(c, req.Method, payload)

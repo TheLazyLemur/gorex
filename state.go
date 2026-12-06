@@ -1198,7 +1198,7 @@ func (a *App) endPane(p *Pane) {
 	if p.closed {
 		return
 	}
-	a.call("block.close", map[string]any{"block_id": p.Block, "undoable": a.undoable()}, nil)
+	a.call("block.close", a.closing(map[string]any{"block_id": p.Block}), nil)
 	a.sync()
 	a.autobalance()
 }
@@ -1210,7 +1210,7 @@ func (a *App) closeTab(t *Tab) {
 }
 
 func (a *App) endTab(t *Tab) {
-	a.call("session.close_window", map[string]any{"window_id": t.WID, "undoable": a.undoable()}, nil)
+	a.call("session.close_window", a.closing(map[string]any{"window_id": t.WID}), nil)
 	a.sync()
 }
 

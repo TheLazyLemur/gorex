@@ -119,7 +119,7 @@ func (a *App) endSession() {
 	for _, s := range slices.Backward(list[:i]) {
 		near = append(near, s.ID)
 	}
-	if a.call("session.destroy", map[string]any{"undoable": a.undoable()}, nil) != nil {
+	if a.call("session.destroy", a.closing(map[string]any{}), nil) != nil {
 		return
 	}
 	delete(a.attached, id)
@@ -137,14 +137,17 @@ func undoLimit() time.Duration {
 // the server keeps a close, "about a minute" as the guide says.
 const defaultUndoLimit = 60
 
-// undoable reports whether a close can be undone, as Undo Close's Time
-// limit says, noting when it was.
-func (a *App) undoable() bool {
-	if undoLimit() == 0 {
-		return false
+// closing adds to a close's request how long it can be undone for, as
+// Undo Close's Time limit says, noting when it was: undoable_for_secs,
+// and undoable for a server below revision 33, which reads only that and
+// ignores what it does not know.
+func (a *App) closing(in map[string]any) map[string]any {
+	secs := int(undoLimit() / time.Second)
+	if secs > 0 {
+		a.closedAt = append(a.closedAt, time.Now())
 	}
-	a.closedAt = append(a.closedAt, time.Now())
-	return true
+	in["undoable_for_secs"], in["undoable"] = secs, secs > 0
+	return in
 }
 
 // undoClose reopens what the app closed last, a pane, a tab or a session,
