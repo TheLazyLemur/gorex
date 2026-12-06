@@ -154,7 +154,7 @@ rex config check [PATH] [flags]
 rex config reload [flags]
 	--json
 
-rex cp [-r] SOURCE... DEST [flags]  # phase 6
+rex cp [-r] SOURCE... DEST [flags]
 	--progress
 	-r, --recursive
 	-s, --session SESSION
