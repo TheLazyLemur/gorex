@@ -212,11 +212,19 @@ func interfaceSettings() []*setting {
 				"With trackpad gestures on, two fingers swiping sideways show or hide the sidebar; with Swipe, hold ⌥ to scroll the content sideways instead.",
 				&prefs.SidebarSwipe, "swipe", []string{"swipe", "option_swipe", "off"}, []string{"Swipe", "Option-Swipe", "Off"}),
 				func() bool { return !tabsOnTop() }),
-			// shortcut: no action: Rex's Change Undo Close Time came in build 2304, which is not
-			// installed here to read its name from; add it when it is.
-			number(pg, "Undo Close", "Time limit", "", "",
-				"How long, in seconds, a closed pane, tab or session can be brought back; 0 turns Undo Close off. The server keeps a close for a minute at most.",
-				&prefs.UndoLimit, 0, 300, 15, defaultUndoLimit),
+			// The choices are the seconds of a 16-number array in Rex's binary, 0 to 300;
+			// their names, Rex's formatter's, are GoRex's.
+			bind(&setting{page: pg, section: "Undo Close", title: "Time limit", key: "interface.undo_close.undo_close", act: "Undo Close Time", kind: choiceSetting,
+				help:   "Closed programs keep running until the time is up, so Undo Close can bring them back. Off ends them at once.",
+				values: []string{"0", "1", "2", "3", "5", "10", "15", "20", "30", "45", "60", "90", "120", "180", "240", "300"},
+				labels: []string{"Off", "1 second", "2 seconds", "3 seconds", "5 seconds", "10 seconds", "15 seconds", "20 seconds", "30 seconds",
+					"45 seconds", "1 minute", "1 minute 30 seconds", "2 minutes", "3 minutes", "4 minutes", "5 minutes"}},
+				func() any { return strconv.Itoa(int(undoLimit() / time.Second)) },
+				func(_ *shared, v any) error {
+					n, err := strconv.ParseFloat(v.(string), 64) // one of values, which the action checks
+					prefs.UndoLimit = &n
+					return err
+				}),
 			number(pg, "Padding", "Padding X", "interface.pane_padding.horizontal", "Padding X",
 				"The space left and right of terminal text, in points.", &prefs.PaddingX, 0, 40, 1, defaultPadX),
 			number(pg, "Padding", "Padding Y", "interface.pane_padding.vertical", "Padding Y",

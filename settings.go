@@ -102,10 +102,9 @@ type settings struct {
 	TabIconColor       string   `json:"tabIconColorMode,omitempty"`
 	ShellIconTheme     string   `json:"shellIconTheme,omitempty"`
 	TabIconCount       *float64 `json:"tabIconCount,omitempty"`
-	// LastTab, UndoLimit (seconds) and CursorBlink have keys GoRex chose:
-	// Rex's binary names none.
+	// LastTab and CursorBlink have keys GoRex chose: Rex's binary names none.
 	LastTab            string   `json:"lastTabClosing,omitempty"`
-	UndoLimit          *float64 `json:"undoCloseTimeLimit,omitempty"`
+	UndoLimit          *float64 `json:"undoCloseSeconds,omitempty"`
 	PaneDensity        string   `json:"paneDensity,omitempty"`
 	PaneHeaders        string   `json:"paneHeaderVisibility,omitempty"`
 	SidebarTextSize    *float64 `json:"sidebarTextPointSize,omitempty"`
