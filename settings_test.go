@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -536,6 +537,9 @@ func TestNumberValues(t *testing.T) {
 }
 
 func TestSettingsRows(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Rex's look was measured in macOS's system font; elsewhere the app's text is another font's size")
+	}
 	// given
 	// ... Settings open dark on Themes
 	keepPrefs(t)
