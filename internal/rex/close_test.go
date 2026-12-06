@@ -151,10 +151,7 @@ func TestDataProviderUnavailable(t *testing.T) {
 // stops keeping it: block_closed comes then, and nothing is left to undo.
 func TestUndoLapses(t *testing.T) {
 	// given
-	// ... a server that keeps an undoable close for 50 ms, and a client attached to a session of two blocks
-	saved := holdFor
-	holdFor = 50 * time.Millisecond
-	t.Cleanup(func() { holdFor = saved })
+	// ... a client attached to a session of two blocks
 	c, _ := serve(t, testDir(t))
 	defer c.Shutdown()
 	sid, blocks := newSession(t, c, shellBlock())
@@ -164,8 +161,8 @@ func TestUndoLapses(t *testing.T) {
 	events := listen(c)
 
 	// when
-	// ... the client closes the new block so that it can be undone, and waits past the hold
-	must(t, c, "block.close", map[string]any{"session_id": sid, "block_id": split.BlockIDs[0], "undoable": true}, nil)
+	// ... the client closes the new block so that it can be undone for a second, and waits past the hold
+	must(t, c, "block.close", map[string]any{"session_id": sid, "block_id": split.BlockIDs[0], "undoable_for_secs": 1}, nil)
 	var closed struct {
 		BlockID string `json:"block_id"`
 	}

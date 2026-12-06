@@ -446,6 +446,12 @@ func (s *Server) serveRequest(c *ctrl, conn *wsConn, req request) {
 	if v := any(nil); name == TerminalCreator+".format" && json.Unmarshal(payload, &v) == nil && hide(v, "/args/area") {
 		payload, _ = json.Marshal(v)
 	}
+	// shortcut: Rex's revision 33 replaced undoable with undoable_for_secs,
+	// newer than any GoRex speaks, so every connection's undoable is read
+	// as Rex reads one below 33; it joins revisions once GoRex speaks 33.
+	if name == "block.close" || name == "session.close_window" || name == "session.destroy" {
+		payload = undoableForSecs(payload)
+	}
 	var data any
 	if err == nil {
 		data, err = s.run(c, req.Method, payload)

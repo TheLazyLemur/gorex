@@ -263,7 +263,7 @@ func (s *Server) clientSetScript(c *ctrl, in setScriptIn) (setScriptOut, error) 
 func undoClose() *method {
 	m := def("client.undo_close", "Reopen the pane, window or session this client closed last, when it can still be undone.", (*Server).clientUndoClose).
 		example(struct{}{}, undoCloseOut{SessionID: exSession, WindowID: exWindow, BlockID: exBlock}).
-		note("Each call reopens the caller's newest close that can still be undone, in any session; there is no redo. Only a close that asked with undoable can be, for about a minute after it.",
+		note("Each call reopens the caller's newest close that can still be undone, in any session; there is no redo. Only a close that asked with undoable_for_secs above zero can be, for that many seconds after it, 600 at most.",
 			"Blocks and windows come back where they were, with their IDs, owned by the caller and focused; a destroyed session comes back at its place in the list, with no client attached and its blocks without an owner.",
 			"Leaving a session lets go of the caller's closes there, whose blocks then close.",
 			"With nothing left to reopen the call fails with not_found; a request with client_id with bad_request.")

@@ -34,6 +34,7 @@ var clientScenarios = []scenario{
 	{"client.undo_close of windows", undoWindowSteps},
 	{"client.undo_close of floating blocks", undoFloatSteps},
 	{"client.undo_close of sessions", undoSessionSteps},
+	{"client.undo_close for a time", undoForSecsSteps},
 }
 
 // s1 is a request's session_id of session#1.
@@ -126,6 +127,45 @@ var undoSessionSteps = []call{
 	{actor, "client.undo_close", `{}`},
 	{actor, "session.detach", `{` + s1 + `}`},
 	{actor, "client.undo_close", `{}`},
+}
+
+// undoForSecsSteps close blocks, a window and the session for the times
+// undoable_for_secs gives, 600 at most, and with undoable, which a
+// connection below revision 33 sends for 60 seconds; a time that is not
+// a whole number fails and closes nothing.
+var undoForSecsSteps = []call{
+	{actor, "session.new_window", `{` + s1 + `,"layout":` + sh + `}`},
+	{actor, "session.new_split", `{` + s1 + `,"anchor_id":"block#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable_for_secs":90}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable_for_secs":601}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable":true}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable":false,"undoable_for_secs":5}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable_for_secs":1.5}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable_for_secs":1e3}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable_for_secs":"5"}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable_for_secs":true}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#2","undoable":true,"undoable_for_secs":0}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.new_split", `{` + s1 + `,"anchor_id":"block#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#3","undoable_for_secs":-1}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.new_split", `{` + s1 + `,"anchor_id":"block#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#4","undoable":"yes","undoable_for_secs":null}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.new_split", `{` + s1 + `,"anchor_id":"block#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
+	{actor, "block.close", `{` + s1 + `,"block_id":"block#5","undoable":true,"undoable_for_secs":null}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.close_window", `{` + s1 + `,"window_id":"window#1","undoable_for_secs":"5"}`},
+	{actor, "session.close_window", `{` + s1 + `,"window_id":"window#1","undoable_for_secs":30}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.destroy", `{` + s1 + `,"undoable_for_secs":1.5}`},
+	{actor, "session.destroy", `{` + s1 + `,"undoable_for_secs":30}`},
+	{actor, "client.undo_close", `{}`},
+	{actor, "session.list", `{}`},
 }
 
 // in1 is a request's session_id and block_id of block#1 in session#1.

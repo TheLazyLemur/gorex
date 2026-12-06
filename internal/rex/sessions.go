@@ -5,6 +5,7 @@ package rex
 import (
 	"slices"
 	"strings"
+	"time"
 )
 
 // inSession is the argument of the methods that act on a session.
@@ -83,16 +84,16 @@ type newSplitOut struct {
 
 type closeWindowIn struct {
 	inSession
-	WindowID ID   `json:"window_id,omitempty" jsonschema:"The window to close. Left out, the active window."`
-	Undoable bool `json:"undoable,omitempty" jsonschema:"Whether to keep the blocks a while so that the close can be undone."`
+	WindowID        ID  `json:"window_id,omitempty" jsonschema:"The window to close. Left out, the active window."`
+	UndoableForSecs int `json:"undoable_for_secs,omitempty" jsonschema:"How many seconds to keep the window's blocks so that the calling client can bring the window back with client.undo_close, 600 at most. Zero, or leaving it out, closes at once."`
 }
 
 type blockCloseIn struct {
 	inSession
-	BlockID  string `json:"block_id,omitempty" jsonschema:"The block to close. Send it or window_id, not both."`
-	WindowID string `json:"window_id,omitempty" jsonschema:"The window whose focused block to close. Send it or block_id, not both."`
-	KeepLast bool   `json:"keep_last,omitempty" jsonschema:"Whether to refuse to close the last block of its window."`
-	Undoable bool   `json:"undoable,omitempty" jsonschema:"Whether to keep the block a while so that the close can be undone."`
+	BlockID         string `json:"block_id,omitempty" jsonschema:"The block to close. Send it or window_id, not both."`
+	WindowID        string `json:"window_id,omitempty" jsonschema:"The window whose focused block to close. Send it or block_id, not both."`
+	KeepLast        bool   `json:"keep_last,omitempty" jsonschema:"Whether to refuse to close the last block of its window."`
+	UndoableForSecs int    `json:"undoable_for_secs,omitempty" jsonschema:"How many seconds to keep the block so that the calling client can bring it back with client.undo_close, 600 at most. Zero, or leaving it out, closes at once."`
 }
 
 type blockCloseOut struct {
@@ -478,8 +479,8 @@ func (s *Server) sessionCloseWindow(c *ctrl, in closeWindowIn) (outRevision, err
 		return outRevision{}, err
 	}
 	var closed []*block
-	if s.undoable(c, rs, in.Undoable) {
-		s.holdWindow(c, rs, w)
+	if d := s.undoable(c, rs, in.UndoableForSecs); d > 0 {
+		s.holdWindow(c, rs, w, d)
 	} else {
 		closed = s.removeWindow(rs, w)
 	}
@@ -528,8 +529,8 @@ func (s *Server) blockClose(c *ctrl, in blockCloseIn) (blockCloseOut, error) {
 		return blockCloseOut{}, apiErr(CodeBadRequest, "block %s is the only one left in its window", id)
 	}
 	var b *block
-	if s.undoable(c, rs, in.Undoable) {
-		s.holdBlock(c, rs, w, id)
+	if d := s.undoable(c, rs, in.UndoableForSecs); d > 0 {
+		s.holdBlock(c, rs, w, id, d)
 	} else {
 		b = s.removeBlock(rs, w, id)
 	}
@@ -540,11 +541,14 @@ func (s *Server) blockClose(c *ctrl, in blockCloseIn) (blockCloseOut, error) {
 	return out, nil
 }
 
-// undoable reports whether a close the client asked to be undoable can
-// be: only one by a client attached to the session.
-func (s *Server) undoable(c *ctrl, rs *rsession, asked bool) bool {
-	_, in := c.sessions[rs.model.ID]
-	return asked && in
+// undoable is how long to keep a close the client asked to be undoable
+// for secs: that long, maxUndoableSecs at most, for a client attached to
+// the session, and not at all otherwise.
+func (s *Server) undoable(c *ctrl, rs *rsession, secs int) time.Duration {
+	if _, in := c.sessions[rs.model.ID]; !in || secs <= 0 {
+		return 0
+	}
+	return time.Duration(min(secs, maxUndoableSecs)) * time.Second
 }
 
 func (s *Server) sessionFocusBlock(_ *ctrl, in focusBlockIn) (outRevision, error) {
