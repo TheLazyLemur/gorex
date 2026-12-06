@@ -322,7 +322,7 @@ func TestDialRoutesLikeRex(t *testing.T) {
 	}
 	defer rc.Close()
 	o := DefaultOptions(testDir(t))
-	extra, err := ParseListen("extra-listen", "127.0.0.1:0", true)
+	extra, err := ParseListen("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

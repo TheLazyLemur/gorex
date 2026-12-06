@@ -248,7 +248,7 @@ func TestForwardBetweenServers(t *testing.T) {
 	// ... a GoRex server listening on a loopback port besides its socket, another, the remote, and an app connected to the remote that owns a block there and keeps what it is asked to open
 	dir := testDir(t)
 	o := DefaultOptions(dir)
-	l, err := ParseListen("extra-listen", "127.0.0.1:0", true)
+	l, err := ParseListen("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
