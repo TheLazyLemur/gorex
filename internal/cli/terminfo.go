@@ -255,12 +255,15 @@ func terminfoStatusCmd() *cobra.Command {
 // printStatus writes the report as lines, as Rex's does.
 func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 	fmt.Fprintf(w, "term: %s (%s)\n", s.AutoTerm, s.AutoReason)
-	if s.Entry == "" {
+	switch {
+	case runtime.GOOS == "windows":
+		fmt.Fprintf(w, "entry: %s was not looked for: %s\n", terminfo.Name, s.AutoReason)
+	case s.Entry == "":
 		fmt.Fprintf(w, "entry: %s is not installed here\n", terminfo.Name)
 		for _, d := range s.Searched {
 			fmt.Fprintf(w, "searched: %s\n", d)
 		}
-	} else {
+	default:
 		fmt.Fprintf(w, "entry: %s\n", s.Entry)
 	}
 	if s.SSHClient == "" {
@@ -314,11 +317,14 @@ func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 	switch {
 	case s.DefersUnread:
 		fmt.Fprintf(w, "warning: the machine-wide guard defers to %s, but %s does not include it, so neither guard applies. Run \"rex terminfo setup\", or add its Include line yourself\n", s.SystemGuardDefersTo, a.SSHConfig())
-	case s.SSHClient != "" && len(s.Hosts) > 0 && !(s.DowngradeInEffect && s.HostLetThrough != ""):
+	case len(s.Hosts) > 0 && (s.Error != "" || s.SSHClient != "" && !(s.DowngradeInEffect && s.HostLetThrough != "")):
 		fmt.Fprint(w, "warning: only this account's own guard lets recorded hosts through, and it is not in effect. Run \"rex terminfo setup\" to give this account a current guard of its own\n")
 	}
 	if s.EntryHomeOnly {
 		fmt.Fprintf(w, "warning: %s is under this account's home directory and no system database has the entry. sudo and su start a program with root's HOME, so programs run through them fail with \"'%s': unknown terminal type\". Run \"sudo rex terminfo setup --system\" to install the entry, and the guard, for every account on this machine\n", s.Entry, terminfo.Name)
+	}
+	if s.Error != "" {
+		fmt.Fprintf(w, "error: %s\n", s.Error)
 	}
 	fmt.Fprintf(w, "\n%s\n", s.Conclusion)
 	if s.Fix != "" {
@@ -330,12 +336,24 @@ func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 	}
 }
 
-// stateWords is a guard's state as Rex's report says it in lines.
+// stateWords is a guard's state as Rex's report says it in lines: on
+// Windows, where none is read, missing.
 func stateWords(state string) string {
-	if state == "stale" {
+	switch state {
+	case "stale":
 		return "out of date"
+	case "":
+		return "missing"
 	}
 	return state
+}
+
+// refuseWindows is setup's and remove's refusal on Windows, as Rex's.
+func refuseWindows() error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	return fail(exitFailed, "rex terminfo setup and remove are not supported on Windows, where Rex terminals keep TERM=%s", terminfo.Fallback)
 }
 
 // fileStep is what setup or remove did to one file, as --json reports it.
@@ -367,6 +385,9 @@ func terminfoSetupCmd() *cobra.Command {
 		Short: "Install xterm-rex for this account, and the ssh guard that keeps the name from hosts without it",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := refuseWindows(); err != nil {
+				return err
+			}
 			w := cmd.OutOrStdout()
 			if dryRun && !asJSON {
 				fmt.Fprintln(w, dryRunLine)
@@ -560,6 +581,9 @@ func terminfoRemoveCmd() *cobra.Command {
 		Short: "Remove the ssh guard and its Include line, leaving the entry for the shells that use it",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := refuseWindows(); err != nil {
+				return err
+			}
 			w := cmd.OutOrStdout()
 			var lines []string
 			if dryRun {

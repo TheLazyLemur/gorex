@@ -559,7 +559,7 @@ type Status struct {
 	Term                   string   `json:"term"`
 	Reason                 string   `json:"reason"`
 	Entry                  string   `json:"entry"`
-	Searched               []string `json:"searched"`
+	Searched               []string `json:"searched,omitempty"`
 	Guard                  string   `json:"guard,omitempty"`
 	GuardDetail            string   `json:"guard_detail,omitempty"`
 	SSHClient              string   `json:"ssh_client"`
@@ -585,6 +585,7 @@ type Status struct {
 	ShellTerm              string   `json:"shell_term,omitempty"`
 	Conclusion             string   `json:"conclusion"`
 	Fix                    string   `json:"fix,omitempty"`
+	Error                  string   `json:"error,omitempty"`
 	// HostLetThrough is the first recorded host, when ssh lets it through,
 	// and DefersUnread whether the system guard defers to an account guard
 	// the account's ssh configuration does not include.
@@ -598,6 +599,7 @@ const (
 	reasonNoGuard = "ssh would carry the name to hosts that lack the entry"
 	reasonReady   = "the entry is installed and the ssh guard is "
 	reasonMode    = "REX_TERM names this entry"
+	reasonConPTY  = "a Windows child talks to ConPTY, whose capabilities are not the emulator's"
 )
 
 // shortcut: external_guard_in_effect stays false: what makes Rex set it (a guard of home-manager's) is not made here; check it against Rex where one is.
@@ -605,6 +607,9 @@ const (
 // Check reports what a server started with the account's environment
 // would give its terminals.
 func (a Account) Check() Status {
+	if runtime.GOOS == "windows" {
+		return a.given(a.checkWindows())
+	}
 	s := Status{
 		GuardFile: a.Guard(), GuardFileState: a.GuardState(), IncludeLine: "added",
 		SystemGuardFile: SystemGuard, SystemGuardState: SystemGuardState(), HostsFile: a.HostsFile(), Hosts: a.Hosts(),
@@ -659,6 +664,25 @@ func (a Account) Check() Status {
 			s.Conclusion = fmt.Sprintf("Ready, but REX_TERM names %s, so that is what a terminal started here is given. Remove the variable to use what this account is set up for.", s.Mode)
 		}
 	}
+	return a.given(s)
+}
+
+// checkWindows is Check on Windows, as Rex's reports there: the entry is
+// not looked for and ssh is not asked, because ConPTY stands between a
+// terminal and its program, and the guard cannot be read, because the
+// hosts file it would name has backslashes in its path.
+func (a Account) checkWindows() Status {
+	return Status{
+		SSHSupportsSetenv: true, GuardFile: a.Guard(), IncludeLine: "unknown", SystemGuardFile: SystemGuard,
+		HostsFile: a.HostsFile(), Hosts: a.Hosts(), SystemGuardDefersTo: a.systemGuardDefersTo(), Mode: a.Getenv("REX_TERM"),
+		AutoTerm: Fallback, AutoReason: reasonConPTY, Conclusion: "This report is incomplete, because something could not be read.",
+		Error: fmt.Sprintf("ssh guard: cannot use %q in ssh configuration, because it contains %q (set XDG_CONFIG_HOME to use a configuration directory without it)", a.HostsFile(), `\`),
+	}
+}
+
+// given is s with the TERM a terminal is given, and the one this shell
+// was.
+func (a Account) given(s Status) Status {
 	s.Term, s.Reason = s.AutoTerm, s.AutoReason
 	if s.named() {
 		// shortcut: REX_TERM naming an entry no directory has is given as it is; Rex's JSON for one is unchecked.
@@ -676,12 +700,13 @@ func (s Status) named() bool { return s.Mode != "" && s.Mode != "auto" }
 // Term is the TERM a server started with the account's environment gives
 // its terminals: REX_TERM's entry, else the entry once it is installed and
 // ssh, where there is one, keeps its name from hosts without it, else
-// Fallback. It asks ssh only once the entry is found.
+// Fallback, which a Windows terminal is always given, as ConPTY stands
+// between it and its program. It asks ssh only once the entry is found.
 func (a Account) Term() string {
 	if m := a.Getenv("REX_TERM"); m != "" && m != "auto" {
 		return m
 	}
-	if entry, _ := a.FindEntry(); entry == "" {
+	if entry, _ := a.FindEntry(); entry == "" || runtime.GOOS == "windows" {
 		return Fallback
 	}
 	if ssh := FindSSH(); ssh.Client != "" && !ssh.Downgrades(Name, probeHost, "") {
