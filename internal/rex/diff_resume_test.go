@@ -74,7 +74,7 @@ func resumeScenario(name, bin, prog, env, args string) scenario {
 // on its own: under load Rex may send the events after the title.
 func resumeScript(name, script string) scenario {
 	return scenario{name, []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(script, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram(script, "") + `}`},
 		{observer, "events.block until MARK", `{"names":["title_changed"]}`},
 		{observer, "events.block settled", `{"names":["program_resume_changed"]}`},
 		{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
@@ -150,7 +150,7 @@ rex.set("resume.trust.claude", {command = {"claude", rex.match.any}, detect = tr
 // it, once the server has made a record of it or not, and its records.
 func detectScenario(name, bin, prog, args string) scenario {
 	return withRules(detectRules, scenario{"program resume detected " + name, []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+filepath.Join(bin, prog)+" "+args, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram("cd /tmp; NO_REPORT=1 exec "+filepath.Join(bin, prog)+" "+args, "") + `}`},
 		{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
 		{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
 	}})
@@ -172,14 +172,14 @@ func detectScenarios(bin string) []scenario {
 		// A shell that becomes the program, keeping its process, is
 		// looked at again.
 		withRules(detectRules, scenario{"program resume detected after exec", []call{
-			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; sleep 0.5; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram("cd /tmp; sleep 0.5; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
 			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
 			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
 		}}),
 		// A line the rule does not name makes no record; the next block's does.
 		withRules(detectRules, scenario{"program resume detected not named", []call{
-			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+vim+" y -f", "") + `}`},
-			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram("cd /tmp; NO_REPORT=1 exec "+vim+" y -f", "") + `}`},
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram("cd /tmp; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
 			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
 			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
 		}}),
@@ -197,7 +197,7 @@ func detectScenarios(bin string) []scenario {
 		// rules_changed of the record untrusted, then one of none, which
 		// the observer may read a while after the first under load.
 		withRules(detectRules, scenario{"program resume detected reload", []call{
-			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("cd /tmp; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram("cd /tmp; NO_REPORT=1 exec "+vim+" -f y", "") + `}`},
 			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
 			{actor, "config.use", `{"init.lua":{"text":"rex.set(\"resume.trust.vim\", {command = {\"vim\", \"-f\"}})"}}`},
 			{actor, "server.config_reload", `{}`},

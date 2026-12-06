@@ -5,12 +5,23 @@ package rex
 import (
 	"encoding/json"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
 )
 
 // e is rex do -e with code, and more arguments after it.
 func e(code string, more ...string) cliCase {
 	return cliCase{args: append([]string{"do", "-e", code}, more...)}
+}
+
+// argv is standin with steps as a Lua table, for rex.exec.
+func argv(steps ...string) string {
+	words := make([]string, 0, len(steps)+1)
+	for _, w := range standin(steps...) {
+		words = append(words, strconv.Quote(w))
+	}
+	return "{" + strings.Join(words, ", ") + "}"
 }
 
 // lua is rex do running testdata/scripts/lua/name.lua, whose each line
@@ -168,29 +179,29 @@ func doCases() []cliCase {
 		e("return {rex.json.decode('null')}"), e("return {x=rex.json.decode('12345678901234567890')}"),
 		e("local v = rex.json.decode('[]') return {type(v), rex.json.encode(v)}"),
 		// programs
-		e("return rex.exec{'echo', 'hi'}"),
-		e("return rex.exec{'sh', '-c', 'echo out; echo err >&2; exit 3'}"),
+		e("return rex.exec" + argv("print", "hi\n")),
+		e("return rex.exec" + argv("print", "out\n", "eprint", "err\n", "exit", "3")),
 		e("local r, err = rex.exec{'nosuchprogramxyz'} return {r=r, failed=err ~= nil}"),
 		e("local r, err = rex.exec{'/nonexistent/prog'} return {r=r, failed=err ~= nil}"),
-		e("return rex.exec({'sh', '-c', 'kill -TERM $$'})"),
-		e("return rex.exec({'sleep', '5'}, {timeout=0.3})"),
-		e("return rex.exec({'cat'}, {stdin='abc'})"),
-		e("return rex.exec({'sh', '-c', 'cd /tmp && pwd -P'}, {cwd='/'})"),
-		e("return rex.exec({'sh', '-c', 'echo $FOO-$HOME'}, {env={FOO='bar', HOME=false}})"),
-		e("return {rex.exec({'sh', '-c', 'echo $FOO'}, {env={FOO='x'}, clear_env=true}) == nil}"),
-		e("return rex.exec({'sh', '-c', 'echo a; echo b >&2'}, {stdout=false, stderr=false})"),
-		e("return rex.exec({'echo', 'x'}, {bogus=1})"),
+		e("return rex.exec(" + argv("term") + ")"),
+		e("return rex.exec(" + argv("sleep", "5") + ", {timeout=0.3})"),
+		e("return rex.exec(" + argv("cat") + ", {stdin='abc'})"),
+		e("return rex.exec(" + argv("pwd") + ", {cwd=" + strconv.Quote(testWork) + "})"),
+		e("return rex.exec(" + argv("printenv", "FOO", "print", "-", "printenv", "HOME") + ", {env={FOO='bar', HOME=false}})"),
+		e("return rex.exec(" + argv("printenv", "FOO") + ", {env={FOO='x'}, clear_env=true})"),
+		e("return rex.exec(" + argv("print", "a\n", "eprint", "b\n") + ", {stdout=false, stderr=false})"),
+		e("return rex.exec(" + argv("print", "x") + ", {bogus=1})"),
 		e("return {rex.exec({}) == nil, rex.exec() == nil, rex.exec('echo') == nil, rex.exec({'echo'}, 5) == nil}"),
 		e("return {rex.exec({'echo'}, {cwd='/nonexistent'}) == nil, rex.exec({'echo'}, {timeout='x'}) == nil, rex.exec({'echo'}, {timeout=-1}) == nil, rex.exec({'echo'}, {stdin=5}) == nil}"),
-		e("return rex.exec({'echo', 1, 2})"),
-		e("local h = rex.exec.start({'sh', '-c', 'echo started; sleep 0.2; echo done'}) return {pid=type(h.pid), r=h:running(), w=h:wait()}"),
-		e("local h = rex.exec.start({'sleep', '5'}) local a = {h:wait(0.2)} h:kill() local r = h:wait() return {a=a, r=r, running=h:running()}"),
-		e("local h = rex.exec.start({'cat'}, {stdin=true}) local w = {h:write('hello')} h:close_stdin() return {w=w, r=h:wait()}"),
-		e("local h = rex.exec.start({'cat'}) return {h:write('x') == nil}"),
-		e("local got = {} local h = rex.exec.start({'sh', '-c', 'echo one'}, {stdout=function(d) got[#got+1]=d end}) local r = h:wait() return {got=got, r=r}"),
-		e("local h = rex.exec.start({'sleep', '5'}) h:kill('SIGINT') return h:wait()"),
-		e("local h = rex.exec.start({'sleep', '5'}) h:kill(9) return h:wait()"),
-		e("local h = rex.exec.start({'sleep', '5'}) return {h:kill('SIGBOGUS') == nil}"),
+		e("return rex.exec({" + strconv.Quote(standinBin) + ", 'print', 1, 'print', 2})"),
+		e("local h = rex.exec.start(" + argv("print", "started\n", "sleep", "0.2", "print", "done\n") + ") return {pid=type(h.pid), r=h:running(), w=h:wait()}"),
+		e("local h = rex.exec.start(" + argv("sleep", "5") + ") local a = {h:wait(0.2)} h:kill() local r = h:wait() return {a=a, r=r, running=h:running()}"),
+		e("local h = rex.exec.start(" + argv("cat") + ", {stdin=true}) local w = {h:write('hello')} h:close_stdin() return {w=w, r=h:wait()}"),
+		e("local h = rex.exec.start(" + argv("cat") + ") return {h:write('x') == nil}"),
+		e("local got = {} local h = rex.exec.start(" + argv("print", "one\n") + ", {stdout=function(d) got[#got+1]=d end}) local r = h:wait() return {got=got, r=r}"),
+		e("local h = rex.exec.start(" + argv("sleep", "5") + ") h:kill('SIGINT') return h:wait()"),
+		e("local h = rex.exec.start(" + argv("sleep", "5") + ") h:kill(9) return h:wait()"),
+		e("local h = rex.exec.start(" + argv("sleep", "5") + ") return {h:kill('SIGBOGUS') == nil}"),
 		e("return {type(rex.exec), getmetatable(rex.exec) ~= nil, type(rex.exec.start), type(rex.exec.session)}"),
 		e("local function why(...) return select(2, rex.exec.session(...)) end return {why('x'), why({}), why({n=1}), why({'echo', {}}), why({'echo'}, 5), why({'echo'}, {cwd=1}), why({'echo'}, {env=5}), why({'echo'}, {env={['A=B']='x'}}), why({'echo'}, {env={A=true}}), why({'echo'}, {timeout='x'}), why({'echo'}, {timeout=0}), why({'echo', 1}, {bogus=1, env={A=false, B=2}})}"),
 		// sleeping and timers

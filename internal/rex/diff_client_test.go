@@ -195,7 +195,7 @@ const in1 = `"session_id":"session#1","block_id":"block#1"`
 // program's output arrives are the observer's, so that the actor's
 // request ids, which ordered_after gives, are the same on each server.
 var actionSteps = []call{
-	{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(""), "") + `}`},
+	{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catV("")...) + `}`},
 	{observer, tm("format") + " until READY", `{` + in1 + `}`},
 	{actor, "client.action", `{"action":"dev_layout"}`},
 	{actor, "client.action", `{"action":"dev_layout","session_id":"session#1"}`},
@@ -246,7 +246,7 @@ func key(name, mods, text string, codepoint int, action string) string {
 // keySteps send keys with client.key, which go to block#1, running cat
 // -v, as no Lua function is bound to them, and the requests it refuses.
 var keySteps = []call{
-	{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catV(""), "") + `}`},
+	{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catV("")...) + `}`},
 	{observer, tm("format") + " until READY", `{` + in1 + `}`},
 	{actor, "client.key", `{"session_id":"session#1","key":` + key("key_a", "", "a", 97, "press") + `}`},
 	{actor, "client.key", `{"session_id":"session#1","key":` + key("enter", "", "", 13, "press") + `}`},
