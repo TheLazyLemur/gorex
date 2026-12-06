@@ -104,9 +104,22 @@ func printReport(w io.Writer, r checkReport) error {
 		if !rule.BuiltIn {
 			from = rule.Source
 		}
-		fmt.Fprintf(w, "  %s (%s)\n    command: %s\n", rule.Name, from, commandWords(body.Command))
+		// A member set whole is told on its own line, as "(file:line)".
+		at := map[string]string{}
+		for _, ch := range rule.Changes {
+			if what := strings.TrimPrefix(ch.Key, "resume.trust."+rule.Name+"."); !strings.Contains(what, ".") {
+				at[what] = " (" + ch.Source + ")"
+			}
+		}
+		// told is where member was set, once its line is shown.
+		told := func(member string) string {
+			s := at[member]
+			delete(at, member)
+			return s
+		}
+		fmt.Fprintf(w, "  %s (%s)\n    command: %s%s\n", rule.Name, from, commandWords(body.Command), told("command"))
 		if len(body.Except) > 0 {
-			fmt.Fprintf(w, "    except: %s\n", strings.Join(body.Except, ", "))
+			fmt.Fprintf(w, "    except: %s%s\n", strings.Join(body.Except, ", "), told("except"))
 		}
 		if len(body.Flags) > 0 {
 			kept := 0
@@ -122,7 +135,7 @@ func printReport(w io.Writer, r checkReport) error {
 			if dropped := len(body.Flags) - kept; dropped > 0 {
 				parts = append(parts, fmt.Sprintf("%d dropped", dropped))
 			}
-			fmt.Fprintf(w, "    flags: %s\n", strings.Join(parts, ", "))
+			fmt.Fprintf(w, "    flags: %s%s\n", strings.Join(parts, ", "), told("flags"))
 		}
 		if len(body.Dir) > 0 {
 			var dirs []string
@@ -132,17 +145,20 @@ func printReport(w io.Writer, r checkReport) error {
 			} else {
 				json.Unmarshal(body.Dir, &dirs)
 			}
-			fmt.Fprintf(w, "    dir: %s\n", strings.Join(dirs, ", "))
+			fmt.Fprintf(w, "    dir: %s%s\n", strings.Join(dirs, ", "), told("dir"))
 		}
 		if body.Detect {
-			fmt.Fprintln(w, "    detect: resumes without a report")
+			fmt.Fprintf(w, "    detect: resumes without a report%s\n", told("detect"))
 		}
 		if len(rule.KeptEnv) > 0 {
-			fmt.Fprintf(w, "    env: keeps %s\n", strings.Join(rule.KeptEnv, ", "))
+			fmt.Fprintf(w, "    env: keeps %s%s\n", strings.Join(rule.KeptEnv, ", "), told("env"))
 		}
-		// shortcut: a change is told in Rex's words for a flag alone; other members' changes are named by their key.
+		// shortcut: a change to part of a member is told in Rex's words for a flag alone; others are named by their key.
 		for _, ch := range rule.Changes {
 			what := strings.TrimPrefix(ch.Key, "resume.trust."+rule.Name+".")
+			if !strings.Contains(what, ".") && at[what] == "" {
+				continue
+			}
 			if flag, ok := strings.CutPrefix(what, "flags."); ok {
 				what = flag + " " + map[bool]string{true: "kept", false: "dropped"}[flagKept(body.Flags[flag])]
 			}

@@ -180,6 +180,9 @@ type ruleEntry struct {
 	source  string
 	builtIn bool
 	changes []Change
+	// started is set for a rule a member started, and afterRemoval for
+	// one started after the rule Rex ships was removed.
+	started, afterRemoval bool
 	// gone is why it is not in force, and goneAt the setting that said so.
 	gone, goneAt string
 }
@@ -195,13 +198,18 @@ func (r *run) resolveSettings(c *Config) {
 			defaults, last = s.value.(bool), &r.settings[i]
 		}
 	}
-	if defaults {
-		for _, b := range BuiltInResumeRules() {
+	shipped := map[string]bool{}
+	for _, b := range BuiltInResumeRules() {
+		shipped[b.Name] = true
+		if defaults {
 			var m map[string]any
 			json.Unmarshal(b.Rule, &m)
 			entries[b.Name] = &ruleEntry{rule: m, source: "default", builtIn: true}
 		}
 	}
+	// notes are warnings by rule, given in the order of the rules' names.
+	type note struct{ name, source, msg string }
+	var notes []note
 	touched := map[string]bool{}
 	for _, s := range r.settings {
 		rest, ok := strings.CutPrefix(s.key, "resume.trust.")
@@ -213,40 +221,52 @@ func (r *run) resolveSettings(c *Config) {
 		if member == "" {
 			switch v := s.value.(type) {
 			case bool:
-				// Removing a rule that is not there removes nothing.
-				if entries[name] != nil {
+				switch {
+				case entries[name] == nil:
+					// Removing a rule that is not there removes nothing.
+				case shipped[name]:
 					entries[name] = &ruleEntry{gone: "removed", goneAt: s.source}
-					c.RemovedSettings = append(c.RemovedSettings, Change{Key: s.key, Source: s.source})
+				default:
+					delete(entries, name)
 				}
 			case map[string]any:
-				e := &ruleEntry{rule: v, source: s.source}
-				for k := range v {
-					if !slices.Contains(ruleMembers, k) {
-						r.warn(s.source, fmt.Sprintf("setting: %s: unknown member %q (the rule may be written for a newer Rex), so this rule is ignored", s.key, k))
-						e.gone, e.goneAt = "mistake", s.source
-						break
-					}
-				}
-				words, _ := v["command"].([]any)
-				for i, w := range words {
-					if m, _ := w.(map[string]any); e.gone == "" && m["match"] == "any" && v["detect"] != true {
-						r.warn(s.source, fmt.Sprintf("setting: %s: command element %d: rex.match.any needs detect = true, because a program that reports could put anything in its place, so this rule is ignored", s.key, i+1))
-						e.gone, e.goneAt = "mistake", s.source
-					}
-				}
-				entries[name] = e
+				entries[name] = &ruleEntry{rule: v, source: s.source}
 			}
 			continue
 		}
 		e := entries[name]
 		if e == nil || e.rule == nil {
-			if !defaults && slices.ContainsFunc(BuiltInResumeRules(), func(b ResumeRule) bool { return b.Name == name }) {
-				r.warn(s.source, fmt.Sprintf("setting: %s changes a rule built into Rex, but resume.defaults is false, so the rule is not in force. Set the whole rule to keep it", s.key))
+			if !defaults && shipped[name] {
+				notes = append(notes, note{name, s.source, fmt.Sprintf("setting: %s changes a rule built into Rex, but resume.defaults is false, so the rule is not in force. Set the whole rule to keep it", s.key)})
+				continue
 			}
-			continue
+			// A member with no rule to change starts one.
+			e = &ruleEntry{rule: map[string]any{}, started: true, afterRemoval: e != nil}
+			entries[name] = e
 		}
 		setPath(e.rule, strings.SplitN(member, ".", 2), s.value)
-		e.changes = append(e.changes, Change{Key: s.key, Source: s.source})
+		// A member set again counts once, where it was last set.
+		e.changes = append(slices.DeleteFunc(e.changes, func(c Change) bool { return c.Key == s.key }), Change{Key: s.key, Source: s.source})
+	}
+	for _, name := range sortedNames(entries) {
+		e := entries[name]
+		if e.gone != "" {
+			continue
+		}
+		if e.started {
+			e.source = e.changes[0].Source
+		}
+		if at, msg := ruleMistake("resume.trust."+name, e); msg != "" {
+			notes = append(notes, note{name, at, msg})
+			e.gone, e.goneAt = "mistake", e.source
+			if len(e.changes) > 0 {
+				e.goneAt = e.changes[0].Source
+			}
+		}
+	}
+	sort.SliceStable(notes, func(i, j int) bool { return notes[i].name < notes[j].name })
+	for _, n := range notes {
+		r.warn(n.source, n.msg)
 	}
 	if last != nil {
 		c.Settings = append(c.Settings, Setting{Key: last.key, Value: last.value, Source: last.source})
@@ -260,6 +280,9 @@ func (r *run) resolveSettings(c *Config) {
 	c.ResumeRules, c.ResumeOmitted = []ResumeRule{}, []OmittedRule{}
 	for _, name := range sortedNames(entries) {
 		e := entries[name]
+		if e.gone == "removed" {
+			c.RemovedSettings = append(c.RemovedSettings, Change{Key: "resume.trust." + name, Source: e.goneAt})
+		}
 		if e.gone != "" {
 			c.ResumeOmitted = append(c.ResumeOmitted, OmittedRule{Name: name, Reason: e.gone, Source: e.goneAt})
 			continue
@@ -282,6 +305,59 @@ func (r *run) resolveSettings(c *Config) {
 		}
 		c.ResumeRules = append(c.ResumeRules, out)
 	}
+}
+
+// ruleMistake is the mistake in a rule that leaves it out of force, as
+// Rex warns of it, and the setting it is told at; none for a sound rule.
+func ruleMistake(key string, e *ruleEntry) (string, string) {
+	// at is where member was last set: by a member setting, or the rule.
+	at := func(member string) string {
+		for _, c := range slices.Backward(e.changes) {
+			if m, _, _ := strings.Cut(strings.TrimPrefix(c.Key, key+"."), "."); m == member {
+				return c.Source
+			}
+		}
+		return e.source
+	}
+	v := e.rule
+	for _, k := range slices.Sorted(maps.Keys(v)) {
+		if !slices.Contains(ruleMembers, k) {
+			return at(k), fmt.Sprintf("setting: %s: unknown member %q (the rule may be written for a newer Rex), so this rule is ignored", key, k)
+		}
+	}
+	if f, ok := v["flags"]; ok {
+		if _, ok := f.(map[string]any); !ok {
+			return at("flags"), fmt.Sprintf("setting: %s: flags: must be a table keyed by flag name, so this rule is ignored", key)
+		}
+	}
+	words, _ := v["command"].([]any)
+	for i, w := range words {
+		if m, _ := w.(map[string]any); m["match"] == "any" && v["detect"] != true {
+			return at("command"), fmt.Sprintf("setting: %s: command element %d: rex.match.any needs detect = true, because a program that reports could put anything in its place, so this rule is ignored", key, i+1)
+		}
+	}
+	if _, ok := v["command"]; ok {
+		return "", ""
+	}
+	msg := fmt.Sprintf("setting: %s: command is missing, so this rule is ignored", key)
+	if !e.started {
+		return e.source, msg
+	}
+	var members []string
+	for _, c := range e.changes {
+		m, _, _ := strings.Cut(strings.TrimPrefix(c.Key, key+"."), ".")
+		if !slices.Contains(members, m) {
+			members = append(members, m)
+		}
+	}
+	has := members[len(members)-1]
+	if n := len(members); n > 1 {
+		has = strings.Join(members[:n-1], ", ") + " and " + has
+	}
+	if e.afterRemoval {
+		return e.source, fmt.Sprintf("%s. An earlier line removed the rule Rex ships, with false, so this line starts a new rule with nothing but %s. To change the rule Rex ships, take out the line that sets %s to false", msg, has, key)
+	}
+	return e.source, fmt.Sprintf("%s. No line sets the whole rule, so it has nothing but %s. Set the whole rule first, as in rex.set(%q, { command = { ... } })", msg, has, key)
 }
 
 // setPath sets the member at path of m to v, a member or a member of
