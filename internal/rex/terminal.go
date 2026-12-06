@@ -65,6 +65,7 @@ var terminalMethods = func() map[string]*blockMethod {
 		bdef("download_begin", "Open a file of the terminal's machine for download, and issue a ticket for the rex.data.bytes.v1 data connection that carries its bytes. A relative path is from the working directory of the foreground process. Only regular files download.", (*Server).terminalDownload),
 		bdef("upload_begin", "Reserve a place on the terminal's machine for a file to upload, as one dropped on the terminal, and issue a ticket for the rex.data.bytes.v1 data connection that carries its bytes. Once its batch has arrived, the terminal types the files' paths, as if pasted.", (*Server).terminalUpload),
 		bdef("input", "Type text, pastes and key presses into the terminal in one write, so nothing else typed lands between them; a paste then enter submits whether or not the program has bracketed paste on. A part of a kind the server does not know fails the call, and nothing is sent.", (*Server).terminalInput),
+		portsMethod(),
 		bdef("input_mode", "Tell how the terminal takes what is typed, such as whether it shows it; fails with not_found on Windows.", (*Server).terminalInputMode),
 	} {
 		out[m.name] = m

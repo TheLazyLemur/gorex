@@ -17,11 +17,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// procPidinfo is libproc's proc_pidinfo, bound on first use; nil when
-// the library cannot be loaded.
+// procPidinfo and procPidfdinfo are libproc's proc_pidinfo and
+// proc_pidfdinfo, bound on first use; nil when the library cannot be
+// loaded.
 var (
-	procOnce    sync.Once
-	procPidinfo func(pid, flavor int32, arg uint64, buf unsafe.Pointer, size int32) int32
+	procOnce      sync.Once
+	procPidinfo   func(pid, flavor int32, arg uint64, buf unsafe.Pointer, size int32) int32
+	procPidfdinfo func(pid, fd, flavor int32, buf unsafe.Pointer, size int32) int32
 )
 
 // A struct proc_vnodepathinfo, which PROC_PIDVNODEPATHINFO fills, is two
@@ -33,13 +35,15 @@ const (
 	maxPathLen           = 1024
 )
 
-// loadLibproc binds procPidinfo, leaving it nil on failure.
+// loadLibproc binds procPidinfo and procPidfdinfo, leaving them nil on
+// failure.
 func loadLibproc() {
 	lib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		return
 	}
 	purego.RegisterLibFunc(&procPidinfo, lib, "proc_pidinfo")
+	purego.RegisterLibFunc(&procPidfdinfo, lib, "proc_pidfdinfo")
 }
 
 // inspect reads what it can of the process pid.
