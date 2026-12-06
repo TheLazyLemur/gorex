@@ -89,7 +89,9 @@ func (r *run) findBlock(query string) (session, block string, err error) {
 		return "", "", err
 	}
 	if len(out.Results) != 1 {
-		panic(fmt.Sprintf("target.resolve answered %d queries of 1", len(out.Results)))
+		// The answer may come from another server, so it fails the call
+		// rather than the process.
+		return "", "", fmt.Errorf("target.resolve answered %d queries of 1", len(out.Results))
 	}
 	res := out.Results[0]
 	switch {
