@@ -257,7 +257,7 @@ func init() {
 			"The result lists the methods in methods, and in block_types each creator whose blocks have methods of their own, with its flavors and those methods.",
 			"It describes the server that answers, so it always fits that server's version.",
 		},
-		run: func(*Server, *ctrl, json.RawMessage) (any, error) { return helpAll(), nil },
+		run: func(s *Server, _ *ctrl, _ json.RawMessage) (any, error) { return helpAll(s.offered()), nil },
 	}
 	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), focusMethods(), layerMethods(), blockPlaceMethods(), listBlocksMethods(),
 		clientMethods(), performMethods(), keymapMethods(), actionMethods(), laterClientMethods(), dataMethods(), blockMethods(), blockEventMethods(), serverMethods(), tailscaleMethods(), hostsMethods(), targetMethods(), []*method{help})
@@ -294,8 +294,9 @@ type Invoke struct {
 	Method string `json:"method"`
 }
 
-func helpAll() HelpAll {
-	out := HelpAll{Methods: []MethodHelp{}, BlockTypes: blockTypes()}
+// helpAll is help.all's answer for a server with the creators cs.
+func helpAll(cs []*blockCreator) HelpAll {
+	out := HelpAll{Methods: []MethodHelp{}, BlockTypes: blockTypes(cs)}
 	for _, m := range methods {
 		out.Methods = append(out.Methods, MethodHelp{
 			Name: m.name, Description: m.description, Invoke: Invoke{m.name}, Local: m.local,

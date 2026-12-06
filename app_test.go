@@ -215,7 +215,7 @@ func startRex(t *testing.T, sock, dir, config string) {
 		t.Skip("no rex on PATH")
 	}
 	cmd := exec.Command(bin, "server", "run", "--listen", "unix://"+sock, "--state-dir", filepath.Join(dir, "state"),
-		"--restore=false", "--config", config, "--no-fs")
+		"--restore=false", "--config", config)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "REX_") {
 			cmd.Env = append(cmd.Env, kv)

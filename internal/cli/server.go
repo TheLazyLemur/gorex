@@ -35,7 +35,7 @@ func serverCmd(g *globals) *cobra.Command {
 // runFlags are the flags rex server run and server start share.
 type runFlags struct {
 	listen, stateDir, config                     string
-	restore, exitEmpty, allowAnonymous           bool
+	restore, exitEmpty, allowAnonymous, noFS     bool
 	extra                                        []string
 	format                                       logFormat
 	level                                        logLevel
@@ -74,6 +74,9 @@ func (r *runFlags) register(f *pflag.FlagSet, run bool) {
 	}
 	f.StringVar(&r.stateDir, "state-dir", "", "keep the server's saved sessions and logs below `DIR`")
 	f.BoolVar(&r.restore, "restore", true, "start the saved sessions again; false starts with none and saves none")
+	if run {
+		f.BoolVar(&r.noFS, "no-fs", false, "leave out the fs block, so that no client copies files to or from this machine with rex cp")
+	}
 	f.StringVar(&r.config, "config", "", "read the configuration file at `PATH`")
 	f.IntVar(&r.maxSessions, "max-sessions", 64, "refuse a session past the `N`th; 0 for no limit")
 	f.IntVar(&r.maxBlocks, "max-blocks", 1024, "refuse a block past the `N`th on the server; 0 for no limit")
@@ -115,7 +118,7 @@ func serverRunCmd() *cobra.Command {
 			r.logTo(os.Stderr)
 			err = rex.ServeWith(rex.ServeOptions{
 				Dir: rex.ServerDir(r.stateDir, cmp.Or(primary.Endpoint, rex.Endpoint(sock))), Socket: sock, Primary: primary, Restore: r.restore, Config: r.config,
-				ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode),
+				ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode), NoFS: r.noFS,
 				MaxSessions: r.maxSessions, MaxBlocks: r.maxBlocks, MaxWindows: r.maxWindows, MaxPanes: r.maxPanes,
 				BinDir: binDir(), Extra: extra, StateDir: cmp.Or(rex.MachineDir(r.stateDir), rex.Dir()), Tailscale: ts,
 			})
