@@ -109,7 +109,7 @@ func (st LString) Format(f fmt.State, c rune) {
 		} else {
 			defaultFormat(string(st), f, 's')
 		}
-	case 'e', 'E', 'f', 'F', 'g', 'G', 'o', 'u', 'x', 'X':
+	case 'c', 'e', 'E', 'f', 'g', 'G', 'o', 'u', 'x', 'X':
 		if nm, err := parseNumber(string(st)); err == nil {
 			nm.Format(f, c)
 		} else {

@@ -225,6 +225,13 @@ func baseNext(L *LState) int {
 	if L.GetTop() >= 2 {
 		index = L.Get(2)
 	}
+	// As Rex: a key past the array part starts the hash part, and any
+	// other key not in the table is an error.
+	if n, ok := index.(LNumber); index != LNil && !(ok && isInteger(n) && n >= 1 && n < LNumber(MaxArrayIndex)) {
+		if _, ok := tb.k2i[index]; !ok {
+			L.RaiseError("invalid key to 'next'")
+		}
+	}
 	key, value := tb.Next(index)
 	if key == LNil {
 		L.Push(LNil)

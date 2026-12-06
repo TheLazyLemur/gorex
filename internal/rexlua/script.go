@@ -407,16 +407,16 @@ func (r *run) sleep(L *lua.LState) int {
 // a pcall, as each instruction after it raises an error.
 func (r *run) stop(L *lua.LState) int {
 	if _, ok := L.Get(1).(lua.LBool); ok {
-		L.RaiseError("rex.stop: code is a whole number, not boolean")
+		L.RaiseError("rex.stop: code must be an integer, got boolean")
 	}
 	return r.exit(L, "rex.stop")
 }
 
 // codes are what exit's functions take as a code.
-var codes = map[string]string{"rex.stop": "a whole number", "os.exit": "a whole number or a boolean"}
+var codes = map[string]string{"rex.stop": "an integer", "os.exit": "an integer or a boolean"}
 
 // exit is rex.stop and, in a script, os.exit as Rex has it: the script
-// ends with code, a whole number, or true for 0 and false for 1, even
+// ends with code, a 32-bit integer, or true for 0 and false for 1, even
 // in a pcall, as each instruction after it raises an error.
 func (r *run) exit(L *lua.LState, fn string) int {
 	code := 0
@@ -427,12 +427,12 @@ func (r *run) exit(L *lua.LState, fn string) int {
 			code = 1
 		}
 	case lua.LNumber:
-		if float64(v) != math.Trunc(float64(v)) || math.IsInf(float64(v), 0) {
-			L.RaiseError("%s: code is %s, not %v", fn, codes[fn], v)
+		if float64(v) != math.Trunc(float64(v)) || v < math.MinInt32 || v > math.MaxInt32 {
+			L.RaiseError("%s: code must be %s, got %v", fn, codes[fn], v)
 		}
 		code = int(v)
 	default:
-		L.RaiseError("%s: code is %s, not %s", fn, codes[fn], v.Type())
+		L.RaiseError("%s: code must be %s, got %s", fn, codes[fn], v.Type())
 	}
 	s := r.script
 	s.stopped, s.code = true, code&0xff
