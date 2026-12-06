@@ -280,7 +280,10 @@ func (b *block) pollProcess(force bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var chain []processDesc
-	if ev.Foreground != nil {
+	// Once the terminal's own program is gone, its exit takes the
+	// records away, as child_exited: on Windows the exit is told only
+	// once the console's last output is read, a while after.
+	if ev.Foreground != nil && processAlive(b.p.pid()) {
 		chain = append([]processDesc{*ev.Foreground}, ev.Ancestors...)
 		// A program can lead and leave between two polls, its records
 		// going all the same, though the foreground looks unchanged.
