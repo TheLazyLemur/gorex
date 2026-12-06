@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// holdFor is how long the server keeps what an undoable close took away,
-// "about a minute" as Rex's guide says.
-var holdFor = time.Minute
+// maxUndoableSecs is the longest the server keeps what an undoable close
+// took away, as Rex's.
+const maxUndoableSecs = 600
 
 // closeHold is a close a client can undo: a block taken out of a split, a
 // window, or a destroyed session, its blocks running meanwhile.
@@ -36,18 +36,18 @@ type closeHold struct {
 	timer  *time.Timer
 }
 
-// hold keeps what a close took away for the client to undo, its blocks
+// hold keeps what a close took away for the client to undo for d, its blocks
 // running, their streams ended as a close ends them. A block or window's
 // blocks lose their owner silently; a destroyed session's pass on as its
 // clients leave it.
-func (s *Server) hold(c *ctrl, h *closeHold) {
+func (s *Server) hold(c *ctrl, h *closeHold, d time.Duration) {
 	for _, b := range h.blocks {
 		if !h.destroyed {
 			b.owner, b.lostBy, b.lostTo, b.line = nil, nil, nil, nil
 		}
 		b.endStreams(func(*stream) bool { return true }, 4000, "block closed")
 	}
-	h.timer = time.AfterFunc(holdFor, func() {
+	h.timer = time.AfterFunc(d, func() {
 		s.mu.Lock()
 		closed := s.free(c, func(o *closeHold) bool { return o == h })
 		s.mu.Unlock()
@@ -95,9 +95,9 @@ func (s *Server) freeExited(id string) []*block {
 
 // holdBlock takes a block out of its window for the client to undo; one
 // alone in its window takes the window.
-func (s *Server) holdBlock(c *ctrl, rs *rsession, w *windowModel, id string) {
+func (s *Server) holdBlock(c *ctrl, rs *rsession, w *windowModel, id string, d time.Duration) {
 	if len(w.blocks()) == 1 {
-		s.holdWindow(c, rs, w)
+		s.holdWindow(c, rs, w, d)
 		return
 	}
 	n, parent, f := w.locate(id)
@@ -107,7 +107,7 @@ func (s *Server) holdBlock(c *ctrl, rs *rsession, w *windowModel, id string) {
 		h := &closeHold{rs: rs, node: n.Block, windowID: w.ID, float: f, index: slices.Index(w.Floats, f), blocks: []*block{s.blocks[id]},
 			split: LayoutSplit{ID: newID("split"), Direction: "horizontal", Ratio: 0.5}}
 		s.unplace(rs, w, id)
-		s.hold(c, h)
+		s.hold(c, h, d)
 		return
 	}
 	h := &closeHold{rs: rs, node: n.Block, windowID: w.ID, split: *parent.Split, before: parent.Split.Before == n, blocks: []*block{s.blocks[id]}}
@@ -118,22 +118,22 @@ func (s *Server) holdBlock(c *ctrl, rs *rsession, w *windowModel, id string) {
 	}
 	h.sibling = other.Split.idOr(other.Block)
 	s.unplace(rs, w, id)
-	s.hold(c, h)
+	s.hold(c, h, d)
 }
 
 // holdWindow closes a window for the client to undo.
-func (s *Server) holdWindow(c *ctrl, rs *rsession, w *windowModel) {
+func (s *Server) holdWindow(c *ctrl, rs *rsession, w *windowModel, d time.Duration) {
 	h := &closeHold{rs: rs, window: w, index: slices.Index(rs.model.Windows, w)}
 	for _, id := range w.blocks() {
 		h.blocks = append(h.blocks, s.blocks[id])
 	}
 	s.dropWindow(rs, w)
-	s.hold(c, h)
+	s.hold(c, h, d)
 }
 
 // holdSession hides a destroyed session for the client to undo; the
 // client's own holds in it stay its to undo, another's are let go.
-func (s *Server) holdSession(c *ctrl, rs *rsession) []*block {
+func (s *Server) holdSession(c *ctrl, rs *rsession, d time.Duration) []*block {
 	var closed []*block
 	for o := range s.ctrls {
 		if o != c {
@@ -145,7 +145,7 @@ func (s *Server) holdSession(c *ctrl, rs *rsession) []*block {
 		h.blocks = append(h.blocks, s.blocks[id])
 	}
 	s.rsessions = slices.Delete(s.rsessions, h.index, h.index+1)
-	s.hold(c, h)
+	s.hold(c, h, d)
 	return closed
 }
 

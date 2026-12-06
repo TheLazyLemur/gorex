@@ -204,6 +204,20 @@ func upgrade(method string, payload json.RawMessage, rev int) (json.RawMessage, 
 	return json.Marshal(v)
 }
 
+// undoableForSecs is a close's request from a connection below revision
+// 33 in that revision's shape, changed in code as Rex changes it:
+// undoable true, with no undoable_for_secs, becomes 60 seconds.
+func undoableForSecs(payload json.RawMessage) json.RawMessage {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(payload, &m) != nil || string(m["undoable"]) != "true" || m["undoable_for_secs"] != nil {
+		return payload
+	}
+	delete(m, "undoable")
+	m["undoable_for_secs"] = json.RawMessage("60")
+	b, _ := json.Marshal(m)
+	return b
+}
+
 // downgrade turns a result or an event's payload of name into revision
 // rev's shapes, undoing the newer revisions from the newest.
 func downgrade(name string, payload json.RawMessage, rev int) json.RawMessage {

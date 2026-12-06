@@ -55,7 +55,7 @@ type describeOut struct {
 
 type destroyIn struct {
 	inSession
-	Undoable bool `json:"undoable,omitempty" jsonschema:"Whether to keep the session a while so that the destroy can be undone."`
+	UndoableForSecs int `json:"undoable_for_secs,omitempty" jsonschema:"How many seconds to keep the session, hidden, so that the calling client can bring it back with client.undo_close, 600 at most. Zero, or leaving it out, destroys it at once."`
 }
 
 type moveSessionIn struct {
@@ -439,11 +439,11 @@ func (s *Server) sessionDestroy(c *ctrl, in destroyIn) (struct{}, error) {
 	}
 	slices.SortFunc(attached, func(a, b *ctrl) int { return a.sessions[rs.model.ID].Compare(b.sessions[rs.model.ID]) })
 	p, _ := json.Marshal(map[string]string{"session_id": rs.model.ID})
-	if s.undoable(c, rs, in.Undoable) && len(rs.model.Windows) > 0 {
+	if d := s.undoable(c, rs, in.UndoableForSecs); d > 0 && len(rs.model.Windows) > 0 {
 		// As Rex: each client leaves as from session.detach, its blocks
 		// passing on, all of them hearing it, and the session hides with
 		// its blocks running.
-		closed := s.holdSession(c, rs)
+		closed := s.holdSession(c, rs, d)
 		for _, a := range attached {
 			if s.releaseAll(a, rs) {
 				s.bump(rs)
