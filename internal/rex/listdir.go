@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 )
@@ -34,20 +35,27 @@ type dirEntry struct {
 // terminalListDir lists a directory's subdirectories, and its files when
 // asked, for a client to complete a path. A relative path is from the
 // foreground process's working directory, or the home directory once the
-// program has exited.
-// shortcut: no Windows path forms (/C:/x, or \x on the working
-// directory's drive); add them when a Windows client completes paths.
+// program has exited. On Windows, as in Rex, /C:/x is C:\x and a path
+// rooted without a drive, \x or /x, is on the drive a relative path is
+// from.
 func (s *Server) terminalListDir(_ *ctrl, b *block, in listDirIn) (listDirOut, error) {
 	out := listDirOut{Home: b.home(), Status: "ok", Entries: []dirEntry{}}
-	switch dir, _, _ := b.dir(); {
-	case in.Path == "~" || strings.HasPrefix(in.Path, "~/"):
-		out.Path = filepath.Join(out.Home, in.Path[1:])
-	case filepath.IsAbs(in.Path):
-		out.Path = filepath.Clean(in.Path)
-	case dir == "":
-		out.Path = filepath.Join(out.Home, in.Path)
+	p, dir := in.Path, out.Home
+	if d, _, _ := b.dir(); d != "" {
+		dir = d
+	}
+	if runtime.GOOS == "windows" && len(p) >= 3 && p[0] == '/' && 'A' <= p[1]&^0x20 && p[1]&^0x20 <= 'Z' && p[2] == ':' && (len(p) == 3 || os.IsPathSeparator(p[3])) {
+		p = p[1:3] + `\` + p[3:]
+	}
+	switch {
+	case p == "~" || len(p) > 1 && p[0] == '~' && os.IsPathSeparator(p[1]):
+		out.Path = filepath.Join(out.Home, p[1:])
+	case filepath.IsAbs(p):
+		out.Path = filepath.Clean(p)
+	case p != "" && os.IsPathSeparator(p[0]):
+		out.Path = filepath.Join(filepath.VolumeName(dir), p)
 	default:
-		out.Path = filepath.Join(dir, in.Path)
+		out.Path = filepath.Join(dir, p)
 	}
 	if in.Limit <= 0 {
 		in.Limit = 2000
@@ -60,8 +68,19 @@ func (s *Server) terminalListDir(_ *ctrl, b *block, in listDirIn) (listDirOut, e
 		f.Close()
 	}
 	switch {
-	case errors.Is(err, os.ErrNotExist):
+	case errors.Is(err, os.ErrNotExist) || runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(123)): // ERROR_INVALID_NAME
+		// Windows says a path through a file is missing, where Rex says
+		// not_dir: the nearest thing there tells them apart.
+		at := out.Path
+		fi, err := os.Stat(at)
+		for err != nil && filepath.Dir(at) != at {
+			at = filepath.Dir(at)
+			fi, err = os.Stat(at)
+		}
 		out.Status = "missing"
+		if err == nil && !fi.IsDir() {
+			out.Status = "not_dir"
+		}
 	case errors.Is(err, syscall.ENOTDIR):
 		out.Status = "not_dir"
 	case errors.Is(err, os.ErrPermission):
