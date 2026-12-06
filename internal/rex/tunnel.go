@@ -102,6 +102,7 @@ type tun struct {
 	network, addr        string // what a dial tunnel connects to, or where a listen tunnel listens
 	requested            string
 	clientAddr, clientTo string
+	agentFor             string // the session whose SSH agent a listen tunnel is, if it is one
 	ln                   net.Listener
 
 	mu      sync.Mutex
@@ -110,8 +111,9 @@ type tun struct {
 	conns   map[net.Conn]struct{} // the connections it relays
 }
 
-// startTunnel starts a tunnel block of a flavor, with its options.
-func (s *Server) startTunnel(id, flavor string, raw json.RawMessage) (*block, error) {
+// startTunnel starts a tunnel block of a flavor, with its options, for
+// a session.
+func (s *Server) startTunnel(id, session, flavor string, raw json.RawMessage) (*block, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		raw = json.RawMessage("{}")
 	}
@@ -159,9 +161,11 @@ func (s *Server) startTunnel(id, flavor string, raw json.RawMessage) (*block, er
 		switch {
 		case o.Port < 0 || o.Port > 65535:
 			return nil, fail("port %d is not from 0 to 65535", o.Port)
-		case o.SSHAgent:
-			// shortcut: a session's SSH agent tunnel (rex forward ssh-agent) is not GoRex's yet; make it with the agent's socket for terminals.
-			return nil, apiErr(CodeNotSupported, "GoRex has no SSH agent tunnels yet")
+		case o.SSHAgent && (o.Path != "" || o.Address != "" || o.Port != 0):
+			return nil, fail("ssh_agent chooses where the tunnel listens, so give no path, address or port")
+		case o.SSHAgent && s.agents == nil:
+			// As Rex's on Windows: an invalid request.
+			return nil, fail("this server gives its terminals no SSH agents")
 		case o.Path != "" && (o.Address != "" || o.Port != 0):
 			return nil, fail("give either path or address and port, not both")
 		case len(o.ClientTarget) > 255:
@@ -175,6 +179,9 @@ func (s *Server) startTunnel(id, flavor string, raw json.RawMessage) (*block, er
 			return nil, fail("listen address %q is not an IP address", address)
 		}
 		t.listen, t.network, t.addr, path, t.clientTo = true, "tcp", net.JoinHostPort(address, strconv.Itoa(o.Port)), o.Path, o.ClientTarget
+		if o.SSHAgent {
+			t.network, t.addr, t.agentFor = "unix", s.agents.path("f", session), session
+		}
 	}
 	if path != "" {
 		resolved, err := socketOption(path)
@@ -183,7 +190,19 @@ func (s *Server) startTunnel(id, flavor string, raw json.RawMessage) (*block, er
 		}
 		t.network, t.addr, t.requested = "unix", resolved, path
 	}
-	if t.listen {
+	switch {
+	case t.agentFor != "":
+		// The session's one agent socket: a second fails as Rex's does.
+		ln, err := net.Listen("unix", t.addr)
+		if err != nil {
+			return nil, apiErr(CodeConflict, "creating %q: conflict: streamrelay: %v", flavor, err)
+		}
+		if err := os.Chmod(t.addr, 0o600); err != nil {
+			ln.Close()
+			return nil, apiErr(CodeInternal, "creating %q: %v", flavor, err)
+		}
+		t.ln = ln
+	case t.listen:
 		ln, err := ListenTunnel(t.network, t.addr)
 		if err != nil {
 			return nil, fail("%v", err)
@@ -420,7 +439,7 @@ func (t *tun) close() {
 func (s *Server) tunnelInfo(_ *ctrl, b *block, _ struct{}) (tunnelInfo, error) {
 	t := b.tun
 	s.mu.Lock()
-	out := tunnelInfo{LastOwner: b.lastOwner, RequestedPath: t.requested}
+	out := tunnelInfo{LastOwner: b.lastOwner, RequestedPath: t.requested, SSHAgent: t.agentFor != ""}
 	s.mu.Unlock()
 	t.mu.Lock()
 	out.Connections = len(t.conns)

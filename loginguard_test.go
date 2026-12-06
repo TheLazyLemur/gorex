@@ -29,6 +29,8 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 	rex.CheckCall = refuseLoginBlocks
+	// No server a test runs lends this account's SSH agent.
+	os.Unsetenv("SSH_AUTH_SOCK")
 	code := m.Run()
 	for _, fn := range afterTests {
 		fn()

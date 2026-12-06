@@ -100,6 +100,9 @@ func (s *Server) startBlock(id, flavor string, o BlockOptions) (*block, error) {
 	if s.opts.Restore {
 		o.token = programresume.NewToken()
 	}
+	if s.agents != nil {
+		o.agentSock = s.agents.path("t", id)
+	}
 	b, err := newBlock(id, o, s.sock, s.opts.BinDir, s.term)
 	if err != nil {
 		return nil, err

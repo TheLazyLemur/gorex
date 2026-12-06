@@ -103,10 +103,11 @@ type BlockOptions struct {
 	// walkthrough starts on, and is saved on.
 	Step string `json:"step,omitempty"`
 	// token is the OSC7577_TOKEN the server gives the block's programs,
-	// and job the resume job its shell starts with; neither is an option
-	// a client gives.
-	token string
-	job   *resumeJob
+	// job the resume job its shell starts with, and agentSock their
+	// SSH_AUTH_SOCK; none is an option a client gives.
+	token     string
+	job       *resumeJob
+	agentSock string
 }
 
 // TerminalSize is a terminal's size in cells, and of its cells in

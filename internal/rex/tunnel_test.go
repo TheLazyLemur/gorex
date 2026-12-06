@@ -171,15 +171,24 @@ func tunnelTranscript(t *testing.T, c *Client, dir, target string) string {
 	info(sock)
 	st, err := os.Stat(filepath.Join(dir, "s", "t.sock"))
 	fmt.Fprintf(&log, "socket: %v %v\n", st.Mode(), err)
-	for _, b := range []string{dial, listen, sock} {
+	// the session's SSH agent tunnel, where the server picks, and the
+	// options and the second one it refuses
+	newBlock("listen", map[string]any{"ssh_agent": true, "port": 5})
+	newBlock("listen", map[string]any{"ssh_agent": true, "path": filepath.Join(dir, "a.sock")})
+	agent := newBlock("listen", map[string]any{"ssh_agent": true, "client_target": "/agent"})
+	agents := filepath.Dir(info(agent)["address"].(string))
+	newBlock("listen", map[string]any{"ssh_agent": true})
+	for _, b := range []string{dial, listen, sock, agent} {
 		must(t, c, "block.close", map[string]any{"session_id": sid.ID, "block_id": b}, nil)
 	}
 	_, err = os.Stat(filepath.Join(dir, "s", "t.sock"))
 	_, derr := net.Dial("tcp", addr)
-	fmt.Fprintf(&log, "after close: socket gone %t, port closed %t\n", errors.Is(err, os.ErrNotExist), derr != nil)
+	_, aerr := os.Stat(filepath.Join(agents, "f-"+sid.ID[len(sid.ID)-12:]))
+	fmt.Fprintf(&log, "after close: socket gone %t, port closed %t, agent's socket gone %t\n", errors.Is(err, os.ErrNotExist), derr != nil, errors.Is(aerr, os.ErrNotExist))
 
 	out := log.String()
-	for id, name := range map[string]string{dial: "<dial>", listen: "<listen>", sock: "<socket>", c.ID: "<client>", target: "<target>"} {
+	out = strings.ReplaceAll(out, agents, "<agents>")
+	for id, name := range map[string]string{dial: "<dial>", listen: "<listen>", sock: "<socket>", agent: "<agent>", c.ID: "<client>", target: "<target>", sid.ID[len(sid.ID)-12:]: "<session>"} {
 		out = strings.ReplaceAll(out, id, name)
 	}
 	out = regexp.MustCompile(`127\.0\.0\.1:\d+`).ReplaceAllString(out, "127.0.0.1:<port>")

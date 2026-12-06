@@ -170,6 +170,12 @@ func (s *Server) adopt(rs *rsession, layout *LayoutNode, started []*block, c *ct
 	}
 	for _, b := range started {
 		s.blocks[b.id] = b
+		if b.p != nil {
+			s.agents.terminal(b.id, rs.model.ID)
+		}
+		if b.tun != nil && b.tun.agentFor != "" {
+			s.agents.forward(b.tun.agentFor, true)
+		}
 		s.blockOrder = append(s.blockOrder, b.id)
 		n, _ := find(layout, b.id)
 		if n == nil {
@@ -370,6 +376,10 @@ func (s *Server) dropWindow(rs *rsession, w *windowModel) {
 func (s *Server) dropBlock(id string) *block {
 	b := s.blocks[id]
 	delete(s.blocks, id)
+	s.agents.dropTerminal(id)
+	if b != nil && b.tun != nil && b.tun.agentFor != "" {
+		s.agents.forward(b.tun.agentFor, false)
+	}
 	s.blockOrder = slices.DeleteFunc(s.blockOrder, func(o string) bool { return o == id })
 	if len(s.blocks) == 0 {
 		s.idleFrom = time.Now()
