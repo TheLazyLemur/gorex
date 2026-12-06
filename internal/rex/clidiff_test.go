@@ -193,8 +193,10 @@ var (
 	// directory.
 	linuxAppDir = regexp.MustCompile(`\.local/state/rex/(run/)?|\.config/GoRex/`)
 	// cliVersion is the version a CLI says it is, as a client of the
-	// server; each CLI's is its own, of the same length so far.
-	cliVersion = regexp.MustCompile(`("name": "rex",\s*"version": "|\brex )\d+\.\d+\.\d+`)
+	// server, with a preview's suffix; each CLI's is its own.
+	cliVersion = regexp.MustCompile(`("name": "rex",\s*"version": "|\brex )\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?`)
+	// columnGap is the space between two columns of a table.
+	columnGap = regexp.MustCompile(` {2,}`)
 	// bareUUID is a bare UUID: the ID of the host a server runs on, its
 	// own for each server.
 	bareUUID = regexp.MustCompile(`(^|[^:0-9a-f-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)

@@ -26,6 +26,9 @@ var (
 	helpFlag = regexp.MustCompile(`^\s+(?:-(\S), )?--([a-z0-9-]+)(?: (\S+))?\s{2,}(.*)$`)
 	// helpDefault is the default a flag's description ends with.
 	helpDefault = regexp.MustCompile(`\(default ([^,()]+)\)$`)
+	// helpWrap is where a help page carries a description on to the next
+	// line, as Rex 1.0.2's does past 100 columns.
+	helpWrap = regexp.MustCompile(`\n {8,}`)
 )
 
 // tableEntries reads the table's entries, as tableEntry writes them, a
@@ -93,7 +96,7 @@ func rexHelpTable(t *testing.T, sock string) []string {
 		c := &command{aliases: aliases}
 		commands[path] = c
 		section, usageSeen, children := "", false, map[string][]string{}
-		for _, l := range strings.Split(stdout, "\n") {
+		for _, l := range strings.Split(helpWrap.ReplaceAllString(stdout, " "), "\n") {
 			if l != "" && !strings.HasPrefix(l, " ") && strings.HasSuffix(l, ":") {
 				section, usageSeen = l, usageSeen || l == "Usage:"
 				continue

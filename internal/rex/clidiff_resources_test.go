@@ -179,7 +179,8 @@ func resourceCases() []cliCase {
 		{args: []string{"block", "types"}},
 		{args: []string{"block", "types", "--json"}},
 		{args: []string{"client", "ls"}},
-		{args: []string{"client", "list", "--all"}},
+		// Each CLI's version is its own, and sets its column's width.
+		{args: []string{"client", "list", "--all"}, prose: func(s string) string { return columnGap.ReplaceAllString(s, "  ") }},
 		{args: []string{"client", "ls", "--json"}},
 		{args: []string{"client", "ls", "-q"}},
 		{args: []string{"client", "ls", "--all", "-q"}},
