@@ -80,6 +80,8 @@ func openCases() []cliCase {
 		return cliCase{args: append([]string{"--timeout", "1s", "open"}, args...), env: env, check: heard, files: map[string]string{"report.txt": "report\n", "notes v2.md": "notes\n"}}
 	}
 	refused := map[string]any{"code": "not_supported", "message": "this app does not open URLs"}
+	// Rex's app's answer when the system can't open the link
+	notOpened := map[string]any{"code": "internal", "message": "The system couldn’t open the link."}
 	return []cliCase{
 		// the only app connected, the test's own client, which never answers
 		open(nil, "https://example.com/x"),
@@ -99,6 +101,8 @@ func openCases() []cliCase {
 		open(inBlock, "-v", "http://localhost:3000/login"),
 		// an app that refuses
 		withSetup(open(inBlock, "https://example.com/x"), app(refused)),
+		// an app that could not open it
+		withSetup(open(inBlock, "https://example.com/x"), app(notOpened)),
 	}
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -126,9 +127,9 @@ func (a *App) clickLink(p *Pane, c terminal.Click) bool {
 	case c.Shift:
 		a.preview(p, k)
 	case k.url != "":
-		a.openLink(k.url)
+		a.openLink(k.url, ignore)
 	case k.local != "":
-		a.openLink(fileURL(k.local))
+		a.openLink(fileURL(k.local), ignore)
 	default:
 		a.openRemote(p, k.remote, false)
 	}
@@ -162,18 +163,22 @@ func fileURL(f string) string {
 }
 
 // openURL is client.url.open.
-func (a *App) openURL(args map[string]any) {
+func (a *App) openURL(args map[string]any, done func(error)) {
 	raw, _ := args["url"].(string)
-	a.openLink(raw)
+	a.openLink(raw, done)
 }
+
+// ignore is done for an open nobody waits on.
+func ignore(error) {}
 
 // openLink opens a link, the one place a link opens: web, mail and file
 // links with the system's handler, a file that could run code once the
 // user says so, and any other link, which starts another app, as Links
 // That Open Apps says: asking first unless its scheme is trusted. On a remote host a localhost link opens through a
 // forward of its port, and a file:// one as a copy downloaded through
-// the focused terminal.
-func (a *App) openLink(raw string) {
+// the focused terminal. done has whether the system opened a link it
+// opens straight away; any other open is done once begun.
+func (a *App) openLink(raw string, done func(error)) {
 	u, err := url.Parse(raw)
 	switch {
 	case err != nil || u.Scheme == "":
@@ -189,13 +194,13 @@ func (a *App) openLink(raw string) {
 	case u.Scheme == "file" && runsCode(u.Path):
 		a.ask("Open “"+filepath.Base(u.Path)+"”?", "Opening this local target could execute code.", []string{"Cancel", "Open"}, func(i int) {
 			if i == 1 {
-				a.openOut(raw)
+				a.openOut(raw, ignore)
 			}
 		})
-	case slices.Contains([]string{"http", "https", "mailto", "file"}, u.Scheme):
-		a.openOut(raw)
-	case prefs.LinkApps == "always", slices.Contains(prefs.TrustedLinks, u.Scheme):
-		a.openOut(raw)
+	case slices.Contains([]string{"http", "https", "mailto", "file"}, u.Scheme),
+		prefs.LinkApps == "always", slices.Contains(prefs.TrustedLinks, u.Scheme):
+		a.openOut(raw, done)
+		return
 	case prefs.LinkApps == "never":
 		a.say("Link not opened", "Links That Open Apps is set to Never Open.")
 	default:
@@ -206,10 +211,11 @@ func (a *App) openLink(raw string) {
 				saveSettings()
 			}
 			if i > 0 {
-				a.openOut(raw)
+				a.openOut(raw, ignore)
 			}
 		})
 	}
+	done(nil)
 }
 
 // trustedLinks lists the schemes Always Open trusted, each with a button
@@ -232,12 +238,18 @@ func (w *settingsWindow) trustedLinks(c *ui.Context, k *colors) {
 }
 
 // openOut opens a link with the system's handler, saying so when it
-// can't.
-func (a *App) openOut(raw string) {
+// can't, then calls done on the main thread with Rex's app's failure.
+func (a *App) openOut(raw string, done func(error)) {
 	go func() {
-		if err := openExternal(raw); err != nil {
-			a.update(func() { a.err = "The system couldn't open the link: " + err.Error() })
-		}
+		err := openExternal(raw)
+		a.update(func() {
+			if err != nil {
+				a.err = "The system couldn't open the link: " + err.Error()
+				done(errors.New("The system couldn’t open the link."))
+				return
+			}
+			done(nil)
+		})
 	}()
 }
 
@@ -307,12 +319,12 @@ func (a *App) openCopy(local string) {
 			case 1:
 				showInFolder(local)
 			case 2:
-				a.openOut(fileURL(local))
+				a.openOut(fileURL(local), ignore)
 			}
 		})
 		return
 	}
-	a.openOut(fileURL(local))
+	a.openOut(fileURL(local), ignore)
 	a.say("Opened a copy of "+name, "")
 	a.notice.button, a.notice.run = showInFinder, func() { showInFolder(local) }
 }
