@@ -4,10 +4,65 @@ package rex
 
 import (
 	"context"
+	"net"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+// TestSystemdSocket checks that a server systemd started, as gorex.socket
+// starts it, serves on the socket systemd passed it, tells systemd it is
+// ready, and leaves that socket for systemd to remove when it stops.
+func TestSystemdSocket(t *testing.T) {
+	// given
+	// ... the socket systemd listens on, as descriptor 3, and the one it waits on for the server's readiness
+	dir := testDir(t)
+	sock := filepath.Join(dir, "server.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.SetUnlinkOnClose(false)
+	passed, _ := ln.File()
+	ln.Close()
+	notifyPath := filepath.Join(dir, "notify.sock")
+	notify, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: notifyPath, Net: "unixgram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer notify.Close()
+	// systemd sets LISTEN_PID to the server's pid, which exec keeps.
+	cmd := exec.Command("/bin/sh", "-c", `LISTEN_PID=$$ exec "$0" server run --listen "unix://$1"`, gorexCLIBin(t), sock)
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "GOREX_DIR=" + dir, "LISTEN_FDS=1", "LISTEN_FDNAMES=gorex.socket", "NOTIFY_SOCKET=" + notifyPath}
+	cmd.ExtraFiles = []*os.File{passed}
+
+	// when
+	// ... the server starts, is asked for its status, and is stopped
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	passed.Close()
+	notify.SetReadDeadline(time.Now().Add(10 * time.Second))
+	buf := make([]byte, 64)
+	n, _ := notify.Read(buf)
+	var st struct {
+		PID int `json:"pid"`
+	}
+	c, dialErr := DialCLI(context.Background(), sock)
+	callErr := c.Call("server.status", map[string]any{}, &st)
+	c.Call("server.stop", map[string]any{}, nil)
+	c.Close()
+	waitErr := cmd.Wait()
+	_, statErr := os.Stat(sock)
+
+	// then
+	// ... it said it was ready, answered on systemd's socket, and left the socket in place
+	if got := string(buf[:n]); got != "READY=1" || dialErr != nil || callErr != nil || st.PID != cmd.Process.Pid || waitErr != nil || statErr != nil {
+		t.Errorf("notified %q; dial %v, status %v (pid %d, want %d); exit %v; socket %v", got, dialErr, callErr, st.PID, cmd.Process.Pid, waitErr, statErr)
+	}
+}
 
 // TestExtraListeners checks that a server listens on its extra
 // endpoints, as Rex's --extra-listen: a socket whose clients it names, and

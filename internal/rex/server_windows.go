@@ -27,6 +27,12 @@ func listenLocal(pipe string) (net.Listener, error) {
 	return winio.ListenPipe(pipe, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;" + u.User.Sid.String() + ")"})
 }
 
+// systemdListener is none: systemd is Linux's.
+func systemdListener(string) (net.Listener, error) { return nil, nil }
+
+// notifyReady does nothing: no service manager waits to hear.
+func notifyReady() {}
+
 // chmodSocket does nothing: a named pipe has no file mode, its access
 // being set by listenLocal's security descriptor.
 func chmodSocket(string, os.FileMode) error { return nil }

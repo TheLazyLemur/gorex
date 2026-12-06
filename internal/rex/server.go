@@ -208,7 +208,13 @@ func ServeWith(o ServeOptions) error {
 	}
 
 	sock := o.Socket
-	ln, err := listenLocal(sock)
+	ln, err := systemdListener(sock)
+	// systemd made the socket and removes it, as gorex.socket's
+	// RemoveOnStop=yes says.
+	fromSystemd := ln != nil
+	if err == nil && !fromSystemd {
+		ln, err = listenLocal(sock)
+	}
 	if err != nil {
 		return err
 	}
@@ -274,6 +280,7 @@ func ServeWith(o ServeOptions) error {
 	}()
 
 	log.Printf("rex: serving on %s (pid %d)", sock, os.Getpid())
+	notifyReady()
 	s.serve(lns)
 
 	s.save()
@@ -290,7 +297,9 @@ func ServeWith(o ServeOptions) error {
 	for _, b := range blocks {
 		b.kill()
 	}
-	os.Remove(sock)
+	if !fromSystemd {
+		os.Remove(sock)
+	}
 	for _, l := range o.Extra {
 		if l.Network == "unix" {
 			os.Remove(l.Address)
