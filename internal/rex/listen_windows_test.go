@@ -147,7 +147,6 @@ func mediumToken(t *testing.T) windows.Token {
 	return tok
 }
 
-
 // TestPipeNameWidth checks that a server's pipe is named with eight hex
 // digits even when its directory's hash has fewer, so that every pipe's
 // name is as long as the next, in the CLI's aligned columns too.
