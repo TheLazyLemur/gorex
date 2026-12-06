@@ -33,9 +33,9 @@ func listenLocal(sock string) (net.Listener, error) {
 // chmodSocket sets the socket's permissions.
 func chmodSocket(sock string, mode os.FileMode) error { return os.Chmod(sock, mode) }
 
-// lockFile locks f for this process, failing at once when another
+// LockFile locks f for this process, failing at once when another
 // holds it.
-func lockFile(f *os.File) error { return unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) }
+func LockFile(f *os.File) error { return unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) }
 
 // detached gives a process a session of its own, which outlives the
 // app's.

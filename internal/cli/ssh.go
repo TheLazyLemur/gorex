@@ -66,9 +66,11 @@ type sshRoute struct {
 	fwdErr   *syncBuffer
 	fwdDone  chan struct{} // closed when the forward ends
 	started  bool
-	bin      string // GoRex's rex on the host
-	sock     string // the host's server's socket
-	local    string // the forward's socket here
+	bin      string   // GoRex's rex on the host
+	sock     string   // the host's server's socket
+	local    string   // the forward's socket here
+	lock     *os.File // held while local is the host's own socket
+	own      string   // this process's folder, when another holds the lock
 	stdio    bool
 	children []*exec.Cmd
 }
@@ -129,6 +131,12 @@ func (r *sshRoute) close() {
 	}
 	if r.local != "" && !r.stdio {
 		os.Remove(r.local)
+	}
+	if r.own != "" {
+		os.RemoveAll(r.own)
+	}
+	if r.lock != nil {
+		r.lock.Close()
 	}
 	if started {
 		exec.Command("ssh", "-o", "ControlPath="+quotedOption(r.control), "-O", "exit", "--", r.dest).Run()
@@ -252,26 +260,59 @@ func (r *sshRoute) findServer(ctx context.Context) error {
 		msg: fmt.Sprintf("GoRex's rex was not found on %s. To install it there from here, run \"rex server install %s\"", r.host, r.dest)}
 }
 
+// forwardSocket is where the forward listens here, chosen once: the
+// host's own socket while this process holds its lock, as Rex's, else one
+// in a folder of this process's.
+func (r *sshRoute) forwardSocket() (string, error) {
+	if r.local != "" {
+		return r.local, nil
+	}
+	sum := sha256.Sum256([]byte(r.dest + "\x00" + r.sock))
+	name := hex.EncodeToString(sum[:8])
+	lock, err := os.OpenFile(filepath.Join(r.dir, name+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return "", err
+	}
+	if rex.LockFile(lock) == nil {
+		r.lock, r.local = lock, filepath.Join(r.dir, name+".sock")
+		return r.local, nil
+	}
+	lock.Close()
+	own := filepath.Join(r.dir, fmt.Sprintf("p%d", os.Getpid()))
+	if err := os.MkdirAll(filepath.Join(own, "ssh"), 0o700); err != nil {
+		return "", err
+	}
+	r.own, r.local = own, filepath.Join(own, "ssh", name+".sock")
+	return r.local, nil
+}
+
 // startForward starts the ssh that forwards a socket here to the
 // server's on the host, and waits for it to listen.
 func (r *sshRoute) startForward(ctx context.Context) error {
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d", r.dest, r.sock, os.Getpid())))
-	// shortcut: each process forwards a socket of its own, where Rex's share one per host behind a lock; share it when many commands at once make too many logins.
-	r.local = filepath.Join(r.dir, hex.EncodeToString(sum[:8])+".sock")
+	local, err := r.forwardSocket()
+	if err != nil {
+		return err
+	}
 	args := []string{"-N", "-T", "-o", "ExitOnForwardFailure=yes", "-o", "StreamLocalBindUnlink=yes", "-o", "StreamLocalBindMask=0177"}
 	args = append(append(args, r.keepalive()...), "-o", "ControlMaster=no", "-o", "ControlPath=none")
-	args = append(append(args, r.tail()...), "-L", r.local+":"+r.sock, "--", r.dest)
-	// shortcut: a forward outlives a command killed by a signal it cannot catch, until its host drops it; watch the parent from the forward as Rex's does if they pile up.
+	args = append(append(args, r.tail()...), "-L", local+":"+r.sock, "--", r.dest)
 	// A dead forward's socket would pass for this one's until it listens.
-	os.Remove(r.local)
+	os.Remove(local)
 	cmd := r.ssh(context.Background(), args)
+	inOwnGroup(cmd)
 	errOut := &syncBuffer{}
 	cmd.Stderr = errOut
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	stop, err := watch(cmd)
+	if err != nil {
+		cmd.Process.Kill()
+		cmd.Wait()
+		return err
+	}
 	exited := make(chan struct{})
-	go func() { cmd.Wait(); close(exited) }()
+	go func() { cmd.Wait(); stop(); close(exited) }()
 	r.mu.Lock()
 	r.forward, r.fwdErr, r.fwdDone = cmd, errOut, exited
 	r.mu.Unlock()
@@ -329,17 +370,33 @@ func (r *sshRoute) dialStdio(ctx context.Context) (net.Conn, error) {
 	return &pipeConn{Reader: out, WriteCloser: in, cmd: cmd}, nil
 }
 
+// forwardTo connects to the host's server through the forward, unless
+// the host refused one in the last day; refused says the host does not
+// allow forwarding, which is remembered, as Rex's state file keeps it.
+func (r *sshRoute) forwardTo(ctx context.Context) (c *rex.Client, refused bool, err error) {
+	if forwardRefused(r.dest) {
+		return nil, true, nil
+	}
+	if err := r.startForward(ctx); err != nil {
+		return nil, false, err
+	}
+	c, err = rex.DialCLIVia(ctx, func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", r.local) })
+	if err != nil && !r.refused() {
+		return nil, false, err
+	}
+	refused = err != nil
+	rememberForward(r.dest, r.sock, refused)
+	return c, refused, nil
+}
+
 // dial connects to the host's server: through the forward, or, where the
 // host refuses forwarding, through dial-stdio.
 func (r *sshRoute) dial(ctx context.Context) (*rex.Client, error) {
 	if err := r.findServer(ctx); err != nil {
 		return nil, err
 	}
-	if err := r.startForward(ctx); err != nil {
-		return nil, err
-	}
-	c, err := rex.DialCLIVia(ctx, func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", r.local) })
-	if err == nil || !r.refused() {
+	c, refused, err := r.forwardTo(ctx)
+	if !refused {
 		return c, err
 	}
 	r.stdio = true

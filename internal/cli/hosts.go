@@ -337,18 +337,42 @@ func (g *globals) findHost(label string) (listedHost, bool) {
 }
 
 // endpointsFile is where the endpoint each host last answered at is
-// kept, to be tried first next time.
+// kept, to be tried first next time, and, as Rex keeps them, the
+// server's socket each ssh:// host forwarded to and when one refused the
+// forward.
 func endpointsFile() string { return filepath.Join(rex.Dir(), "host-endpoints.json") }
 
 type endpointsMemo struct {
-	Version int               `json:"version"`
-	Hosts   map[string]string `json:"hosts"`
+	Version           int                  `json:"version"`
+	Hosts             map[string]string    `json:"hosts"`
+	SSHSockets        map[string]string    `json:"ssh_sockets,omitempty"`
+	SSHForwardRefused map[string]time.Time `json:"ssh_forward_refused,omitempty"`
+}
+
+func loadMemo() endpointsMemo {
+	m := endpointsMemo{Version: 1}
+	b, _ := os.ReadFile(endpointsFile())
+	json.Unmarshal(b, &m)
+	if m.Hosts == nil {
+		m.Hosts = map[string]string{}
+	}
+	if m.SSHSockets == nil {
+		m.SSHSockets = map[string]string{}
+	}
+	if m.SSHForwardRefused == nil {
+		m.SSHForwardRefused = map[string]time.Time{}
+	}
+	return m
+}
+
+func (m endpointsMemo) save() {
+	b, _ := json.MarshalIndent(m, "", "  ")
+	os.MkdirAll(filepath.Dir(endpointsFile()), 0o700)
+	os.WriteFile(endpointsFile(), append(b, '\n'), 0o600)
 }
 
 func rememberedFirst(h listedHost) []string {
-	var m endpointsMemo
-	b, _ := os.ReadFile(endpointsFile())
-	json.Unmarshal(b, &m)
+	m := loadMemo()
 	e, ok := m.Hosts[h.ID]
 	if !ok || !slices.Contains(h.Endpoints, e) {
 		return h.Endpoints
@@ -357,19 +381,35 @@ func rememberedFirst(h listedHost) []string {
 }
 
 func remember(id, endpoint string) {
-	m := endpointsMemo{Version: 1, Hosts: map[string]string{}}
-	b, _ := os.ReadFile(endpointsFile())
-	json.Unmarshal(b, &m)
-	if m.Hosts == nil {
-		m.Hosts = map[string]string{}
-	}
+	m := loadMemo()
 	if m.Hosts[id] == endpoint {
 		return
 	}
 	m.Hosts[id] = endpoint
-	b, _ = json.MarshalIndent(m, "", "  ")
-	os.MkdirAll(filepath.Dir(endpointsFile()), 0o700)
-	os.WriteFile(endpointsFile(), append(b, '\n'), 0o600)
+	m.save()
+}
+
+// forwardRefused reports whether dest's host refused the forward in the
+// last day, as Rex's CLI remembers it.
+func forwardRefused(dest string) bool {
+	age := time.Since(loadMemo().SSHForwardRefused[dest])
+	return age >= 0 && age < 24*time.Hour
+}
+
+// rememberForward keeps the server's socket a forward to dest led to, and
+// whether dest's host refused it: a forward that works forgets a refusal.
+func rememberForward(dest, sock string, refused bool) {
+	m := loadMemo()
+	_, wasRefused := m.SSHForwardRefused[dest]
+	if m.SSHSockets[dest] == sock && !refused && !wasRefused {
+		return
+	}
+	m.SSHSockets[dest] = sock
+	delete(m.SSHForwardRefused, dest)
+	if refused {
+		m.SSHForwardRefused[dest] = time.Now().UTC().Truncate(time.Second)
+	}
+	m.save()
 }
 
 func hostsCmd(g *globals) *cobra.Command {
