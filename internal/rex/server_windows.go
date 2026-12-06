@@ -19,7 +19,10 @@ import (
 const localTransport = "named_pipe"
 
 // listenLocal listens on the server's named pipe, which only the server's user
-// may open, and, as go-winio makes pipes, no other machine. Its buffers
+// may open, and, as go-winio makes pipes, no other machine. A server with
+// administrator rights labels it High, so that only the user's programs
+// with them may open it, as Rex's --elevated server admits: one without
+// them would otherwise reach shells that have them. Its buffers
 // let a write finish before the other end reads, as a socket's do: without
 // them, a server closing a WebSocket while its client still writes waits
 // on the client, which waits on it.
@@ -28,7 +31,11 @@ func listenLocal(pipe string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	return winio.ListenPipe(pipe, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;" + u.User.Sid.String() + ")", InputBufferSize: 64 << 10, OutputBufferSize: 64 << 10})
+	sd := "D:P(A;;GA;;;" + u.User.Sid.String() + ")"
+	if windows.GetCurrentProcessToken().IsElevated() {
+		sd += "S:(ML;;NWNR;;;HI)"
+	}
+	return winio.ListenPipe(pipe, &winio.PipeConfig{SecurityDescriptor: sd, InputBufferSize: 64 << 10, OutputBufferSize: 64 << 10})
 }
 
 // systemdListener is none: systemd is Linux's.

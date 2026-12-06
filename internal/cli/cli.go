@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -308,6 +309,11 @@ func (g *globals) connectTo(t target) (*conn, error) {
 		return &conn{Client: d.Client, g: g, target: t}, nil
 	}
 	c, err := rex.DialCLI(ctx, t.sock)
+	// On Windows, a server with administrator rights labels its pipe so
+	// that a program without them cannot open it; there is no server to start.
+	if runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission) {
+		return nil, fail(exitUnreachable, "permission denied connecting to the Rex server at %s. It most likely runs with administrator rights, so only a program with them can connect. Run this from a terminal opened with Run as administrator.", t.sock)
+	}
 	if err != nil && ctx.Err() == nil && t.own && g.autostart {
 		if err = rex.Spawn("server", "run"); err != nil {
 			return nil, fail(exitUnreachable, "could not start GoRex's server: %v", err)

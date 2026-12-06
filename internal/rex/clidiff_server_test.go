@@ -22,6 +22,8 @@ var startedCases = []cliCase{
 	{args: []string{"server", "stop", "x"}},
 	{args: []string{"server", "status", "x"}},
 	{args: []string{"server", "start", "x"}},
+	{args: []string{"server", "start", "--elevated", "--extra-listen", "127.0.0.1:0", "--allow-anonymous"}},
+	{args: []string{"server", "start", "--elevated", "--tailscale"}},
 	{args: []string{"server", "start", "--elevated"}},
 	{args: []string{"server", "start", "--max-sessions", "x"}},
 	{args: []string{"server", "start", "--socket-mode", "0777"}},

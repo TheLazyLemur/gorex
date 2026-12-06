@@ -1,6 +1,7 @@
 package rex
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -9,10 +10,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
 )
 
 // TestTailnetOnWindowsLikeRex checks a server's tailnet listeners on
@@ -85,6 +89,62 @@ func fakeTailscaled(t *testing.T, tun bool) string {
 		fmt.Fprintf(w, `{"Version":"1.80.0","TUN":%t,"BackendState":"Running","TailscaleIPs":["127.0.0.1"],"Self":{"ID":"n1","HostName":"h","DNSName":"h.gorex-test.ts.net.","UserID":1,"TailscaleIPs":["127.0.0.1"],"Online":true}}`, tun)
 	}))
 	return pipe
+}
+
+// TestElevatedPipeAdmitsElevatedAlone checks that a server with
+// administrator rights, as one started from a terminal opened with Run as
+// administrator is, refuses its user's programs without them: GoRex's
+// CLI, run as the same account at Medium integrity, cannot connect and
+// says why, as Rex's does, where with the rights it connects.
+func TestElevatedPipeAdmitsElevatedAlone(t *testing.T) {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("the test runs without administrator rights, so its server has none to guard")
+	}
+	// given
+	// ... a server with the test's administrator rights, and GoRex's CLI to run at Medium integrity
+	dir := testDir(t)
+	c, _ := serveAt(t, dir)
+	defer c.Shutdown()
+	sock := socketIn(dir)
+	lowered := guardedCmd(t, gorexCLIBin(t), sock, nil, "ls")
+	lowered.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(mediumToken(t))}
+	var said bytes.Buffer
+	lowered.Stderr = &said
+
+	// when
+	// ... the CLI lists the sessions at Medium integrity, then with the rights
+	err := lowered.Run()
+	_, _, elevatedErr := gorexCLI(t, sock, nil, "", "ls")
+
+	// then
+	// ... only the CLI with the rights connects
+	if err == nil || !strings.Contains(said.String(), "permission denied connecting to the Rex server at "+sock+". It most likely runs with administrator rights") || elevatedErr != nil {
+		t.Errorf("at Medium integrity: %v, %q; with the rights: %v", err, said.String(), elevatedErr)
+	}
+}
+
+// mediumToken is a primary token of the test's own account at Medium
+// integrity, as a program started without administrator rights has.
+func mediumToken(t *testing.T) windows.Token {
+	t.Helper()
+	var self, tok windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY, &self); err != nil {
+		t.Fatal(err)
+	}
+	defer self.Close()
+	if err := windows.DuplicateTokenEx(self, windows.MAXIMUM_ALLOWED, nil, windows.SecurityImpersonation, windows.TokenPrimary, &tok); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tok.Close() })
+	sid, err := windows.CreateWellKnownSid(windows.WinMediumLabelSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	label := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: sid, Attributes: windows.SE_GROUP_INTEGRITY}}
+	if err := windows.SetTokenInformation(tok, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&label)), label.Size()); err != nil {
+		t.Fatal(err)
+	}
+	return tok
 }
 
 // TestPipeNameWidth checks that a server's pipe is named with eight hex
