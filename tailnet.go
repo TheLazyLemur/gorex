@@ -32,8 +32,7 @@ import (
 // that the machine needs no Tailscale of its own. Rex's app keeps these
 // choices and starts its server with them; GoRex's turns built-in
 // Tailscale on as it finds its server with it off, as after a restart.
-//
-// shortcut: Rex's menu bar item also shows Tailscale's state and its errors (RexMenuBar); GoRex's status menu does not yet.
+// The menu bar's icon and status menu show what Tailscale needs.
 
 // tsStatus is built-in Tailscale's status, as server.status and
 // tailscale_status_changed give it.
@@ -209,7 +208,7 @@ func (s *shared) settingsError(msg string) {
 
 // tailnetChanged takes built-in Tailscale's new status: the
 // notifications its change raises, the sign-in link opened when the app
-// asked to sign in, and Settings drawn again.
+// asked to sign in, and Settings and the status menu drawn again.
 func (s *shared) tailnetChanged(st tsStatus) {
 	t := &s.tailnet
 	t.mu.Lock()
@@ -231,6 +230,7 @@ func (s *shared) tailnetChanged(st tsStatus) {
 		}()
 	}
 	s.tailnetNotices(old, st)
+	s.refreshStatusMenu()
 	if a := s.front(); a != nil {
 		a.update(func() {
 			if w := s.settings; w != nil {
@@ -245,13 +245,7 @@ func (s *shared) tailnetChanged(st tsStatus) {
 // loses its sign-in while the app runs, approval when an administrator
 // must approve it, and failure when Tailscale turns off with an error.
 func (s *shared) tailnetNotices(old, st tsStatus) {
-	show := func(id, title, body string) {
-		desktop.show(id, title, body, func() {
-			if a := s.front(); a != nil {
-				a.update(func() { openSettingsAt(a, "server") })
-			}
-		})
-	}
+	show := func(id, title, body string) { desktop.show(id, title, body, s.showServerSettings) }
 	switch {
 	case st.State == "needs_login" && old.State == "running" && on(prefs.TailnetSignInNotices):
 		show("tailscale-sign-in", "GoRex needs you to sign in to Tailscale", "This Mac's Tailscale sign-in ended, so GoRex no longer serves over your tailnet.")
@@ -259,6 +253,13 @@ func (s *shared) tailnetNotices(old, st tsStatus) {
 		show("tailscale-approval", "Approve this Mac in Tailscale", "An administrator of your tailnet has to approve this device before GoRex serves on it.")
 	case st.Error != "" && st.Error != old.Error && on(prefs.TailnetFailureNotices):
 		show("tailscale-failures", "Tailscale stopped", st.Error)
+	}
+}
+
+// showServerSettings opens Settings at Server, where Tailscale's rows are.
+func (s *shared) showServerSettings() {
+	if a := s.front(); a != nil {
+		a.update(func() { openSettingsAt(a, "server") })
 	}
 }
 
