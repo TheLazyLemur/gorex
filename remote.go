@@ -639,8 +639,6 @@ func (a *App) removeHost(h hostEntry) {
 // portForward is a port the host reaches, forwarded to the same port on
 // this machine's loopback, as Rex's app forwards one: a dial tunnel block
 // of a session of the host's takes each connection to the listener here.
-//
-// shortcut: a forward whose tunnel block closes keeps listening, each connection then failing; Rex's app drops it. Watch block_closed as rex forward does.
 type portForward struct {
 	arg            string
 	target         rex.ForwardTarget
@@ -747,6 +745,17 @@ func (f *portForward) close() {
 	if err := f.client.Load().Call("block.close", map[string]any{"session_id": f.session, "block_id": f.block}, nil); err != nil {
 		log.Printf("block.close: %v", err)
 	}
+}
+
+// forwardClosed drops the host's forward whose tunnel block closed, its
+// listener with it, as rex forward and Rex's app do.
+func (h *hostConn) forwardClosed(block string) {
+	h.forwards = slices.DeleteFunc(h.forwards, func(f *portForward) bool {
+		if f.block == block {
+			f.ln.Close()
+		}
+		return f.block == block
+	})
 }
 
 // closeForward closes a forward of the host's.
