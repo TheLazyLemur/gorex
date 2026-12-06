@@ -71,6 +71,16 @@ for kind in ("share", "leave", "orphan"):
         finally: os._exit(0)
 time.sleep(0.5); print("READY", flush=True); time.sleep(600)`
 
+// manyPortsScript listens on 600 ports of 127.0.0.1, more than a ports
+// reply holds; it binds them all first, so that no scan sees some
+// listening and not the rest, and waits past Rex's reuse of a recent
+// scan.
+const manyPortsScript = `import socket, time
+ss = [socket.socket() for _ in range(600)]
+for i, s in enumerate(ss): s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1); s.bind(("127.0.0.1", 47900 + i))
+for s in ss: s.listen()
+time.sleep(1.5); print("READY", flush=True); time.sleep(600)`
+
 // listDirScript makes ~/list-dir afresh, with directories, files, links
 // and a directory it may not read, and works in it.
 const listDirScript = `d="$HOME/list-dir"; chmod -R u+rwx "$d" 2>/dev/null; rm -rf "$d"
@@ -114,6 +124,15 @@ var scenarios = []scenario{
 		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("exit 3", "") + `}`},
 		{actor, tm("process") + " until exit_code", `{"session_id":"session#1","block_id":"block#2"}`},
 		{actor, tm("ports"), `{"session_id":"session#1","block_id":"block#2"}`},
+	}},
+	// A reply too large is cut to fit, with an id to read it whole by,
+	// which a second call while nothing changes gives again.
+	{"a truncated ports reply", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("exec python3 -c '"+manyPortsScript+"'", "") + `}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, tm("ports"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("ports"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":{"id":1,"max_bytes":90}}`},
 	}},
 	// A relative path is from the program's working directory, or the
 	// home directory once it has exited.

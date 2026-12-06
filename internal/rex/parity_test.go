@@ -97,10 +97,7 @@ func TestParityEvents(t *testing.T) {
 	ours := terminalEventSchemas(t)
 
 	// then
-	// ... GoRex's terminal sends Rex's events, but those of later phases, each with Rex's schema
-	for _, later := range []string{"ports_changed"} {
-		delete(rex, later)
-	}
+	// ... GoRex's terminal sends Rex's events, each with Rex's schema
 	if diffs := schemaDiff("events", rex, ours); len(diffs) > 0 {
 		t.Errorf("the terminal's events differ from Rex's:\n%s", strings.Join(diffs, "\n"))
 	}
