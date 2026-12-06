@@ -62,6 +62,7 @@ func checkCases() []cliCase {
 		withStdin(checkWords(fixture("stdin.lua")), "return 'read from stdin'\n"),
 		checkWords(fixture("failsthenerror.lua")),
 		checkWords(fixture("execsession.lua")),
+		checkWords(fixture("execfail.lua")),
 		check("a", "b"),
 		check("--bogus"),
 	}

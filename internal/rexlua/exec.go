@@ -110,8 +110,14 @@ func (r *run) execStart(L *lua.LState) int {
 }
 
 // startCommand starts the program of argv and opts, the arguments of fn,
-// or says why it cannot.
-func (r *run) startCommand(L *lua.LState, fn string, start bool) (*command, string) {
+// or says why it cannot; a configuration file, as it loads, reports why
+// as a warning too, as Rex's does.
+func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, msg string) {
+	defer func() {
+		if c == nil && r.ctx == configLoad {
+			r.warn(r.where(L), fn+": "+strings.TrimPrefix(msg, fn+": "))
+		}
+	}()
 	argvT, ok := L.Get(1).(*lua.LTable)
 	if !ok {
 		return nil, fmt.Sprintf("%s: argv is a table of strings, not %s", fn, L.Get(1).Type())
@@ -145,7 +151,7 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (*command, stri
 	for _, u := range unknown {
 		r.warn(r.where(L), fmt.Sprintf("%s: GoRex has no option %q, so it is left out", fn, u))
 	}
-	c := &command{done: make(chan struct{}), more: make(chan struct{}, 1), text: runtime.GOOS == "windows"}
+	c = &command{done: make(chan struct{}), more: make(chan struct{}, 1), text: runtime.GOOS == "windows"}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	env := os.Environ()
 	if lua.LVAsBool(opts.RawGetString("clear_env")) {
