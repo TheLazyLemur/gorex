@@ -257,7 +257,7 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 			label = strings.TrimPrefix(in.Flavor, cr.name+".")
 		}
 		layout, started = &LayoutNode{Block: &LayoutBlock{ID: b.id, Label: label}}, []*block{b}
-	} else if layout, started, err = s.start(string(in.SessionID), &LayoutNode{Block: &LayoutBlock{Flavor: in.Flavor, Options: &o, Label: label}}); err != nil {
+	} else if layout, started, err = s.start(string(in.SessionID), &LayoutNode{Block: &LayoutBlock{Flavor: in.Flavor, Options: &o, Label: label}}, c); err != nil {
 		return newBlockOut{}, err
 	}
 	s.mu.Lock()

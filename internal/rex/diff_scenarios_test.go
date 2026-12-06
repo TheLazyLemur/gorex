@@ -332,6 +332,12 @@ var scenarios = []scenario{
 		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
 		{actor, "session.new_split", `{"session_id":"session#1","direction":"vertical","layout":{"block":{"flavor":"com.superlogical.tunnel.dial","options":{"port":1}}}}`},
 		{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.tunnel.listen","options":{"shell":"none"}}}}`},
+		// A block that fails to start ends those the layout started before
+		// it, made and closed.
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{"split":{"direction":"horizontal","before":{"block":{"flavor":"com.superlogical.tunnel.dial","options":{"host":"localhost","port":1}}},"after":{"block":{"flavor":"com.superlogical.tunnel.dial","options":{"path":"relative.sock"}}}}}}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"vertical","layout":{"split":{"direction":"horizontal","before":{"block":{"flavor":"com.superlogical.tunnel.dial","options":{"host":"localhost","port":1}}},"after":{"block":{"flavor":"com.superlogical.tunnel.dial","options":{"path":"relative.sock"}}}}}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{"split":{"direction":"horizontal","before":{"block":{"flavor":"com.superlogical.tunnel.dial","options":{"host":"localhost","port":1}}},"after":{"split":{"direction":"vertical","before":{"block":{"flavor":"com.superlogical.tunnel.dial","options":{"host":"localhost","port":2}}},"after":{"block":{"flavor":"com.superlogical.tunnel.dial","options":{"path":"relative.sock"}}}}}}}}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
 	}},
 	{"own and disown", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
