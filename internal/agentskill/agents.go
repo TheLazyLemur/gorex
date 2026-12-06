@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -220,7 +221,12 @@ func (a *agent) sharedProcess(argv []string) bool {
 	if a.shared == "" || len(argv) < 2 {
 		return false
 	}
-	if filepath.Base(argv[0]) == a.program {
+	program := filepath.Base(argv[0])
+	if runtime.GOOS == "windows" {
+		// As Rex's there, where a program's file ends in .exe.
+		program = strings.TrimSuffix(program, ".exe")
+	}
+	if program == a.program {
 		return argv[1] == a.shared
 	}
 	name := strings.TrimRight(strings.TrimSuffix(strings.ToLower(filepath.Base(argv[0])), ".exe"), "0123456789.")

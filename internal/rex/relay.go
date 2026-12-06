@@ -32,10 +32,14 @@ func RelayResume(agent string, stdin io.Reader, getenv func(string) string) {
 	for n := 0; n < 16 && caller > 1 && slices.Contains(shells, strings.TrimPrefix(inspect(caller).programName(), "-")); n++ {
 		caller = inspect(caller).ppid
 	}
-	tty := terminalOf(caller)
-	if caller <= 1 || tty == "" {
+	if caller <= 1 {
 		return
 	}
+	f, err := openTerminalOf(caller)
+	if err != nil {
+		return
+	}
+	defer f.Close()
 	var in struct {
 		SessionID string `json:"session_id"`
 	}
@@ -61,11 +65,6 @@ func RelayResume(agent string, stdin io.Reader, getenv func(string) string) {
 		}
 		seq = programresume.Encode(caller, time.Now(), append([]string{"claude", "--resume", in.SessionID}, kept...), token)
 	}
-	f, err := os.OpenFile(tty, os.O_WRONLY|noCtty, 0)
-	if err != nil {
-		return
-	}
-	defer f.Close()
 	f.WriteString(seq)
 }
 
