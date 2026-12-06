@@ -51,6 +51,8 @@ p("os.date table", function() local t = os.date("!*t", 86400) return t.year, t.m
 p("os.date bad", function() return os.date("%Ez", 0) end)
 p("os.date nil", function() return type(os.date(nil)) end)
 p("os.difftime", function() return os.difftime(10, 4), os.difftime(10) end)
+p("os.difftime one", function() return os.difftime(5), os.difftime(5, nil), os.difftime(5.5), os.difftime(10.5, 4.25), os.difftime("5") end)
+p("os.difftime bad", function() return os.difftime(1, "x") end)
 p("os.difftime none", function() return os.difftime() end)
 p("os.clock", function() return type(os.clock()) end)
 p("os.getenv", function() return os.getenv("NO_SUCH_VAR_ZZZ"), type(os.getenv("PATH")) end)

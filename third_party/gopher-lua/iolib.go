@@ -337,7 +337,7 @@ func fileReadAux(L *LState, file *lFile, idx int) int {
 	for i := idx; i <= top; i++ {
 		switch lv := L.Get(i).(type) {
 		case LNumber:
-			size := int64(lv)
+			size := toInt64(lv)
 			if size == 0 {
 				_, err = file.reader.ReadByte()
 				if err == io.EOF {

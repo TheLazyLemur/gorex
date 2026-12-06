@@ -42,7 +42,7 @@ func debugGetInfo(L *LState) int {
 		dbg = &Debug{}
 		fn, err = L.GetInfo(">"+what, dbg, lv)
 	case LNumber:
-		dbg, ok = L.GetStack(int(lv))
+		dbg, ok = L.GetStack(int(toInt64(lv)))
 		if !ok {
 			L.Push(LNil)
 			return 1

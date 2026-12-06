@@ -17,7 +17,7 @@ func getIntField(L *LState, tb *LTable, key string, v int) int {
 
 	switch lv := ret.(type) {
 	case LNumber:
-		return int(lv)
+		return int(toInt64(lv))
 	case LString:
 		slv := string(lv)
 		slv = strings.TrimLeft(slv, " ")
@@ -29,7 +29,7 @@ func getIntField(L *LState, tb *LTable, key string, v int) int {
 			}
 		}
 		if num, err := parseNumber(slv); err == nil {
-			return int(num)
+			return int(toInt64(num))
 		}
 	default:
 		return v
@@ -73,7 +73,7 @@ func osClock(L *LState) int {
 }
 
 func osDiffTime(L *LState) int {
-	L.Push(LNumber(L.CheckInt64(1) - L.CheckInt64(2)))
+	L.Push(LNumber(L.CheckInt64(1) - L.OptInt64(2, 0)))
 	return 1
 }
 
