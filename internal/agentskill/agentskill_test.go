@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -45,7 +46,8 @@ func TestSetupKeepsAnotherRexsNaming(t *testing.T) {
 
 // TestSharedProcess checks which command lines are Codex's app-server,
 // as Rex's hook tells them: by the program's name, or a script's an
-// interpreter of any version runs, then the subcommand first.
+// interpreter of any version runs, then the subcommand first; on
+// Windows, the program's name without .exe.
 func TestSharedProcess(t *testing.T) {
 	// given
 	// ... command lines, and whether Rex's hook takes each for the app-server
@@ -62,7 +64,7 @@ func TestSharedProcess(t *testing.T) {
 		"node /opt/bin/codex.js app-server":        false,
 		"node-22 codex app-server":                 false,
 		"deno codex app-server":                    false,
-		"codex.exe app-server":                     false,
+		"codex.exe app-server":                     runtime.GOOS == "windows",
 		"CODEX app-server":                         false,
 		"codex":                                    false,
 	}

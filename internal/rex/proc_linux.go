@@ -195,7 +195,7 @@ func uidOf(pid int) int {
 	return 0
 }
 
-// noCtty keeps a terminal the server or a hook opens from becoming its
+// noCtty keeps a terminal a hook opens from becoming its
 // controlling terminal.
 const noCtty = syscall.O_NOCTTY
 
