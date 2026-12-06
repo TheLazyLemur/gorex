@@ -103,7 +103,8 @@ func strFind(L *LState) int {
 		plain = LVAsBool(L.Get(4))
 	}
 
-	if plain {
+	// As Lua's, a pattern with no special character is plain.
+	if plain || !strings.ContainsAny(pattern, "^$*+?.([%-") {
 		pos := strings.Index(str[init:], pattern)
 		if pos < 0 {
 			L.Push(LNil)
@@ -123,16 +124,9 @@ func strFind(L *LState) int {
 		return 1
 	}
 	md := mds[0]
-	L.Push(LNumber(md.Capture(0) + 1))
-	L.Push(LNumber(md.Capture(1)))
-	for i := 2; i < md.CaptureLength(); i += 2 {
-		if md.IsPosCapture(i) {
-			L.Push(LNumber(md.Capture(i)))
-		} else {
-			L.Push(LString(str[md.Capture(i):md.Capture(i+1)]))
-		}
-	}
-	return md.CaptureLength()/2 + 1
+	L.Push(LNumber(md.Start + 1))
+	L.Push(LNumber(md.End))
+	return 2 + pushCaptures(L, md, str, false)
 }
 
 func strFormat(L *LState) int {
@@ -222,26 +216,38 @@ type replaceInfo struct {
 	String   string
 }
 
-func checkCaptureIndex(L *LState, m *pm.MatchData, idx int) {
-	if idx <= 2 {
-		return
+// capture is match m's capture i, from 0, as Lua's: its text, its
+// position, or the whole match for a first capture of none. Only reading
+// an unfinished capture raises.
+func capture(L *LState, m *pm.MatchData, str string, i int) LValue {
+	if i >= len(m.Captures) {
+		if i > 0 {
+			L.RaiseError("invalid capture index")
+		}
+		return LString(str[m.Start:m.End])
 	}
-	if idx >= m.CaptureLength() {
-		L.RaiseError("invalid capture index")
+	switch c := m.Captures[i]; c.Len {
+	case pm.CapUnfinished:
+		L.RaiseError("unfinished capture")
+	case pm.CapPosition:
+		return LNumber(c.Init + 1)
+	default:
+		return LString(str[c.Init : c.Init+c.Len])
 	}
+	return LNil
 }
 
-func capturedString(L *LState, m *pm.MatchData, str string, idx int) string {
-	checkCaptureIndex(L, m, idx)
-	if idx >= m.CaptureLength() && idx == 2 {
-		idx = 0
+// pushCaptures pushes match m's captures or, with none and whole, the
+// whole match.
+func pushCaptures(L *LState, m *pm.MatchData, str string, whole bool) int {
+	n := len(m.Captures)
+	if n == 0 && whole {
+		n = 1
 	}
-	if m.IsPosCapture(idx) {
-		return fmt.Sprint(m.Capture(idx))
-	} else {
-		return str[m.Capture(idx):m.Capture(idx+1)]
+	for i := 0; i < n; i++ {
+		L.Push(capture(L, m, str, i))
 	}
-
+	return n
 }
 
 func strGsubDoReplace(str string, info []replaceInfo) string {
@@ -265,13 +271,15 @@ func strGsubDoReplace(str string, info []replaceInfo) string {
 func strGsubStr(L *LState, str string, repl string, matches []*pm.MatchData) string {
 	infoList := make([]replaceInfo, 0, len(matches))
 	for _, match := range matches {
-		start, end := match.Capture(0), match.Capture(1)
+		start, end := match.Start, match.End
 		sc := newFlagScanner('%', "", "", repl)
 		for c, eos := sc.Next(); !eos; c, eos = sc.Next() {
 			if !sc.ChangeFlag {
 				if sc.HasFlag {
-					if c >= '0' && c <= '9' {
-						sc.AppendString(capturedString(L, match, str, 2*(int(c)-48)))
+					if c == '0' {
+						sc.AppendString(str[start:end])
+					} else if c >= '1' && c <= '9' {
+						sc.AppendString(LVAsString(capture(L, match, str, int(c)-'1')))
 					} else {
 						sc.AppendChar('%')
 						sc.AppendChar(c)
@@ -291,18 +299,9 @@ func strGsubStr(L *LState, str string, repl string, matches []*pm.MatchData) str
 func strGsubTable(L *LState, str string, repl *LTable, matches []*pm.MatchData) string {
 	infoList := make([]replaceInfo, 0, len(matches))
 	for _, match := range matches {
-		idx := 0
-		if match.CaptureLength() > 2 { // has captures
-			idx = 2
-		}
-		var value LValue
-		if match.IsPosCapture(idx) {
-			value = L.GetTable(repl, LNumber(match.Capture(idx)))
-		} else {
-			value = L.GetField(repl, str[match.Capture(idx):match.Capture(idx+1)])
-		}
+		value := L.GetTable(repl, capture(L, match, str, 0))
 		if !LVIsFalse(value) {
-			infoList = append(infoList, replaceInfo{[]int{match.Capture(0), match.Capture(1)}, replacement(L, value)})
+			infoList = append(infoList, replaceInfo{[]int{match.Start, match.End}, replacement(L, value)})
 		}
 	}
 	return strGsubDoReplace(str, infoList)
@@ -311,23 +310,9 @@ func strGsubTable(L *LState, str string, repl *LTable, matches []*pm.MatchData) 
 func strGsubFunc(L *LState, str string, repl *LFunction, matches []*pm.MatchData) string {
 	infoList := make([]replaceInfo, 0, len(matches))
 	for _, match := range matches {
-		start, end := match.Capture(0), match.Capture(1)
+		start, end := match.Start, match.End
 		L.Push(repl)
-		nargs := 0
-		if match.CaptureLength() > 2 { // has captures
-			for i := 2; i < match.CaptureLength(); i += 2 {
-				if match.IsPosCapture(i) {
-					L.Push(LNumber(match.Capture(i)))
-				} else {
-					L.Push(LString(capturedString(L, match, str, i)))
-				}
-				nargs++
-			}
-		} else {
-			L.Push(LString(capturedString(L, match, str, 0)))
-			nargs++
-		}
-		L.Call(nargs, 1)
+		L.Call(pushCaptures(L, match, str, true), 1)
 		ret := L.reg.Pop()
 		if !LVIsFalse(ret) {
 			infoList = append(infoList, replaceInfo{[]int{start, end}, replacement(L, ret)})
@@ -347,44 +332,33 @@ func replacement(L *LState, v LValue) string {
 	return ""
 }
 
-type strMatchData struct {
-	str     string
-	pos     int
-	matches []*pm.MatchData
-}
-
 // strGmatch returns an iterator of its own, so that it can be stored and
 // called with no arguments, and reads a leading ^ as itself, as Lua 5.1's
-// gmatch does.
+// gmatch does, matching only as each call reaches the next match.
 func strGmatch(L *LState) int {
 	str := L.CheckString(1)
 	pattern := L.CheckString(2)
 	if strings.HasPrefix(pattern, "^") {
 		pattern = "%" + pattern
 	}
-	mds, err := pm.Find(pattern, []byte(str), 0, -1)
-	if err != nil {
-		L.RaiseError(err.Error())
-	}
+	src := unsafeFastStringToReadOnlyBytes(str)
 	next := 0
 	L.Push(L.NewFunction(func(L *LState) int {
-		if next == len(mds) {
+		if next > len(str) {
 			return 0
 		}
-		match := mds[next]
-		next++
-		if match.CaptureLength() == 2 {
-			L.Push(LString(str[match.Capture(0):match.Capture(1)]))
-			return 1
+		mds, err := pm.Find(pattern, src, next, 1)
+		if err != nil {
+			L.RaiseError(err.Error())
 		}
-		for i := 2; i < match.CaptureLength(); i += 2 {
-			if match.IsPosCapture(i) {
-				L.Push(LNumber(match.Capture(i)))
-			} else {
-				L.Push(LString(str[match.Capture(i):match.Capture(i+1)]))
-			}
+		if len(mds) == 0 {
+			next = len(str) + 1
+			return 0
 		}
-		return match.CaptureLength()/2 - 1
+		match := mds[0]
+		// An empty match moves on a character.
+		next = max(match.End, match.Start+1)
+		return pushCaptures(L, match, str, true)
 	}))
 	return 1
 }
@@ -422,22 +396,7 @@ func strMatch(L *LState) int {
 		L.Push(LNil)
 		return 0
 	}
-	md := mds[0]
-	nsubs := md.CaptureLength() / 2
-	switch nsubs {
-	case 1:
-		L.Push(LString(str[md.Capture(0):md.Capture(1)]))
-		return 1
-	default:
-		for i := 2; i < md.CaptureLength(); i += 2 {
-			if md.IsPosCapture(i) {
-				L.Push(LNumber(md.Capture(i)))
-			} else {
-				L.Push(LString(str[md.Capture(i):md.Capture(i+1)]))
-			}
-		}
-		return nsubs - 1
-	}
+	return pushCaptures(L, mds[0], str, true)
 }
 
 func strRep(L *LState) int {
