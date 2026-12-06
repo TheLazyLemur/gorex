@@ -223,7 +223,8 @@ func (a *App) remoteItems(match func(string) bool) []paletteItem {
 
 // hostAddress is the endpoint of an address Add Remote Host takes, as
 // Rex's does: an http://, https:// or ssh:// address, or a socket's
-// absolute path; or a socket's endpoint, as Edit Host shows one.
+// absolute path or a named pipe's; or a socket's endpoint, as Edit Host
+// shows one.
 func hostAddress(s string) (string, error) {
 	switch {
 	case strings.HasPrefix(s, "unix://"), strings.HasPrefix(s, "npipe://"):
@@ -238,6 +239,8 @@ func hostAddress(s string) (string, error) {
 		if u, err := url.Parse(s); err == nil && u.Hostname() != "" {
 			return s, nil
 		}
+	case strings.HasPrefix(strings.ToLower(s), `\\.\pipe\`):
+		return "npipe:////./pipe/" + s[len(`\\.\pipe\`):], nil
 	case filepath.IsAbs(s):
 		if st, err := os.Stat(s); err != nil || st.Mode()&fs.ModeSocket == 0 {
 			return "", fmt.Errorf("%s is not a socket", s)
