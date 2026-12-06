@@ -62,7 +62,7 @@ func (k clicked) text() string {
 // file is the file here a click is on, a path or a file:// link, or "".
 func (k clicked) file() string {
 	if u, err := url.Parse(k.url); err == nil && u.Scheme == "file" && k.url != "" {
-		return u.Path
+		return pathOf(u)
 	}
 	return k.local
 }
@@ -158,8 +158,23 @@ func (a *App) linkMenu(p *Pane, m *ui.Menu, c terminal.Click) {
 	m.Separator()
 }
 
+// fileURL is the file:// URL of f: a Windows path's after a slash, as
+// file:///C:/dir names C:\dir.
 func fileURL(f string) string {
-	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(f)}).String()
+	p := filepath.ToSlash(f)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
+}
+
+// pathOf is the path a file:// URL names: a Windows one without the slash
+// before its drive.
+func pathOf(u *url.URL) string {
+	if len(u.Path) > 2 && u.Path[0] == '/' && u.Path[2] == ':' {
+		return u.Path[1:]
+	}
+	return u.Path
 }
 
 // openURL is client.url.open.
@@ -185,14 +200,14 @@ func (a *App) openLink(raw string, done func(error)) {
 		a.err = fmt.Sprintf("Couldn't open %q: not a URL", raw)
 	case a.remote != nil && u.Scheme == "file":
 		if t := a.tab(); t != nil && t.Focus != nil {
-			a.openRemote(t.Focus, []string{u.Path}, false)
+			a.openRemote(t.Focus, []string{pathOf(u)}, false)
 		} else {
-			a.err = "Couldn't open " + u.Path + ": no terminal to download it through"
+			a.err = "Couldn't open " + pathOf(u) + ": no terminal to download it through"
 		}
 	case a.remote != nil && (u.Scheme == "http" || u.Scheme == "https") && loopback(u.Hostname()):
 		a.forwardPort(raw)
-	case u.Scheme == "file" && runsCode(u.Path):
-		a.ask("Open “"+filepath.Base(u.Path)+"”?", "Opening this local target could execute code.", []string{"Cancel", "Open"}, func(i int) {
+	case u.Scheme == "file" && runsCode(pathOf(u)):
+		a.ask("Open “"+filepath.Base(pathOf(u))+"”?", "Opening this local target could execute code.", []string{"Cancel", "Open"}, func(i int) {
 			if i == 1 {
 				a.openOut(raw, ignore)
 			}
@@ -261,7 +276,7 @@ func (a *App) preview(p *Pane, k clicked) {
 	case k.remote != nil:
 		a.openRemote(p, k.remote, true)
 	case a.remote != nil && u != nil && u.Scheme == "file":
-		a.openRemote(p, []string{u.Path}, true)
+		a.openRemote(p, []string{pathOf(u)}, true)
 	case k.file() != "":
 		a.quickLookItems([]string{k.file()})
 	case u != nil && (u.Scheme == "http" || u.Scheme == "https"):

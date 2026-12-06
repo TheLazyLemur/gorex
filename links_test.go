@@ -55,6 +55,25 @@ func shown(t *testing.T, a *App, tt *ui.Tester, cmd, out string) (x, y, w float3
 // at is the point of the n-th cell after x, mid-cell.
 func at(x, w float32, n int) float32 { return x + (float32(n)+0.5)*w }
 
+// TestFileURLOfWindowsPath checks that a Windows path's file:// URL
+// names its drive after a slash, and gives back the path.
+func TestFileURLOfWindowsPath(t *testing.T) {
+	// given
+	// ... a path on a Windows drive
+	path := "C:/dir/a b.txt"
+
+	// when
+	// ... it is made a file:// URL and read back
+	link := fileURL(path)
+	u, err := url.Parse(link)
+
+	// then
+	// ... the URL names no host, and its path is the path
+	if link != "file:///C:/dir/a%20b.txt" || err != nil || u.Host != "" || pathOf(u) != path {
+		t.Errorf("URL %q (%v), host %q, path %q", link, err, u.Host, pathOf(u))
+	}
+}
+
 // TestLinkClick checks that ⌘-click opens a web link a program printed,
 // a file it named relative to the pane's directory with a line number,
 // and a file whose name has a space, unquoted, as ls prints it through
@@ -265,7 +284,7 @@ func read(t *testing.T, link string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := os.ReadFile(u.Path)
+	b, _ := os.ReadFile(pathOf(u))
 	return string(b)
 }
 
