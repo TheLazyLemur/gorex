@@ -114,11 +114,15 @@ func testDir(t *testing.T) string {
 	if real, err := filepath.EvalSymlinks(dir); err == nil {
 		testDirs.Store(real, true)
 	}
+	// And as made, which socketIn names a pipe after: on Windows a short
+	// name in TEMP, as RUNNER~1, resolves to its long one.
+	testDirs.Store(dir, true)
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	return dir
 }
 
-// testDirs holds the directories testDir made, with symlinks resolved.
+// testDirs holds the directories testDir made, as made and with
+// symlinks resolved.
 var testDirs sync.Map
 
 // TestServeLeavesNoDirectory checks that a test's server, stopped as the
