@@ -44,8 +44,10 @@ const (
 	// probeHost is the host ssh -G is asked about: one that has not the
 	// entry.
 	probeHost = "rex-guard-probe.invalid"
-	// SystemGuard is the guard rex terminfo setup --system would write.
-	SystemGuard = "/etc/ssh/ssh_config.d/50-rex.conf"
+	// SystemEntryDir and SystemGuard are where rex terminfo setup --system
+	// installs the entry and the guard for every account.
+	SystemEntryDir = "/usr/share/terminfo"
+	SystemGuard    = "/etc/ssh/ssh_config.d/50-rex.conf"
 	// CommentLine marks the Include line, as Rex marks it, so that either
 	// app's rex terminfo remove finds the other's.
 	CommentLine = `# Added by "rex terminfo setup". Remove it with "rex terminfo remove".`
@@ -110,28 +112,59 @@ func (a Account) FindEntry() (string, []string) {
 }
 
 // EntryInstalled tells whether the account's terminfo directory holds the
-// entry as tic compiles it, under each of its files.
-func (a Account) EntryInstalled() bool {
+// entry as tic compiles it, under each of its files, and EntryInstalledIn
+// whether dir does.
+func (a Account) EntryInstalled() bool { return EntryInstalledIn(a.EntryDir()) }
+
+func EntryInstalledIn(dir string) bool {
 	for _, f := range installed {
-		if b, err := os.ReadFile(filepath.Join(a.EntryDir(), f)); err != nil || !bytes.Equal(b, compiled) {
+		if b, err := os.ReadFile(filepath.Join(dir, f)); err != nil || !bytes.Equal(b, compiled) {
 			return false
 		}
 	}
 	return true
 }
 
-// InstallEntry writes the entry into the account's terminfo directory.
-func (a Account) InstallEntry() error {
+// InstallEntry writes the entry into the account's terminfo directory, and
+// InstallEntryIn into dir, each file that differs, as Rex's does.
+func (a Account) InstallEntry() error { return InstallEntryIn(a.EntryDir()) }
+
+func InstallEntryIn(dir string) error {
 	for _, f := range installed {
-		p := filepath.Join(a.EntryDir(), f)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			return err
+		p := filepath.Join(dir, f)
+		if b, err := os.ReadFile(p); err == nil && bytes.Equal(b, compiled) {
+			continue
 		}
-		if err := os.WriteFile(p, compiled, 0o644); err != nil {
-			return err
+		err := os.MkdirAll(filepath.Dir(p), 0o755)
+		if err == nil {
+			err = writeFile(p, compiled, 0o644)
+		}
+		if err != nil {
+			return fmt.Errorf("installing terminfo entry %s: %w", p, err)
 		}
 	}
 	return nil
+}
+
+// writeFile writes b to path through a temporary file beside it, as Rex's
+// does, so that no reader sees part of it.
+func writeFile(path string, b []byte, perm os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Chmod(perm)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	return err
 }
 
 // Hosts are the hosts recorded as having the entry, a line each.
@@ -241,17 +274,49 @@ func guardRules(match string) string {
 // GuardState is "missing", "current" when the guard's rules are those
 // GuardText writes, whatever its comments say, so that Rex's guard is
 // current too, or "stale".
-func (a Account) GuardState() string {
-	b, err := os.ReadFile(a.Guard())
+func (a Account) GuardState() string { return guardState(a.Guard(), a.GuardText()) }
+
+func guardState(path, text string) string {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return "missing"
 	}
-	if rules(string(b)) == rules(a.GuardText()) {
+	if rules(string(b)) == rules(text) {
 		return "current"
 	}
 	// Rex's word for a guard that differs, as it calls GoRex's, whose
 	// comments are GoRex's own.
 	return "stale"
+}
+
+// systemGuardText is the guard every account reads, in GoRex's words but
+// for its rules, which are Rex's.
+const systemGuardText = `# The ssh guard of "rex terminfo setup --system", GoRex's or Rex's, for
+# every account on this machine. "rex terminfo remove --system" removes it.
+#
+# A terminal may say it is ` + Name + `, which a host without that terminfo entry
+# does not know, so ssh tells every host that it is ` + Fallback + ` instead.
+# An account with a guard of its own, from "rex terminfo setup", lets
+# through the hosts it records, and this one leaves the decision to it. It
+# does nothing outside such a terminal.
+
+Match exec "/bin/sh -c '[ x$TERM = x` + Name + ` ] && [ ! -f ~/.config/rex/ssh_config ]'"
+    SetEnv TERM=` + Fallback + `
+`
+
+// SystemGuardState is GuardState for the system guard.
+func SystemGuardState() string { return guardState(SystemGuard, systemGuardText) }
+
+// WriteSystemGuard writes the system guard.
+func WriteSystemGuard() error {
+	err := os.MkdirAll(filepath.Dir(SystemGuard), 0o755)
+	if err == nil {
+		err = writeFile(SystemGuard, []byte(systemGuardText), 0o644)
+	}
+	if err != nil {
+		return fmt.Errorf("writing %s: %w", SystemGuard, err)
+	}
+	return nil
 }
 
 // rules are a file's lines but comments and blank ones.
@@ -270,7 +335,10 @@ func (a Account) WriteGuard() error {
 	if err := os.MkdirAll(a.ConfigDir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(a.Guard(), []byte(a.GuardText()), 0o644)
+	if err := writeFile(a.Guard(), []byte(a.GuardText()), 0o644); err != nil {
+		return fmt.Errorf("writing %s: %w", a.Guard(), err)
+	}
+	return nil
 }
 
 // IncludeFirst tells whether the ssh configuration starts with the
@@ -429,18 +497,15 @@ const (
 	reasonMode    = "REX_TERM names this entry"
 )
 
-// shortcut: external_guard_in_effect stays false, and the system guard is reported missing or present alone: what makes Rex set them (a guard of home-manager's, a system install) is not made here; check them against Rex where one is.
+// shortcut: external_guard_in_effect stays false: what makes Rex set it (a guard of home-manager's) is not made here; check it against Rex where one is.
 
 // Check reports what a server started with the account's environment
 // would give its terminals.
 func (a Account) Check() Status {
 	s := Status{
 		GuardFile: a.Guard(), GuardFileState: a.GuardState(), IncludeLine: "added",
-		SystemGuardFile: SystemGuard, SystemGuardState: "missing", HostsFile: a.HostsFile(), Hosts: a.Hosts(),
+		SystemGuardFile: SystemGuard, SystemGuardState: SystemGuardState(), HostsFile: a.HostsFile(), Hosts: a.Hosts(),
 		SystemGuardDefersTo: a.Guard(), Mode: a.Getenv("REX_TERM"),
-	}
-	if _, err := os.Stat(SystemGuard); err == nil {
-		s.SystemGuardState = "present"
 	}
 	if a.IncludeFirst() {
 		s.IncludeLine = "already first"

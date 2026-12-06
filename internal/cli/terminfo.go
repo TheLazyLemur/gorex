@@ -264,13 +264,13 @@ func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 		fmt.Fprintf(w, "entry: %s\n", s.Entry)
 	}
 	fmt.Fprintf(w, "ssh: %s (%s)\n", s.SSHClient, s.SSHVersion)
-	fmt.Fprintf(w, "guard: %s is %s\n", s.GuardFile, s.GuardFileState)
+	fmt.Fprintf(w, "guard: %s is %s\n", s.GuardFile, stateWords(s.GuardFileState))
 	if s.IncludeLine == "already first" {
 		fmt.Fprintf(w, "include: first in %s\n", a.SSHConfig())
 	} else {
 		fmt.Fprintf(w, "include: missing from %s\n", a.SSHConfig())
 	}
-	fmt.Fprintf(w, "system guard: %s is %s\n", s.SystemGuardFile, s.SystemGuardState)
+	fmt.Fprintf(w, "system guard: %s is %s\n", s.SystemGuardFile, stateWords(s.SystemGuardState))
 	if len(s.Hosts) == 0 {
 		fmt.Fprintf(w, "hosts: none recorded in %s\n", s.HostsFile)
 	} else {
@@ -306,6 +306,14 @@ func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 	}
 }
 
+// stateWords is a guard's state as Rex's report says it in lines.
+func stateWords(state string) string {
+	if state == "stale" {
+		return "out of date"
+	}
+	return state
+}
+
 // fileStep is what setup or remove did to one file, as --json reports it.
 type fileStep struct {
 	Directory   string `json:"directory,omitempty"`
@@ -339,7 +347,7 @@ func terminfoSetupCmd() *cobra.Command {
 				fmt.Fprintln(w, dryRunLine)
 			}
 			if system {
-				return setupSystem()
+				return setupSystem(w, dryRun, asJSON)
 			}
 			a, err := account()
 			if err != nil {
@@ -425,16 +433,65 @@ func terminfoSetupCmd() *cobra.Command {
 	f.BoolVar(&dryRun, "dry-run", false, "say what would change, changing nothing")
 	f.BoolVar(&system, "system", false, "install for every account of this machine")
 	f.BoolVar(&asJSON, "json", false, "print what was done as JSON")
+	cmd.MarkFlagsMutuallyExclusive("entry-only", "system")
 	return cmd
 }
 
-// setupSystem is setup --system.
-func setupSystem() error {
+// setupSystem is setup --system: the entry in the system's terminfo
+// database and the guard every account reads. As Rex's, it asks ssh
+// nothing, and prints each line once its step is done, so that a failure
+// leaves what was done said.
+func setupSystem(w io.Writer, dryRun, asJSON bool) error {
 	if runtime.GOOS == "darwin" {
 		return fail(exitFailed, "macOS has no writable system terminfo database, so the entry is installed per account. sudo there keeps HOME, so \"rex terminfo setup\" on its own is enough")
 	}
-	// shortcut: --system writes nothing where it could, as Rex's /usr/share/terminfo and /etc/ssh install is unchecked here; settle it on a Linux or FreeBSD server (phase 6).
-	return fail(exitFailed, "GoRex cannot install for every account yet: run \"rex terminfo setup\" in each")
+	// shortcut: FreeBSD's Include line for the guard's directory at the top of /etc/ssh/ssh_config is not written, as only a FreeBSD machine shows Rex's; add it once one can compare.
+	out := struct {
+		DryRun      bool     `json:"dry_run"`
+		Entry       fileStep `json:"entry"`
+		SystemGuard fileStep `json:"system_guard"`
+	}{DryRun: dryRun, Entry: fileStep{Directory: terminfo.SystemEntryDir, Status: "already installed"},
+		SystemGuard: fileStep{Path: terminfo.SystemGuard, Status: "already current"}}
+	say := func(line string) {
+		if !asJSON {
+			fmt.Fprintln(w, line)
+		}
+	}
+	if terminfo.EntryInstalledIn(terminfo.SystemEntryDir) {
+		say(fmt.Sprintf("%s is already installed in %s", terminfo.Name, terminfo.SystemEntryDir))
+	} else {
+		out.Entry.Status = map[bool]string{true: "would install", false: "installed"}[dryRun]
+		if !dryRun {
+			if err := terminfo.InstallEntryIn(terminfo.SystemEntryDir); err != nil {
+				return failSudo(err)
+			}
+		}
+		say(fmt.Sprintf("installed %s in %s", terminfo.Name, terminfo.SystemEntryDir))
+	}
+	if terminfo.SystemGuardState() == "current" {
+		say("the system ssh guard is already current: " + terminfo.SystemGuard)
+	} else {
+		out.SystemGuard.Status = "written"
+		if !dryRun {
+			if err := terminfo.WriteSystemGuard(); err != nil {
+				return failSudo(err)
+			}
+		}
+		say("wrote the system ssh guard " + terminfo.SystemGuard)
+	}
+	if asJSON {
+		return printJSON(w, out)
+	}
+	return nil
+}
+
+// failSudo is err, which --system meets as an account without root, as
+// Rex's says it.
+func failSudo(err error) error {
+	if errors.Is(err, os.ErrPermission) {
+		return fail(exitFailed, "%v. Rerun with sudo", err)
+	}
+	return fail(exitFailed, "%v", err)
 }
 
 func terminfoRemoveCmd() *cobra.Command {
@@ -455,12 +512,15 @@ func terminfoRemoveCmd() *cobra.Command {
 					SystemGuard fileStep `json:"system_guard"`
 				}{DryRun: dryRun, SystemGuard: fileStep{Path: terminfo.SystemGuard, Status: "absent"}}
 				if _, err := os.Stat(terminfo.SystemGuard); err == nil {
-					// shortcut: Rex's words for a system guard it removes are unchecked, as removing one needs root; these follow its other lines.
 					out.SystemGuard.Status = "removed"
 					lines = append(lines, "removed the system ssh guard "+terminfo.SystemGuard)
 					if !dryRun {
 						if err := os.Remove(terminfo.SystemGuard); err != nil {
-							return fail(exitFailed, "%v", err)
+							// Rex's says this line, the one of remove without --system, before it fails.
+							if !asJSON {
+								fmt.Fprintln(w, "left the terminfo entry alone, so running shells keep working")
+							}
+							return failSudo(fmt.Errorf("removing %s: %w", terminfo.SystemGuard, err))
 						}
 					}
 				} else {

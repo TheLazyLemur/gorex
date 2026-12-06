@@ -71,7 +71,11 @@ configuration of the account's own, and compare what each prints and the
 files each leaves, as ssh and terminfo read them.
 `TestTerminfoAcrossApps` checks that one setup serves both apps, and
 `TestTerminalType` that a server started where the entry is safe gives
-`TERM=xterm-rex`. A command of commands now refuses one it does not have,
+`TERM=xterm-rex`. `tools/terminfo-system-diff.sh` runs `setup --system`
+and `remove --system` of Rex's Linux CLI and of GoRex's in a Linux
+container each, as root and as an account without root, and compares what
+each prints and leaves in `/usr/share/terminfo` and `/etc/ssh`; it skips
+where there is no docker. A command of commands now refuses one it does not have,
 with status 2, as Rex's do; before, GoRex printed its help.
 
 Left, with the phase that brings it:
@@ -123,13 +127,15 @@ Known differences from Rex:
   `Pst`, which claims OSC 7501 before GoRex takes it (phase 5). The guard
   and the Include line are Rex's files too; GoRex's guard says the same
   to ssh in GoRex's words, so Rex calls it `stale` and its `setup` writes
-  its own, which GoRex takes as current.
+  its own, which GoRex takes as current. The system guard of `setup
+  --system` is the same: Rex's rules in GoRex's words.
 - A server decides its terminals' `TERM` as it starts, as Rex's does, and
   runs `ssh -G` for it only once the entry is found.
 - Unchecked against Rex, as nothing here reaches them: `terminfo setup
-  --system` and `remove --system` other than on macOS (GoRex's setup
-  refuses there), `TERMINFO` and `TERMINFO_DIRS` (not followed), a guard of
-  home-manager's, a system guard present, an ssh older than OpenSSH 7.8,
+  --system` and `remove --system` on FreeBSD, where Rex's also add and
+  remove an Include line in `/etc/ssh/ssh_config` and GoRex's do not,
+  `TERMINFO` and `TERMINFO_DIRS` (not followed), a guard of
+  home-manager's, an ssh older than OpenSSH 7.8,
   an Include line present but not first (moved to the top), `REX_TERM`
   naming an entry no directory has, and terminfo on Windows.
 
@@ -145,7 +151,7 @@ Known differences from Rex:
 29. As a user, I want `rex events`, `rex wait`, `rex api list|describe|call` and `rex actions`, so that I can automate and explore the API. Done: all of them; `api list` and `describe` read the server's `GET /api/help`, which now carries Rex's `http` paths, `/llms.html` among them.
 30. As a user, I want `rex server run|start|status|logs|stop`, `rex config check|reload`, `rex keymap`, `rex whoami` and `rex version`, so that I can administer the server. Done: all of them, `rex config check` with phase 3 (story 53).
 31. As a user, I want `rex completion` for bash, zsh, fish, PowerShell and nu, so that the CLI completes targets and commands. Done: Bash's, zsh's, fish's and PowerShell's scripts are Cobra's, as Rex's are, and the same byte for byte; Nushell's, which Cobra has not, is GoRex's own and completes what Rex's does, as `TestNuCompletion` checks by running both in `nu`. Each asks `rex __complete`, which completes commands, flags and, as in Rex, `-C`'s clients through `target.complete`, each with where it is; Rex completes no other target, nor any positional argument. Commands are listed in Rex's order and a command's flags in the order Rex defines them, which `TestCLIDifferential` checks for every command GoRex has, and, as in Rex, a command of commands refuses one it does not have, with status 2.
-32. As a user, I want `rex terminfo status|setup|remove|show` and `rex terminfo host …`, so that remote shells know the terminal's capabilities. Done: `status`, `setup` and `remove`, with all their flags, and `show`, as Rex's: xterm-rex installed in `~/.terminfo` as Rex installs it, the ssh guard in Rex's configuration directory, the Include line at the top of `~/.ssh/config`, checked with `ssh -G`, and a server started where both are in place gives its terminals `TERM=xterm-rex`, or `REX_TERM`'s, as Rex's does; one setup serves both apps. `rex terminfo host install|ls|forget` as Rex's: the entry's source piped to the other machine's `tic` over ssh, ssh's options after `--`, the host recorded as typed and as `ssh -G` resolves it, the guard written again to let it through, and checked with `ssh -G`.
+32. As a user, I want `rex terminfo status|setup|remove|show` and `rex terminfo host …`, so that remote shells know the terminal's capabilities. Done: `status`, `setup` and `remove`, with all their flags, and `show`, as Rex's: xterm-rex installed in `~/.terminfo` as Rex installs it, the ssh guard in Rex's configuration directory, the Include line at the top of `~/.ssh/config`, checked with `ssh -G`, and a server started where both are in place gives its terminals `TERM=xterm-rex`, or `REX_TERM`'s, as Rex's does; one setup serves both apps. `setup --system` and `remove --system` as Rex's on Linux: the entry in `/usr/share/terminfo` and the guard in `/etc/ssh/ssh_config.d/50-rex.conf`, as root, compared with Rex's Linux CLI in a container. `rex terminfo host install|ls|forget` as Rex's: the entry's source piped to the other machine's `tic` over ssh, ssh's options after `--`, the host recorded as typed and as `ssh -G` resolves it, the guard written again to let it through, and checked with `ssh -G`.
 33. As a user, I want targets matched as Rex does (full ID, then case-insensitive label, then position from one, then an ID suffix of at least four characters), so that `-s`, `-w`, `-b` and `-C` mean the same thing. Done so far: every target goes through `target.resolve`, the terminal's `REX_BLOCK` and `REX_SESSION` as its context, each left out when it is not an ID of its kind, as Rex leaves it; `rex kill` resolves its sessions so. `-s`, `-w` and `-b` scope what a command looks in, as written, as Rex sends them; `-C` and `REX_CLIENT` name the client `rex client inspect` shows.
 34. As a user, I want an ambiguous target to stop the command, list the matches and exit with status 3, so that a script never acts on the wrong thing. Done so far: all of it, every target resolved before anything changes; the matches list each label, short ID and `where`, and a target not found exits with 3 too, as in Rex.
 35. As a user, I want `--json` on listing commands with full IDs, so that output is stable to parse. Done so far: `rex ls`, `version`, `whoami`, `new`, `run` and `split`, and the `--json` of `session`, `window`, `block` and `client`, indented as Rex indents them; `window ls --json` and `block ls --json` need one session, as Rex's do.
