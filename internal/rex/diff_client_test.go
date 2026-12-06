@@ -30,11 +30,29 @@ var clientScenarios = []scenario{
 		{actor, "block.close", `{` + in1 + `}`},
 		{actor, "client.undo_close", `{}`},
 	}},
+	{"the calling client's client_id", callerSteps},
 	{"client.undo_close of blocks", undoBlockSteps},
 	{"client.undo_close of windows", undoWindowSteps},
 	{"client.undo_close of floating blocks", undoFloatSteps},
 	{"client.undo_close of sessions", undoSessionSteps},
 	{"client.undo_close for a time", undoForSecsSteps},
+}
+
+// callerSteps send the methods that always act as the calling client
+// its own client_id, which they accept, and another's, which they refuse.
+var callerSteps = []call{
+	{actor, "client.set_label", `{"label":"x","client_id":"client#actor"}`},
+	{actor, "client.set_label", `{"label":"x","client_id":"client#observer"}`},
+	{actor, "client.set_label", `{"label":"x","client_id":null}`},
+	{actor, "client.keymap", `{"client_id":"client#observer"}`},
+	{actor, "client.set_script", `{"scripts":[],"client_id":"client#observer"}`},
+	{actor, "client.undo_close", `{"client_id":"client#observer"}`},
+	{actor, "client.key", `{"session_id":"session#1","key":{"key":"key_a","mods":"","unshifted_codepoint":97,"action":"press"},"client_id":"client#actor"}`},
+	{actor, "client.key", `{"session_id":"session#1","key":{"key":"key_a","mods":"","unshifted_codepoint":97,"action":"press"},"client_id":"client#observer"}`},
+	{actor, "client.action", `{"action":"nope","client_id":"client#actor"}`},
+	{actor, "client.action", `{"action":"nope","client_id":"client#observer"}`},
+	{actor, "client.reply", `{"call_id":"nope","result":null,"client_id":"client#actor"}`},
+	{actor, "client.reply", `{"call_id":"nope","result":null,"client_id":"client#observer"}`},
 }
 
 // s1 is a request's session_id of session#1.

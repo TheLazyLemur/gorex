@@ -32,3 +32,7 @@
 {"key": {"key": "numpad_enter", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 13, "composing": false, "action": "press"}, "session_id": "session#1"}
 {"key": {"key": "arrow_left", "mods": "alt", "consumed_mods": "", "text": "", "unshifted_codepoint": 0, "composing": false, "action": "press"}, "session_id": "session#1"}
 {"key": {"key": "f13", "mods": "", "consumed_mods": "", "text": "", "unshifted_codepoint": 0, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "tab", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 9, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "enter", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 13, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "escape", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 27, "composing": false, "action": "press"}, "session_id": "session#1"}
+{"key": {"key": "backspace", "mods": "ctrl", "consumed_mods": "", "text": "", "unshifted_codepoint": 127, "composing": false, "action": "press"}, "session_id": "session#1"}

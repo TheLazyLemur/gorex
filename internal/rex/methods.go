@@ -70,6 +70,30 @@ func (m *method) localOnly() *method {
 	return m
 }
 
+// asCaller marks a method that always acts as the calling client: a
+// client_id is accepted only when it is the caller's own, as Lua's
+// rex.client calls fill it in.
+func (m *method) asCaller() *method {
+	run := m.run
+	m.run = func(s *Server, c *ctrl, params json.RawMessage) (any, error) {
+		var fields map[string]json.RawMessage
+		json.Unmarshal(params, &fields)
+		raw, ok := fields["client_id"]
+		var id string
+		if !ok || json.Unmarshal(raw, &id) == nil && id == c.id {
+			return run(s, c, params)
+		}
+		msg := fmt.Sprintf("decoding %s input: \"client_id\" is not accepted: the request always acts as the calling client, %s", m.name, c.id)
+		s.mu.Lock()
+		if _, err := s.ctrlByID(id); err == nil {
+			msg += ", and cannot act as " + id
+		}
+		s.mu.Unlock()
+		return nil, apiErr(CodeBadRequest, "%s", msg)
+	}
+	return m
+}
+
 // example gives a request and its response, of the method's own types.
 func (m *method) example(in, out any) *method {
 	if reflect.TypeOf(in) != m.inType || reflect.TypeOf(out) != m.outType {

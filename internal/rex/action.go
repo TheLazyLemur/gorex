@@ -79,7 +79,7 @@ func keyNames() []any {
 
 func actionMethods() []*method {
 	return []*method{
-		def("client.action", "Perform a block's action or method, or one the configuration file defines, as this client.", (*Server).clientAction).
+		def("client.action", "Perform a block's action or method, or one the configuration file defines, as this client.", (*Server).clientAction).asCaller().
 			example(actionIn{Action: "com.superlogical.terminal.reset", Origin: "key", SessionID: exSession}, actionOut{Result: json.RawMessage(`{}`), ClientActions: []queuedAction{}, OrderedAfter: "key-41"}).
 			note("A name without a dot is an action the configuration file defines; one with a dot, a block's action or method under its creator's name. client.keymap lists them. The client's own actions, as pane.split, are not the server's: they and names the server does not know fail with not_found.",
 				"A block action takes no arguments: a request for one with args fails with bad_request. A block method takes its arguments from args, none counting as {}; args that are not an object fail with bad_request.",
@@ -89,7 +89,7 @@ func actionMethods() []*method {
 				"Each of servers needs a unique, non-empty name and a non-empty id, and server must name one, else the call fails with bad_request. With server set, a name with a dot fails with bad_request: a block's action runs on the server of the block.",
 				"client.action runs in order with client.key, block.event and the methods that change the focus or the layout; ordered_after names the request of those this connection ran before it.",
 				"An action of the configuration file may leave out session_id, and then has none in ctx, nor do its calls; with session_id, ctx has block_id or the session's focused block. Its calls run as this client. It may run for 30 seconds, else the call fails with timeout; one that raises an error fails with internal and where it happened, as init.lua:4: and what. The client actions it queued with rex.client.queue come back in client_actions, in order."),
-		def("client.key", "Send a key to a block, the Lua functions bound to it having the first chance at it.", (*Server).clientKey).
+		def("client.key", "Send a key to a block, the Lua functions bound to it having the first chance at it.", (*Server).clientKey).asCaller().
 			example(clientKeyIn{SessionID: exSession, Key: keyEvent{Key: "key_g", Mods: "ctrl", UnshiftedCodepoint: 103, Action: "press"}}, clientKeyOut{}).
 			note("The connection must be attached to session_id.",
 				"The key goes to block_id, or to the session's focused block, read before any Lua function runs; with no focused block it goes nowhere, and the call succeeds.",
