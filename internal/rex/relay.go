@@ -68,3 +68,23 @@ func RelayResume(agent string, stdin io.Reader, getenv func(string) string) {
 	defer f.Close()
 	f.WriteString(seq)
 }
+
+// HookCallers are the command lines of the programs that run this
+// process as an agent runs a hook, nearest first, as Rex finds them: its
+// parents above the shells nearest it, up to the next shell.
+func HookCallers() [][]string {
+	var out [][]string
+	pid := os.Getppid()
+	for n := 0; pid > 1 && n < 64; n++ {
+		p := inspect(pid)
+		if slices.Contains(shells, strings.TrimPrefix(p.programName(), "-")) {
+			if len(out) > 0 {
+				break
+			}
+		} else {
+			out = append(out, p.args)
+		}
+		pid = p.ppid
+	}
+	return out
+}

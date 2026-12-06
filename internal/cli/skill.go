@@ -336,7 +336,10 @@ func internalCmd(g *globals) *cobra.Command {
 			if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice == 0 {
 				rex.RelayResume(agent, os.Stdin, os.Getenv)
 			}
-			_, err := io.WriteString(cmd.OutOrStdout(), agentskill.SessionStart(agent, naming, os.Getenv))
+			// Not agentEnv: a hook prints what it can, even in a directory since removed.
+			home, _ := os.UserHomeDir()
+			e := agentskill.Env{Home: home, Getenv: os.Getenv}
+			_, err := io.WriteString(cmd.OutOrStdout(), agentskill.SessionStart(e, agent, naming, rex.HookCallers()))
 			return err
 		},
 	}

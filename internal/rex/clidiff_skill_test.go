@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"bytes"
 	"fmt"
 	"io/fs"
 	"os"
@@ -204,6 +205,13 @@ func skillCases() []cliCase {
 		{args: []string{"__internal", "session-start", "--agent", "bogus"}, env: in(at("REX_BLOCK", "block:"+noID), at("REX_SESSION", "x")), prose: hookShape},
 		{args: []string{"__internal", "session-start", "--agent", "claude"}, env: in(at("REX_BLOCK", "block:\x1b]0;x\x07")), prose: hookShape},
 		{args: []string{"__internal", "session-start", "--agent"}, env: in(at("REX_BLOCK", "block:"+noID))},
+
+		// The hook over a skill setup installed for another session naming,
+		// the same, and one edited since.
+		{args: []string{"skill", "setup", "--agent", "claude", "--session-naming=false"}, env: in(), prose: words, check: left},
+		{args: []string{"__internal", "session-start", "--agent", "claude"}, env: in(at("REX_BLOCK", "block:"+noID)), prose: hookShape},
+		{args: []string{"__internal", "session-start", "--agent", "claude", "--feature-session-naming=false"}, env: in(at("REX_BLOCK", "block:"+noID)), prose: hookShape},
+		{args: []string{"__internal", "session-start", "--agent", "claude", "--feature-session-naming=false"}, before: appendTo(&home, ".claude/skills/rex/SKILL.md", "\nmore\n"), env: in(at("REX_BLOCK", "block:"+noID)), prose: hookShape},
 	}
 }
 
@@ -304,7 +312,8 @@ func skillWords(out string) string {
 
 // hookShape is what the SessionStart hook tells an agent that it reads as
 // data: the terminal's variables, which invocation of the skill it names,
-// and whether it asks for the session to be named.
+// whether it asks for the session to be named, and whether it says the
+// setup is out of date.
 func hookShape(out string) string {
 	var kept []string
 	for _, l := range strings.Split(out, "\n") {
@@ -312,7 +321,7 @@ func hookShape(out string) string {
 			kept = append(kept, l)
 		}
 	}
-	for _, w := range []string{"(/rex)", "($rex)", "`rex session rename"} {
+	for _, w := range []string{"(/rex)", "($rex)", "`rex session rename", "`rex skill setup`"} {
 		kept = append(kept, fmt.Sprintf("%s: %v", w, strings.Contains(out, w)))
 	}
 	return strings.Join(kept, "\n")
@@ -405,5 +414,50 @@ func TestSkillInstallsAgree(t *testing.T) {
 		if strings.Contains(status, "outdated") || strings.Contains(status, "missing") || !strings.HasSuffix(status, "<nil>") {
 			t.Errorf("%s:\n%s", which, status)
 		}
+	}
+}
+
+// TestHookUnderSharedProcess checks that each CLI's SessionStart hook,
+// run by Codex's app-server, a background process that serves several
+// panes, names no pane, as Rex's does.
+func TestHookUnderSharedProcess(t *testing.T) {
+	// given
+	// ... the resumer as codex app-server, which runs each CLI's hook as
+	// an agent runs its SessionStart hook
+	rexBin, err := exec.LookPath("rex")
+	if err != nil {
+		t.Skip("no rex on PATH")
+	}
+	sock := filepath.Join(testDir(t), "server.sock")
+	home, err := filepath.EvalSymlinks(testDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "PATH=/usr/bin:/bin", "REX_BLOCK=block:" + noID}
+	codex := filepath.Join(resumer(t), "codex")
+	underAppServer := func(bin string) string {
+		cmd := guardedCmd(t, bin, sock, env, "__internal", "session-start", "--agent", "codex")
+		var hook []string
+		for _, a := range cmd.Args {
+			hook = append(hook, ShellQuoted(a))
+		}
+		cmd.Path, cmd.Args = codex, []string{codex, "app-server"}
+		cmd.Env = append(cmd.Env, "HOOK="+strings.Join(hook, " "))
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		if err := finish(t, cmd, cmd.Args, nil); err != nil {
+			t.Fatalf("%s under codex app-server: %v", bin, err)
+		}
+		return out.String()
+	}
+
+	// when
+	// ... each CLI's hook runs for Codex under it
+	rexs, gorexs := underAppServer(rexBin), underAppServer(gorexCLIBin(t))
+
+	// then
+	// ... both name no pane, and tell the rest alike
+	if hookShape(rexs) != hookShape(gorexs) || strings.Contains(rexs, "REX_BLOCK=") {
+		t.Errorf("Rex's hook said:\n%s\nGoRex's:\n%s", rexs, gorexs)
 	}
 }
