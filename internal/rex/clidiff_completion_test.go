@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -162,7 +162,7 @@ func TestNuCompletion(t *testing.T) {
 	}
 	// given
 	// ... a throwaway Rex with a client labelled tester
-	sock := filepath.Join(startRex(t), "server.sock")
+	sock := socketIn(startRex(t))
 	c, err := dialSocket(sock)
 	if err != nil {
 		t.Fatal(err)

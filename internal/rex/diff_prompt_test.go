@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -92,7 +92,7 @@ func TestDifferentialPrompts(t *testing.T) {
 	}
 	rexDir, ourDir := startRex(t), testDir(t)
 	c, _ := serveAt(t, ourDir)
-	socks := map[string]string{"Rex": filepath.Join(rexDir, "server.sock"), "GoRex": socketIn(ourDir)}
+	socks := map[string]string{"Rex": socketIn(rexDir), "GoRex": socketIn(ourDir)}
 	for name, dir := range map[string]string{"Rex": rexDir, "GoRex": ourDir} {
 		writeFile(t, filepath.Join(dir, "init.lua"), string(text))
 		var reload map[string]any

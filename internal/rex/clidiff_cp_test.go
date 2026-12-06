@@ -1,10 +1,16 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
 import (
+	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
+	"time"
 )
 
 // cpCases are rex cp's cases (#32), copying between up, the server's
@@ -73,4 +79,35 @@ func cpCases() []cliCase {
 		{args: []string{"block", "ls", "-s", "cp"}},
 		{args: []string{"block", "ls", "-s", "other"}},
 	}
+}
+
+// treeListing lists what is below dir: each path, its mode, size,
+// modification time, link and contents: a time within the last hour,
+// which the copy did not set, is <now>.
+func treeListing(dir string) string {
+	var lines []string
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == dir {
+			return err
+		}
+		fi, _ := os.Lstat(p)
+		rel, _ := filepath.Rel(dir, p)
+		when := fmt.Sprint(fi.ModTime().UnixNano())
+		if time.Since(fi.ModTime()) < time.Hour {
+			when = "<now>"
+		}
+		line := fmt.Sprintf("    %s %v %s", rel, fi.Mode(), when)
+		switch {
+		case fi.Mode()&fs.ModeSymlink != 0:
+			target, _ := os.Readlink(p)
+			line += " -> " + target
+		case fi.Mode().IsRegular():
+			b, _ := os.ReadFile(p)
+			line += fmt.Sprintf(" %q", b)
+		}
+		lines = append(lines, line)
+		return nil
+	})
+	sort.Strings(lines)
+	return strings.Join(lines, "\n") + "\n"
 }

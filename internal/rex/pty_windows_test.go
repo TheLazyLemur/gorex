@@ -52,7 +52,9 @@ func TestCtrlC(t *testing.T) {
 // be ready, types Ctrl-C and waits for it to say it was interrupted.
 func ctrlCServer(t *testing.T) {
 	os.Setenv("GOREX_TEST_CTRLC", "program")
-	p, err := startPTY("", os.Args[0], []string{os.Args[0], "-test.run=^TestCtrlC$"}, os.TempDir(), os.Environ(), 80, 24)
+	// In the package's directory, where the test binary finds its testdata.
+	wd, _ := os.Getwd()
+	p, err := startPTY("", os.Args[0], []string{os.Args[0], "-test.run=^TestCtrlC$"}, wd, os.Environ(), 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}

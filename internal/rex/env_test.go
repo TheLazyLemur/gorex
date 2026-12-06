@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -61,7 +62,8 @@ func TestDifferentialStartEnv(t *testing.T) {
 	// ... a starting shell with variables Rex's server keeps, on some systems or all, and others it drops, and for each CLI a socket no server listens on yet
 	testHome(t)
 	probe := map[string]string{"ODD_VAR": "odd", "EDITOR": "ed", "MAIL": "/nowhere", "LC_MESSAGES": "C", "TZ": "UTC", "all_proxy": "socks5://127.0.0.1:9",
-		"DISPLAY": ":9", "WAYLAND_DISPLAY": "w", "XAUTHORITY": "/nowhere", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nowhere"}
+		"DISPLAY": ":9", "WAYLAND_DISPLAY": "w", "XAUTHORITY": "/nowhere", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nowhere",
+		"OneDrive": "od", "SESSIONNAME": "sn", "JAVA_HOME": "jh", "VCPKG_ROOT": "vr", "PROCESSOR_LEVEL": "99", "PROCESSOR_ZZ": "pz", "CLIENTNAME": "cn", "PROMPT": "pr"}
 	for k, v := range probe {
 		t.Setenv(k, v)
 	}
@@ -76,16 +78,18 @@ func TestDifferentialStartEnv(t *testing.T) {
 	got := map[string][]string{}
 	for name, bin := range bins {
 		dir := testDir(t)
-		sock := filepath.Join(dir, "server.sock")
+		sock, env := socketIn(dir), filepath.Join(dir, "env")
 		t.Cleanup(func() { stopAt(sock) })
-		for _, args := range [][]string{{"server", "start", "--restore=false"}, {"new", "env", "--shell=none", "--", "/bin/sh", "-c", `env > "$0.tmp"; mv "$0.tmp" "$0"; sleep 600`, filepath.Join(dir, "env")}} {
+		dump := map[bool][]string{false: {"/bin/sh", "-c", `env > "$0.tmp"; mv "$0.tmp" "$0"; sleep 600`, env},
+			true: {"cmd.exe", "/c", "set > " + env + ".tmp && move /y " + env + ".tmp " + env + " >nul && ping -n 600 127.0.0.1 >nul"}}[runtime.GOOS == "windows"]
+		for _, args := range [][]string{{"server", "start", "--restore=false"}, append([]string{"new", "env", "--shell=none", "--"}, dump...)} {
 			if _, stderr, err := guardedCLI(t, bin, sock, nil, "", args...); err != nil {
 				t.Fatalf("%s's rex %q: %v: %s", name, args, err, stderr)
 			}
 		}
 		var b []byte
 		for deadline := time.Now().Add(10 * time.Second); len(b) == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			b, _ = os.ReadFile(filepath.Join(dir, "env"))
+			b, _ = os.ReadFile(env)
 		}
 		for line := range strings.Lines(string(b)) {
 			if k, v, _ := strings.Cut(strings.TrimSpace(line), "="); probe[k] == v {
@@ -211,7 +215,7 @@ func TestDifferentialNushellArgs(t *testing.T) {
 	rexDir, ourDir := startRex(t), testDir(t)
 	c, _ := serveAt(t, ourDir)
 	defer c.Shutdown()
-	rex, err := dialSocket(filepath.Join(rexDir, "server.sock"))
+	rex, err := dialSocket(socketIn(rexDir))
 	if err != nil {
 		t.Fatal(err)
 	}

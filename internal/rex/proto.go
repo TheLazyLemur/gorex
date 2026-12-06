@@ -311,7 +311,9 @@ func MachineDir(dir string) string {
 
 // SocketPath returns where the server listens: its Unix socket, in Dir
 // unless that is too long a path for a socket, then in the temporary
-// directory; on Windows, as Rex, a named pipe, named after Dir.
+// directory; on Windows a named pipe, named after Dir as the socket is
+// kept in it. Rex's is \\.\pipe\rex-<the user's SID>, one per user, but
+// GoRex runs one server per directory.
 func SocketPath() string { return socketIn(Dir()) }
 
 // socketIn is the socket a server keeping its state in dir listens on.

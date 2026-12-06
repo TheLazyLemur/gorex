@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -123,7 +122,7 @@ func refuseLogins(c *Client, session, block string) error {
 			if block != "" && b.ID != block {
 				continue
 			}
-			p, err := started(c, s, b.ID)
+			p, err := programStarted(c, s, b.ID)
 			if errors.As(err, &ae) {
 				// Not a terminal, or gone.
 				continue
@@ -138,11 +137,11 @@ func refuseLogins(c *Client, session, block string) error {
 	return nil
 }
 
-// started is what the terminal block in session runs, once it has
+// programStarted is what the terminal block in session runs, once it has
 // started its program: until then, as just after Rex makes the terminal,
 // its child is a copy of the server, with no foreground. It waits 5
 // seconds at most.
-func started(c *Client, session, block string) (loginCheck, error) {
+func programStarted(c *Client, session, block string) (loginCheck, error) {
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		var p loginCheck
 		err := c.Call(tm("process"), map[string]any{"session_id": session, "block_id": block}, &p)
@@ -344,7 +343,7 @@ func TestWriteGuard(t *testing.T) {
 		kinds map[string]*BlockOptions
 	}{
 		"rex": {func(t *testing.T) (string, *Client) {
-			sock := filepath.Join(startRex(t), "server.sock")
+			sock := socketIn(startRex(t))
 			c, err := dialSocket(sock)
 			if err != nil {
 				t.Fatal(err)
@@ -405,7 +404,7 @@ func TestLoginGuard(t *testing.T) {
 	// whose login is false, left out or true, some with a home or a
 	// startup directory not the test's
 	testHome(t)
-	rex, err := dialSocket(filepath.Join(startRex(t), "server.sock"))
+	rex, err := dialSocket(socketIn(startRex(t)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,9 +21,9 @@ func TestListDirWindowsPaths(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "f1"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	home, _ := os.UserHomeDir()
 	vol := filepath.VolumeName(dir)
 	c, _ := serve(t, testDir(t))
+	home, _ := os.UserHomeDir() // the test's, which serve gives it
 	defer c.Shutdown()
 	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{testShell}, Dir: dir}}})
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)

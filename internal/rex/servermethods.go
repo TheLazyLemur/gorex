@@ -198,7 +198,7 @@ func (s *Server) serverStatus(*ctrl, struct{}) (statusOut, error) {
 func (s *Server) serverWhoami(c *ctrl, _ struct{}) (whoamiOut, error) {
 	out := whoamiOut{Principal: c.principal}
 	if u, err := user.Current(); err == nil {
-		out.Account = u.Username[strings.LastIndexByte(u.Username, '\\')+1:] // without a Windows domain
+		out.Account = u.Username // DOMAIN\account on Windows, as Rex has it
 	}
 	return out, nil
 }

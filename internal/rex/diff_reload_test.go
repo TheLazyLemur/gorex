@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -23,7 +23,7 @@ func TestDifferentialReloadEndsAction(t *testing.T) {
 
 	// when
 	// ... on each, an action starts a program, and the file is reloaded once it runs
-	rex, ours := reloadDuringAction(t, filepath.Join(rexDir, "server.sock"), rexDir), reloadDuringAction(t, socketIn(ourDir), ourDir)
+	rex, ours := reloadDuringAction(t, socketIn(rexDir), rexDir), reloadDuringAction(t, socketIn(ourDir), ourDir)
 
 	// then
 	// ... each reload returned at once and failed the action the same way

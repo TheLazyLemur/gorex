@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -230,7 +230,7 @@ func TestDifferentialRevisions(t *testing.T) {
 
 	// when
 	// ... the revision scenario runs against each
-	theirs := revisionOutcomes(t, filepath.Join(rexDir, "server.sock"), rexDir)
+	theirs := revisionOutcomes(t, socketIn(rexDir), rexDir)
 	ours := revisionOutcomes(t, socketIn(ourDir), ourDir)
 
 	// then

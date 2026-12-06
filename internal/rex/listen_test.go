@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -131,7 +131,7 @@ func TestExtraListeners(t *testing.T) {
 	if len(st.Listeners) != 3 || indent(listed) != indent(want) {
 		t.Errorf("listeners %s, want %s", indent(st.Listeners), indent(want))
 	}
-	if socketWho.Principal.Kind != "peer" || tcpWho.Principal.Kind != "anonymous" || tcpWho.Principal.Transport != "tcp" || tcpWho.Principal.Display != "anonymous" || tcpWho.Principal.RemoteAddr == "" {
+	if socketWho.Principal.Kind != localPeer || tcpWho.Principal.Kind != "anonymous" || tcpWho.Principal.Transport != "tcp" || tcpWho.Principal.Display != "anonymous" || tcpWho.Principal.RemoteAddr == "" {
 		t.Errorf("principals %s and %s", indent(socketWho.Principal), indent(tcpWho.Principal))
 	}
 	if localErr == nil {

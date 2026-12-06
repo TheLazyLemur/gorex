@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -206,7 +206,7 @@ func TestTunnels(t *testing.T) {
 	// ... a throwaway Rex and a GoRex server, and a loopback server that answers what it was sent
 	testHome(t)
 	target := answerAll(t)
-	theirs, err := dialSocket(filepath.Join(startRex(t), "server.sock"))
+	theirs, err := dialSocket(socketIn(startRex(t)))
 	if err != nil {
 		t.Fatal(err)
 	}

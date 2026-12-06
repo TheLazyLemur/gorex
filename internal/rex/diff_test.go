@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -9,12 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,8 +83,12 @@ var prologue = []call{
 // sh is a layout of one block whose program prints nothing and runs
 // longer than any scenario. shell none keeps Rex from starting it through
 // the user's login shell, and login false from starting it through
-// /usr/bin/login, which gives it the account's home.
-const sh = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}}`
+// /usr/bin/login, which gives it the account's home. On Windows it waits
+// on ping, as Windows has no sleep.
+var sh = map[bool]string{
+	false: `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}}`,
+	true:  `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["cmd.exe","/c","ping -n 600 127.0.0.1 >nul"],"cwd":` + jsonString(testWork) + `}}}`,
+}[runtime.GOOS == "windows"]
 
 // outcome is what one step gave: its result or error code, and the
 // observer's events, normalised.
@@ -105,6 +109,8 @@ type outcome struct {
 //   - Timestamps become "<time>": each server reads its own clock.
 //   - host_id becomes "<host>": each server keeps its own host ID.
 //   - pid becomes "<pid>": each server starts its own processes.
+//   - A named pipe's remote_addr, the server's own pipe, becomes "<pipe>":
+//     each server listens on its own.
 //   - A host list's hash becomes a placeholder, as an ID: it covers
 //     updated_at, which each server sets from its own clock.
 //   - server_status, in session.bootstrap, is left out: it describes the
@@ -196,6 +202,10 @@ func (m *placeholders) normalise(v any) any {
 				out[k] = "<host>"
 			case "pid":
 				out[k] = "<pid>"
+			case "remote_addr":
+				if s, _ := e.(string); strings.HasPrefix(s, `\\.\pipe\`) {
+					out[k] = "<pipe>"
+				}
 			}
 		}
 		delete(out, "server_status")
@@ -478,9 +488,11 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 		if words && err == nil {
 			res = diagnosticsInWords(res)
 		}
-		// Each server's directory is its own: a diagnostic names files in it.
-		if b, _ := json.Marshal(res); bytes.Contains(b, []byte(dir)) {
-			json.Unmarshal(bytes.ReplaceAll(b, []byte(dir), []byte("<dir>")), &res)
+		// Each server's directory is its own: a diagnostic names files in
+		// it, as JSON writes it, backslashes escaped.
+		quoted, _ := json.Marshal(dir)
+		if b, _ := json.Marshal(res); bytes.Contains(b, quoted[1:len(quoted)-1]) {
+			json.Unmarshal(bytes.ReplaceAll(b, quoted[1:len(quoted)-1], []byte("<dir>")), &res)
 		}
 		for deadline := time.Now().Add(10 * time.Second); err == nil && until != "" && !strings.Contains(fmt.Sprint(res), until) && time.Now().Before(deadline); {
 			time.Sleep(20 * time.Millisecond)
@@ -749,7 +761,8 @@ func dialThree(t *testing.T, sock string) [3]*Client {
 // it, as a GoRex server a test serves has, no saved sessions, none of this
 // terminal's Rex variables, the test's own home, which a GoRex server the
 // test serves shares, and the flags given, and stops it as the test ends.
-// The test is skipped when no rex is installed.
+// It listens on socketIn(dir), a named pipe on Windows, where Rex cannot
+// spell a Unix socket's path. The test is skipped when no rex is installed.
 func startRex(t *testing.T, flags ...string) string {
 	t.Helper()
 	bin, err := exec.LookPath("rex")
@@ -766,7 +779,7 @@ func startRex(t *testing.T, flags ...string) string {
 // it, which also runs as the test ends.
 func runRex(t *testing.T, bin, dir string, flags ...string) (stop func()) {
 	t.Helper()
-	cmd := exec.Command(bin, append([]string{"server", "run", "--listen", "unix://" + filepath.Join(dir, "server.sock"),
+	cmd := exec.Command(bin, append([]string{"server", "run", "--listen", Endpoint(socketIn(dir)),
 		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "init.lua")}, flags...)...)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "REX_") && !strings.HasPrefix(kv, "OSC7577_TOKEN=") {
@@ -788,7 +801,10 @@ func runRex(t *testing.T, bin, dir string, flags ...string) (stop func()) {
 		close(done)
 	}()
 	stop = sync.OnceFunc(func() {
-		cmd.Process.Signal(syscall.SIGTERM)
+		// Windows has no SIGTERM to send.
+		if cmd.Process.Signal(syscall.SIGTERM) != nil {
+			cmd.Process.Kill()
+		}
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
@@ -799,7 +815,7 @@ func runRex(t *testing.T, bin, dir string, flags ...string) (stop func()) {
 	t.Cleanup(stop)
 	for i := 0; i < 250; i++ {
 		// Listening, not only there: Rex makes its socket before it listens.
-		if conn, err := net.Dial("unix", filepath.Join(dir, "server.sock")); err == nil {
+		if conn, err := dialPath(context.Background(), socketIn(dir)); err == nil {
 			conn.Close()
 			return stop
 		}
@@ -937,7 +953,7 @@ func rexRaced(theirs []outcome) bool {
 func runPair(t *testing.T, steps []call, flags []string) (ours, theirs []outcome) {
 	t.Helper()
 	rexDir, ourDir := startRex(t, flags...), testDir(t)
-	rexConns := dialThree(t, filepath.Join(rexDir, "server.sock"))
+	rexConns := dialThree(t, socketIn(rexDir))
 	c, _ := serveAt(t, ourDir)
 	ourConns := dialThree(t, socketIn(ourDir))
 	defer ourConns[actor].Shutdown()

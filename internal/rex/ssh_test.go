@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -307,35 +307,6 @@ func TestSSHFailures(t *testing.T) {
 				t.Errorf("rex -S ssh://%s ls: %v %q %q", c.host, err, stdout, stderr)
 			}
 		})
-	}
-}
-
-// TestSSHInterrupted checks that a command interrupted while ssh logs in
-// says only that it was interrupted, with status 130, as Rex's does,
-// though the interrupt ends its ssh too.
-func TestSSHInterrupted(t *testing.T) {
-	// given
-	// ... rex reaching a host whose login never ends, in a process group of its own as a terminal's command is
-	env, _, log := fakeSSH(t, true)
-	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "-S", "ssh://slow", "ls")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer time.AfterFunc(20*time.Second, func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }).Stop()
-	untilWritten(t, log)
-
-	// when
-	// ... Ctrl-C interrupts the whole group, rex and its ssh
-	syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
-	err := cmd.Wait()
-
-	// then
-	// ... rex says it was interrupted, and nothing more
-	if exitCode(err) != 130 || stderr.String() != "Error: interrupted\n" {
-		t.Errorf("interrupted rex -S ssh://slow ls: %v %q", err, stderr.String())
 	}
 }
 

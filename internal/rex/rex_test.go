@@ -26,6 +26,9 @@ var testShell, testWork = func() (string, string) {
 	return "/bin/sh", "/tmp"
 }()
 
+// localPeer is the kind of a client of the server's socket or pipe.
+var localPeer = map[bool]string{false: "peer", true: "windows_peer"}[runtime.GOOS == "windows"]
+
 // serve starts a server in dir and connects to it; the channel gets what
 // ServeWith returns. The test must stop the server, which cleanup waits
 // for before dir is removed.
@@ -150,6 +153,8 @@ func testHome(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	// Windows's home is USERPROFILE.
+	t.Setenv("USERPROFILE", home)
 	// Nor does the configuration file come from elsewhere.
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("REX_CONFIG", "")
@@ -534,7 +539,7 @@ func TestBlocksDirAtStart(t *testing.T) {
 	// given
 	// ... a throwaway Rex and a GoRex server, and a directory
 	dir := testHome(t)
-	theirs, err := dialSocket(filepath.Join(startRex(t), "server.sock"))
+	theirs, err := dialSocket(socketIn(startRex(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
