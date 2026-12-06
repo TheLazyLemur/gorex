@@ -46,6 +46,8 @@ func serveAt(t *testing.T, dir string) (*Client, chan error) {
 // serveWith starts a server with o and connects to it, as serve does.
 func serveWith(t *testing.T, o ServeOptions) (*Client, chan error) {
 	t.Helper()
+	// Its terminals' SSH agents are in its home's GoRex directory.
+	testHome(t)
 	if o.Config == "" {
 		o.Config = filepath.Join(o.Dir, "init.lua")
 	}

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -34,12 +35,7 @@ func forwardCmd(g *globals) *cobra.Command {
 		Aliases: []string{"fwd"},
 		Short:   "Carry TCP ports and Unix sockets between this machine and the server",
 	}
-	agent := notMade("ssh-agent")
-	agent.Short = "Lend this machine's SSH agent to a session's terminals (not GoRex's yet)"
-	// shortcut: rex forward ssh-agent, a session's SSH agent tunnel, is not GoRex's yet; make it with the server's ssh_agent listen tunnel.
-	agent.Flags().String("agent", "", "lend the agent listening on socket `PATH` instead of SSH_AUTH_SOCK's")
-	agent.Flags().StringP("session", "s", "", "lend it to the terminals of `SESSION`")
-	cmd.AddCommand(forwardNewCmd(g), forwardOpenCmd(g), forwardShareCmd(g), agent, forwardLsCmd(g), forwardCloseCmd(g))
+	cmd.AddCommand(forwardNewCmd(g), forwardOpenCmd(g), forwardShareCmd(g), forwardSSHAgentCmd(g), forwardLsCmd(g), forwardCloseCmd(g))
 	return cmd
 }
 
@@ -48,6 +44,7 @@ func forwardCmd(g *globals) *cobra.Command {
 // socket.
 type fwdSpec struct {
 	remote     bool
+	agent      bool // the session's SSH agent, the server's listen tunnel connected to the agent at path
 	bind       string
 	port       int
 	listenPath string
@@ -101,6 +98,9 @@ func parseForward(remote bool, s string) (fwdSpec, error) {
 // listenSide and connectSide are the forward's ends as its label writes
 // them.
 func (f fwdSpec) listenSide() string {
+	if f.agent {
+		return "ssh-agent"
+	}
 	if f.listenPath != "" {
 		return f.listenPath
 	}
@@ -223,11 +223,18 @@ func (g *globals) forwarding(session string, specs []fwdSpec, started func(*conn
 
 // startForward makes a forward's block, listening here first for -L.
 func (s *conn) startForward(session string, spec fwdSpec) (*fwd, error) {
+	if spec.agent {
+		if f, err := s.takeAgent(session, spec); f != nil || err != nil {
+			return f, err
+		}
+	}
 	f := &fwd{spec: spec}
 	flavor, options := rex.DialFlavor, map[string]any{}
 	if spec.remote {
 		flavor = rex.ListenFlavor
-		if spec.listenPath != "" {
+		if spec.agent {
+			options["ssh_agent"] = true
+		} else if spec.listenPath != "" {
 			options["path"] = spec.listenPath
 		} else {
 			options["address"], options["port"] = spec.bind, spec.port
@@ -763,4 +770,65 @@ func forwardCloseCmd(g *globals) *cobra.Command {
 	cmd.Flags().BoolVar(&orphaned, "orphaned", false, "end each forward of the session that no client carries")
 	cmd.Flags().BoolVar(&all, "all", false, "end each forward of the session")
 	return cmd
+}
+
+func forwardSSHAgentCmd(g *globals) *cobra.Command {
+	var agent, session string
+	cmd := &cobra.Command{
+		Use:   "ssh-agent",
+		Short: "Lend this machine's SSH agent to a session's terminals, as ssh -A does",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if agent == "" {
+				agent = os.Getenv("SSH_AUTH_SOCK")
+			}
+			if agent == "" {
+				return usageError{"no SSH agent to forward: SSH_AUTH_SOCK is not set; start an agent or give --agent"}
+			}
+			path, err := filepath.Abs(agent)
+			if err != nil {
+				return err
+			}
+			return g.forwarding(session, []fwdSpec{{remote: true, agent: true, path: path}}, func(*conn, []*fwd) error { return nil })
+		},
+	}
+	cmd.Flags().StringVar(&agent, "agent", "", "lend the agent listening on socket `PATH` instead of SSH_AUTH_SOCK's")
+	cmd.Flags().StringVarP(&session, "session", "s", "", "lend it to the terminals of `SESSION`")
+	return cmd
+}
+
+// takeAgent takes over the session's SSH agent forward when no client
+// carries it, as after a forward was killed; one that a client carries
+// it closes, as the newest forward wins. Nil when it took none over.
+func (s *conn) takeAgent(session string, spec fwdSpec) (*fwd, error) {
+	rows, err := s.forwards(session)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		var info struct {
+			SSHAgent bool `json:"ssh_agent"`
+		}
+		if r.Direction != "remote" {
+			continue
+		}
+		if err := s.call("block.method", map[string]any{"session_id": session, "block_id": r.BlockID, "method": "info"}, &info); err != nil {
+			return nil, err
+		}
+		if !info.SSHAgent {
+			continue
+		}
+		if r.State != "active" {
+			if err := s.call("session.own_block", map[string]any{"session_id": session, "block_ids": []string{r.BlockID}}, nil); err != nil {
+				return nil, err
+			}
+			return &fwd{spec: spec, block: r.BlockID, address: r.Listen}, nil
+		}
+		if err := s.call("block.close", map[string]any{"session_id": session, "block_id": r.BlockID}, nil); err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(os.Stderr, "%s WARN  replaced the SSH agent forward the session already had block=%s client=%s state=%s\n",
+			time.Now().Format("2006/01/02 15:04:05"), r.BlockID, r.ClientLabel, r.State)
+	}
+	return nil, nil
 }
