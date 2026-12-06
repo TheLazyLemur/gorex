@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -58,6 +59,9 @@ type agent struct {
 	statusMessage string
 	// invocation is how the agent's user calls up a skill named rex.
 	invocation string
+	// shared is the subcommand that starts the agent as a background
+	// process serving several panes, when it has one.
+	shared string
 }
 
 // agents are the agents GoRex installs into, in Rex's order.
@@ -75,6 +79,7 @@ var agents = []*agent{
 		noProjectHooks: "Codex runs a project's hooks only once the user trusts the project and each hook; set the hook up for the account instead",
 		statusMessage:  "Reading the GoRex terminal's context",
 		invocation:     "$rex",
+		shared:         "app-server",
 	},
 	{
 		id: "opencode", name: "OpenCode", program: "opencode",
@@ -202,4 +207,22 @@ func (a *agent) hookPath(e Env, s scope) (path, none string) {
 		return filepath.Join(s.root, a.projectHookFile), ""
 	}
 	return filepath.Join(a.dir(e), a.hookFile), ""
+}
+
+// interpreters are the programs, of any version, that run an agent from
+// the script their first argument names, as Rex knows them.
+var interpreters = []string{"node", "nodejs", "bun", "python", "ruby", "perl", "php"}
+
+// sharedProcess reports whether a command line is the agent's shared
+// background process: the agent's program, itself or a script an
+// interpreter runs, given its shared subcommand first.
+func (a *agent) sharedProcess(argv []string) bool {
+	if a.shared == "" || len(argv) < 2 {
+		return false
+	}
+	if filepath.Base(argv[0]) == a.program {
+		return argv[1] == a.shared
+	}
+	name := strings.TrimRight(strings.TrimSuffix(strings.ToLower(filepath.Base(argv[0])), ".exe"), "0123456789.")
+	return slices.Contains(interpreters, name) && len(argv) > 2 && filepath.Base(argv[1]) == a.program && argv[2] == a.shared
 }

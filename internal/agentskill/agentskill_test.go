@@ -2,6 +2,7 @@ package agentskill
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,5 +40,43 @@ func TestSetupKeepsAnotherRexsNaming(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(dir, "SKILL.md"))
 	if err != nil || r.Steps[0].Change != Updated || string(b) != stub(true) || strings.Contains(string(b), noNaming) {
 		t.Errorf("setup gave %+v, %v, and the skill:\n%s", r.Steps, err, b)
+	}
+}
+
+// TestSharedProcess checks which command lines are Codex's app-server,
+// as Rex's hook tells them: by the program's name, or a script's an
+// interpreter of any version runs, then the subcommand first.
+func TestSharedProcess(t *testing.T) {
+	// given
+	// ... command lines, and whether Rex's hook takes each for the app-server
+	codex, _ := lookup("codex")
+	lines := map[string]bool{
+		"/usr/local/bin/codex app-server":          true,
+		"codex app-server --listen stdio://":       true,
+		"node /opt/bin/codex app-server":           true,
+		"python3.12 codex app-server":              true,
+		"node.exe codex app-server":                true,
+		"codex --profile x app-server":             false,
+		"codex exec app-server":                    false,
+		"node --inspect /opt/bin/codex app-server": false,
+		"node /opt/bin/codex.js app-server":        false,
+		"node-22 codex app-server":                 false,
+		"deno codex app-server":                    false,
+		"codex.exe app-server":                     false,
+		"CODEX app-server":                         false,
+		"codex":                                    false,
+	}
+
+	// when
+	// ... each is judged
+	got := map[string]bool{}
+	for l := range lines {
+		got[l] = codex.sharedProcess(strings.Fields(l))
+	}
+
+	// then
+	// ... as Rex's hook judges it
+	if !maps.Equal(got, lines) {
+		t.Errorf("judged %v, want %v", got, lines)
 	}
 }

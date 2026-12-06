@@ -2,6 +2,7 @@ package agentskill
 
 import (
 	_ "embed"
+	"slices"
 	"strings"
 )
 
@@ -44,42 +45,60 @@ func Guide(naming bool) string {
 }
 
 // SessionStart is what the SessionStart hook of the agent id tells it,
-// from its terminal's variables: nothing outside a GoRex terminal, or
-// when a variable holds a control character.
-// shortcut: it always knows the agent's pane, where Rex tells apart an agent's background process that serves several panes; find which agents run hooks so, and say so then.
-// shortcut: it never says the agent's setup is out of date, as Rex's does; say it once an agent should hear it (the apps now call each other's installs current).
-func SessionStart(id string, naming bool, getenv func(string) string) string {
-	server, block := getenv("REX_SERVER"), getenv("REX_BLOCK")
+// from its terminal's variables and the command lines of the programs
+// that run the hook: nothing outside a GoRex terminal, or when a variable
+// holds a control character; no pane, nor the session's naming, when one
+// is the agent's background process serving several panes, whose
+// variables may be another pane's; and that the setup is out of date when
+// the account's skill, as setup installed it, is not the one setup would
+// install for naming.
+func SessionStart(e Env, id string, naming bool, callers [][]string) string {
+	server, block := e.Getenv("REX_SERVER"), e.Getenv("REX_BLOCK")
 	if block == "" || strings.ContainsFunc(server+block, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		return ""
 	}
+	a, _ := lookup(id)
 	var b strings.Builder
-	b.WriteString("This is a GoRex terminal.\n\n```text\n")
-	if server != "" {
-		b.WriteString("REX_SERVER=" + server + "\n")
+	shared := a != nil && slices.ContainsFunc(callers, a.sharedProcess)
+	if shared {
+		b.WriteString("GoRex cannot tell which pane you are in. This session runs in a background\n" +
+			"process that may serve several panes, so `REX_BLOCK` and `rex whoami` may\n" +
+			"describe another pane. Give rex commands `-s` and `-b` targets, or ask the\n" +
+			"user which session and pane to use.\n\n")
+	} else {
+		b.WriteString("This is a GoRex terminal.\n\n```text\n")
+		if server != "" {
+			b.WriteString("REX_SERVER=" + server + "\n")
+		}
+		b.WriteString("REX_BLOCK=" + block + "\n```\n\n")
+		b.WriteString("REX_BLOCK names your pane, and your shell has it set.\n\n" +
+			"rex commands act on the session holding your pane unless you give `-s` or\n" +
+			"set `REX_SESSION`. A full block ID will do wherever a session is asked for:\n" +
+			"it stands for the session holding that block.\n\n" +
+			"When a target is not found, or you need your session, window or block IDs,\n" +
+			"run `rex whoami --json`.\n\n")
 	}
-	b.WriteString("REX_BLOCK=" + block + "\n```\n\n")
-	b.WriteString("REX_BLOCK names your pane, and your shell has it set.\n\n" +
-		"rex commands act on the session holding your pane unless you give `-s` or\n" +
-		"set `REX_SESSION`. A full block ID will do wherever a session is asked for:\n" +
-		"it stands for the session holding that block.\n\n" +
-		"When a target is not found, or you need your session, window or block IDs,\n" +
-		"run `rex whoami --json`.\n\n" +
-		"The `rex` command makes sessions, opens tabs, splits panes, runs programs and\n" +
+	b.WriteString("The `rex` command makes sessions, opens tabs, splits panes, runs programs and\n" +
 		"reads what a terminal shows. In its words a tab is a window and a pane is a\n" +
 		"block.\n\n")
 	skill := "The rex skill"
-	if a, err := lookup(id); err == nil && a.invocation != "" {
+	if a != nil && a.invocation != "" {
 		skill += " (" + a.invocation + ")"
 	}
 	b.WriteString(skill + " has the details and worked examples. Without the skill,\n" +
 		"`rex skill show` prints the same guide.\n")
-	if naming {
+	if naming && !shared {
 		b.WriteString("\nLabel the session once the first request shows what the work is: run\n" +
 			"`rex session rename <label>` then, before loading the skill and without\n" +
 			"waiting to be asked. Use two to four lowercase words joined by hyphens, such\n" +
 			"as `fix-login-redirect`, naming the task or project. Keep a label that\n" +
 			"already fits the work.\n")
+	}
+	if a != nil && e.Home != "" {
+		if s := read(skillFile(a.skillPath(e, scopeOf(e, false)))); strings.Contains(s, marker) && s != stub(naming) {
+			b.WriteString("\nThis agent's GoRex setup is out of date. Suggest the user runs\n" +
+				"`rex skill setup` to update it.\n")
+		}
 	}
 	return b.String()
 }
