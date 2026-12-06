@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"gorex/internal/rex"
 )
 
 // shown prints out with a command in the focused pane and waits for it
@@ -140,6 +143,49 @@ func TestLinkQuestions(t *testing.T) {
 	}
 	if script != "Opening this local target could execute code." || a.asking != nil || len(browser) != 0 {
 		t.Errorf("asked %q for the script, question %+v, %d opened", script, a.asking, len(browser))
+	}
+}
+
+// TestOpenURLFails checks that client.url.open answers whoever asked with
+// the failure, in Rex's app's code and words, when the system can't open
+// the link, as rex open does when a program's $BROWSER is GoRex.
+func TestOpenURLFails(t *testing.T) {
+	// given
+	// ... the app, a system that can't open the link, and another client
+	a, tt := newTestApp(t)
+	was := openExternal
+	openExternal = func(string) error { return errors.New("no handler") }
+	t.Cleanup(func() { openExternal = was })
+	other, err := rex.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	performed := make(chan error, 1)
+	go func() {
+		performed <- other.Call("client.perform", map[string]any{"client_id": a.client.ID, "action": "client.url.open", "args": map[string]any{"url": "https://example.com/x"}}, nil)
+	}()
+
+	// when
+	// ... the app runs frames until it has answered
+	var perr error
+	waitFor(t, tt, "the answer", func() bool {
+		select {
+		case perr = <-performed:
+			return true
+		default:
+			return false
+		}
+	})
+
+	// then
+	// ... the other client was told it failed, and the app says why
+	var api *rex.APIError
+	if !errors.As(perr, &api) || api.Code != rex.CodeInternal || api.Msg != "The system couldn’t open the link." {
+		t.Errorf("client.url.open answered %v", perr)
+	}
+	if a.err != "The system couldn't open the link: no handler" {
+		t.Errorf("the app shows %q", a.err)
 	}
 }
 

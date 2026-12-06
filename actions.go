@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"gorex/internal/rex"
 )
 
 // action is one of Rex's app actions that GoRex has, by Rex's name, title
@@ -28,6 +30,9 @@ type action struct {
 	// bar is open; ⇧⌘G being Go to Directory's while it is not, as in Rex).
 	when func(a *App) bool
 	run  func(a *App, args map[string]any)
+	// answer, if set, is what client.perform runs in run's place: on the
+	// main thread, calling done once the action is over, with its failure.
+	answer func(a *App, args map[string]any, done func(error))
 }
 
 // argsOf is a JSON Schema of an object of properties, those named in
@@ -84,7 +89,7 @@ func actionList() []*action {
 		{name: "client.shortcuts.edit", title: "Change Shortcut…", group: "App", run: func(a *App, _ map[string]any) { a.editShortcut() }},
 		{name: "client.agents.setup", title: "Install Rex for Agents", group: "App", run: func(a *App, _ map[string]any) { a.installForAgents() }},
 		{name: "client.server.restart", title: "Restart Server…", group: "App", run: func(a *App, _ map[string]any) { a.askRestartServer() }},
-		{name: "client.url.open", title: "Open URL", group: "App", args: argsOf(map[string]any{"url": map[string]any{"type": "string"}}, "url"), run: func(a *App, args map[string]any) { a.openURL(args) }},
+		{name: "client.url.open", title: "Open URL", group: "App", args: argsOf(map[string]any{"url": map[string]any{"type": "string"}}, "url"), run: func(a *App, args map[string]any) { a.openURL(args, ignore) }, answer: (*App).openURL},
 		{name: "session.new", title: "New Session", group: "Session", run: func(a *App, _ map[string]any) { a.newSession() }},
 		{name: "session.new.on_host", title: "New Session on Host…", group: "Session", run: func(a *App, _ map[string]any) { a.togglePalette(paletteNewOnHost) }},
 		{name: "session.switch", title: "Change Session…", group: "Session", run: func(a *App, _ map[string]any) { a.openList(paletteSessions, switchSessions) }},
@@ -494,7 +499,18 @@ func (a *App) performFor(h *hostConn, payload json.RawMessage) {
 		return
 	}
 	a.update(func() {
-		act.run(a, req.Args)
-		go reply(map[string]any{"result": nil})
+		if act.answer == nil {
+			act.run(a, req.Args)
+			go reply(map[string]any{"result": nil})
+			return
+		}
+		act.answer(a, req.Args, func(err error) {
+			if err != nil {
+				// Rex's app's code for an action's failure that has none of its own.
+				go reply(map[string]any{"error": map[string]any{"code": rex.CodeInternal, "message": err.Error()}})
+				return
+			}
+			go reply(map[string]any{"result": nil})
+		})
 	})
 }
