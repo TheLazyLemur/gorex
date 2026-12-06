@@ -329,7 +329,8 @@ func socketIn(dir string) string {
 	sum := h.Sum32()
 	switch {
 	case runtime.GOOS == "windows":
-		return fmt.Sprintf(`\\.\pipe\gorex-%x`, sum)
+		// Eight digits always, so every pipe's name is as long as the next.
+		return fmt.Sprintf(`\\.\pipe\gorex-%08x`, sum)
 	case len(p) < 100:
 		return p
 	}
