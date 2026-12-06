@@ -50,6 +50,27 @@ var movedBlock = program(`cd /usr; printf '\033]7;file://localhost/sbin\007READY
 // sleep once it has started.
 const noDir = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","exec sleep 600"]}}}`
 
+// portsScript listens on 127.0.0.1 and ::1, then forks a child that
+// shares those sockets, one that leaves the terminal's session to listen
+// on 47812, and one whose parent exits, for it to listen on 47813 on the
+// terminal with no parent there; each ends with the program. Each socket
+// shares its port, as the other server's program may not have ended yet.
+const portsScript = `import os, socket, time
+def listen(family, addr, port):
+    s = socket.socket(family); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    s.bind((addr, port)); s.listen(); return s
+a, b = listen(socket.AF_INET, "127.0.0.1", 47811), listen(socket.AF_INET6, "::1", 47811)
+p = os.getpid()
+for kind in ("share", "leave", "orphan"):
+    if os.fork() == 0:
+        if kind == "leave": os.setsid(); c = listen(socket.AF_INET, "127.0.0.1", 47812)
+        if kind == "orphan" and os.fork() != 0: os._exit(0)
+        if kind == "orphan": time.sleep(0.2); c = listen(socket.AF_INET, "127.0.0.1", 47813)
+        try:
+            while True: os.kill(p, 0); time.sleep(0.1)
+        finally: os._exit(0)
+time.sleep(0.5); print("READY", flush=True); time.sleep(600)`
+
 // tm is a terminal method's full name.
 func tm(name string) string { return TerminalCreator + "." + name }
 
@@ -75,6 +96,17 @@ var scenarios = []scenario{
 		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, tm("process"), `{"session_id":"session#1","block_id":"block#1"}`},
 		{observer, "events.block until generation:3", `{"names":["process_changed"]}`},
+	}},
+	// The program's descendants and the processes of its terminal are
+	// looked at, but a child holding its parent's sockets is not listed;
+	// a program that has exited has no ports.
+	{"ports", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("exec python3 -c '"+portsScript+"'", "") + `}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, tm("ports"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("exit 3", "") + `}`},
+		{actor, tm("process") + " until exit_code", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, tm("ports"), `{"session_id":"session#1","block_id":"block#2"}`},
 	}},
 	{"destroy", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},

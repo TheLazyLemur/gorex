@@ -111,6 +111,9 @@ type block struct {
 
 	reprocess atomic.Bool // asks the watch for a process_changed
 
+	portsMu   sync.Mutex // one ports scan at a time
+	portsSeen portsSeen  // under portsMu
+
 	pipes    map[string]pipe         // under mu
 	uploads  map[string]*uploadBatch // under mu
 	reserved map[string]int64        // under mu
