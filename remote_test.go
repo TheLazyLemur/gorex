@@ -233,6 +233,24 @@ func TestReconnect(t *testing.T) {
 	waitFor(t, tt, "the shell again", func() bool { return q.term != nil && strings.Contains(q.term.Text(), testShell.prompt) })
 }
 
+// TestHostAddressOfAPipe checks that Add Remote Host takes a named
+// pipe's path, which is no socket file, as its endpoint.
+func TestHostAddressOfAPipe(t *testing.T) {
+	// given
+	// ... a named pipe's path
+	pipe := `\\.\pipe\gorex-1`
+
+	// when
+	// ... Add Remote Host reads it
+	endpoint, err := hostAddress(pipe)
+
+	// then
+	// ... it is the pipe's endpoint
+	if endpoint != "npipe:////./pipe/gorex-1" || err != nil {
+		t.Errorf("endpoint %q (%v)", endpoint, err)
+	}
+}
+
 // TestAddRemoteHost checks that Add Remote Host… adds a server's socket
 // to this machine's hosts and shows that server's sessions.
 func TestAddRemoteHost(t *testing.T) {
