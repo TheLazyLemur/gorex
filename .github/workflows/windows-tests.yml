@@ -1,0 +1,133 @@
+# Runs GoRex's tests on Windows, against Rex's own Windows build, on demand:
+#
+#	gh workflow run windows-tests.yml -f ref=<branch or SHA> -f run=<pattern>
+name: windows-tests
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or SHA to test
+        required: true
+        default: main
+      packages:
+        description: Packages to test
+        default: ./internal/rex/
+      run:
+        description: A go test -run pattern; empty runs every test
+        default: ""
+      count:
+        description: go test -count
+        default: "1"
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Rex's release the differential tests compare against.
+      REX_VERSION: 1.0.2-preview.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          # Saved below even when tests fail, which setup-go's own cache is not.
+          cache: false
+      # Cache keys, and where tools/libghostty.sh keeps Zig and its builds, in
+      # the form both bash and the cache read.
+      - id: keys
+        run: |
+          echo "GOREX_CACHE=$(cygpath -m "$RUNNER_TEMP")/gorex-cache" >> "$GITHUB_ENV"
+          lib=$(awk '$1 == "go.mitchellh.com/libghostty" { print $2 }' go.mod)
+          ghostty=$(sed -n 's/^GHOSTTY_COMMIT=//p' tools/libghostty.sh)
+          zig=$(sed -n 's/^ZIG_VERSION=//p' tools/libghostty.sh)
+          echo "libghostty=libghostty-vt-$RUNNER_OS-$lib-$ghostty-zig$zig" >> "$GITHUB_OUTPUT"
+          echo "gocache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "gomodcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - id: libghostty
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.GOREX_CACHE }}/zig-*
+            ${{ env.GOREX_CACHE }}/libghostty-vt/*/x86_64-windows-gnu
+          key: ${{ steps.keys.outputs.libghostty }}
+      - name: pkg-config
+        run: choco install -y --no-progress pkgconfiglite
+      # Builds only on a cache miss; on a hit it prints what cgo needs.
+      - name: libghostty-vt
+        run: tools/libghostty.sh > "$RUNNER_TEMP/libghostty.env"
+      - if: steps.libghostty.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.GOREX_CACHE }}/zig-*
+            ${{ env.GOREX_CACHE }}/libghostty-vt/*/x86_64-windows-gnu
+          key: ${{ steps.keys.outputs.libghostty }}
+      - id: go
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.keys.outputs.gocache }}
+            ${{ steps.keys.outputs.gomodcache }}
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
+      - name: Rex for Windows
+        run: |
+          # jq writes CRLF line ends on Windows.
+          read -r version url sum < <(curl -fsSL https://blob.superlogical.com/api/releases/rex/preview |
+            jq -r '.version + " " + (.artifacts[] | select(.filename == "rex-windows-amd64.zip") | .downloadUrl + " " + .sha256)' | tr -d '\r')
+          if [ "$version" != "$REX_VERSION" ]; then
+            echo "Rex's preview release is $version, not $REX_VERSION" >&2
+            exit 1
+          fi
+          curl -fsSL -o "$RUNNER_TEMP/rex.zip" "$url"
+          echo "$sum  $RUNNER_TEMP/rex.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/rex.zip" -d "$RUNNER_TEMP/rex"
+          echo "$RUNNER_TEMP/rex" >> "$GITHUB_PATH"
+      - id: test
+        name: Test
+        env:
+          PACKAGES: ${{ inputs.packages || './internal/rex/' }}
+          RUN: ${{ inputs.run }}
+          COUNT: ${{ inputs.count || '1' }}
+          # Git Bash would otherwise rewrite arguments that look like paths, as a -run pattern.
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          . "$RUNNER_TEMP/libghostty.env"
+          # A Windows terminal's console is hosted in OpenConsole.exe when it is
+          # beside the server's executable, which in the tests is the test binary.
+          cat > "$RUNNER_TEMP/exec.sh" <<'EOF'
+          exe=$(cygpath -u "$1")
+          shift
+          cp "$(cygpath -u "$RUNNER_TEMP")/rex/OpenConsole.exe" "$(dirname "$exe")/"
+          exec "$exe" "$@"
+          EOF
+          start=$SECONDS
+          status=0
+          go test -v -timeout 100m -count="$COUNT" -run "$RUN" -exec "bash $(cygpath -m "$RUNNER_TEMP/exec.sh")" $PACKAGES > test-output.txt 2>&1 || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          {
+            echo "## go test -count=$COUNT -run '$RUN' $PACKAGES"
+            echo "Exit status $status after $((SECONDS - start))s on Rex $REX_VERSION."
+            echo '```'
+            grep -E -e '^[[:space:]]*--- FAIL' -e '^(FAIL|panic:)' test-output.txt || echo 'no failures'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: always() && steps.go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ steps.keys.outputs.gocache }}
+            ${{ steps.keys.outputs.gomodcache }}
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: test-output.txt
+      - name: Result
+        run: test "${{ steps.test.outputs.status }}" = 0
