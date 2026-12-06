@@ -87,6 +87,25 @@ func fakeTailscaled(t *testing.T, tun bool) string {
 	return pipe
 }
 
+// TestPipeNameWidth checks that a server's pipe is named with eight hex
+// digits even when its directory's hash has fewer, so that every pipe's
+// name is as long as the next, in the CLI's aligned columns too.
+func TestPipeNameWidth(t *testing.T) {
+	// given
+	// ... a directory whose hash, 0xda0d5e1, has seven digits
+	dir := `C:\gorex\10`
+
+	// when
+	// ... its pipe is named
+	pipe := socketIn(dir)
+
+	// then
+	// ... the digits are padded to eight
+	if pipe != `\\.\pipe\gorex-0da0d5e1` {
+		t.Errorf("pipe %s", pipe)
+	}
+}
+
 // TestParsePipeListen checks the named pipes ParseListen takes and
 // refuses on Windows, in the words Rex 1.0.2's server run used for each
 // as an --extra-listen there: npipe:////./pipe/<name>, its scheme and
