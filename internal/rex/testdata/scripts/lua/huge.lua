@@ -16,6 +16,7 @@ p("json decode big", function() return rex.json.decode("1e400"), rex.json.decode
 p("json decode -0", function() return rex.json.decode("-0") end)
 p("json decode 2^63", function() return rex.json.decode("9223372036854775808") end)
 p("json options", function() return (rex.json.encode({}, "x")) end)
+p("json options message", function() return rex.json.encode({}, "x") end)
 p("call huge", function() return (rex.call("session.list", {limit = math.huge})) end)
 p("call huge nested", function() return (rex.call("session.view", {x = {y = math.huge}})) end)
 p("call nan", function() return (rex.call("session.list", {limit = 0/0})) end)
