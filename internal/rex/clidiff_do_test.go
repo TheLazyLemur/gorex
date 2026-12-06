@@ -137,6 +137,14 @@ func doCases() []cliCase {
 		at(e("return {rex.session.set_block_label{block_id=rex.block_id, label='renamed'}}"), inBlock),
 		at(e("return type(rex.session.nosuch)"), inBlock),
 		at(e("rex.session.nosuch{}"), inBlock),
+		// rex.block's handles: of the current block, an ID, a label or a
+		// handle, whose methods act on their block
+		e("return {type(rex.block), getmetatable(rex.block) ~= nil, type(rex.block.call), select(2, pcall(rex.block)), {rex.block('nolabel')}, {rex.block('block:00000000-0000-0000-0000-000000000000')}}"),
+		e("return {select(2, pcall(rex.block, 5)), select(2, pcall(rex.block, {})), select(2, pcall(rex.block, true))}"),
+		at(e("local h = rex.block() return {type(h), tostring(h) == rex.block_id, h.id == rex.block_id, getmetatable(h), (pcall(pairs, h)), h == rex.block(), rawequal(h, rex.block()), h == rex.block(h), type(h.anything), h[1], h.title == h.title}"), inBlock),
+		at(e("local h = rex.block() return {h:title{}, h:title(), {h:nosuch{}}, select(2, pcall(function() return h.title{} end)), select(2, pcall(h.close))}"), inBlock),
+		at(e("return {rex.block('cat') == rex.block(), {rex.block('nolabel')}, {rex.block('block:nonexistent')}, {rex.block('block:00000000-0000-0000-0000-000000000000'):title{}}, rex.json.encode({b=rex.block()}), rex.session.describe_block{block_id=rex.block()} ~= nil}"), inBlock),
+		at(e("local h = rex.block() return {h:event{type='paste', text=''}, h:event{type='paste', payload={text=''}}, select(2, pcall(h.event, h, 5)), select(2, pcall(h.event, h, {})), select(2, pcall(h.close, h, 5)), {h:close{keep_last=true}}}"), inBlock),
 		// rex.session and rex.client forward any name, raising for a
 		// method the server lacks, with a near name of theirs
 		e("local out = {} for _, n in ipairs{'lsit_blocks', 'hepl', 'vie', 'viewxx', 'attach_x', 'detahc', 'lxsx_bxocks', 'View_', 'creat', 'zz'} do out[#out+1] = select(2, pcall(rex.session[n], {})) end return out"),

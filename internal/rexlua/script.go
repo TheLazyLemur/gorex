@@ -291,6 +291,7 @@ func (s *Script) fire() (int, bool) {
 func (s *Script) handle(e Event) (int, bool) {
 	for _, fn := range s.r.listening(e.Names) {
 		ctx := s.L.NewTable()
+		ctx.RawSetString("origin", lua.LString("event"))
 		ctx.RawSetString("session_id", lua.LString(e.SessionID))
 		if e.BlockID != "" {
 			ctx.RawSetString("block_id", lua.LString(e.BlockID))
@@ -548,6 +549,7 @@ func (r *run) wait(L *lua.LState) int {
 			}
 			ev := fromJSON(L, e.Fields)
 			ctx := L.NewTable()
+			ctx.RawSetString("origin", lua.LString("event"))
 			ctx.RawSetString("session_id", lua.LString(e.SessionID))
 			if e.BlockID != "" {
 				ctx.RawSetString("block_id", lua.LString(e.BlockID))

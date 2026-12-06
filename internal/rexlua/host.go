@@ -104,13 +104,19 @@ func CheckHostID(id string) error {
 	if !ok {
 		return fmt.Errorf("host ID must start with \"host:\": %q", id)
 	}
-	if len(rest) != 36 || strings.Count(rest, "-") != 4 || rest[8] != '-' || rest[13] != '-' || rest[18] != '-' || rest[23] != '-' {
-		return fmt.Errorf("host ID %q is not host: and a UUID", id)
-	}
-	if _, err := hex.DecodeString(strings.ReplaceAll(rest, "-", "")); err != nil {
+	if !isUUID(rest) {
 		return fmt.Errorf("host ID %q is not host: and a UUID", id)
 	}
 	return nil
+}
+
+// isUUID reports whether s is a UUID, written with its four dashes.
+func isUUID(s string) bool {
+	if len(s) != 36 || strings.Count(s, "-") != 4 || s[8] != '-' || s[13] != '-' || s[18] != '-' || s[23] != '-' {
+		return false
+	}
+	_, err := hex.DecodeString(strings.ReplaceAll(s, "-", ""))
+	return err == nil
 }
 
 // hostNamespace is the UUID namespace Rex names a declared host's ID in.
