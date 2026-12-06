@@ -1671,11 +1671,11 @@ func (ls *LState) ToBool(n int) bool {
 
 func (ls *LState) ToInt(n int) int {
 	if lv, ok := ls.Get(n).(LNumber); ok {
-		return int(lv)
+		return int(toInt64(lv))
 	}
 	if lv, ok := ls.Get(n).(LString); ok {
 		if num, err := parseNumber(string(lv)); err == nil {
-			return int(num)
+			return int(toInt64(num))
 		}
 	}
 	return 0
@@ -1683,11 +1683,11 @@ func (ls *LState) ToInt(n int) int {
 
 func (ls *LState) ToInt64(n int) int64 {
 	if lv, ok := ls.Get(n).(LNumber); ok {
-		return int64(lv)
+		return toInt64(lv)
 	}
 	if lv, ok := ls.Get(n).(LString); ok {
 		if num, err := parseNumber(string(lv)); err == nil {
-			return int64(num)
+			return toInt64(num)
 		}
 	}
 	return 0
@@ -1976,7 +1976,7 @@ func (ls *LState) ObjLen(v1 LValue) int {
 		ls.Call(1, 1)
 		ret := ls.reg.Pop()
 		if ret.Type() == LTNumber {
-			return int(ret.(LNumber))
+			return int(toInt64(ret.(LNumber)))
 		}
 	} else if v1.Type() == LTTable {
 		return v1.(*LTable).Len()

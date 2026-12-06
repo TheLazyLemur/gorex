@@ -106,7 +106,7 @@ func baseGetFEnv(L *LState) int {
 	}
 
 	if number, ok := value.(LNumber); ok {
-		level := int(float64(number))
+		level := int(toInt64(number))
 		if level <= 0 {
 			L.Push(L.Env)
 		} else {
@@ -320,7 +320,7 @@ func baseSelect(L *LState) int {
 	L.CheckTypes(1, LTNumber, LTString)
 	switch lv := L.Get(1).(type) {
 	case LNumber:
-		idx := int(lv)
+		idx := int(toInt64(lv))
 		num := L.GetTop()
 		if idx < 0 {
 			idx = num + idx
@@ -361,7 +361,7 @@ func baseSetFEnv(L *LState) int {
 	}
 
 	if number, ok := value.(LNumber); ok {
-		level := int(float64(number))
+		level := int(toInt64(number))
 		if level <= 0 {
 			L.Env = env
 			return 0
@@ -437,7 +437,8 @@ func baseToNumber(L *LState) int {
 		if d < 0 || d >= base {
 			break
 		}
-		n = n*float64(base) + float64(d)
+		// Converted, so that arm64 does not fuse this into one rounding.
+		n = float64(n*float64(base)) + float64(d)
 	}
 	if digits == 0 || strings.Trim(t[digits:], " \t\n\v\f\r") != "" {
 		L.Push(LNil)

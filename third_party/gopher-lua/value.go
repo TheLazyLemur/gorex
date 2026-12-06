@@ -109,7 +109,7 @@ func (st LString) Format(f fmt.State, c rune) {
 		} else {
 			defaultFormat(string(st), f, 's')
 		}
-	case 'e', 'E', 'f', 'F', 'g', 'G':
+	case 'e', 'E', 'f', 'F', 'g', 'G', 'o', 'u', 'x', 'X':
 		if nm, err := parseNumber(string(st)); err == nil {
 			nm.Format(f, c)
 		} else {
@@ -147,8 +147,13 @@ func (nm LNumber) Format(f fmt.State, c rune) {
 	switch c {
 	case 'q', 's', 'v':
 		defaultFormat(nm.String(), f, c)
-	case 'b', 'c', 'd', 'o', 'x', 'X', 'U':
+	case 'b', 'c', 'd', 'U':
 		defaultFormat(toInt64(nm), f, c)
+	case 'o', 'x', 'X':
+		// As C's printf: a negative number in two's complement.
+		defaultFormat(uint64(toInt64(nm)), f, c)
+	case 'u':
+		defaultFormat(uint64(toInt64(nm)), f, 'd')
 	case 'e', 'E', 'f', 'F', 'g', 'G':
 		if fl := float64(nm); math.IsInf(fl, 0) || fl != fl {
 			// As C's printf: inf, -inf or nan, padded to the width.

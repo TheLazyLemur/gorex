@@ -52,8 +52,11 @@ func tableRemove(L *LState) int {
 	tbl := L.CheckTable(1)
 	if L.GetTop() == 1 {
 		L.Push(tbl.Remove(-1))
+	} else if pos := L.CheckInt(2); pos < 1 {
+		// As Lua 5.1: a position before the first removes nothing.
+		L.Push(LNil)
 	} else {
-		L.Push(tbl.Remove(L.CheckInt(2)))
+		L.Push(tbl.Remove(pos))
 	}
 	return 1
 }
