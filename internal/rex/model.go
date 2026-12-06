@@ -120,21 +120,22 @@ func (c *ctrl) hears(id, typ string) bool {
 	return c.conn != nil && (ok || c.scope == "all" || c.scope == "session" && typ != "block_event")
 }
 
-// start starts the blocks of a layout a request gives, for a session,
-// returning the layout with their IDs; if one fails, those it started
-// end.
-func (s *Server) start(session string, req *LayoutNode) (*LayoutNode, []*block, error) {
+// start starts the blocks of a layout a request gives, for a session
+// and the client c asking; if one fails, those it started end, and, as
+// Rex's, the session's clients hear each made and closed.
+func (s *Server) start(session string, req *LayoutNode, c *ctrl) (*LayoutNode, []*block, error) {
 	var started []*block
+	// walk returns the part of n it started, with any error.
 	var walk func(n *LayoutNode) (*LayoutNode, error)
 	walk = func(n *LayoutNode) (*LayoutNode, error) {
 		if n.Split != nil {
 			before, err := walk(n.Split.Before)
 			if err != nil {
-				return nil, err
+				return before, err
 			}
 			after, err := walk(n.Split.After)
 			if err != nil {
-				return nil, err
+				return before, err
 			}
 			return &LayoutNode{Split: &LayoutSplit{ID: newID("split"), Direction: n.Split.Direction, Ratio: cmp(n.Split.Ratio, 0.5), Before: before, After: after}}, nil
 		}
@@ -156,7 +157,14 @@ func (s *Server) start(session string, req *LayoutNode) (*LayoutNode, []*block, 
 	}
 	layout, err := walk(req)
 	if err != nil {
-		kill(started)
+		s.mu.Lock()
+		if rs, e := s.rsession(session); e == nil && len(started) > 0 {
+			s.adopt(rs, layout, started, c)
+			s.refuse(rs, layout, started)
+		} else {
+			kill(started)
+		}
+		s.mu.Unlock()
 		return nil, nil, err
 	}
 	return layout, started, nil

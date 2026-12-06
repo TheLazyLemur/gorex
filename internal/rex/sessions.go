@@ -284,7 +284,7 @@ func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 		}
 	}
 	for _, w := range in.InitialWindows {
-		layout, bs, err := s.start(id, w.Layout)
+		layout, bs, err := s.start(id, w.Layout, nil)
 		if err != nil {
 			killAll()
 			return createOut{}, err
@@ -357,7 +357,7 @@ func (s *Server) sessionNewWindow(c *ctrl, in newWindowIn) (newWindowOut, error)
 	if err != nil {
 		return newWindowOut{}, err
 	}
-	layout, started, err := s.start(in.SessionID, in.Layout)
+	layout, started, err := s.start(in.SessionID, in.Layout, c)
 	if err != nil {
 		return newWindowOut{}, err
 	}
@@ -424,7 +424,7 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	if err != nil {
 		return newSplitOut{}, err
 	}
-	layout, started, err := s.start(in.SessionID, in.Layout)
+	layout, started, err := s.start(in.SessionID, in.Layout, c)
 	if err != nil {
 		return newSplitOut{}, err
 	}

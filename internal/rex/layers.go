@@ -289,7 +289,7 @@ func (s *Server) sessionNewLayer(c *ctrl, in newLayerIn) (newLayerOut, error) {
 	if err != nil {
 		return newLayerOut{}, err
 	}
-	layout, started, err := s.start(in.SessionID, in.Layout)
+	layout, started, err := s.start(in.SessionID, in.Layout, c)
 	if err != nil {
 		return newLayerOut{}, err
 	}
