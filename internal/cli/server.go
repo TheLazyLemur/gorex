@@ -144,6 +144,27 @@ func serverRunCmd() *cobra.Command {
 	return cmd
 }
 
+// checkElevated refuses --elevated as Rex does: with a listener a named
+// pipe's access control list cannot guard, elsewhere than Windows, and
+// from a terminal without administrator rights to keep.
+func checkElevated(cmd *cobra.Command, elevated bool) error {
+	if !elevated {
+		return nil
+	}
+	for _, f := range []string{"extra-listen", "tailscale"} {
+		if cmd.Flags().Changed(f) {
+			return usageError{"--elevated cannot be used with --" + f + ": a server started with --elevated listens only on its named pipe, where Windows keeps ordinary programs out"}
+		}
+	}
+	if runtime.GOOS != "windows" {
+		return fail(exitFailed, "--elevated is for Windows alone: here a server runs with the rights of whoever starts it")
+	}
+	if !selfElevated() {
+		return fail(exitFailed, "--elevated needs a terminal opened with Run as administrator")
+	}
+	return nil
+}
+
 // pipeMode refuses --socket-mode on Windows, as Rex does, where the
 // server listens on a named pipe.
 func pipeMode(cmd *cobra.Command) error {
@@ -292,8 +313,8 @@ func serverStartCmd(g *globals) *cobra.Command {
 			if err := pipeMode(cmd); err != nil {
 				return err
 			}
-			if elevated {
-				return fail(exitFailed, "--elevated is for Windows alone: here a server runs with the rights of whoever starts it")
+			if err := checkElevated(cmd, elevated); err != nil {
+				return err
 			}
 			t, err := g.target()
 			if err != nil {
@@ -302,16 +323,18 @@ func serverStartCmd(g *globals) *cobra.Command {
 			if r.tailscaleKeyFile == "-" {
 				return usageError{"--tailscale-auth-key-file - (stdin) is not supported for a detached start; use a file path"}
 			}
-			if _, err := r.extraListens(); err != nil {
-				// As Rex's, the server it would start stops at once, and
-				// says why as server run does.
-				e := fail(exitFailed, "starting the server: the server stopped before it was ready: exit status %d", exitUsage)
-				e.lines = []string{g.errorLabel() + " " + err.Error(), "", "Usage:", "  rex server run [flags]", "", `Run "rex server run --help" for more information.`, ""}
-				return e
-			}
 			logPath := rex.DetachedLog(r.stateDir, t.sock)
+			// As Rex's, a server that runs is reported before the extra
+			// listeners it would not be started with are checked.
 			if s, err := g.running(); err == nil {
 				defer s.Close()
+				if elevated {
+					if f, err := s.serverFacts(); err == nil {
+						if e, err := pidElevated(f.status.PID); err == nil && !e {
+							return fail(exitFailed, "a Rex server without administrator rights already runs at %s. Stop it with rex server stop, then try again", t.sock)
+						}
+					}
+				}
 				if len(env) > 0 {
 					var names []string
 					for _, kv := range env {
@@ -321,6 +344,13 @@ func serverStartCmd(g *globals) *cobra.Command {
 					fmt.Fprintf(os.Stderr, "warning: --env %s did not apply: the server already ran, and keeps the environment it started with; stop it with rex server stop and start it again to set them\n", strings.Join(names, ", "))
 				}
 				return s.printStatus(cmd.OutOrStdout(), asJSON, false, r.stateDir)
+			}
+			if _, err := r.extraListens(); err != nil {
+				// As Rex's, the server it would start stops at once, and
+				// says why as server run does.
+				e := fail(exitFailed, "starting the server: the server stopped before it was ready: exit status %d", exitUsage)
+				e.lines = []string{g.errorLabel() + " " + err.Error(), "", "Usage:", "  rex server run [flags]", "", `Run "rex server run --help" for more information.`, ""}
+				return e
 			}
 			args := []string{"server", "run", "--listen", t.endpoint}
 			cmd.Flags().Visit(func(f *pflag.Flag) {
