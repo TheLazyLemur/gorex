@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -18,9 +19,9 @@ import (
 // a file:// URL, which the app downloads through the terminal; a
 // localhost link the app forwards.
 
-// scheme starts a URL: a letter, then letters, digits, +, - or ., and a
-// colon.
-var scheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+// scheme starts a URL: a letter, then one or more letters, digits, +, -
+// or ., and a colon, so that, as in Rex, a drive's C: starts none.
+var scheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]+:`)
 
 func openCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
@@ -69,7 +70,12 @@ func openURLs(args []string) ([]string, error) {
 			if err != nil {
 				return nil, fail(exitFailed, "%v", err)
 			}
-			out = append(out, (&url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}).String())
+			// A Windows path, C:/x, gets the slash a URL's path starts with: file:///C:/x.
+			path := filepath.ToSlash(abs)
+			if !strings.HasPrefix(path, "/") {
+				path = "/" + path
+			}
+			out = append(out, (&url.URL{Scheme: "file", Path: path}).String())
 		case scheme.MatchString(a):
 			out = append(out, a)
 		default:
