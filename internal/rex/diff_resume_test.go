@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -218,6 +219,9 @@ func detectScenarios(bin string) []scenario {
 // throwaway Rex that keeps its sessions, as Rex gives its terminals a
 // token only then, and a GoRex server.
 func TestDifferentialResume(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("its scenarios run stand-ins from /bin/sh in /tmp, and its rules name Unix directories; TestDifferentialResumeWindows runs Program Resume in cmd.exe and PowerShell")
+	}
 	testHome(t)
 	for _, sc := range append(resumeScenarios(resumer(t)), detectScenarios(resumer(t))...) {
 		t.Run(sc.name, func(t *testing.T) {
