@@ -54,14 +54,18 @@ func TestRexVariables(t *testing.T) {
 // and not the rest of that shell's.
 func TestDifferentialStartEnv(t *testing.T) {
 	// given
-	// ... a starting shell with variables Rex's server keeps, on some systems or all, and others it drops, and for each CLI a socket no server listens on yet
+	// ... a starting shell with variables Rex's server keeps, on some systems or all, and others it drops, the outer terminal's among them, and for each CLI a socket no server listens on yet
 	testHome(t)
 	probe := map[string]string{"ODD_VAR": "odd", "EDITOR": "ed", "MAIL": "/nowhere", "LC_MESSAGES": "C", "TZ": "UTC", "all_proxy": "socks5://127.0.0.1:9",
 		"DISPLAY": ":9", "WAYLAND_DISPLAY": "w", "XAUTHORITY": "/nowhere", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nowhere",
-		"OneDrive": "od", "SESSIONNAME": "sn", "JAVA_HOME": "jh", "VCPKG_ROOT": "vr", "PROCESSOR_LEVEL": "99", "PROCESSOR_ZZ": "pz", "CLIENTNAME": "cn", "PROMPT": "pr"}
+		"OneDrive": "od", "SESSIONNAME": "sn", "JAVA_HOME": "jh", "VCPKG_ROOT": "vr", "PROCESSOR_LEVEL": "99", "PROCESSOR_ZZ": "pz", "CLIENTNAME": "cn", "PROMPT": "pr",
+		"LC_TERMINAL": "lt", "LC_TERMINAL_VERSION": "3"}
 	for k, v := range probe {
 		t.Setenv(k, v)
 	}
+	// The terminfo variables, which no CLI the tests run is given, go as the terminal's options.
+	options := []string{"--env", "TERMINFO=/nowhere/terminfo", "--env", "TERMINFO_DIRS=/nowhere/dirs"}
+	probe["TERMINFO"], probe["TERMINFO_DIRS"] = "/nowhere/terminfo", "/nowhere/dirs"
 	rexBin, err := exec.LookPath("rex")
 	if err != nil {
 		t.Skip("no rex on PATH")
@@ -75,7 +79,7 @@ func TestDifferentialStartEnv(t *testing.T) {
 		dir := testDir(t)
 		sock, env := socketIn(dir), filepath.Join(dir, "env")
 		t.Cleanup(func() { stopAt(sock) })
-		for _, args := range [][]string{{"server", "start", "--restore=false"}, append([]string{"new", "env", "--shell=none", "--"}, standin("env", env, "sleep", "600")...)} {
+		for _, args := range [][]string{{"server", "start", "--restore=false"}, slices.Concat([]string{"new", "env", "--shell=none"}, options, []string{"--"}, standin("env", env, "sleep", "600"))} {
 			if _, stderr, err := guardedCLI(t, bin, sock, nil, "", args...); err != nil {
 				t.Fatalf("%s's rex %q: %v: %s", name, args, err, stderr)
 			}
