@@ -459,35 +459,32 @@ func nuWord(s string) string {
 const rawLine = "\x00"
 
 // powershellJob is the -EncodedCommand of a PowerShell job that runs argv
-// with vars, as Rex's: it finds the program as PowerShell would, in the
-// PATH vars keep when they keep one, and starts it with the arguments it
-// was given, through cmd.exe for a batch file, then waits for it.
+// with vars: it finds the program as PowerShell would, in the PATH vars
+// keep when they keep one, starts it with the arguments it was given,
+// through cmd.exe for a batch file, and waits for it, as Rex's does.
 func powershellJob(argv, vars []string) string {
-	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	text := func(s string) string { return "(decode '" + base64.StdEncoding.EncodeToString([]byte(s)) + "')" }
 	exe := make([]string, len(argv)-1)
+	bat := ""
 	for i, w := range argv[1:] {
 		exe[i] = winArg(w)
-	}
-	bat, batOK := "", "$true"
-	for _, w := range argv[1:] {
 		bat += " " + batArg(w)
-		if strings.ContainsAny(w, "\r\n") {
-			bat, batOK = "", "$false"
-			break
-		}
 	}
-	varsDecode, varsSet, pathStart, pathEnd := "", "", "", ""
-	if len(vars) > 0 {
-		varsDecode = "\n$rex_e = $rex_u.GetString([System.Convert]::FromBase64String('" + b64(strings.Join(vars, "\x00")) + "')).Split([char]0)"
-		varsSet = psVarsSet
+	batText := text(bat)
+	if slices.ContainsFunc(argv[1:], func(w string) bool { return strings.ContainsAny(w, "\r\n") }) {
+		// No quoting gets a line break to a batch file.
+		batText = "$null"
 	}
-	for _, kv := range vars {
+	path, kept := "$null", make([]string, len(vars))
+	for i, kv := range vars {
+		kept[i] = text(kv)
 		if k, v, _ := strings.Cut(kv, "="); strings.EqualFold(k, "PATH") {
-			pathStart, pathEnd = strings.Replace(psPathStart, "@PATH@", b64(v), 1), psPathEnd
+			path = text(v)
 		}
 	}
-	script := strings.NewReplacer("@NAME@", b64(argv[0]), "@EXEARGS@", b64(strings.Join(exe, " ")), "@BATARGS@", b64(bat),
-		"@BATOK@", batOK, "@VARSDECODE@", varsDecode, "@PATHSTART@", pathStart, "@PATHEND@", pathEnd, "@VARSSET@", varsSet).Replace(psJob)
+	script := "& {\nfunction decode($s) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s)) }\n" +
+		"$name = " + text(argv[0]) + "\n$exeArgs = " + text(strings.Join(exe, " ")) + "\n$batArgs = " + batText +
+		"\n$vars = @(" + strings.Join(kept, ", ") + ")\n$path = " + path + "\n" + psJob + "}"
 	u := utf16.Encode([]rune(script))
 	b := make([]byte, 2*len(u))
 	for i, c := range u {
@@ -496,60 +493,52 @@ func powershellJob(argv, vars []string) string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
-const psJob = `& {
-$rex_u = [System.Text.Encoding]::UTF8
-$rex_n = $rex_u.GetString([System.Convert]::FromBase64String('@NAME@'))
-$rex_a = $rex_u.GetString([System.Convert]::FromBase64String('@EXEARGS@'))
-$rex_b = $rex_u.GetString([System.Convert]::FromBase64String('@BATARGS@'))
-$rex_bok = @BATOK@@VARSDECODE@@PATHSTART@
-$rex_c = $ExecutionContext.InvokeCommand.GetCommand($rex_n, [System.Management.Automation.CommandTypes]::Application)@PATHEND@
-if ($null -eq $rex_c) {
-$Host.UI.WriteErrorLine("The term '" + $rex_n + "' is not recognized as the name of a program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.")
+// psJob is the body of a PowerShell job, given $name, $exeArgs, $batArgs
+// ($null when a batch file cannot take them), $vars and $path ($null
+// unless kept).
+const psJob = `$shellPath = $env:PATH
+if ($null -ne $path) { $env:PATH = $path }
+try { $found = $ExecutionContext.InvokeCommand.GetCommand($name, 'Application') } finally { $env:PATH = $shellPath }
+if ($null -eq $found) {
+$Host.UI.WriteErrorLine("${name}: no such program")
 return
 }
-$rex_p = $rex_c.Path
-$rex_x = [System.IO.Path]::GetExtension($rex_p)
-$rex_s = [System.Diagnostics.ProcessStartInfo]::new()
-$rex_s.UseShellExecute = $false
-$rex_s.WorkingDirectory = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath@VARSSET@
-if ($rex_x -eq '.exe' -or $rex_x -eq '.com') {
-$rex_s.FileName = $rex_p
-$rex_s.Arguments = $rex_a
-} elseif ($rex_x -eq '.bat' -or $rex_x -eq '.cmd') {
-if (-not $rex_bok) {
-$Host.UI.WriteErrorLine("'" + $rex_p + "' is a batch file, and its arguments cannot be passed to a batch file unchanged.")
+$file = $found.Path
+$start = New-Object System.Diagnostics.ProcessStartInfo
+$start.UseShellExecute = $false
+$start.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
+foreach ($kv in $vars) {
+$k, $v = $kv -split '=', 2
+$start.EnvironmentVariables[$k] = $v
+}
+$ext = [IO.Path]::GetExtension($file)
+if ($ext -in '.exe', '.com') {
+$start.FileName = $file
+$start.Arguments = $exeArgs
+} elseif ($ext -in '.bat', '.cmd') {
+if ($null -eq $batArgs) {
+$Host.UI.WriteErrorLine("${file}: a batch file cannot take these arguments unchanged")
 return
 }
-$rex_s.FileName = [System.Environment]::SystemDirectory + '\cmd.exe'
-$rex_s.Arguments = '/e:ON /v:OFF /d /c ""' + $rex_p.Replace('%', '%%cd:~,%') + '"' + $rex_b + '"'
+# cmd /c takes the line between its first and last quotes as it is.
+$start.FileName = [IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe')
+$start.Arguments = '/d /e:on /v:off /c ""' + $file.Replace('%', '%%cd:~,%') + '"' + $batArgs + '"'
 } else {
-$Host.UI.WriteErrorLine("'" + $rex_p + "' is not a program that can be run directly.")
+$Host.UI.WriteErrorLine("${file}: not a program that can be run")
 return
 }
+# Ctrl+C, which reaches the program too, cannot stop a finally block: PowerShell waits.
+try {} finally {
 try {
-} finally {
-$rex_r = [System.Diagnostics.Process]::Start($rex_s)
-$rex_r.WaitForExit()
-$global:LASTEXITCODE = $rex_r.ExitCode
-$rex_r.Dispose()
+$p = [Diagnostics.Process]::Start($start)
+$p.WaitForExit()
+$global:LASTEXITCODE = $p.ExitCode
+$p.Dispose()
+} catch {
+$Host.UI.WriteErrorLine("${file}: " + $_.Exception.Message)
 }
-}`
-
-const psVarsSet = `
-foreach ($rex_v in $rex_e) {
-$rex_i = $rex_v.IndexOf('=')
-$rex_s.EnvironmentVariables[$rex_v.Substring(0, $rex_i)] = $rex_v.Substring($rex_i + 1)
-}`
-
-const psPathStart = `
-$rex_o = [System.Environment]::GetEnvironmentVariable('PATH')
-try {
-[System.Environment]::SetEnvironmentVariable('PATH', $rex_u.GetString([System.Convert]::FromBase64String('@PATH@')))`
-
-const psPathEnd = `
-} finally {
-[System.Environment]::SetEnvironmentVariable('PATH', $rex_o)
-}`
+}
+`
 
 // cmdJob is the command line of a cmd.exe at path that runs argv with
 // vars, as Rex's: /k runs it as a command typed at the prompt, under a

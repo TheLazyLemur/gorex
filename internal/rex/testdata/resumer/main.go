@@ -8,7 +8,8 @@
 // REPORT_RAW2 a second report, PID and NOW in them standing for the
 // process ID and the time; REPORT_MAC replaces the MAC and REPORT_BEL
 // ends the report with BEL. Unless QUIET is set, it first prints its
-// arguments, directory and kept variable.
+// arguments, directory and kept variable, and the variables SHOW_VARS
+// names, parted by spaces.
 //
 // With NO_REPORT set, it reports nothing and waits, as a program that
 // never reports.
@@ -47,7 +48,11 @@ func main() {
 	}
 	if os.Getenv("QUIET") == "" {
 		wd, _ := os.Getwd()
-		fmt.Printf("ARGV:%q CWD:%s CCD:%s\r\n", os.Args, wd, os.Getenv("CLAUDE_CONFIG_DIR"))
+		var vars []string
+		for _, k := range strings.Fields(os.Getenv("SHOW_VARS")) {
+			vars = append(vars, k+"="+os.Getenv(k))
+		}
+		fmt.Printf("ARGV:%q CWD:%s CCD:%s VARS:%q\r\n", os.Args, wd, os.Getenv("CLAUDE_CONFIG_DIR"), vars)
 	}
 	var words []string
 	for _, a := range argv {

@@ -1,8 +1,6 @@
 package rex
 
 import (
-	"encoding/base64"
-	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,7 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
 )
@@ -29,24 +26,32 @@ func TestDifferentialResumeWindows(t *testing.T) {
 	t.Setenv("PATH", strings.Join([]string{resumer(t), root + `\System32`, root, root + `\System32\WindowsPowerShell\v1.0`}, ";"))
 	// The servers add to a terminal's PATH differently, so the program is given its own.
 	path := resumer(t) + ";" + root + `\System32`
-	keep := `rex.set("resume.trust.claude", {command = {"claude", "--resume", rex.match.uuid}, env = {AA = "keep", BB = "keep", PATH = "keep"}})`
+	keep := `rex.set("resume.trust.claude", {command = {"claude", "--resume", rex.match.uuid}, flags = {["--resume"] = {"drop", values = 1}, ["--add-dir"] = {"keep", values = "many"}}, env = {AA = "keep", BB = "keep", PATH = "keep"}})`
 	ps := "$env:REPORT_ARGV='claude|--resume|" + resumeSession + "'; "
 	cmd := `set "REPORT_ARGV=claude|--resume|` + resumeSession + `" & `
-	cases := []struct{ name, shell, lua, typed string }{
-		{"powershell kept variables", "powershell.exe", keep, ps + `$env:AA='C:\a b&c'; $env:BB='%x%"y'; $env:PATH='` + path + `'; claude --resume ` + resumeSession},
-		{"powershell quoted words", "powershell.exe", "", ps + `$env:T="a` + "`t" + `b"; claude --% --resume ` + resumeSession +
+	// A batch file of the same name, found first in its PATH, runs the stand-in with its arguments, saying so in CLAUDE_CONFIG_DIR.
+	bat := testDir(t)
+	writeFile(t, filepath.Join(bat, "claude.cmd"), "@set CLAUDE_CONFIG_DIR=batch\r\n@\""+filepath.Join(resumer(t), "claude.exe")+"\" %*\r\n")
+	batch := ps + "$env:PATH='" + bat + ";" + path + "'; & '" + filepath.Join(resumer(t), "claude.exe") + "' --% --resume " + resumeSession
+	kept := "AA BB PATH"
+	cases := []struct{ name, shell, lua, show, typed string }{
+		{"powershell kept variables", "powershell.exe", keep, kept, ps + `$env:AA='C:\a b&c'; $env:BB='%x%"y'; $env:PATH='` + path + `'; claude --resume ` + resumeSession},
+		{"powershell quoted words", "powershell.exe", "", "", ps + `$env:T="a` + "`t" + `b"; claude --% --resume ` + resumeSession +
 			` --add-dir "a b" x\"y tr\\\"q p%q% a^b "a&b" "<x>" !x back\slash\ "" (x) 's a,b;c x=y z~ "%T%" "end\\"`},
-		{"powershell word a batch file cannot take", "powershell.exe", "", ps + `$env:N="a` + "`n" + `b"; claude --% --resume ` + resumeSession + ` --add-dir "%N%"`},
-		{"cmd kept variables", "cmd.exe", keep, cmd + `set "AA=C:\a b&c^d|e<f>g(h)%i%" & set "BB=x=y;z" & set "PATH=` + path + `" & claude --resume ` + resumeSession},
-		{"cmd quoted words", "cmd.exe", "", cmd + `claude --resume ` + resumeSession +
+		{"powershell word with a line break", "powershell.exe", "", "", ps + `$env:N="a` + "`n" + `b"; claude --% --resume ` + resumeSession + ` --add-dir "%N%"`},
+		{"powershell batch file", "powershell.exe", keep, kept, batch + ` --add-dir "a b" x\"y p%q% a^b "a&b" "<x>" !x back\slash\ "" a,b;c x=y`},
+		{"powershell batch file and a line break", "powershell.exe", keep, kept, `$env:N="a` + "`n" + `b"; ` + batch + ` --add-dir "%N%"`},
+		{"cmd kept variables", "cmd.exe", keep, kept, cmd + `set "AA=C:\a b&c^d|e<f>g(h)%i%" & set "BB=x=y;z" & set "PATH=` + path + `" & claude --resume ` + resumeSession},
+		{"cmd quoted words", "cmd.exe", "", "", cmd + `claude --resume ` + resumeSession +
 			` --add-dir a=b a;b a,b a\b a%b% "" "a b" z\"z "a\" b" "a b\\" #$*+-./:?@[]_` + "`" + `{}~`},
-		{"cmd word it reads", "cmd.exe", "", cmd + `claude --resume ` + resumeSession + ` --add-dir "z&z"`},
-		{"cmd variable it reads", "cmd.exe", keep, cmd + `set "AA=x!y" & claude --resume ` + resumeSession},
+		{"cmd word it reads", "cmd.exe", "", "", cmd + `claude --resume ` + resumeSession + ` --add-dir "z&z"`},
+		{"cmd variable it reads", "cmd.exe", keep, kept, cmd + `set "AA=x!y" & claude --resume ` + resumeSession},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			// given
-			// ... the shell, and a stand-in claude run in it, on Rex and on GoRex
+			// ... the shell, and a stand-in claude run in it that shows the variables a rule keeps, on Rex and on GoRex
+			t.Setenv("SHOW_VARS", tc.show)
 			work := testDir(t)
 			servers := map[string]func(dir string) (*Client, func()){
 				"Rex": func(dir string) (*Client, func()) {
@@ -71,7 +76,7 @@ func TestDifferentialResumeWindows(t *testing.T) {
 			}
 
 			// then
-			// ... GoRex started the shell with the command line Rex did, and it ran the same program, or none
+			// ... GoRex started the shell as Rex did, and it ran the same program with the same arguments, variables and directory, or none
 			if got["GoRex"] != got["Rex"] {
 				t.Errorf("GoRex:\n%+v\nRex:\n%+v", got["GoRex"], got["Rex"])
 			}
@@ -80,8 +85,9 @@ func TestDifferentialResumeWindows(t *testing.T) {
 }
 
 // winResumed is what a restart brought back in a Windows shell: the
-// shell's command line, an encoded command decoded, and what the program
-// said it was started with, if it started within a while.
+// shell's command line, less an encoded command, which is each server's
+// own script, and what the program said it was started with, if it
+// started within a while.
 type winResumed struct {
 	line, argv string
 }
@@ -96,7 +102,7 @@ func resumeInWindows(t *testing.T, shell, lua, work, typed string, start func(di
 	writeFile(t, filepath.Join(dir, "init.lua"), lua)
 	c, stop := start(dir)
 	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{
-		Shell: shell, Login: new(bool), Dir: work, Size: &TerminalSize{Columns: 400, Rows: 30}, InitialInput: typed + "\r"}}})
+		Shell: shell, Login: new(bool), Dir: work, Size: &TerminalSize{Columns: 1000, Rows: 30}, InitialInput: typed + "\r"}}})
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 	resumeRecords(t, c, sid, blocks[0], trustedOne)
 	stop()
@@ -116,13 +122,6 @@ func resumeInWindows(t *testing.T, shell, lua, work, typed string, start func(di
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(h)
-	line := regexp.MustCompile(`-EncodedCommand \S+`).ReplaceAllStringFunc(processCommandLine(h), func(s string) string {
-		b, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, "-EncodedCommand "))
-		u := make([]uint16, len(b)/2)
-		for i := range u {
-			u[i] = binary.LittleEndian.Uint16(b[2*i:])
-		}
-		return "-EncodedCommand <<\n" + string(utf16.Decode(u)) + "\n>>"
-	})
+	line := regexp.MustCompile(`-EncodedCommand \S+`).ReplaceAllString(processCommandLine(h), "-EncodedCommand …")
 	return winResumed{line, regexp.MustCompile(`ARGV:.*`).FindString(screen.Content)}
 }
