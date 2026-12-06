@@ -190,9 +190,9 @@ func (p *pty) inputMode() (echo, canonical, signals bool, err error) {
 	return false, false, false, errors.New("not supported on Windows")
 }
 
-// foreground is the program the shell is running, or 0 when it runs
-// nothing. A batch file runs inside cmd.exe, so the search goes on into
-// cmd.exe's own newest child.
+// foreground is the program the shell is running, or, as Rex has it,
+// the terminal's own program when it runs nothing. A batch file runs
+// inside cmd.exe, so the search goes on into cmd.exe's own newest child.
 func (p *pty) foreground() int {
 	tree := processTree()
 	var found uint32
@@ -206,6 +206,9 @@ func (p *pty) foreground() int {
 			break
 		}
 		at = child
+	}
+	if found == 0 {
+		return p.processID
 	}
 	return int(found)
 }
