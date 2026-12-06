@@ -109,6 +109,8 @@ status
 run terminfo remove --system
 EOF
 
+# Pulled first, so that no run's output holds the pull's progress.
+docker pull -q debian:bookworm-slim >/dev/null
 for cli in rex gorex; do
 	docker run --rm --name "gorex-terminfo-$cli-$$" -v "$tmp/bin:/x:ro" debian:bookworm-slim sh /x/steps.sh "$cli" >"$tmp/$cli.txt" 2>&1
 done
