@@ -481,6 +481,10 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 			set(k, v)
 		}
 	}
+	// Before the options, so that an env option still sets or removes it, as in Rex.
+	if o.agentSock != "" {
+		set("SSH_AUTH_SOCK", o.agentSock)
+	}
 	for _, k := range slices.Sorted(maps.Keys(o.Env)) {
 		if v := o.Env[k]; v != nil {
 			set(k, *v)

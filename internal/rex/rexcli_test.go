@@ -555,6 +555,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	sshDir = dir
+	// No server or CLI a test runs lends this account's SSH agent.
+	os.Unsetenv("SSH_AUTH_SOCK")
 	CheckCall = guardCall
 	code := m.Run()
 	os.RemoveAll(dir)

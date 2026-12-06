@@ -820,6 +820,9 @@ func (s *Server) sessionTransferWindow(c *ctrl, in transferWindowIn) (transferWi
 			panic("a placed block is not one of the server's: " + id)
 		}
 		b.endStreams(func(*stream) bool { return true }, 4000, "block closed")
+		if b.p != nil {
+			s.agents.terminal(id, to.model.ID)
+		}
 		s.emit(to, "block_created", lives[i])
 		// As in Rex, the blocks lose their owner without a word.
 		b.owner, b.lostBy, b.lostTo, b.line = nil, nil, nil, nil

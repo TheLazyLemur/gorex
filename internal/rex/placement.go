@@ -248,7 +248,7 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	var layout *LayoutNode
 	var started []*block
 	if cr == tunnel {
-		b, err := s.startTunnel(newID("block"), in.Flavor, in.Options)
+		b, err := s.startTunnel(newID("block"), string(in.SessionID), in.Flavor, in.Options)
 		if err != nil {
 			return newBlockOut{}, err
 		}
@@ -480,6 +480,8 @@ func (s *Server) sessionDestroy(c *ctrl, in destroyIn) (struct{}, error) {
 		delete(c.sessions, rs.model.ID)
 	}
 	s.rsessions = slices.DeleteFunc(s.rsessions, func(o *rsession) bool { return o == rs })
+	// shortcut: a session destroyed with undo keeps its agent's link until the server stops; drop it when its hold ends if the directory's leftovers matter.
+	s.agents.dropSession(rs.model.ID)
 	for _, c := range hearing {
 		c.conn.event(Event{Type: "session_destroyed", Payload: p}, dropped{EventType: "session_destroyed", SessionID: rs.model.ID})
 	}

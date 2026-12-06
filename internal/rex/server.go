@@ -49,6 +49,7 @@ type Server struct {
 	dir, sock string
 	listeners []listener // as server.status lists them, the socket's first
 	hostID    string
+	agents    *agentSocks // the SSH agents of its terminals; nil for none
 	exe       string
 	exeTime   time.Time
 	instance  string // this run's UUID
@@ -252,6 +253,7 @@ func ServeWith(o ServeOptions) error {
 		limits: serverLimits{unlimited(o.MaxSessions), unlimited(o.MaxBlocks), unlimited(o.MaxWindows), unlimited(o.MaxPanes)},
 		opts:   o, term: terminalType(), listeners: listeners,
 		tsStatus: tailscaleStatus{State: "disabled"},
+		agents:   openAgentSocks(sock),
 	}
 	if s.opts.Config == "" {
 		s.opts.Config = rexlua.ConfigPath()
@@ -297,6 +299,7 @@ func ServeWith(o ServeOptions) error {
 	for _, b := range blocks {
 		b.kill()
 	}
+	s.agents.close()
 	if !fromSystemd {
 		os.Remove(sock)
 	}

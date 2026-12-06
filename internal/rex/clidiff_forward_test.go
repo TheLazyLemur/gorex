@@ -18,9 +18,17 @@ import (
 
 // forwardTarget is a loopback server, the test binary's, that answers
 // what each connection sends, once it ends, with "got " and it: the
-// target of the forward cases, which name its address.
-var forwardTarget = sync.OnceValue(func() string {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+// target of the forward cases, which name its address; forwardAgent is
+// one on a Unix socket, the SSH agent rex forward ssh-agent lends.
+var (
+	forwardTarget = sync.OnceValue(func() string { return answering("tcp", "127.0.0.1:0") })
+	forwardAgent  = sync.OnceValue(func() string { return answering("unix", filepath.Join(sshDir, "agent.sock")) })
+)
+
+// answering listens on an address, answering each connection with
+// "got " and what it sent, and returns the address.
+func answering(network, addr string) string {
+	ln, err := net.Listen(network, addr)
 	if err != nil {
 		panic(err)
 	}
@@ -38,17 +46,18 @@ var forwardTarget = sync.OnceValue(func() string {
 		}
 	}()
 	return ln.Addr().String()
-})
+}
 
 // forwardCases are unit 6.2's rex forward (story 114): forwards that
 // open, listen here or on the server and carry a connection to a
 // loopback port, until interrupted; and those a session holds, listed
 // and closed.
 func forwardCases() []cliCase {
-	target := forwardTarget()
+	target, agent := forwardTarget(), forwardAgent()
 	_, port, _ := net.SplitHostPort(target)
 	var w struct {
 		session string
+		block   string // its terminal
 		mu      sync.Mutex
 		heard   string
 	}
@@ -71,6 +80,16 @@ func forwardCases() []cliCase {
 		}
 		return out
 	}
+	hear := func(network, addr string) {
+		conn, err := net.DialTimeout(network, addr, 5*time.Second)
+		heard := fmt.Sprint(err)
+		if err == nil {
+			heard = talk(conn, "ping")
+		}
+		w.mu.Lock()
+		w.heard = heard
+		w.mu.Unlock()
+	}
 	// through talks to the forward's end here, or on the server, as the
 	// forward runs.
 	through := func(field string) func(t *testing.T, c *Client) {
@@ -85,15 +104,19 @@ func forwardCases() []cliCase {
 			if strings.HasPrefix(address, "/") {
 				network = "unix"
 			}
-			conn, err := net.DialTimeout(network, address, 5*time.Second)
-			heard := fmt.Sprint(err)
-			if err == nil {
-				heard = talk(conn, "ping")
-			}
-			w.mu.Lock()
-			w.heard = heard
-			w.mu.Unlock()
+			hear(network, address)
 		}
+	}
+	// throughTerminal talks to the SSH agent of the session's terminal,
+	// its SSH_AUTH_SOCK, which is t- and the end of its block's ID beside
+	// the forward's socket, as rex forward ssh-agent runs.
+	throughTerminal := func(t *testing.T, c *Client) {
+		ts := tunnels(t, c)
+		if len(ts) != 1 {
+			t.Errorf("%d tunnels as the forward runs", len(ts))
+			return
+		}
+		hear("unix", filepath.Join(filepath.Dir(ts[0]["address"].(string)), "t-"+w.block[len(w.block)-12:]))
 	}
 	// left is what came through, and the tunnels left as the command
 	// ended.
@@ -105,7 +128,7 @@ func forwardCases() []cliCase {
 		return out
 	}
 	session := func(t *testing.T, c *Client) {
-		w.session, _ = catSession(t, c, "w")
+		w.session, w.block = catSession(t, c, "w")
 		must(t, c, "session.attach", map[string]any{"session_id": w.session}, nil)
 	}
 	// held makes tunnels, as a forward that was killed leaves them: one
@@ -154,6 +177,15 @@ func forwardCases() []cliCase {
 			t.Fatalf("%s listens at %d addresses and ports, not %d", label, len(ports.Ports), want)
 		}
 	}
+	// leftAgent makes the session's SSH agent forward, as one that was
+	// killed leaves it: with no client to carry it.
+	leftAgent := func(t *testing.T, c *Client) {
+		var a struct {
+			BlockID string `json:"block_id"`
+		}
+		must(t, c, "session.new_block", map[string]any{"session_id": w.session, "flavor": ListenFlavor, "label": "fwd -R ssh-agent:" + agent, "options": map[string]any{"ssh_agent": true, "client_target": agent}}, &a)
+		must(t, c, "session.disown_block", map[string]any{"session_id": w.session, "block_ids": []string{a.BlockID}}, nil)
+	}
 	running := func(cc cliCase, during func(*testing.T, *Client), until string) cliCase {
 		cc.interrupted, cc.during, cc.until, cc.check = true, during, until, left
 		return cc
@@ -187,6 +219,8 @@ func forwardCases() []cliCase {
 		{args: []string{"forward", "open", "--url-only", "quiet"}, setup: listening("quiet", "import time; time.sleep(600)", 0)},
 		{args: []string{"forward", "open", "--url-only", "70000"}},
 		{args: []string{"forward", "open", "--url-only", "nosuch"}},
+		running(cliCase{args: []string{"forward", "ssh-agent", "--agent", agent}}, throughTerminal, ""),
+		running(cliCase{args: []string{"forward", "ssh-agent", "--agent", agent}, setup: leftAgent}, throughTerminal, ""),
 		// forwards refused
 		{args: []string{"forward", "new"}},
 		{args: []string{"forward", "new", "-L", "bogus"}},
@@ -194,6 +228,7 @@ func forwardCases() []cliCase {
 		{args: []string{"forward", "open", "--url-only", "nope:xx"}},
 		{args: []string{"forward", "open", "--url-only"}},
 		{args: []string{"forward", "open", "--url-only", "-s", "nosuch", port}},
+		{args: []string{"forward", "ssh-agent"}},
 		// forwards a session holds
 		{args: []string{"forward", "ls"}, setup: held},
 		{args: []string{"forward", "ls", "--json"}},
