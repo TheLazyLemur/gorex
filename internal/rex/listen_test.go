@@ -82,10 +82,11 @@ func TestSystemdSocket(t *testing.T) {
 // socket.
 func TestExtraListeners(t *testing.T) {
 	// given
-	// ... a server listening on a socket and a TCP address besides its own
-	dir := testDir(t)
+	// ... a server listening on a socket, or on Windows a named pipe, and
+	// a TCP address besides its own
+	dir, extra := testDir(t), socketIn(testDir(t))
 	o := DefaultOptions(dir)
-	for _, e := range []string{"unix://" + filepath.Join(dir, "extra.sock"), "127.0.0.1:0"} {
+	for _, e := range []string{Endpoint(extra), "127.0.0.1:0"} {
 		l, err := ParseListen(e)
 		if err != nil {
 			t.Fatal(err)
@@ -104,7 +105,7 @@ func TestExtraListeners(t *testing.T) {
 	// when
 	// ... a client connects to each extra endpoint and asks who it is,
 	// and the TCP one calls a method only a local client may
-	viaSocket, err := DialCLI(ctx, filepath.Join(dir, "extra.sock"))
+	viaSocket, err := DialCLI(ctx, extra)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,8 +125,8 @@ func TestExtraListeners(t *testing.T) {
 	// address, which names no one, and refuses the TCP client the local call
 	listed := []listener{st.Listeners[0], st.Listeners[1], {Endpoint: st.Listeners[2].Endpoint, Transport: st.Listeners[2].Transport, Admission: st.Listeners[2].Admission}}
 	want := []listener{
-		{Endpoint: Endpoint(socketIn(dir)), Addresses: []string{socketIn(dir)}, Transport: "unix", Admission: "peer_credentials", Primary: true},
-		{Endpoint: "unix://" + filepath.Join(dir, "extra.sock"), Addresses: []string{filepath.Join(dir, "extra.sock")}, Transport: "unix", Admission: "peer_credentials"},
+		{Endpoint: Endpoint(socketIn(dir)), Addresses: []string{socketIn(dir)}, Transport: localTransport, Admission: "peer_credentials", Primary: true},
+		{Endpoint: Endpoint(extra), Addresses: []string{extra}, Transport: localTransport, Admission: "peer_credentials"},
 		{Endpoint: "127.0.0.1:0", Transport: "tcp", Admission: "anonymous"},
 	}
 	if len(st.Listeners) != 3 || indent(listed) != indent(want) {
@@ -224,6 +225,9 @@ func TestUserspaceTailnetLikeRex(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		t.Skip("Rex listens through a userspace tailscaled on Linux")
 	}
+	if runtime.GOOS == "windows" {
+		t.Skip("TestTailnetOnWindowsLikeRex checks Windows, whose tailscaled is reached through a pipe")
+	}
 	rexBin, err := exec.LookPath("rex")
 	if err != nil {
 		t.Skip("no rex on PATH")
@@ -271,7 +275,8 @@ func TestUserspaceTailnetLikeRex(t *testing.T) {
 // and refuses, in the words Rex 1.0.2's server run used for each on a
 // Linux test host: a tailnet://host:port with an IP or no host, and a
 // tailnet-serve:// socket's absolute path, with no user information,
-// query or fragment.
+// query or fragment; on Windows, where /run is no absolute path, Rex
+// refused that socket.
 func TestParseTailnetListen(t *testing.T) {
 	// given
 	// ... endpoints, and what Rex made of each, as the Listen parsed and
@@ -280,7 +285,10 @@ func TestParseTailnetListen(t *testing.T) {
 		{"tailnet://:7297", "{tailnet://:7297 tailnet :7297}<nil>"},
 		{"tailnet://100.64.1.4:7297", "{tailnet://100.64.1.4:7297 tailnet 100.64.1.4:7297}<nil>"},
 		{"tailnet://[fd7a:115c:a1e0::1]:7297", "{tailnet://[fd7a:115c:a1e0::1]:7297 tailnet [fd7a:115c:a1e0::1]:7297}<nil>"},
-		{"tailnet-serve:///run/rex.sock", "{tailnet-serve:///run/rex.sock tailnet-serve /run/rex.sock}<nil>"},
+		{"tailnet-serve:///run/rex.sock", map[bool]string{
+			false: "{tailnet-serve:///run/rex.sock tailnet-serve /run/rex.sock}<nil>",
+			true:  `{  }tailnet-serve endpoint "tailnet-serve:///run/rex.sock" must contain an absolute path and no host`,
+		}[runtime.GOOS == "windows"]},
 		{"tailnet://u@:7297", `{  }listen endpoint "tailnet://u@:7297" must not include user information, a query, or a fragment`},
 		{"tailnet://:7297?x=1", `{  }listen endpoint "tailnet://:7297?x=1" must not include user information, a query, or a fragment`},
 		{"tailnet://:7297?", `{  }listen endpoint "tailnet://:7297?" must not include user information, a query, or a fragment`},
