@@ -20,3 +20,16 @@ var sizeOwnerScenario = scenario{"size owner of a block made without a size", []
 }}
 
 func init() { scenarios = append(scenarios, sizeOwnerScenario) }
+
+// detachSizeScenario is issue 19: a client that detaches from a session
+// leaves no desired size on its blocks, as on Rex.
+var detachSizeScenario = scenario{"desired size of a detached client", []call{
+	{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+	{observer, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":33,"rows":11}}`},
+	{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{"columns":50,"rows":12}}`},
+	{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+	{observer, "session.detach", `{"session_id":"session#1"}`},
+	{actor, tm("size"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+}}
+
+func init() { scenarios = append(scenarios, detachSizeScenario) }
