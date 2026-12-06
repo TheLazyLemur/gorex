@@ -124,8 +124,12 @@ func TestRestartStartsShells(t *testing.T) {
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 
 	// then
-	// ... the block runs the account's shell, named after its executable, in that directory
-	shell, _ := filepath.EvalSymlinks(loginShell())
+	// ... the block runs the default shell, the account's on Unix, named after its executable, in that directory
+	sh, _, _, err := shellCommand(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shell, _ := filepath.EvalSymlinks(sh)
 	waitForeground(t, c, sid, blocks[0], filepath.Base(shell))
 	var p processOut
 	must(t, c, TerminalCreator+".process", map[string]any{"session_id": sid, "block_id": blocks[0]}, &p)
