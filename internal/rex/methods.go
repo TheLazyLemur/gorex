@@ -105,12 +105,24 @@ var typeSchemas = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[keyAction]():  {Type: "string", Enum: []any{"press", "release", "repeat"}},
 	reflect.TypeFor[ViewNode]():   viewNodeSchema(),
 	reflect.TypeFor[rect]():       rectSchema(),
+	reflect.TypeFor[position]():   positionSchema,
 	// A variable's new value, or false or null to remove it.
 	reflect.TypeFor[EnvVars](): {Type: "object", AdditionalProperties: &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
 		{Types: []string{"string", "number", "null"}}, {Const: jsonschema.Ptr[any](false)}}}},
 	// A block method's own arguments, which block.method leaves open.
 	reflect.TypeFor[json.RawMessage](): {},
 }
+
+// positionSchema is Rex's for a position.
+var positionSchema = &jsonschema.Schema{Types: []string{"null", "string", "object"}, AnyOf: []*jsonschema.Schema{
+	{Type: "string", Description: "The string cursor, the cell the cursor is on."},
+	{Type: "object", Properties: map[string]*jsonschema.Schema{
+		"tag": {Type: "string", Description: "Where x and y count from: active from the top left of the live screen, screen from the first row of the scrollback through the live screen, history from the first row of the scrollback to the last above the live screen. While a full-screen program runs, active and screen are its screen, and history has no rows."},
+		"x":   {Type: "integer", Minimum: jsonschema.Ptr(0.0), Description: "The column, from 0 at the left."},
+		"y":   {Type: "integer", Minimum: jsonschema.Ptr(0.0), Description: "The row, from 0 at the top."},
+	}},
+	{Type: "null"},
+}}
 
 // direction is a split's direction, side the side of a split a new
 // layout goes on, and compass a way to move the focus.

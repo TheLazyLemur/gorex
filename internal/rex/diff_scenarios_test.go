@@ -459,6 +459,50 @@ var scenarios = []scenario{
 		{stranger, "block.event", `{"session_id":"session#1","block_id":"block#2","event":{"type":"paste"}}`},
 	}},
 	{"input method", inputMethodSteps()},
+	{"format area", formatAreaSteps()},
+}
+
+// formatAreaSteps ask format for parts of a terminal with scrollback and
+// of one on the alternate screen, through client.action, and for areas
+// it refuses. Called as a method, format leaves area out: it came with
+// revision 37, newer than the connection's, so the reply is the whole.
+// The observer waits for output, so that the actor's request ids, which
+// ordered_after gives, are the same on each server.
+func formatAreaSteps() []call {
+	format := func(block int, args string) call {
+		return call{actor, "client.action", fmt.Sprintf(`{"session_id":"session#1","block_id":"block#%d","action":%q,"args":%s}`, block, tm("format"), args)}
+	}
+	part := `{"area":{"from":{"tag":"active","x":0,"y":1},"to":{"tag":"active","x":3,"y":1}}}`
+	steps := []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(catScript, "") + `}`},
+		{observer, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":` + part + `}`},
+		{actor, "block.method", `{"session_id":"session#1","block_id":"block#1","method":"format","args":` + part + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(altScript, "") + `}`},
+		{observer, tm("format") + " until END", `{"session_id":"session#1","block_id":"block#2"}`},
+	}
+	for _, args := range []string{part,
+		`{"area":{"from":{"tag":"active","x":0,"y":0}}}`, `{"area":{"to":"cursor"}}`, `{"area":{"from":"cursor"}}`,
+		`{"area":{"from":{"tag":"active","x":2,"y":1},"to":{"tag":"active","x":9,"y":3},"rectangle":true}}`,
+		`{"area":{"from":{"tag":"active","x":9,"y":1},"to":{"tag":"active","x":2,"y":3},"rectangle":true}}`,
+		`{"area":{"from":{"tag":"active","x":9,"y":3},"to":{"tag":"active","x":2,"y":1}}}`,
+		`{"area":{"from":{"tag":"history","x":0,"y":0},"to":{"tag":"history","x":39,"y":1}}}`,
+		`{"area":{"from":{"tag":"screen","y":3},"to":{"tag":"screen","x":3,"y":6}}}`,
+		`{"area":{"from":{"tag":"active"}},"format":"html"}`, `{"area":{"from":{"tag":"active"}},"format":"vt"}`,
+		`{"area":{"to":"cursor"},"trim":true,"unwrap":true}`, `{"area":{"from":{"tag":"active"}},"max_bytes":20}`,
+		`{"area":null}`, `{"area":{}}`, `{"area":{"from":null,"to":null,"rectangle":true}}`, `{"area":{"bogus":1}}`,
+		`{"area":5}`, `{"area":{"from":5}}`, `{"area":{"from":"Cursor"}}`, `{"area":{"to":"foo"}}`, `{"area":{"rectangle":"yes"}}`,
+		`{"area":{"from":{"tag":"viewport","x":0,"y":0}}}`, `{"area":{"from":{"x":0,"y":0}}}`, `{"area":{"from":{"tag":""}}}`,
+		`{"area":{"from":{"tag":"active","x":-1}}}`, `{"area":{"from":{"tag":"active","x":1.5}}}`, `{"area":{"from":{"tag":"active","y":5000000000}}}`,
+		`{"area":{"from":{"tag":"active","x":40}}}`, `{"area":{"to":{"tag":"active","y":10}}}`, `{"area":{"from":{"tag":"history","y":5}}}`,
+		`{"area":{"from":{"tag":"screen","y":15}}}`, `{"area":{"from":{"tag":"active","x":40},"to":{"tag":"active","y":10}}}`} {
+		steps = append(steps, format(1, args))
+	}
+	for _, args := range []string{`{"area":{"from":{"tag":"active","x":0,"y":0},"to":{"tag":"active","x":10,"y":0}}}`,
+		`{"area":{"from":{"tag":"screen","x":2,"y":4}}}`, `{"area":{"to":"cursor"}}`, `{"area":{"from":{"tag":"history"}}}`} {
+		steps = append(steps, format(2, args))
+	}
+	return steps
 }
 
 // inputMethodSteps send the terminal's input method every kind of part,
