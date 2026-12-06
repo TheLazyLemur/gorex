@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -108,6 +109,19 @@ type BlockOptions struct {
 	token     string
 	job       *resumeJob
 	agentSock string
+	// raw are the options as they came: a tunnel's, which are its own.
+	raw json.RawMessage
+}
+
+// UnmarshalJSON reads a terminal's options, keeping them as they came
+// for a tunnel.
+func (o *BlockOptions) UnmarshalJSON(b []byte) error {
+	type plain BlockOptions
+	if err := json.Unmarshal(b, (*plain)(o)); err != nil {
+		return err
+	}
+	o.raw = slices.Clone(b)
+	return nil
 }
 
 // TerminalSize is a terminal's size in cells, and of its cells in

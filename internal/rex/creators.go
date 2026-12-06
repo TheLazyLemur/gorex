@@ -79,8 +79,9 @@ func creatorCalled(name string) (*blockCreator, string) {
 	return nil, ""
 }
 
-// startBlock starts a block of a flavor its creator provides.
-func (s *Server) startBlock(id, flavor string, o BlockOptions) (*block, error) {
+// startBlock starts a block of a flavor its creator provides, for a
+// session.
+func (s *Server) startBlock(id, session, flavor string, o BlockOptions) (*block, error) {
 	c, err := s.creatorOf(flavor)
 	if err != nil {
 		return nil, err
@@ -88,10 +89,12 @@ func (s *Server) startBlock(id, flavor string, o BlockOptions) (*block, error) {
 	if c == onboarding {
 		return s.startOnboarding(id, o.Step), nil
 	}
-	// A tunnel or fs block starts from its own options, with
-	// session.new_block.
+	if c == tunnel {
+		return s.startTunnel(id, session, flavor, o.raw)
+	}
+	// An fs block starts from its own options, with session.new_block.
 	if c != terminal {
-		// shortcut: a tunnel or fs block in a layout, and one kept to start again with its session, are not GoRex's; the CLI's forwards make them detached. Start them here when a client places one.
+		// shortcut: an fs block in a layout, and one kept to start again with its session, are not GoRex's. Start them here when a client places one.
 		return nil, apiErr(CodeBadRequest, "a %s block is made with session.new_block", c.name)
 	}
 	if o.Shell == "" {

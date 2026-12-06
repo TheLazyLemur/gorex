@@ -275,6 +275,7 @@ func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 	if err != nil {
 		return createOut{}, err
 	}
+	id := newID("session")
 	var layouts []*LayoutNode
 	var started [][]*block
 	killAll := func() {
@@ -283,7 +284,7 @@ func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 		}
 	}
 	for _, w := range in.InitialWindows {
-		layout, bs, err := s.start(w.Layout)
+		layout, bs, err := s.start(id, w.Layout)
 		if err != nil {
 			killAll()
 			return createOut{}, err
@@ -302,7 +303,7 @@ func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 		label = chosen
 	}
 	// As Rex: the session is made in silence, then said to exist.
-	rs := &rsession{model: sessionModel{ID: newID("session"), Label: label, Windows: []*windowModel{}}, chosen: chosen, quiet: true}
+	rs := &rsession{model: sessionModel{ID: id, Label: label, Windows: []*windowModel{}}, chosen: chosen, quiet: true}
 	s.rsessions = append(s.rsessions, rs)
 	out := createOut{SessionID: rs.model.ID}
 	for i, w := range in.InitialWindows {
@@ -356,7 +357,7 @@ func (s *Server) sessionNewWindow(c *ctrl, in newWindowIn) (newWindowOut, error)
 	if err != nil {
 		return newWindowOut{}, err
 	}
-	layout, started, err := s.start(in.Layout)
+	layout, started, err := s.start(in.SessionID, in.Layout)
 	if err != nil {
 		return newWindowOut{}, err
 	}
@@ -423,7 +424,7 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	if err != nil {
 		return newSplitOut{}, err
 	}
-	layout, started, err := s.start(in.Layout)
+	layout, started, err := s.start(in.SessionID, in.Layout)
 	if err != nil {
 		return newSplitOut{}, err
 	}

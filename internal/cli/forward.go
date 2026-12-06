@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -131,24 +132,32 @@ type fwd struct {
 	address string // where it listens: here for -L, on the server for -R
 }
 
-// forwarding runs forwards until interrupted, or until each one's block
-// closes; started runs once they all listen.
-func (g *globals) forwarding(session string, specs []fwdSpec, started func(*conn, []*fwd) error) error {
-	host, _ := os.Hostname()
-	rex.CLILabel, _, _ = strings.Cut(host, ".")
-	s, err := g.connect()
-	if err != nil {
-		return err
-	}
-	defer s.Close()
-	t, err := s.session(where{session: session})
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	var mu sync.Mutex
-	running := map[string]*fwd{}
+// forwarder runs a command's forwards in a session, over a connection it
+// makes again when the one it has drops.
+type forwarder struct {
+	g       *globals
+	session string
+	cancel  context.CancelFunc
+
+	mu      sync.Mutex
+	s       *conn
+	running map[string]*fwd
+}
+
+// conn is the connection the forwards go over now.
+func (fw *forwarder) conn() *conn {
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	return fw.s
+}
+
+// use carries the forwards over s from now on: it ends a forward whose
+// block closes, and carries each connection a -R forward's tunnel takes
+// for s.
+func (fw *forwarder) use(ctx context.Context, s *conn) {
+	fw.mu.Lock()
+	fw.s = s
+	fw.mu.Unlock()
 	s.OnEvent(func(e rex.Event) {
 		var v struct {
 			Event struct {
@@ -167,26 +176,67 @@ func (g *globals) forwarding(session string, specs []fwdSpec, started func(*conn
 			return
 		}
 		p := v.Event.Payload
-		mu.Lock()
-		defer mu.Unlock()
-		f := running[p.BlockID]
-		switch {
+		switch f := fw.forward(p.BlockID); {
 		case f == nil:
 		case v.Event.Type == "block_closed":
-			delete(running, p.BlockID)
-			if f.ln != nil {
-				f.ln.Close()
-			}
-			if len(running) == 0 {
-				cancel()
-			}
+			fw.stop(f)
 		case v.Event.Type == "block_event" && p.Name == "connection_requested" && p.Payload.Client == s.ID:
-			go s.carry(ctx, t.SessionID, f, p.Payload.Ref)
+			go s.carry(ctx, fw.session, f, p.Payload.Ref)
 		}
+	})
+}
+
+// forward is the running forward of a block, if one is.
+func (fw *forwarder) forward(block string) *fwd {
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	return fw.running[block]
+}
+
+// stop ends a forward whose block is gone, and the command with the last.
+func (fw *forwarder) stop(f *fwd) {
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	delete(fw.running, f.block)
+	if f.ln != nil {
+		f.ln.Close()
+	}
+	if len(fw.running) == 0 {
+		fw.cancel()
+	}
+}
+
+// forwarding runs forwards until interrupted, or until each one's block
+// closes; started runs once they all listen.
+func (g *globals) forwarding(session string, specs []fwdSpec, started func(*conn, []*fwd) error) error {
+	host, _ := os.Hostname()
+	rex.CLILabel, _, _ = strings.Cut(host, ".")
+	s, err := g.connect()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	t, err := s.session(where{session: session})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fw := &forwarder{g: g, session: t.SessionID, cancel: cancel, running: map[string]*fwd{}}
+	fw.use(ctx, s)
+	defer func() { fw.conn().Close() }()
+	// A killed rex forward leaves its blocks: the same forward from this
+	// machine takes its block over, and the rest are warned of.
+	rows, err := s.forwards(t.SessionID)
+	if err != nil {
+		return err
+	}
+	left := slices.DeleteFunc(rows, func(r forwardRow) bool {
+		return r.State != "orphaned" && (r.State != "away" || r.ClientLabel != rex.CLILabel)
 	})
 	var all []*fwd
 	for _, spec := range specs {
-		f, err := s.startForward(t.SessionID, spec)
+		f, err := s.startForward(t.SessionID, spec, &left)
 		if err != nil {
 			for _, f := range all {
 				s.call("block.close", map[string]any{"session_id": t.SessionID, "block_id": f.block}, nil)
@@ -194,12 +244,19 @@ func (g *globals) forwarding(session string, specs []fwdSpec, started func(*conn
 			return err
 		}
 		all = append(all, f)
-		mu.Lock()
-		running[f.block] = f
-		mu.Unlock()
+		fw.mu.Lock()
+		fw.running[f.block] = f
+		fw.mu.Unlock()
 		if f.ln != nil {
-			go s.accept(ctx, t.SessionID, f)
+			go fw.accept(ctx, f)
 		}
+	}
+	for _, r := range left {
+		label := r.Label
+		if label == "" || strings.ContainsAny(label, " =\"") {
+			label = strconv.Quote(label)
+		}
+		fmt.Fprintf(os.Stderr, "%s WARN  found a forward that nothing is carrying; close it with rex forward close block=%s label=%s\n", time.Now().Format("2006/01/02 15:04:05"), r.BlockID, label)
 	}
 	if err := started(s, all); err != nil {
 		return err
@@ -208,23 +265,68 @@ func (g *globals) forwarding(session string, specs []fwdSpec, started func(*conn
 	interrupted := make(chan struct{})
 	stop := func() { close(interrupted) }
 	g.interrupt.Store(&stop)
-	select {
-	case <-interrupted:
-		for _, f := range all {
-			s.call("block.close", map[string]any{"session_id": t.SessionID, "block_id": f.block}, nil)
+	for {
+		select {
+		case <-interrupted:
+			for _, f := range all {
+				fw.conn().call("block.close", map[string]any{"session_id": t.SessionID, "block_id": f.block}, nil)
+			}
+			return nil
+		case <-ctx.Done():
+			return nil
+		case <-fw.conn().Closed():
+			if err := fw.reconnect(ctx, interrupted); err != nil {
+				return err
+			}
 		}
-	case <-ctx.Done():
-	case <-s.Closed():
-		// shortcut: Rex's forward reconnects when its connection drops and carries on with the same blocks; GoRex's ends. Reconnect as rex events would.
-		return fail(exitUnreachable, "the connection to the server dropped")
+	}
+}
+
+// reconnect connects again, as Rex's forwards do when the connection
+// drops, waiting longer after each try, and takes the forwards' blocks
+// back; a forward whose block is gone stops. A session gone ends the
+// command, as one not found.
+func (fw *forwarder) reconnect(ctx context.Context, interrupted <-chan struct{}) error {
+	var s *conn
+	// shortcut: the wait between tries doubles to at most 30s, a bound of GoRex's; Rex's own bound is unprobed.
+	for wait := 500 * time.Millisecond; ; wait = min(2*wait, 30*time.Second) {
+		var err error
+		if s, err = fw.g.running(); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-interrupted:
+			return nil
+		case <-time.After(wait):
+		}
+	}
+	if err := s.attach(fw.session); err != nil {
+		s.Close()
+		return err
+	}
+	fw.use(ctx, s)
+	fw.mu.Lock()
+	running := slices.Collect(maps.Values(fw.running))
+	fw.mu.Unlock()
+	for _, f := range running {
+		if s.call("session.own_block", map[string]any{"session_id": fw.session, "block_ids": []string{f.block}}, nil) != nil {
+			fw.stop(f)
+		}
 	}
 	return nil
 }
 
-// startForward makes a forward's block, listening here first for -L.
-func (s *conn) startForward(session string, spec fwdSpec) (*fwd, error) {
+// startForward makes a forward's block, listening here first for -L, or
+// takes over the one of left an earlier forward the same left behind.
+func (s *conn) startForward(session string, spec fwdSpec, left *[]forwardRow) (*fwd, error) {
 	if spec.agent {
-		if f, err := s.takeAgent(session, spec); f != nil || err != nil {
+		f, err := s.takeAgent(session, spec)
+		if f != nil {
+			*left = slices.DeleteFunc(*left, func(r forwardRow) bool { return r.BlockID == f.block })
+		}
+		if f != nil || err != nil {
 			return f, err
 		}
 	}
@@ -253,6 +355,21 @@ func (s *conn) startForward(session string, spec fwdSpec) (*fwd, error) {
 		}
 		options["client_address"] = f.address
 	}
+	if i := slices.IndexFunc(*left, func(r forwardRow) bool { return spec.leftBehind(r, f.address) }); i >= 0 {
+		r := (*left)[i]
+		*left = slices.Delete(*left, i, i+1)
+		if err := s.call("session.own_block", map[string]any{"session_id": session, "block_ids": []string{r.BlockID}}, nil); err != nil {
+			if f.ln != nil {
+				f.ln.Close()
+			}
+			return nil, err
+		}
+		f.block = r.BlockID
+		if spec.remote {
+			f.address = r.Listen
+		}
+		return f, nil
+	}
 	var out struct {
 		BlockID string `json:"block_id"`
 	}
@@ -275,6 +392,24 @@ func (s *conn) startForward(session string, spec fwdSpec) (*fwd, error) {
 	return f, nil
 }
 
+// leftBehind tells whether r is the block of a forward the same as spec,
+// one that listens here at address for -L. A -R forward on port 0 is
+// never the same, and a socket on the server is known by its path as
+// typed.
+func (spec fwdSpec) leftBehind(r forwardRow, address string) bool {
+	direction, listen, connect := "local", r.Listen == address, r.Connect == spec.connectSide()
+	if spec.path != "" {
+		connect = r.RequestedPath == spec.path
+	}
+	if spec.remote {
+		direction, listen, connect = "remote", r.Listen == net.JoinHostPort(spec.bind, strconv.Itoa(spec.port)), r.Connect == spec.connectSide()
+		if spec.listenPath != "" {
+			listen = r.RequestedPath == spec.listenPath
+		}
+	}
+	return r.Direction == direction && listen && connect
+}
+
 // listenHere listens where a -L forward does: a port on an address, or
 // a socket made for this account alone.
 func listenHere(spec fwdSpec) (net.Listener, error) {
@@ -294,14 +429,14 @@ func listenHere(spec fwdSpec) (net.Listener, error) {
 
 // accept carries each connection to a -L forward's listener through its
 // tunnel.
-func (s *conn) accept(ctx context.Context, session string, f *fwd) {
+func (fw *forwarder) accept(ctx context.Context, f *fwd) {
 	for {
 		c, err := f.ln.Accept()
 		if err != nil {
 			return
 		}
 		go func() {
-			ws, err := s.OpenBytes(ctx, session, f.block, rex.ConnRef())
+			ws, err := fw.conn().OpenBytes(ctx, fw.session, f.block, rex.ConnRef())
 			if err != nil {
 				c.Close()
 				return
@@ -572,6 +707,9 @@ type forwardRow struct {
 	Listen      string `json:"listen,omitempty"`
 	Connect     string `json:"connect,omitempty"`
 	Connections int    `json:"connections"`
+	// Label and RequestedPath tell a forward left behind.
+	Label         string `json:"-"`
+	RequestedPath string `json:"-"`
 }
 
 // forwards lists the forwards of a session, attaching to it.
@@ -582,6 +720,7 @@ func (s *conn) forwards(session string) ([]forwardRow, error) {
 	var blocks struct {
 		Blocks []struct {
 			BlockID string `json:"block_id"`
+			Label   string `json:"label"`
 			Creator string `json:"creator_name"`
 			Owner   string `json:"owner"`
 		} `json:"blocks"`
@@ -613,13 +752,14 @@ func (s *conn) forwards(session string) ([]forwardRow, error) {
 			Address       string `json:"address"`
 			ClientAddress string `json:"client_address"`
 			ClientTarget  string `json:"client_target"`
+			RequestedPath string `json:"requested_path"`
 			LastOwner     string `json:"last_owner"`
 			Connections   int    `json:"connections"`
 		}
 		if err := s.call("block.method", map[string]any{"session_id": session, "block_id": b.BlockID, "method": "info"}, &info); err != nil {
 			return nil, err
 		}
-		r := forwardRow{SessionID: session, BlockID: b.BlockID, State: "orphaned", Direction: "local", Listen: info.ClientAddress, Connect: info.Target, Connections: info.Connections}
+		r := forwardRow{SessionID: session, BlockID: b.BlockID, State: "orphaned", Direction: "local", Listen: info.ClientAddress, Connect: info.Target, Connections: info.Connections, Label: b.Label, RequestedPath: info.RequestedPath}
 		if info.Flavor == "listen" {
 			r.Direction, r.Listen, r.Connect = "remote", info.Address, info.ClientTarget
 		}

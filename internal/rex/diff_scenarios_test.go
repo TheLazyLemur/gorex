@@ -304,6 +304,15 @@ var scenarios = []scenario{
 		{observer, "session.detach", `{"session_id":"session#1"}`},
 		{actor, "session.set_label", `{"session_id":"session#1","label":"unheard"}`},
 	}},
+	// A tunnel in a layout is placed as a terminal is, from its own
+	// options.
+	{"tunnel in a layout", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{"split":{"direction":"horizontal","before":{"block":{"flavor":"com.superlogical.tunnel.dial","options":{"host":"localhost","port":1}}},"after":{"block":{"flavor":"com.superlogical.tunnel.dial","label":"web","options":{"path":"/tmp/nosuch.sock","client_address":"127.0.0.1:1"}}}}}}`},
+		{actor, "block.method", `{"session_id":"session#1","block_id":"block#2","method":"info"}`},
+		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"vertical","layout":{"block":{"flavor":"com.superlogical.tunnel.dial","options":{"port":1}}}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.tunnel.listen","options":{"shell":"none"}}}}`},
+	}},
 	{"own and disown", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
 		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + sh + `}`},
