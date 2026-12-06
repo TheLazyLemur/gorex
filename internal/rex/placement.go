@@ -267,7 +267,7 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 		return newBlockOut{}, err
 	}
 	rs.model.Detached = append(rs.model.Detached, layout.Block)
-	s.adopt(rs, started, c)
+	s.adopt(rs, layout, started, c)
 	return newBlockOut{BlockID: ID(layout.Block.ID), Revision: rs.model.Revision}, nil
 }
 
@@ -465,7 +465,7 @@ func (s *Server) sessionDestroy(c *ctrl, in destroyIn) (struct{}, error) {
 	}
 	var closed []*block
 	for _, id := range rs.model.blockIDs() {
-		rs.closing = append(rs.closing, id)
+		rs.closing = append(rs.closing, s.life(rs.node(id), "session"))
 		closed = append(closed, s.dropBlock(id))
 	}
 	// Rex counts a change of the view for each block it takes out of a

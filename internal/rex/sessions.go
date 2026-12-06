@@ -368,8 +368,8 @@ func (s *Server) sessionNewWindow(c *ctrl, in newWindowIn) (newWindowOut, error)
 		return newWindowOut{}, err
 	}
 	if err := s.roomForWindows(rs, 1, "", n); err != nil {
-		s.adopt(rs, started, c)
-		s.refuse(rs, started)
+		s.adopt(rs, layout, started, c)
+		s.refuse(rs, layout, started)
 		return newWindowOut{}, err
 	}
 	w := s.addWindow(rs, c, label, layout, started, in.Focus == nil || *in.Focus)
@@ -382,7 +382,7 @@ func (s *Server) addWindow(rs *rsession, c *ctrl, label string, layout *LayoutNo
 	w := &windowModel{ID: newID("window"), LayerID: newID("layer"), Label: label, Layout: layout}
 	rs.model.Windows = append(rs.model.Windows, w)
 	rs.focus(w, layout.Blocks()[0])
-	s.adopt(rs, started, c)
+	s.adopt(rs, layout, started, c)
 	s.emit(rs, "window_created", map[string]string{"window_id": w.ID, "label": labelOf(w)})
 	if focus || rs.model.Active == "" {
 		s.activate(rs, w)
@@ -443,8 +443,8 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 		return newSplitOut{}, err
 	}
 	if err := s.roomForWindows(rs, 0, w.ID, len(w.blocks())+added); err != nil {
-		s.adopt(rs, started, c)
-		s.refuse(rs, started)
+		s.adopt(rs, layout, started, c)
+		s.refuse(rs, layout, started)
 		return newSplitOut{}, err
 	}
 	n, _, _ := w.locate(anchor)
@@ -456,7 +456,7 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	// A zoom stays: the new blocks are hidden behind it unless they take
 	// the focus, which ends it.
 	*n = LayoutNode{Split: sp}
-	s.adopt(rs, started, c)
+	s.adopt(rs, layout, started, c)
 	blocks := layout.Blocks()
 	if in.Focus {
 		s.activate(rs, w)
@@ -482,7 +482,7 @@ func (s *Server) sessionCloseWindow(c *ctrl, in closeWindowIn) (outRevision, err
 	if d := s.undoable(c, rs, in.UndoableForSecs); d > 0 {
 		s.holdWindow(c, rs, w, d)
 	} else {
-		closed = s.removeWindow(rs, w)
+		closed = s.removeWindow(rs, w, "request")
 	}
 	s.bump(rs)
 	out := outRevision{rs.model.Revision}
@@ -503,9 +503,10 @@ func (s *Server) blockClose(c *ctrl, in blockCloseIn) (blockCloseOut, error) {
 	}
 	id := in.BlockID
 	var w *windowModel
-	if id != "" && rs.takeDetached(id) != nil {
+	if n := rs.detached(id); id != "" && n != nil {
 		// A detached block is not in the view, whose revision stays.
-		s.emit(rs, "block_closed", map[string]string{"block_id": id})
+		rs.takeDetached(id)
+		s.emit(rs, "block_closed", s.life(n, "request"))
 		b := s.dropBlock(id)
 		out := blockCloseOut{BlockID: id, Revision: rs.model.Revision}
 		s.mu.Unlock()
@@ -532,7 +533,7 @@ func (s *Server) blockClose(c *ctrl, in blockCloseIn) (blockCloseOut, error) {
 	if d := s.undoable(c, rs, in.UndoableForSecs); d > 0 {
 		s.holdBlock(c, rs, w, id, d)
 	} else {
-		b = s.removeBlock(rs, w, id)
+		b = s.removeBlock(rs, w, id, "request")
 	}
 	s.bump(rs)
 	out := blockCloseOut{BlockID: id, Revision: rs.model.Revision}
@@ -801,20 +802,25 @@ func (s *Server) sessionTransferWindow(c *ctrl, in transferWindowIn) (transferWi
 		return transferWindowOut{}, err
 	}
 	blocks := w.blocks()
+	var lives []blockLife
+	w.walk(func(n *LayoutBlock) { lives = append(lives, s.life(n, "")) })
 	// It leaves as a window closing.
 	s.dropWindow(from, w)
-	from.closing = append(from.closing, blocks...)
+	for _, l := range lives {
+		l.Reason = "request"
+		from.closing = append(from.closing, l)
+	}
 	s.bump(from)
 	// It arrives as a window opening, its streams ended, and its blocks
 	// the caller's when it is attached to the session they join.
 	_, owns := c.sessions[to.model.ID]
-	for _, id := range blocks {
+	for i, id := range blocks {
 		b := s.blocks[id]
 		if b == nil {
 			panic("a placed block is not one of the server's: " + id)
 		}
 		b.endStreams(func(*stream) bool { return true }, 4000, "block closed")
-		s.emit(to, "block_created", map[string]string{"block_id": id})
+		s.emit(to, "block_created", lives[i])
 		// As in Rex, the blocks lose their owner without a word.
 		b.owner, b.lostBy, b.lostTo, b.line = nil, nil, nil, nil
 		if owns {

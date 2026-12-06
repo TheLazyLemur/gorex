@@ -49,7 +49,7 @@ func (s *Server) hold(c *ctrl, h *closeHold, d time.Duration) {
 	}
 	h.timer = time.AfterFunc(d, func() {
 		s.mu.Lock()
-		closed := s.free(c, func(o *closeHold) bool { return o == h })
+		closed := s.free(c, "request", func(o *closeHold) bool { return o == h })
 		s.mu.Unlock()
 		kill(closed)
 	})
@@ -59,7 +59,7 @@ func (s *Server) hold(c *ctrl, h *closeHold, d time.Duration) {
 // free lets go of the client's holds that match, returning their blocks
 // to end. A block or window's blocks close, said by block_closed; a
 // destroyed session's go silently, as Rex's do.
-func (s *Server) free(c *ctrl, match func(*closeHold) bool) []*block {
+func (s *Server) free(c *ctrl, reason string, match func(*closeHold) bool) []*block {
 	var out []*block
 	c.undo = slices.DeleteFunc(c.undo, func(h *closeHold) bool {
 		if !match(h) {
@@ -67,10 +67,14 @@ func (s *Server) free(c *ctrl, match func(*closeHold) bool) []*block {
 		}
 		h.timer.Stop()
 		for _, b := range h.blocks {
+			var l blockLife
+			if !h.destroyed && s.blocks[b.id] == b {
+				l = s.life(h.held(b.id), reason)
+			}
 			if s.dropBlock(b.id) == b {
 				out = append(out, b)
 				if !h.destroyed {
-					s.emit(h.rs, "block_closed", map[string]string{"block_id": b.id})
+					s.emit(h.rs, "block_closed", l)
 				}
 			}
 		}
@@ -86,11 +90,20 @@ func (s *Server) free(c *ctrl, match func(*closeHold) bool) []*block {
 func (s *Server) freeExited(id string) []*block {
 	var out []*block
 	for c := range s.ctrls {
-		out = append(out, s.free(c, func(h *closeHold) bool {
+		out = append(out, s.free(c, "exit", func(h *closeHold) bool {
 			return slices.ContainsFunc(h.blocks, func(b *block) bool { return b.id == id })
 		})...)
 	}
 	return out
+}
+
+// held is the node of a block the close holds.
+func (h *closeHold) held(id string) *LayoutBlock {
+	if h.window == nil {
+		return h.node
+	}
+	n, _, _ := h.window.locate(id)
+	return n.Block
 }
 
 // holdBlock takes a block out of its window for the client to undo; one
@@ -137,7 +150,7 @@ func (s *Server) holdSession(c *ctrl, rs *rsession, d time.Duration) []*block {
 	var closed []*block
 	for o := range s.ctrls {
 		if o != c {
-			closed = append(closed, s.free(o, func(h *closeHold) bool { return h.rs == rs })...)
+			closed = append(closed, s.free(o, "session", func(h *closeHold) bool { return h.rs == rs })...)
 		}
 	}
 	h := &closeHold{rs: rs, destroyed: true, index: slices.Index(s.rsessions, rs)}
