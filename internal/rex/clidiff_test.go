@@ -197,6 +197,9 @@ var (
 	// windowsPipe is each CLI's own pipe on Windows: Rex's one per user,
 	// GoRex's one per directory.
 	windowsPipe = regexp.MustCompile(`pipe(\\\\|\\)(rex-S-[0-9-]+|gorex-[0-9a-f]+)\b`)
+	// windowsAppDir is the directory each keeps its own files in on
+	// Windows, in the home's AppData\Local.
+	windowsAppDir = regexp.MustCompile(`Local(\\\\|\\)(rex|GoRex)\b`)
 	// cliVersion is the version a CLI says it is, as a client of the
 	// server, with a preview's suffix; each CLI's is its own.
 	cliVersion = regexp.MustCompile(`("name": "rex",\s*"version": "|\brex )\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?`)
@@ -263,6 +266,7 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 	o.Stdout = appDir.ReplaceAllString(o.Stdout, "Library/Application${1}Support/<app>")
 	o.Stdout = linuxAppDir.ReplaceAllString(o.Stdout, "<app>/")
 	o.Stdout = windowsPipe.ReplaceAllString(o.Stdout, "pipe${1}<app>")
+	o.Stdout = windowsAppDir.ReplaceAllString(o.Stdout, "Local${1}<app>")
 	o.Stdout = bareUUID.ReplaceAllString(o.Stdout, "${1}<host>")
 	o.Stdout = cliText(m, windowLabel.ReplaceAllString(o.Stdout, "Window <hex>"))
 	o.Stdout = callFailure.ReplaceAllString(o.Stdout, `stream response \"control-<n>\" failed: <words> (status=`)

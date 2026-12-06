@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -221,8 +222,10 @@ func (f serverFacts) print(w io.Writer, endpoint string, account bool) {
 		}
 		at := ""
 		// Where it is bound, when that is not what its endpoint says, as a
-		// TCP address with port 0 is not.
-		if bound := strings.Join(l.Addresses, ", "); bound != "" && bound != strings.TrimPrefix(l.Endpoint, "unix://") {
+		// TCP address with port 0 is not; a socket's or pipe's endpoint
+		// says it.
+		named := filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(l.Endpoint, "unix://"), "npipe://"))
+		if bound := strings.Join(l.Addresses, ", "); bound != "" && bound != named {
 			at = " at " + bound
 		}
 		fmt.Fprintf(w, "listener: %s%s (%s)\n", l.Endpoint, at, strings.Join(how, ", "))

@@ -737,7 +737,8 @@ func (g *globals) check(h listedHost) checked {
 			detail = se.detail
 		case isSocket(e) && noSocket(e):
 			detail = "no socket at this path"
-		case strings.Contains(msg, "connection refused"):
+		// Windows says a refusal in words of its own.
+		case strings.Contains(msg, "connection refused") || strings.Contains(msg, "actively refused"):
 			status, detail = "down", "connection refused"
 		}
 		if len(c.Attempts) == 1 || status == "down" {
