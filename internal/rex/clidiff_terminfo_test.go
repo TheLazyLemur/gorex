@@ -45,6 +45,20 @@ func terminfoCases() []cliCase {
 		}
 	}
 	left := func(*testing.T, *Client) string { return terminfoFiles(home) }
+	// noSSH has the CLIs find no ssh on PATH.
+	noSSH := func() []string { return []string{"HOME=" + home, "PATH=" + home} }
+	// guardUnwritable starts a home afresh, where the guard cannot be
+	// written.
+	guardUnwritable := func(t *testing.T, c *Client) {
+		fresh(t, c)
+		dir := filepath.Join(home, ".config", "rex")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// remoteHost starts a home afresh, with an ssh that reaches a remote
 	// home of its own.
 	remoteHost := func(t *testing.T, c *Client) {
@@ -106,6 +120,7 @@ func terminfoCases() []cliCase {
 		{args: []string{"terminfo", "remove"}, env: in()},
 		{args: []string{"terminfo", "remove", "--json"}, env: in()},
 		{args: []string{"terminfo", "status"}, env: in()},
+		{args: []string{"terminfo", "status"}, env: in("REX_TERM=xterm-256color")},
 		{args: []string{"terminfo", "status", "--json"}, env: in("REX_TERM=xterm-rex")},
 		// An ssh configuration of the account's own, kept below the
 		// Include line, and when it goes.
@@ -120,6 +135,19 @@ func terminfoCases() []cliCase {
 		{args: []string{"terminfo", "setup", "--system", "--dry-run", "--json"}, env: in()},
 		{args: []string{"terminfo", "remove", "--system", "--dry-run"}, env: in()},
 		{args: []string{"terminfo", "remove", "--system", "--dry-run", "--json"}, env: in()},
+		// No ssh client to ask, in a home afresh.
+		{args: []string{"terminfo", "status"}, setup: fresh, env: noSSH},
+		{args: []string{"terminfo", "status", "--json"}, env: noSSH},
+		{args: []string{"terminfo", "setup", "--entry-only"}, env: noSSH},
+		{args: []string{"terminfo", "status"}, env: noSSH},
+		{args: []string{"terminfo", "status", "--json"}, env: noSSH},
+		{args: []string{"terminfo", "setup"}, env: noSSH, check: left},
+		{args: []string{"terminfo", "setup", "--json"}, env: noSSH},
+		{args: []string{"terminfo", "status"}, before: write(".config/rex/terminfo-hosts", "fake.test\n"), env: noSSH},
+		{args: []string{"terminfo", "status", "--json"}, env: noSSH},
+		// A guard setup cannot write, after the entry it installs.
+		{args: []string{"terminfo", "setup"}, setup: guardUnwritable, env: in(), check: left},
+		{args: []string{"terminfo", "setup", "--json"}, env: in(), check: left},
 		{args: []string{"terminfo"}, exitOnly: true},
 		{args: []string{"terminfo", "bogus"}},
 		{args: []string{"terminfo", "show", "extra"}},

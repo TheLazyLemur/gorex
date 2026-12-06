@@ -263,35 +263,59 @@ func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 	} else {
 		fmt.Fprintf(w, "entry: %s\n", s.Entry)
 	}
-	fmt.Fprintf(w, "ssh: %s (%s)\n", s.SSHClient, s.SSHVersion)
+	if s.SSHClient == "" {
+		fmt.Fprint(w, "ssh: no client on PATH, so nothing can carry the name to another host\n")
+	} else {
+		fmt.Fprintf(w, "ssh: %s (%s)\n", s.SSHClient, s.SSHVersion)
+	}
 	fmt.Fprintf(w, "guard: %s is %s\n", s.GuardFile, stateWords(s.GuardFileState))
 	if s.IncludeLine == "already first" {
 		fmt.Fprintf(w, "include: first in %s\n", a.SSHConfig())
 	} else {
 		fmt.Fprintf(w, "include: missing from %s\n", a.SSHConfig())
 	}
-	fmt.Fprintf(w, "system guard: %s is %s\n", s.SystemGuardFile, stateWords(s.SystemGuardState))
+	switch {
+	case s.SystemGuardState == "current" && s.SystemIncludeLine == "added":
+		fmt.Fprintf(w, "system guard: %s is current, but %s has no Include line for it, so ssh never reads it\n", s.SystemGuardFile, terminfo.SystemSSHConfig)
+	case s.SystemGuardState == "current" && s.SystemIncludeLine == "not first":
+		fmt.Fprintf(w, "system guard: %s is current, but settings above its Include line in %s win over it\n", s.SystemGuardFile, terminfo.SystemSSHConfig)
+	default:
+		fmt.Fprintf(w, "system guard: %s is %s\n", s.SystemGuardFile, stateWords(s.SystemGuardState))
+	}
 	if len(s.Hosts) == 0 {
 		fmt.Fprintf(w, "hosts: none recorded in %s\n", s.HostsFile)
 	} else {
 		fmt.Fprintf(w, "hosts: %d recorded in %s\n", len(s.Hosts), s.HostsFile)
 	}
+	// Whether ssh reads a current guard: the account's, included first,
+	// or the system's, unless FreeBSD's ssh configuration lacks the
+	// Include line that reads it.
+	guardRead := s.GuardFileState == "current" && s.IncludeLine == "already first" || s.SystemGuardState == "current" && s.SystemIncludeLine != "added"
 	switch {
+	case s.SSHClient == "":
+		fmt.Fprint(w, "downgrade: not checked, because there is no ssh client to ask\n")
 	case s.DowngradeInEffect && s.HostLetThrough != "":
 		fmt.Fprintf(w, "downgrade: in effect, from Rex's guard, and %s is let through as recorded\n", s.HostLetThrough)
+	case s.DowngradeInEffect && len(s.Hosts) > 0:
+		fmt.Fprintf(w, "downgrade: in effect, from Rex's guard, but %s is downgraded although it is recorded\n", s.Hosts[0])
 	case s.DowngradeInEffect:
 		fmt.Fprint(w, "downgrade: in effect, from Rex's guard\n")
-	case s.GuardWorksAlone && s.GuardFileState == "current" && s.IncludeLine == "already first":
+	case s.DefersUnread:
+		fmt.Fprint(w, "downgrade: not in effect, because the machine-wide guard defers to this account's guard, which ssh does not read\n")
+	case s.GuardWorksAlone && guardRead:
 		fmt.Fprint(w, "downgrade: not in effect, although Rex's guard works when read on its own, so something parsed before it is winning\n")
 	default:
 		fmt.Fprint(w, "downgrade: not in effect: ssh would forward the name to hosts that may not have the entry\n")
 	}
-	if len(s.Hosts) > 0 && !s.DowngradeInEffect {
-		fmt.Fprint(w, "warning: only this account's own guard lets recorded hosts through, and it is not in effect. Run \"rex terminfo setup\" to give this account a current guard of its own\n")
-	}
 	if s.Mode != "" && s.Mode != "auto" {
 		// shortcut: REX_TERM=auto prints no line, unchecked against Rex's text.
 		fmt.Fprintf(w, "REX_TERM: %s (given to every terminal started here, whatever the other lines say)\n", s.Mode)
+	}
+	switch {
+	case s.DefersUnread:
+		fmt.Fprintf(w, "warning: the machine-wide guard defers to %s, but %s does not include it, so neither guard applies. Run \"rex terminfo setup\", or add its Include line yourself\n", s.SystemGuardDefersTo, a.SSHConfig())
+	case s.SSHClient != "" && len(s.Hosts) > 0 && !(s.DowngradeInEffect && s.HostLetThrough != ""):
+		fmt.Fprint(w, "warning: only this account's own guard lets recorded hosts through, and it is not in effect. Run \"rex terminfo setup\" to give this account a current guard of its own\n")
 	}
 	if s.EntryHomeOnly {
 		fmt.Fprintf(w, "warning: %s is under this account's home directory and no system database has the entry. sudo and su start a program with root's HOME, so programs run through them fail with \"'%s': unknown terminal type\". Run \"sudo rex terminfo setup --system\" to install the entry, and the guard, for every account on this machine\n", s.Entry, terminfo.Name)
@@ -320,6 +344,7 @@ type fileStep struct {
 	Path        string `json:"path,omitempty"`
 	ConfigFile  string `json:"config_file,omitempty"`
 	Status      string `json:"status"`
+	Reason      string `json:"reason,omitempty"`
 	CommentLine string `json:"comment_line,omitempty"`
 	IncludeLine string `json:"include_line,omitempty"`
 }
@@ -360,48 +385,50 @@ func terminfoSetupCmd() *cobra.Command {
 				Include      *fileStep     `json:"include,omitempty"`
 				Verification *verification `json:"verification,omitempty"`
 			}{DryRun: dryRun}
-			var lines []string
-			// write does change unless this is a dry run.
-			write := func(change func() error) error {
-				if dryRun {
-					return nil
+			// step does change, unless this is a dry run, then says line,
+			// as Rex's does, so that a failure leaves what was done said.
+			step := func(change func() error, line string) error {
+				if !dryRun && change != nil {
+					if err := change(); err != nil {
+						return fail(exitFailed, "%v", err)
+					}
 				}
-				if err := change(); err != nil {
-					return fail(exitFailed, "%v", err)
+				if !asJSON {
+					fmt.Fprintln(w, line)
 				}
 				return nil
 			}
 
 			out.Entry = fileStep{Directory: a.EntryDir(), Status: "already installed"}
 			if a.EntryInstalled() {
-				lines = append(lines, fmt.Sprintf("%s is already installed in %s", terminfo.Name, a.EntryDir()))
+				err = step(nil, fmt.Sprintf("%s is already installed in %s", terminfo.Name, a.EntryDir()))
 			} else {
 				out.Entry.Status = map[bool]string{true: "would install", false: "installed"}[dryRun]
-				lines = append(lines, fmt.Sprintf("installed %s in %s", terminfo.Name, a.EntryDir()))
-				if err := write(a.InstallEntry); err != nil {
-					return err
-				}
+				err = step(a.InstallEntry, fmt.Sprintf("installed %s in %s", terminfo.Name, a.EntryDir()))
+			}
+			if err != nil {
+				return err
 			}
 			if !entryOnly {
 				out.Guard = &fileStep{Path: a.Guard(), Status: "already current"}
 				if a.GuardState() == "current" {
-					lines = append(lines, "the ssh guard is already current: "+a.Guard())
+					err = step(nil, "the ssh guard is already current: "+a.Guard())
 				} else {
 					out.Guard.Status = "written"
-					lines = append(lines, "wrote the ssh guard "+a.Guard())
-					if err := write(a.WriteGuard); err != nil {
-						return err
-					}
+					err = step(a.WriteGuard, "wrote the ssh guard "+a.Guard())
+				}
+				if err != nil {
+					return err
 				}
 				out.Include = &fileStep{ConfigFile: a.SSHConfig(), Status: "already first", CommentLine: terminfo.CommentLine, IncludeLine: a.IncludeLine()}
 				if a.IncludeFirst() {
-					lines = append(lines, "the Include line is already first in "+a.SSHConfig())
+					err = step(nil, "the Include line is already first in "+a.SSHConfig())
 				} else {
 					out.Include.Status = "added"
-					lines = append(lines, "added the Include line to "+a.SSHConfig())
-					if err := write(a.AddInclude); err != nil {
-						return err
-					}
+					err = step(a.AddInclude, "added the Include line to "+a.SSHConfig())
+				}
+				if err != nil {
+					return err
 				}
 			}
 			var failed error
@@ -409,12 +436,17 @@ func terminfoSetupCmd() *cobra.Command {
 				// shortcut: an ssh before OpenSSH 7.8, which refuses SetEnv, is not told apart, as Rex does; check it where one runs.
 				ssh := terminfo.FindSSH()
 				v := &verification{DowngradeInEffect: ssh.Downgrades(terminfo.Name, "rex-guard-probe.invalid", ""), SSHVersion: ssh.Version, SSHSupportsSetenv: ssh.SupportsSetenv}
-				v.Message = "verified: ssh sends TERM=xterm-256color to hosts without the entry"
-				if !v.DowngradeInEffect {
+				switch {
+				case ssh.Client == "":
+					v.Message = "no ssh client on PATH, so the guard is installed but unverified"
+				case v.DowngradeInEffect:
+					v.Message = "verified: ssh sends TERM=xterm-256color to hosts without the entry"
+				default:
 					v.Message = "ssh does not send TERM=xterm-256color to hosts without the entry. The usual cause is a SetEnv of your own parsed before the Include line, because ssh keeps the first one it sees"
 					failed = fail(exitFailed, "%s", v.Message)
-				} else {
-					lines = append(lines, v.Message)
+				}
+				if failed == nil && !asJSON {
+					fmt.Fprintln(w, v.Message)
 				}
 				out.Verification = v
 			}
@@ -422,8 +454,6 @@ func terminfoSetupCmd() *cobra.Command {
 				if err := printJSON(w, out); err != nil {
 					return err
 				}
-			} else {
-				fmt.Fprintln(w, strings.Join(lines, "\n"))
 			}
 			return failed
 		},
@@ -445,11 +475,11 @@ func setupSystem(w io.Writer, dryRun, asJSON bool) error {
 	if runtime.GOOS == "darwin" {
 		return fail(exitFailed, "macOS has no writable system terminfo database, so the entry is installed per account. sudo there keeps HOME, so \"rex terminfo setup\" on its own is enough")
 	}
-	// shortcut: FreeBSD's Include line for the guard's directory at the top of /etc/ssh/ssh_config is not written, as only a FreeBSD machine shows Rex's; add it once one can compare.
 	out := struct {
-		DryRun      bool     `json:"dry_run"`
-		Entry       fileStep `json:"entry"`
-		SystemGuard fileStep `json:"system_guard"`
+		DryRun        bool      `json:"dry_run"`
+		Entry         fileStep  `json:"entry"`
+		SystemGuard   fileStep  `json:"system_guard"`
+		SystemInclude *fileStep `json:"system_include,omitempty"`
 	}{DryRun: dryRun, Entry: fileStep{Directory: terminfo.SystemEntryDir, Status: "already installed"},
 		SystemGuard: fileStep{Path: terminfo.SystemGuard, Status: "already current"}}
 	say := func(line string) {
@@ -479,10 +509,39 @@ func setupSystem(w io.Writer, dryRun, asJSON bool) error {
 		}
 		say("wrote the system ssh guard " + terminfo.SystemGuard)
 	}
+	if state := terminfo.SystemIncludeState(); state != "" {
+		inc := systemInclude(state)
+		out.SystemInclude = inc
+		switch {
+		case state == "already first":
+			say("the Include line is already first in " + terminfo.SystemSSHConfig)
+		case state == "not first":
+			say("the Include line is in " + terminfo.SystemSSHConfig + ", but not first. Move it above every other line, because ssh keeps the first SetEnv it parses")
+		case !terminfo.SystemSSHConfigWritable():
+			inc.Status, inc.Reason = "skipped", notWritable
+			say(fmt.Sprintf("%s was left alone: %s\nadd these lines at the top of it yourself:\n\n    %s\n    %s\n", terminfo.SystemSSHConfig, notWritable, terminfo.SystemCommentLine, terminfo.SystemIncludeLine))
+		default:
+			if !dryRun {
+				if err := terminfo.AddSystemInclude(); err != nil {
+					return failSudo(err)
+				}
+			}
+			say("added the Include line to " + terminfo.SystemSSHConfig)
+		}
+	}
 	if asJSON {
 		return printJSON(w, out)
 	}
 	return nil
+}
+
+// notWritable is why --system leaves FreeBSD's ssh configuration alone
+// for an account without root.
+const notWritable = "it is not writable by this account"
+
+// systemInclude is the step of FreeBSD's Include line, in state.
+func systemInclude(state string) *fileStep {
+	return &fileStep{ConfigFile: terminfo.SystemSSHConfig, Status: state, CommentLine: terminfo.SystemCommentLine, IncludeLine: terminfo.SystemIncludeLine}
 }
 
 // failSudo is err, which --system meets as an account without root, as
@@ -508,21 +567,43 @@ func terminfoRemoveCmd() *cobra.Command {
 			}
 			if system {
 				out := struct {
-					DryRun      bool     `json:"dry_run"`
-					SystemGuard fileStep `json:"system_guard"`
+					DryRun        bool      `json:"dry_run"`
+					SystemGuard   fileStep  `json:"system_guard"`
+					SystemInclude *fileStep `json:"system_include,omitempty"`
 				}{DryRun: dryRun, SystemGuard: fileStep{Path: terminfo.SystemGuard, Status: "absent"}}
+				if terminfo.SystemIncludeState() != "" {
+					out.SystemInclude = systemInclude("absent")
+					// As Rex's, an account without root is told what to
+					// remove, whether or not the line is there.
+					if !terminfo.SystemSSHConfigWritable() {
+						out.SystemInclude.Status, out.SystemInclude.Reason = "skipped", notWritable
+						lines = append(lines, fmt.Sprintf("%s was left alone: %s\nremove this line yourself:\n\n    %s\n", terminfo.SystemSSHConfig, notWritable, terminfo.SystemIncludeLine))
+					} else {
+						found, err := terminfo.RemoveSystemInclude(dryRun)
+						switch {
+						case err != nil:
+							return failSudo(err)
+						case found:
+							out.SystemInclude.Status = "removed"
+							lines = append(lines, "removed the Include line from "+terminfo.SystemSSHConfig)
+						default:
+							lines = append(lines, "there is no Include line in "+terminfo.SystemSSHConfig)
+						}
+					}
+				}
 				if _, err := os.Stat(terminfo.SystemGuard); err == nil {
 					out.SystemGuard.Status = "removed"
-					lines = append(lines, "removed the system ssh guard "+terminfo.SystemGuard)
 					if !dryRun {
 						if err := os.Remove(terminfo.SystemGuard); err != nil {
-							// Rex's says this line, the one of remove without --system, before it fails.
+							// Rex's says what it did, and the line of remove
+							// without --system, before it fails.
 							if !asJSON {
-								fmt.Fprintln(w, "left the terminfo entry alone, so running shells keep working")
+								fmt.Fprintln(w, strings.Join(append(lines, "left the terminfo entry alone, so running shells keep working"), "\n"))
 							}
 							return failSudo(fmt.Errorf("removing %s: %w", terminfo.SystemGuard, err))
 						}
 					}
+					lines = append(lines, "removed the system ssh guard "+terminfo.SystemGuard)
 				} else {
 					lines = append(lines, "there is no system ssh guard at "+terminfo.SystemGuard)
 				}

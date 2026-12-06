@@ -84,6 +84,11 @@ files
 status
 run terminfo setup --system
 run terminfo setup --system --json
+# An account with a guard the system guard defers to, which its ssh
+# configuration does not include, and no ssh to ask.
+su u -c "cd && mkdir -p .config/rex && touch .config/rex/ssh_config && echo a.test >.config/rex/terminfo-hosts"
+asu terminfo status
+asu terminfo status --json
 asu terminfo setup --system
 asu terminfo remove --system
 asu terminfo remove --system --json
@@ -107,6 +112,18 @@ run terminfo remove --system
 files
 status
 run terminfo remove --system
+# The same account once there is an ssh to ask: with the guard deferred
+# to, without it, with its own, and with a SetEnv of its own first.
+apt-get -qq update >/dev/null 2>&1 && apt-get -qq install -y openssh-client >/dev/null 2>&1
+run terminfo setup --system --json
+asu terminfo status
+asu terminfo status --json
+su u -c "rm ~/.config/rex/ssh_config"
+asu terminfo status
+asu terminfo setup
+asu terminfo status
+su u -c "cd && rm -r .ssh .config/rex/ssh_config && mkdir .ssh && echo SetEnv TERM=xterm-kitty >.ssh/config"
+asu terminfo status
 EOF
 
 # Pulled first, so that no run's output holds the pull's progress.
