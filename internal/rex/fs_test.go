@@ -11,10 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"syscall"
 	"testing"
@@ -69,37 +67,6 @@ func tarListing(raw []byte) string {
 	}
 	fmt.Fprintf(&out, "    %d bytes, SHA-256 %x\n", len(raw), sha256.Sum256(raw))
 	return out.String()
-}
-
-// treeListing lists what is below dir: each path, its mode, size,
-// modification time, link and contents: a time within the last hour,
-// which the copy did not set, is <now>.
-func treeListing(dir string) string {
-	var lines []string
-	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || p == dir {
-			return err
-		}
-		fi, _ := os.Lstat(p)
-		rel, _ := filepath.Rel(dir, p)
-		when := fmt.Sprint(fi.ModTime().UnixNano())
-		if time.Since(fi.ModTime()) < time.Hour {
-			when = "<now>"
-		}
-		line := fmt.Sprintf("    %s %v %s", rel, fi.Mode(), when)
-		switch {
-		case fi.Mode()&fs.ModeSymlink != 0:
-			target, _ := os.Readlink(p)
-			line += " -> " + target
-		case fi.Mode().IsRegular():
-			b, _ := os.ReadFile(p)
-			line += fmt.Sprintf(" %q", b)
-		}
-		lines = append(lines, line)
-		return nil
-	})
-	sort.Strings(lines)
-	return strings.Join(lines, "\n") + "\n"
 }
 
 // uploadTar is a tar of entries, each a name and a body: a name ending /
@@ -322,7 +289,7 @@ func TestFiles(t *testing.T) {
 	// ... a throwaway Rex and a GoRex server
 	testHome(t)
 	rexDir := startRex(t)
-	theirs, err := dialSocket(filepath.Join(rexDir, "server.sock"))
+	theirs, err := dialSocket(socketIn(rexDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +342,7 @@ func TestNoFS(t *testing.T) {
 	// given
 	// ... a throwaway Rex and a GoRex server, each without the fs block
 	testHome(t)
-	theirs, err := dialSocket(filepath.Join(startRex(t, "--no-fs"), "server.sock"))
+	theirs, err := dialSocket(socketIn(startRex(t, "--no-fs")))
 	if err != nil {
 		t.Fatal(err)
 	}

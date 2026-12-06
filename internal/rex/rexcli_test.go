@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -44,6 +45,19 @@ func liveRexSocket() string {
 func rexTarget(sock string) (string, error) {
 	if sock == "" {
 		return "", errors.New("no target socket")
+	}
+	if runtime.GOOS == "windows" {
+		// A test's server listens on the pipe socketIn names after a
+		// directory the test made; the live Rex's is rex-<SID>.
+		made := false
+		testDirs.Range(func(dir, _ any) bool {
+			made = socketIn(dir.(string)) == sock
+			return !made
+		})
+		if !made {
+			return "", fmt.Errorf("target pipe %s is not one of a directory this test made", sock)
+		}
+		return Endpoint(sock), nil
 	}
 	resolved, err := filepath.EvalSymlinks(sock)
 	_, lerr := os.Lstat(sock)
@@ -108,11 +122,12 @@ func gorexCLIBin(t *testing.T) string {
 			cliBuild.err = err
 			return
 		}
-		cliBuild.dir, cliBuild.bin = dir, filepath.Join(dir, "rex")
+		// Windows runs a program by its .exe name alone.
+		cliBuild.dir, cliBuild.bin = dir, filepath.Join(dir, map[bool]string{false: "rex", true: "rex.exe"}[runtime.GOOS == "windows"])
 		// With the account's home, not the test's, so that the build finds
 		// the module and build caches.
 		cmd := exec.Command("go", "build", "-o", cliBuild.bin, "gorex/cmd/rex")
-		cmd.Env = append(os.Environ(), "HOME="+accountHome)
+		cmd.Env = append(os.Environ(), "HOME="+accountHome, "USERPROFILE="+accountProfile)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			cliBuild.err = fmt.Errorf("building cmd/rex: %v\n%s", err, out)
 		}
@@ -131,8 +146,9 @@ var cliBuild struct {
 	err      error
 }
 
-// accountHome is HOME as the test binary started, before tests change it.
-var accountHome = os.Getenv("HOME")
+// accountHome and accountProfile are HOME and USERPROFILE as the test
+// binary started, before tests change them.
+var accountHome, accountProfile = os.Getenv("HOME"), os.Getenv("USERPROFILE")
 
 // guardedCLI runs the CLI bin, with args, against the server listening
 // on sock, and returns what it printed on stdout and stderr and how it
@@ -623,7 +639,7 @@ func TestRexCLI(t *testing.T) {
 
 	// when
 	// ... the CLI's commands run against each
-	theirs := runCLI(t, filepath.Join(rexDir, "server.sock"))
+	theirs := runCLI(t, socketIn(rexDir))
 	got := runCLI(t, ours)
 	var served error
 	select {
@@ -653,56 +669,6 @@ func TestRexCLI(t *testing.T) {
 	}
 	if rs, os := websocket.CloseStatus(rexWatcher.err), websocket.CloseStatus(ourWatcher.err); rs != -1 || os != -1 {
 		t.Errorf("server.stop left the other client with close status %d on Rex, %d on GoRex: %v, %v", rs, os, rexWatcher.err, ourWatcher.err)
-	}
-}
-
-// TestSIGTERM checks that a SIGTERM stops the server as server.stop does,
-// its sessions saved for the next server in its directory.
-func TestSIGTERM(t *testing.T) {
-	// given
-	// ... a GoRex server in a process of its own, with a session
-	dir := testDir(t)
-	done := serveProcess(t, dir)
-	c, err := Dial()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var st struct {
-		PID int `json:"pid"`
-	}
-	if err := c.Call("session.create", map[string]any{"label": "kept", "initial_windows": []any{map[string]any{"layout": map[string]any{"block": map[string]any{
-		"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"shell": "none", "login": false, "command": []string{"/bin/cat"}}}}}}}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Call("server.status", map[string]any{}, &st); err != nil {
-		t.Fatal(err)
-	}
-	c.Close()
-
-	// when
-	// ... it gets a SIGTERM, then a server starts in its directory
-	if err := syscall.Kill(st.PID, syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	var served error
-	select {
-	case served = <-done:
-	case <-time.After(10 * time.Second):
-		served = errors.New("the server still runs")
-	}
-	next, _ := serve(t, dir)
-	defer next.Shutdown()
-	var list struct {
-		Sessions []struct {
-			Label string `json:"label"`
-		} `json:"sessions"`
-	}
-	listErr := next.Call("session.list", map[string]any{}, &list)
-
-	// then
-	// ... the process ended cleanly and the next server has the session
-	if served != nil || listErr != nil || len(list.Sessions) != 1 || list.Sessions[0].Label != "kept" {
-		t.Errorf("served %v; sessions after %+v, %v", served, list, listErr)
 	}
 }
 

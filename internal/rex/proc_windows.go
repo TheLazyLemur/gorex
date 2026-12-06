@@ -32,7 +32,11 @@ func inspect(pid int) (p procInfo) {
 		p.name = exeName(p.path)
 	}
 	p.args = processArgs(h)
-	p.dir = processDir(h)
+	var info processBasicInformation
+	if windows.NtQueryInformationProcess(h, windows.ProcessBasicInformation, unsafe.Pointer(&info), uint32(unsafe.Sizeof(info)), nil) == nil {
+		p.ppid = int(info.InheritedFromUniqueProcessID)
+		p.dir = processDir(h, info.PebBaseAddress)
+	}
 	return p
 }
 
@@ -95,22 +99,18 @@ type processBasicInformation struct {
 }
 
 // processDir is the working directory of the process behind h, read from
-// its PEB; "" when it cannot be read.
-func processDir(h windows.Handle) string {
+// its PEB at peb; "" when it cannot be read.
+func processDir(h windows.Handle, peb uintptr) string {
 	// A 32-bit process keeps 32-bit structures elsewhere: not worth reading.
 	var wow bool
-	if windows.IsWow64Process(h, &wow) != nil || wow {
-		return ""
-	}
-	var info processBasicInformation
-	if windows.NtQueryInformationProcess(h, windows.ProcessBasicInformation, unsafe.Pointer(&info), uint32(unsafe.Sizeof(info)), nil) != nil || info.PebBaseAddress == 0 {
+	if windows.IsWow64Process(h, &wow) != nil || wow || peb == 0 {
 		return ""
 	}
 	read := func(at uintptr, to unsafe.Pointer, size uintptr) bool {
 		return windows.ReadProcessMemory(h, at, (*byte)(to), size, nil) == nil
 	}
 	var params uintptr
-	if !read(info.PebBaseAddress+unsafe.Offsetof(windows.PEB{}.ProcessParameters), unsafe.Pointer(&params), unsafe.Sizeof(params)) || params == 0 {
+	if !read(peb+unsafe.Offsetof(windows.PEB{}.ProcessParameters), unsafe.Pointer(&params), unsafe.Sizeof(params)) || params == 0 {
 		return ""
 	}
 	// CurrentDirectory is a CURDIR, which opens with its path's UNICODE_STRING.
@@ -205,7 +205,8 @@ func started(pid uint32) (int64, bool) {
 // peerPrincipal is who is at the other end of a connection to the
 // server's named pipe: the process the pipe names, and its account.
 func peerPrincipal(c net.Conn) principal {
-	p := principal{Kind: "windows_peer", Transport: "named_pipe", Display: "unknown"}
+	// The pipe's own name is its remote address, as Rex has it.
+	p := principal{Kind: "windows_peer", Transport: "named_pipe", Display: "unknown", RemoteAddr: c.RemoteAddr().String()}
 	f, ok := c.(interface{ Fd() uintptr })
 	if !ok {
 		panic("rex: a connection that is not to the server's named pipe")
@@ -230,11 +231,8 @@ func peerPrincipal(c net.Conn) principal {
 	if err != nil {
 		return p
 	}
+	// Rex shows a Windows peer by its SID, not its account's name.
 	p.SID, p.Display = u.User.Sid.String(), u.User.Sid.String()
-	// shortcut: Rex's display for a Windows peer is not documented; GoRex shows DOMAIN\account, as Windows writes it.
-	if account, domain, _, err := u.User.Sid.LookupAccount(""); err == nil {
-		p.Display = domain + `\` + account
-	}
 	return p
 }
 

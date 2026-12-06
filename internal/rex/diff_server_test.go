@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -356,7 +356,7 @@ func TestConfigAtStart(t *testing.T) {
 	testHome(t)
 	path := filepath.Join(testDir(t), "init.lua")
 	writeFile(t, path, "print(\"started\")\nerror(\"at start\")\n")
-	theirs, err := dialSocket(filepath.Join(startRex(t, "--config", path), "server.sock"))
+	theirs, err := dialSocket(socketIn(startRex(t, "--config", path)))
 	if err != nil {
 		t.Fatal(err)
 	}

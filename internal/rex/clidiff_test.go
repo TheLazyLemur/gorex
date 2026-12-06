@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -496,7 +496,7 @@ func TestCLIDifferential(t *testing.T) {
 		// given
 		// ... a throwaway Rex with no sessions for each CLI
 		server := func(t *testing.T) (string, *Client) {
-			sock := filepath.Join(startRex(t), "server.sock")
+			sock := socketIn(startRex(t))
 			c, err := dialSocket(sock)
 			if err != nil {
 				t.Fatal(err)

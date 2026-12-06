@@ -129,10 +129,7 @@ type block struct {
 
 // newBlock starts a terminal block's program on a pseudo-terminal.
 func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, error) {
-	path, argv, name, err := o.program()
-	if err != nil {
-		return nil, err
-	}
+	// The size is checked before the program is looked for, as in Rex.
 	cols, rows, cellW, cellH := 80, 24, 8, 16
 	if o.Size != nil {
 		sz, err := o.Size.check()
@@ -143,6 +140,10 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 		if sz.cellW > 0 {
 			cellW, cellH = sz.cellW, sz.cellH
 		}
+	}
+	path, argv, name, err := o.program()
+	if err != nil {
+		return nil, err
 	}
 	dir := o.Dir
 	if dir == "" || !canEnter(dir) {
@@ -374,7 +375,7 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 		path, argv, _, err = shellCommand(append(append(args, "-c", `exec "$@"`, "rex"), o.Command...))
 		return path, argv, filepath.Base(o.Command[0]), err
 	case len(o.Command) > 0:
-		// shortcut: on Windows a command starts itself, not through the shell; until a Windows user needs the shell's startup files.
+		// On Windows a command starts itself, not through the shell, as in Rex.
 		return shellCommand(o.Command)
 	case o.Shell == "":
 		return shellCommand(nil)

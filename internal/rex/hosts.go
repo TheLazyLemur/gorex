@@ -336,8 +336,13 @@ func CheckEndpoint(e string) error {
 		}
 		return nil
 	}
-	if _, err := url.Parse(e); err != nil {
+	u, err := url.Parse(e)
+	if err != nil {
 		return fmt.Errorf("parsing server endpoint %q: %v", e, err)
+	}
+	// /tmp/x is no absolute path on Windows.
+	if scheme == "unix" && !filepath.IsAbs(filepath.FromSlash(u.Path)) {
+		return fmt.Errorf("Unix server endpoint %q must contain an absolute path", e)
 	}
 	return nil
 }

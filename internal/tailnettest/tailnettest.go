@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 // Package tailnettest signs tests' Tailscale nodes in with the tests' own
 // control server: a Headscale container, gorex-headscale, published on

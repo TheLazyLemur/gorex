@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -127,7 +127,7 @@ func TestCLIDifferentialHosts(t *testing.T) {
 		// given
 		// ... a throwaway Rex listening on a loopback address too, for each CLI
 		server := func(t *testing.T) (string, *Client) {
-			sock := filepath.Join(startRex(t, "--extra-listen", "127.0.0.1:0", "--allow-anonymous"), "server.sock")
+			sock := socketIn(startRex(t, "--extra-listen", "127.0.0.1:0", "--allow-anonymous"))
 			c, err := dialSocket(sock)
 			if err != nil {
 				t.Fatal(err)

@@ -244,7 +244,6 @@ func (b *block) home() string {
 // processes describes the terminal's program, the process in its
 // foreground, the program itself when it cannot tell, and the processes
 // from the foreground's parent up to the program.
-// shortcut: Windows gives no parents here, so no ancestors; until a Windows user needs them.
 //
 // A foreground that has exited, reaped or not, as when a program ends
 // before its shell takes the terminal back or the first command of a

@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -135,7 +134,7 @@ func terminalEventSchemas(t *testing.T) map[string]any {
 // user's live one, and skips the test when no rex is installed.
 func rexMethods(t *testing.T) map[string]methodSchemas {
 	t.Helper()
-	sock := filepath.Join(startRex(t), "server.sock")
+	sock := socketIn(startRex(t))
 	hc := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", sock)

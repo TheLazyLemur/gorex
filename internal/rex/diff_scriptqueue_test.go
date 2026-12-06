@@ -1,11 +1,10 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -32,7 +31,7 @@ func TestDifferentialScriptsFallBehind(t *testing.T) {
 	// ... on each, the scripts fall behind, catch up, and fall behind again
 	var rex, ours []string
 	var wg sync.WaitGroup
-	wg.Go(func() { rex = fallBehind(t, filepath.Join(rexDir, "server.sock")) })
+	wg.Go(func() { rex = fallBehind(t, socketIn(rexDir)) })
 	wg.Go(func() { ours = fallBehind(t, socketIn(ourDir)) })
 	wg.Wait()
 

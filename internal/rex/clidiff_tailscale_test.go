@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -6,7 +6,6 @@ import (
 	"context"
 	"io"
 	"net"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +58,7 @@ func TestTailscaleCLILikeRex(t *testing.T) {
 		}
 	}
 	rexServer := func(t *testing.T) (string, *Client) {
-		sock := filepath.Join(startRex(t, "--tailscale-control-url", headscaleURL), "server.sock")
+		sock := socketIn(startRex(t, "--tailscale-control-url", headscaleURL))
 		c, err := dialSocket(sock)
 		if err != nil {
 			t.Fatal(err)

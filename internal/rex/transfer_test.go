@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -168,7 +168,7 @@ func TestTransfers(t *testing.T) {
 	// ... a throwaway Rex and a GoRex server, each with a terminal whose program echoes what is typed
 	testHome(t)
 	rexDir := startRex(t)
-	theirs, err := dialSocket(filepath.Join(rexDir, "server.sock"))
+	theirs, err := dialSocket(socketIn(rexDir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestUploadsLeaveFreeSpace(t *testing.T) {
 	testHome(t)
 	mnt := smallVolume(t)
 	rexDir := startRex(t, "--state-dir", filepath.Join(mnt, "rex"))
-	theirs, err := dialSocket(filepath.Join(rexDir, "server.sock"))
+	theirs, err := dialSocket(socketIn(rexDir))
 	if err != nil {
 		t.Fatal(err)
 	}

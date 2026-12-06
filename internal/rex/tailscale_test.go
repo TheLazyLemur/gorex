@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -92,7 +92,7 @@ func TestTailscaleLikeRex(t *testing.T) {
 	// ... a throwaway Rex and a GoRex server, each with Headscale its control server, and a key of Headscale's
 	_, key := headscaleKey(t, "gorex-test")
 	gorexCLIBin(t)
-	rexSock := filepath.Join(startRex(t, "--tailscale-control-url", headscaleURL), "server.sock")
+	rexSock := socketIn(startRex(t, "--tailscale-control-url", headscaleURL))
 	rc, err := dialSocket(rexSock)
 	if err != nil {
 		t.Fatal(err)
@@ -315,7 +315,7 @@ func TestDialRoutesLikeRex(t *testing.T) {
 	}
 	rexTCP := free.Addr().String()
 	free.Close()
-	rexSock := filepath.Join(startRex(t, "--extra-listen", "http://"+rexTCP, "--allow-anonymous"), "server.sock")
+	rexSock := socketIn(startRex(t, "--extra-listen", "http://"+rexTCP, "--allow-anonymous"))
 	rc, err := dialSocket(rexSock)
 	if err != nil {
 		t.Fatal(err)

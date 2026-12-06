@@ -149,7 +149,7 @@ func TestSessionClients(t *testing.T) {
 
 	// then
 	// ... the watcher heard it join and leave, and the list had both clients in the order they attached, then the watcher alone
-	if connected.ClientID != attached.ClientID || connected.ConnectedAt == nil || connected.Principal.Kind != "peer" || disconnected.ClientID != attached.ClientID {
+	if connected.ClientID != attached.ClientID || connected.ConnectedAt == nil || connected.Principal.Kind != localPeer || disconnected.ClientID != attached.ClientID {
 		t.Errorf("connected %+v, disconnected %+v, client %s", connected, disconnected, attached.ClientID)
 	}
 	if len(during.Clients) != 2 || during.Clients[1].ClientID != ID(attached.ClientID) || !during.Clients[1].ConnectedAt.Equal(*connected.ConnectedAt) || len(after.Clients) != 1 || after.Clients[0].ClientID == ID(attached.ClientID) {
