@@ -76,17 +76,91 @@ func init() {
 	bodies["rex.set"] = (*run).set
 }
 
-// set is rex.set: it keeps a setting for the file's report and the
-// server, which reads the resume ones.
-// shortcut: settings other than resume.* are kept as they are, unchecked, until GoRex has Rex's app settings (phase 7).
+// set is rex.set: it checks a setting and keeps it for the file's report
+// and the server, which reads them. As Rex's, it knows only the resume
+// ones: any other key is a warning, and a mistake an error, either way a
+// line with no effect.
 func (r *run) set(L *lua.LState) int {
-	key := L.CheckString(1)
+	key, ok := L.Get(1).(lua.LString)
+	if !ok {
+		r.fail(L, "rex.set: expected the setting's name as a string, got "+L.Get(1).Type().String(), "")
+		return 0
+	}
+	if L.Get(2) == lua.LNil {
+		r.fail(L, fmt.Sprintf("rex.set(%q): expected a value, got nil. Set an item to false to remove it", key), "")
+		return 0
+	}
 	v, err := goValue(L.Get(2))
 	if err != nil {
-		L.ArgError(2, err.Error())
+		r.fail(L, fmt.Sprintf("rex.set(%q): a value may only hold tables, strings, finite numbers and booleans (%s)", key, err), "")
+		return 0
 	}
-	r.settings = append(r.settings, setting{key: key, value: v, source: r.where(L)})
+	settings, msg := checkSetting(string(key), v)
+	switch {
+	case msg != "":
+		r.fail(L, msg, "")
+	case settings == nil:
+		r.warn(r.where(L), fmt.Sprintf("rex.set: this version of Rex does not know the setting %q, so this line has no effect", key))
+	}
+	for _, s := range settings {
+		s.source = r.where(L)
+		r.settings = append(r.settings, s)
+	}
 	return 0
+}
+
+// checkSetting is the settings key and v make, or the mistake in them;
+// neither for a key Rex does not know. resume.trust is a table of rules
+// by name, each kept as its own setting, all of them or none.
+func checkSetting(key string, v any) ([]setting, string) {
+	rest, rule := strings.CutPrefix(key, "resume.trust.")
+	switch {
+	case key == "resume.defaults":
+		if _, ok := v.(bool); !ok {
+			return nil, fmt.Sprintf("rex.set: %q must be a boolean, got %s", key, kind(v))
+		}
+	case key == "resume.trust":
+		rules, ok := v.(map[string]any)
+		if !ok {
+			return nil, fmt.Sprintf("rex.set: %q must be a table with one named item per entry, got %s", key, kind(v))
+		}
+		var out []setting
+		for _, name := range slices.Sorted(maps.Keys(rules)) {
+			if name == "" || strings.Contains(name, ".") {
+				return nil, fmt.Sprintf("rex.set: %q: item name %q must not be empty or contain a dot", key, name)
+			}
+			s, msg := checkSetting(key+"."+name, rules[name])
+			if msg != "" {
+				return nil, msg
+			}
+			out = append(out, s...)
+		}
+		return out, ""
+	case !rule:
+		return nil, ""
+	case slices.Contains(strings.Split(rest, "."), ""):
+		return nil, fmt.Sprintf("rex.set: setting %q has an empty part", key)
+	case !strings.Contains(rest, "."):
+		if _, ok := v.(map[string]any); !ok && v != false {
+			return nil, fmt.Sprintf("rex.set: %q must be a table, or false to remove it, got %s", key, kind(v))
+		}
+	}
+	return []setting{{key: key, value: v}}, ""
+}
+
+// kind is the kind of a setting's value, as Rex's messages name it.
+func kind(v any) string {
+	switch v.(type) {
+	case bool:
+		return "boolean"
+	case string:
+		return "string"
+	case float64:
+		return "number"
+	case []any:
+		return "list"
+	}
+	return "table"
 }
 
 // matchTable is rex.match: the words a rule's command can match.
@@ -114,12 +188,11 @@ type ruleEntry struct {
 // reports and the trust rules in force.
 func (r *run) resolveSettings(c *Config) {
 	entries := map[string]*ruleEntry{}
-	defaults := true
-	for _, s := range r.settings {
+	// resume.defaults is reported once, as the file last set it.
+	defaults, last := true, (*setting)(nil)
+	for i, s := range r.settings {
 		if s.key == "resume.defaults" {
-			if b, ok := s.value.(bool); ok {
-				defaults = b
-			}
+			defaults, last = s.value.(bool), &r.settings[i]
 		}
 	}
 	if defaults {
@@ -133,9 +206,6 @@ func (r *run) resolveSettings(c *Config) {
 	for _, s := range r.settings {
 		rest, ok := strings.CutPrefix(s.key, "resume.trust.")
 		if !ok {
-			if s.key != "resume.defaults" || s.value != nil {
-				c.Settings = append(c.Settings, Setting{Key: s.key, Value: s.value, Source: s.source})
-			}
 			continue
 		}
 		name, member, _ := strings.Cut(rest, ".")
@@ -143,7 +213,8 @@ func (r *run) resolveSettings(c *Config) {
 		if member == "" {
 			switch v := s.value.(type) {
 			case bool:
-				if !v {
+				// Removing a rule that is not there removes nothing.
+				if entries[name] != nil {
 					entries[name] = &ruleEntry{gone: "removed", goneAt: s.source}
 					c.RemovedSettings = append(c.RemovedSettings, Change{Key: s.key, Source: s.source})
 				}
@@ -177,10 +248,8 @@ func (r *run) resolveSettings(c *Config) {
 		setPath(e.rule, strings.SplitN(member, ".", 2), s.value)
 		e.changes = append(e.changes, Change{Key: s.key, Source: s.source})
 	}
-	for _, s := range r.settings {
-		if s.key == "resume.defaults" {
-			c.Settings = append(c.Settings, Setting{Key: s.key, Value: s.value, Source: s.source})
-		}
+	if last != nil {
+		c.Settings = append(c.Settings, Setting{Key: last.key, Value: last.value, Source: last.source})
 	}
 	for name := range touched {
 		if e := entries[name]; e != nil && e.rule != nil {

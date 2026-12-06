@@ -35,13 +35,13 @@ func goValue(v lua.LValue, seen ...*lua.LTable) (any, error) {
 	case lua.LNumber:
 		f := float64(v)
 		if math.IsInf(f, 0) || math.IsNaN(f) {
-			return nil, errors.New("JSON has no infinity or NaN")
+			return nil, errors.New("cannot encode infinity or NaN as JSON")
 		}
 		return f, nil
 	case *lua.LTable:
 		for _, t := range seen {
 			if t == v {
-				return nil, errors.New("a table that holds itself has no end as JSON")
+				return nil, errors.New("cannot encode a table that contains itself")
 			}
 		}
 		seen = append(seen, v)
@@ -65,7 +65,7 @@ func goValue(v lua.LValue, seen ...*lua.LTable) (any, error) {
 				return
 			}
 			if k.Type() != lua.LTString && k.Type() != lua.LTNumber {
-				err = fmt.Errorf("a JSON object's keys are strings, so a %s key cannot be one", k.Type())
+				err = fmt.Errorf("cannot encode Lua table key %s as JSON object key", k.Type())
 				return
 			}
 			obj[lua.LVAsString(k)], err = goValue(e, seen...)
@@ -76,7 +76,7 @@ func goValue(v lua.LValue, seen ...*lua.LTable) (any, error) {
 			return h.block, nil
 		}
 	}
-	return nil, fmt.Errorf("JSON has no %s", v.Type())
+	return nil, fmt.Errorf("cannot encode Lua %s as JSON", v.Type())
 }
 
 // encodeJSON is v as JSON, compact or indented two spaces, with <, > and
