@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -207,6 +209,61 @@ func TestDifferentialPrimaryTCP(t *testing.T) {
 	}
 	if !strings.Contains(got["Rex"], `"primary": true`) || !strings.Contains(got["Rex"], "REX_BLOCK") || strings.Contains(got["Rex"], "REX_SERVER") {
 		t.Errorf("Rex's server:\n%s", got["Rex"])
+	}
+}
+
+// TestUserspaceTailnetLikeRex checks that a server whose tailscaled uses
+// userspace networking refuses a tailnet:// listener outside Linux, in
+// Rex's words: only Linux says which user opened a loopback connection,
+// which is how such a listener would know tailscaled opened it. The
+// tailscaled is a fake LocalAPI that reports no TUN device, never the
+// machine's own.
+func TestUserspaceTailnetLikeRex(t *testing.T) {
+	// given
+	// ... Rex's CLI and GoRex's, and a LocalAPI socket whose tailscaled uses userspace networking
+	if runtime.GOOS == "linux" {
+		t.Skip("Rex listens through a userspace tailscaled on Linux")
+	}
+	rexBin, err := exec.LookPath("rex")
+	if err != nil {
+		t.Skip("no rex on PATH")
+	}
+	testHome(t)
+	bins := map[string][]string{"Rex": {rexBin, "--no-fs"}, "GoRex": {gorexCLIBin(t)}}
+	sock := filepath.Join(testDir(t), "ts.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"Version":"1.80.0","TUN":false,"BackendState":"Running","TailscaleIPs":["100.64.0.9"],"Self":{"ID":"n1","HostName":"h","DNSName":"h.gorex-test.ts.net.","UserID":1,"TailscaleIPs":["100.64.0.9"],"Online":true}}`)
+	}))
+
+	// when
+	// ... each runs a server with an extra listener on every tailnet address, then on one
+	got := map[string]string{}
+	for name, bin := range bins {
+		for _, e := range []string{"tailnet://:0", "tailnet://127.0.0.1:0"} {
+			dir := testDir(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin[0], append([]string{"server", "run", "--listen", "unix://" + filepath.Join(dir, "server.sock"), "--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "init.lua"), "--tailscaled-socket", sock, "--extra-listen", e}, bin[1:]...)...)
+			for _, kv := range os.Environ() {
+				if !strings.HasPrefix(kv, "REX_") {
+					cmd.Env = append(cmd.Env, kv)
+				}
+			}
+			out, err := cmd.CombinedOutput()
+			got[name] += fmt.Sprintf("%s: %v %s", e, err, strings.ReplaceAll(string(out), "GoRex", "Rex"))
+		}
+	}
+
+	// then
+	// ... GoRex's refuses each as Rex's does
+	if got["GoRex"] != got["Rex"] {
+		t.Errorf("GoRex's server:\n%s\nRex's:\n%s", got["GoRex"], got["Rex"])
 	}
 }
 
