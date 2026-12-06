@@ -95,3 +95,38 @@ func TestStatusMenu(t *testing.T) {
 		t.Errorf("menus %q and %q, want %q and %q", up, down, wantUp, wantDown)
 	}
 }
+
+// TestStatusMenuTailscale checks that the menu bar icon and its menu show
+// built-in Tailscale's state and its errors, as Rex's menu bar does: a
+// failure row that copies the error, a row to sign in or to approve the
+// device, and an icon that asks for attention.
+func TestStatusMenuTailscale(t *testing.T) {
+	// given
+	// ... built-in Tailscale running, signed out, waiting for approval, and failed
+	cases := []struct {
+		st              tsStatus
+		row, tip, badge string
+	}{
+		{tsStatus{State: "running"}, "", "GoRex", ""},
+		{tsStatus{State: "needs_login"}, "Sign in to Tailscale", "Tailscale needs attention", "attention"},
+		{tsStatus{State: "needs_machine_approval"}, "Approve this device in Tailscale", "Tailscale needs attention", "attention"},
+		{tsStatus{State: "disabled", Error: "tsnet: login failed"}, "Tailscale Failed: tsnet: login failed", "Tailscale needs attention", "error"},
+	}
+
+	// when
+	// ... the status menu and the icon are made for each
+	var got, want []string
+	for _, c := range cases {
+		s := &shared{}
+		s.tailnet.st = c.st
+		row := s.statusMenu(serverReport{err: errNotAsked}).Items()[2].Label
+		badge, tip := trayLook(c.st)
+		got, want = append(got, row+"|"+tip+"|"+badge), append(want, c.row+"|"+c.tip+"|"+c.badge)
+	}
+
+	// then
+	// ... each shows its row after the versions, and the icon's badge and tooltip
+	if !slices.Equal(got, want) {
+		t.Errorf("rows, tooltips and badges %q, want %q", got, want)
+	}
+}
