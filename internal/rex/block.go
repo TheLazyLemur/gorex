@@ -105,9 +105,12 @@ type block struct {
 	wake     chan struct{} // wakes the server's watch
 
 	// The watch's alone.
-	procGen  uint64
-	procLast string
-	procGone bool
+	procGen   uint64
+	procLast  string
+	procGone  bool
+	portsSent portsOut // the last ports_changed
+
+	active atomic.Int64 // when the program last printed or was typed to, or started, in Unix nanoseconds
 
 	reprocess atomic.Bool // asks the watch for a process_changed
 
@@ -539,6 +542,7 @@ func (s *block) read() {
 	for {
 		n, err := s.p.read(buf)
 		if n > 0 {
+			s.active.Store(time.Now().UnixNano())
 			p := bytes.Clone(buf[:n])
 			s.mu.Lock()
 			s.scanResume(p)
@@ -654,6 +658,7 @@ func (s *block) input(p []byte) {
 	exited := s.exited
 	s.mu.Unlock()
 	if !exited {
+		s.active.Store(time.Now().UnixNano())
 		s.p.write(p)
 	}
 }

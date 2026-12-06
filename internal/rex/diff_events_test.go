@@ -32,6 +32,15 @@ const notifyScript = `for s in '\033]9;\007' '\033]9;a;b;c\007' '\033]9;1;100\00
 do printf "$s"; sleep 0.25; done; printf '\033]9;one\007\033]9;two\007\033]777;notify;3;three\007'; sleep 0.25; printf '\007\007\007'; sleep 0.25
 printf '\033]2;END\007'; sleep 600`
 
+// portsChangeScript listens on 47821, stops, listens on 47822 and exits
+// listening, two seconds apart, past the servers' scans of once a second
+// while the program is new.
+const portsChangeScript = `import socket, time
+def listen(port):
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    s.bind(("127.0.0.1", port)); s.listen(); return s
+a = listen(47821); time.sleep(2); a.close(); time.sleep(2); b = listen(47822); time.sleep(2)`
+
 // eventScenarios are the differential test's scenarios of events: a
 // terminal's, which events.block compares, and the server's.
 var eventScenarios = []scenario{
@@ -46,6 +55,13 @@ var eventScenarios = []scenario{
 	{"desktop notifications", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(notifyScript, "") + `}`},
 		{observer, "events.block until END", `{"names":["desktop_notification","bell","title_changed","progress_report","pwd_changed"]}`},
+	}},
+	// Each change of the ports goes, and one more as the program exits
+	// with ports listed.
+	{"ports change", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("exec python3 -c '"+portsChangeScript+"'", `,"exit":{"on_completion":false}`) + `}`},
+		{observer, "events.block until 47822", `{"names":["ports_changed"]}`},
+		{observer, "events.block until status:unsupported", `{"names":["ports_changed","child_exited"]}`},
 	}},
 	{"a program exits", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`sleep 0.5; exit 3`, "") + `}`},

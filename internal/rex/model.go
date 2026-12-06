@@ -206,6 +206,8 @@ func (s *Server) adopt(rs *rsession, layout *LayoutNode, started []*block, c *ct
 func (s *Server) watch(b *block) {
 	tick := time.NewTicker(processPoll)
 	defer tick.Stop()
+	b.active.Store(time.Now().UnixNano())
+	var scanned time.Time
 	for {
 		select {
 		case <-b.wake:
@@ -214,6 +216,10 @@ func (s *Server) watch(b *block) {
 		case <-tick.C:
 			if b.p != nil {
 				b.pollProcess(b.reprocess.Swap(false))
+			}
+			if idle := time.Since(time.Unix(0, b.active.Load())); b.p != nil && time.Since(scanned) >= time.Second && (idle < portsIdle || time.Since(scanned) >= portsIdleScan) {
+				scanned = time.Now()
+				b.pollPorts()
 			}
 			continue
 		case <-b.done:
@@ -229,6 +235,7 @@ func (s *Server) watch(b *block) {
 		return
 	case b.keep:
 		s.mu.Unlock()
+		b.portsExited()
 		// It still has events to tell, as of its size, until it closes.
 		for {
 			select {

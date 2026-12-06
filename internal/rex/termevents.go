@@ -95,6 +95,7 @@ var terminalEvents = func() map[string]any {
 		"process_changed":        event(schemaOf[processChanged](), "Sent when the foreground process changes or moves to another directory, as the program starts, and as a client starts receiving the terminal's output."),
 		"program_status_changed": event(statusChangedSchema(), "Sent for each OSC 7501 report a program makes, even one that changes nothing but updated_at: it holds the whole record the report made or replaced."),
 		"program_status_removed": event(statusRemovedSchema(), "Sent as records go, all those that go together for one reason in one event."),
+		"ports_changed":          event(portsSchema(schemaOf[portsOut]()), "Sent when the TCP ports programs in the terminal listen on change, with the whole list as ports gives it, at most once a second, and once more as the program exits if the last listed ports."),
 		"program_resume_changed": event(resumeChangedSchema(), "Sent when the terminal's Program Resume records change, as a program reports with OSC 7577 how to start it again; it holds the whole list, without the commands and variables, which can hold secrets."),
 	}
 }()
