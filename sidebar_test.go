@@ -57,6 +57,49 @@ func TestSidebar(t *testing.T) {
 // session a small label on the tabs' edge, tabs 32 apart in a capsule
 // when selected, a gap above the next host, the sidebar flat on the
 // window, and a working program's tab with Rex's three dots at its end.
+// TestSidebarTabIcon checks that a tab's icon in the sidebar is one tile
+// of 20 by 20, as Rex's, however many panes the tab has.
+func TestSidebarTabIcon(t *testing.T) {
+	// given
+	// ... tabs one and two, two of three panes, one selected
+	a, tt := newTestApp(t)
+	namedTabs(t, a, tt, "one", "two")
+	a.selectTab(1)
+	a.split(false)
+	a.split(true)
+	a.selectTab(0)
+	tt.Frame()
+	tt.Frame()
+
+	// when
+	// ... the sidebar is drawn
+	row, ok := tt.Find("two ")
+	if !ok {
+		t.Fatalf("no tab two in %q", tt.Texts())
+	}
+	img := tt.Image()
+	bg := img.RGBAAt(int(row.X+3), int(row.Y+row.H/2))
+	far := func(x, y int) bool {
+		c := img.RGBAAt(x, y)
+		d := func(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
+		return max(d(c.R, bg.R), d(c.G, bg.G), d(c.B, bg.B)) > 24
+	}
+	x0, y0, x1, y1 := 1<<30, 1<<30, -1, -1
+	for y := int(row.Y) - 6; y < int(row.Y+row.H)+6; y++ {
+		for x := int(row.X) + 4; x < int(row.X)+36; x++ {
+			if far(x, y) {
+				x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+			}
+		}
+	}
+
+	// then
+	// ... the icon's drawn pixels fit a 20 by 20 square
+	if w, h := x1-x0+1, y1-y0+1; w > 20 || h > 20 {
+		t.Errorf("icon drawn %dx%d at (%d,%d), want at most 20x20", w, h, x0, y0)
+	}
+}
+
 func TestSidebarRows(t *testing.T) {
 	// given
 	// ... the app also connected to devbox, this machine's session with tabs one and two, two's program working, one selected
