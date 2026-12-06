@@ -5,20 +5,24 @@ package rex
 import (
 	"crypto/sha256"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"gorex/internal/fakessh"
 )
 
 // terminfoCases are unit 2.5's cases for terminfo, each CLI in a home of
 // its own, where the ssh the CLIs run reads its configuration alone. What
 // each leaves behind is compared as ssh and terminfo read it: the lines of
 // the guard and the ssh configuration that are no comment, the Include
-// line's comment, which marks it, and the entry's files, by digest.
+// line's comment, which marks it, and the entry's files, by digest. The
+// host cases reach, through fakessh's ssh, a remote home of their own.
 func terminfoCases() []cliCase {
-	var home string
+	var home, remote, sshPath string
 	fresh := func(t *testing.T, _ *Client) {
 		dir, err := filepath.EvalSymlinks(testDir(t))
 		if err != nil {
@@ -41,6 +45,37 @@ func terminfoCases() []cliCase {
 		}
 	}
 	left := func(*testing.T, *Client) string { return terminfoFiles(home) }
+	// remoteHost starts a home afresh, with an ssh that reaches a remote
+	// home of its own.
+	remoteHost := func(t *testing.T, c *Client) {
+		fresh(t, c)
+		dir := testDir(t)
+		remote = testDir(t)
+		script, err := fakessh.Script(remote, filepath.Join(dir, "ssh.log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		resolved, _ := filepath.EvalSymlinks(dir)
+		fakeSSHDirs.Store(resolved, true)
+		sshPath = "PATH=" + dir + ":/usr/bin:/bin"
+	}
+	viaSSH := func() []string { return []string{"HOME=" + home, sshPath} }
+	// tic is the remote's tic, ending with status.
+	tic := func(status int) func(*testing.T, *Client) {
+		return func(t *testing.T, _ *Client) {
+			p := filepath.Join(remote, "fakebin", "tic")
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(fmt.Sprintf("#!/bin/sh\necho tic failed >&2\nexit %d\n", status)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	bothLeft := func(*testing.T, *Client) string { return terminfoFiles(home) + remoteEntries(remote) }
 	return []cliCase{
 		{args: []string{"terminfo", "status"}, setup: fresh, env: in()},
 		{args: []string{"terminfo", "status", "--json"}, env: in()},
@@ -93,7 +128,50 @@ func terminfoCases() []cliCase {
 		// Its show is its own entry's source, which TestTerminfoEntry
 		// compares.
 		{args: []string{"terminfo", "show"}, exitOnly: true},
+		// rex terminfo host, in a home afresh, reaching a remote one.
+		{args: []string{"terminfo", "host", "ls"}, setup: remoteHost, env: viaSSH},
+		{args: []string{"terminfo", "host", "ls", "--json"}, env: viaSSH},
+		{args: []string{"terminfo", "host", "install", "fake.test"}, env: viaSSH, check: bothLeft},
+		{args: []string{"terminfo", "host", "install", "FAKE.test"}, env: viaSSH, check: bothLeft},
+		{args: []string{"terminfo", "host", "install", "tester@fake.test", "--", "-p", "2222"}, env: viaSSH},
+		{args: []string{"terminfo", "host", "install", "alias"}, before: write(".ssh/config", "Host alias\n  HostName Real.Example\n"), env: viaSSH, check: left},
+		{args: []string{"terminfo", "host", "install", "ssh://tester@[::1]:2222"}, env: viaSSH, check: left},
+		{args: []string{"terminfo", "host", "install", "ssh://[::1]"}, env: viaSSH},
+		{args: []string{"terminfo", "host", "install", "ssh://tester@[fe80::1%en0]:22"}, env: viaSSH, check: left},
+		{args: []string{"terminfo", "host", "list"}, env: viaSSH},
+		{args: []string{"terminfo", "host", "ls", "--json"}, env: viaSSH},
+		{args: []string{"terminfo", "setup"}, env: in(), check: left},
+		{args: []string{"terminfo", "host", "install", "b.fake.test"}, env: viaSSH, check: left},
+		{args: []string{"terminfo", "host", "forget", "B.FAKE.TEST"}, env: viaSSH, check: left},
+		{args: []string{"terminfo", "host", "forget", "nope"}, env: viaSSH, check: left},
+		{args: []string{"terminfo", "host", "install", "c.fake.test"}, before: write(".ssh/config", "SetEnv TERM=xterm-256color\n"), env: viaSSH, check: left},
+		{args: []string{"terminfo", "host", "install", "refused"}, env: viaSSH, check: left},
+		{args: []string{"terminfo", "host", "install", "d.fake.test"}, before: tic(3), env: viaSSH, check: left},
+		{args: []string{"terminfo", "host", "install", "d.fake.test"}, before: tic(127), env: viaSSH, check: left},
+		{args: []string{"terminfo", "host", "install"}, env: viaSSH},
+		{args: []string{"terminfo", "host", "install", "a", "b"}, env: viaSSH},
+		{args: []string{"terminfo", "host", "install", ""}, env: viaSSH},
+		{args: []string{"terminfo", "host", "install", "--", "-x"}, env: viaSSH},
+		{args: []string{"terminfo", "host", "forget"}, env: viaSSH},
+		{args: []string{"terminfo", "host", "forget", "--json", "x"}, env: viaSSH},
+		{args: []string{"terminfo", "host", "ls", "x"}, env: viaSSH},
+		{args: []string{"terminfo", "host", "bogus"}, env: viaSSH},
+		{args: []string{"terminfo", "host"}, exitOnly: true},
 	}
+}
+
+// remoteEntries are the files of a remote home's terminfo directory, by
+// digest.
+func remoteEntries(remote string) string {
+	var b strings.Builder
+	filepath.WalkDir(filepath.Join(remote, ".terminfo"), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			content, _ := os.ReadFile(p)
+			fmt.Fprintf(&b, "remote %s: %x\n", strings.TrimPrefix(p, remote), sha256.Sum256(content))
+		}
+		return err
+	})
+	return b.String()
 }
 
 // terminfoFiles is what a home holds of terminfo's, as ssh and terminfo

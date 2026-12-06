@@ -492,13 +492,13 @@ rex swap BLOCK OTHER [flags]
 
 rex terminfo [command] [flags]
 
-rex terminfo host [command] [flags]  # phase 6
+rex terminfo host [command] [flags]
 
-rex terminfo host forget HOST [flags]  # phase 6
+rex terminfo host forget HOST [flags]
 
-rex terminfo host install DESTINATION [-- SSH_OPTIONS...] [flags]  # phase 6
+rex terminfo host install DESTINATION [-- SSH_OPTIONS...] [flags]
 
-rex terminfo host ls [flags]  # phase 6
+rex terminfo host ls [flags]
 	alias list
 	--json
 
