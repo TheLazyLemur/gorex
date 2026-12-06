@@ -74,6 +74,17 @@ rex.action{
   end,
 }
 rex.action{
+  name = "forwards",
+  title = "Forwards",
+  run = function(ctx, args)
+    local _, e = pcall(rex.session.lsit_blocks, {})
+    local _, e2 = pcall(rex.client.inspct, {})
+    local l = rex.session.list{}
+    local c = rex.client.list{}
+    return { e = (e:gsub("^.-:%d+: ", "")), e2 = (e2:gsub("^.-:%d+: ", "")), n = #l.sessions, clients = #c.clients }
+  end,
+}
+rex.action{
   name = "exec",
   title = "Exec",
   run = function(ctx, args)

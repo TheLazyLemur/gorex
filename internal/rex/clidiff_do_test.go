@@ -137,6 +137,12 @@ func doCases() []cliCase {
 		at(e("return {rex.session.set_block_label{block_id=rex.block_id, label='renamed'}}"), inBlock),
 		at(e("return type(rex.session.nosuch)"), inBlock),
 		at(e("rex.session.nosuch{}"), inBlock),
+		// rex.session and rex.client forward any name, raising for a
+		// method the server lacks, with a near name of theirs
+		e("local out = {} for _, n in ipairs{'lsit_blocks', 'hepl', 'vie', 'viewxx', 'attach_x', 'detahc', 'lxsx_bxocks', 'View_', 'creat', 'zz'} do out[#out+1] = select(2, pcall(rex.session[n], {})) end return out"),
+		e("return {rex.session[1], rawget(rex.session, 'view') == nil, rex.session.view == rex.session.view, rawget(rex.session, 'view') ~= nil, #rex.session.list{}.sessions}"),
+		e("return {rex.client.list{}}"),
+		e("local id = 'client:00000000-0000-0000-0000-000000000000' local out = {} for _, n in ipairs{'lsit', 'inspct', 'perfrom', 'set_lable', 'undo_clse', 'keymapp', 'queeu'} do out[#out+1] = select(2, pcall(rex.client[n], {client_id=id})) end return {out, type(rex.client.queue), #rex.client.list{client_id=id}.clients}"),
 		// layouts and JSON
 		e("return rex.layout.block{flavor='com.superlogical.terminal.shell', options={command={'htop'}}}"),
 		e("return rex.layout.horizontal(0.5, rex.layout.block{flavor='a'}, rex.layout.block{flavor='b'})"),

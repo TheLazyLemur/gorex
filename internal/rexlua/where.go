@@ -68,7 +68,7 @@ var where = []struct {
 	{[]string{"set"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
 	{[]string{"match.*"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"on"}, [6]rule{warns, raises, works, raises, works, raises}},
-	{[]string{"call", "session.*", "block.call"}, [6]rule{fails, works, works, works, works, works}},
+	{[]string{"call", "session.*", "client.*", "block.call"}, [6]rule{fails, works, works, works, works, works}},
 	{[]string{"invoke"}, [6]rule{warns, works, works, works, warns, works}},
 	// Not in Rex's table: rex.server raises while the file loads, and
 	// elsewhere for a server the request did not list.
@@ -87,15 +87,22 @@ var where = []struct {
 var bodies = map[string]func(*run, *lua.LState) int{}
 
 // members are the names a table of the rex table whose members where
-// names with .* has: the session methods rex.session calls.
+// names with .* has; for a forwarded table, which has every name, those
+// a misspelt one is told of, as Rex's are.
 var members = map[string][]string{
 	"session": {"view", "list_blocks", "list_clients", "describe_block", "new_window", "new_split", "new_block", "new_layer",
 		"close_window", "close_layer", "move_block", "swap_blocks", "detach_block", "float_block", "zoom_block", "resize_pane",
 		"resize_layer", "set_layer_state", "raise_layer", "lower_layer", "own_block", "disown_block", "move_window",
 		"focus_block", "focus_window", "focus_direction", "focus_next_pane", "focus_previous_pane", "focus_next_window", "focus_previous_window", "set_label",
 		"set_window_label", "set_block_label", "attach", "detach", "help"},
-	"json": {"encode", "decode"},
+	"client": {"inspect", "set_label", "perform", "undo_close"},
+	"json":   {"encode", "decode"},
 }
+
+// forwarded are the tables of rex whose every name calls the server's
+// method of that name in the table's, on a server: rex.session's and
+// rex.client's.
+var forwarded = map[string]func(r *run, L *lua.LState, server, method string) int{}
 
 // run is one run of Lua: a file and the modules it requires, in one
 // context, and what it reports.
@@ -341,6 +348,10 @@ func callable(L *lua.LState, t *lua.LTable, fn lua.LValue) {
 // membersOf gives the table t, rex's table named base, its members, each
 // with the rule ru.
 func (r *run) membersOf(L *lua.LState, t *lua.LTable, base string, ru rule) {
+	if call := forwarded[base]; call != nil {
+		r.forward(L, t, base, ru, func(L *lua.LState, m string) int { return call(r, L, r.scope.Server, m) })
+		return
+	}
 	for _, key := range members[base] {
 		if fn := r.function(L, "rex."+base+"."+key, ru); fn != nil {
 			L.SetField(t, key, fn)
@@ -369,12 +380,37 @@ func tableAt(L *lua.LState, rex *lua.LTable, path string) *lua.LTable {
 	return t
 }
 
+// forward makes t, rex's table named base, give each name asked of it a
+// function calling call with that name, as the rule ru has it, kept in
+// t once made, as Rex's are.
+func (r *run) forward(L *lua.LState, t *lua.LTable, base string, ru rule, call func(L *lua.LState, method string) int) {
+	meta := L.NewTable()
+	L.SetField(meta, "__index", L.NewFunction(func(L *lua.LState) int {
+		key, ok := L.Get(2).(lua.LString)
+		if !ok {
+			L.Push(lua.LNil)
+			return 1
+		}
+		fn := r.ruled(L, "rex."+base+"."+string(key), ru, func(r *run, L *lua.LState) int { return call(L, string(key)) })
+		L.RawSet(t, key, fn)
+		L.Push(fn)
+		return 1
+	}))
+	L.SetMetatable(t, meta)
+}
+
 // function is the function named name as the rule ru has it, or nil
 // where the name is nil: missing, or working with no body yet.
 func (r *run) function(L *lua.LState, name string, ru rule) lua.LValue {
+	return r.ruled(L, name, ru, bodies[name])
+}
+
+// ruled is the function named name, whose work body does, as the rule
+// ru has it, or nil where the name is nil.
+func (r *run) ruled(L *lua.LState, name string, ru rule, body func(*run, *lua.LState) int) lua.LValue {
 	switch ru {
 	case works, functionsOnly, actionsOnly:
-		if body := bodies[name]; body != nil {
+		if body != nil {
 			return L.NewFunction(func(L *lua.LState) int { return body(r, L) })
 		}
 		return nil
