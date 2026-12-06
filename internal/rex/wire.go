@@ -165,7 +165,7 @@ func (w *wsConn) event(e Event, drop dropped) {
 		w.mu.Unlock()
 		return
 	}
-	if w.rev < apiRevision {
+	if w.rev < newest {
 		var ok bool
 		if e, ok = downgradeEvent(e, w.rev); !ok {
 			w.mu.Unlock()
@@ -428,7 +428,7 @@ func (s *Server) serveRequest(c *ctrl, conn *wsConn, req request) {
 	res := response{Type: "response", ID: req.ID, Seq: conn.lastSeq()}
 	payload, name := req.Payload, s.compatName(req.Method, req.Payload)
 	var err error
-	if conn.rev < apiRevision {
+	if conn.rev < newest {
 		if err = tooLow(req.Method, name, conn.rev); err == nil {
 			payload, err = upgrade(name, payload, conn.rev)
 		}
@@ -458,7 +458,7 @@ func (s *Server) serveRequest(c *ctrl, conn *wsConn, req request) {
 	}
 	if err == nil {
 		res.Payload, err = json.Marshal(data)
-		if err == nil && conn.rev < apiRevision {
+		if err == nil && conn.rev < newest {
 			res.Payload = downgrade(name, res.Payload, conn.rev)
 		}
 		if err == nil && len(res.Payload) > maxMessageBytes-1024 {
@@ -583,7 +583,7 @@ func (s *Server) endClient(c *ctrl) {
 	for _, rs := range s.rsessions {
 		kill(s.detach(c, rs))
 	}
-	kill(s.free(c, func(*closeHold) bool { return true }))
+	kill(s.free(c, "request", func(*closeHold) bool { return true }))
 	delete(s.ctrls, c)
 	if c.scripts != nil {
 		go c.scripts.Close()

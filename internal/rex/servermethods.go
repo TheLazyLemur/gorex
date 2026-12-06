@@ -310,6 +310,7 @@ type listedBlock struct {
 	HostID      string `json:"host_id,omitempty" jsonschema:"Who and where it runs."`
 	Placement   string `json:"placement" jsonschema:"placed when it is in a window, detached when not."`
 	WindowID    ID     `json:"window_id,omitempty" jsonschema:"Its window, left out when detached."`
+	LayerID     ID     `json:"layer_id,omitempty" jsonschema:"The layer the block is in, as session.view and session.set_layer_state name it. Left out when the block is detached."`
 	Owner       ID     `json:"owner,omitempty" jsonschema:"The client that owns it, left out when none does."`
 }
 
@@ -343,7 +344,7 @@ func (s *Server) listBlocks(rs *rsession) []listedBlock {
 		creator, flavor := s.kindOf(b.ID)
 		l := listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Placement: "detached", Owner: s.ownerOf(b.ID)}
 		if w != nil {
-			l.Placement, l.WindowID = "placed", ID(w.ID)
+			l.Placement, l.WindowID, l.LayerID = "placed", ID(w.ID), ID(w.layerOf(b.ID))
 		}
 		out = append(out, l)
 	}

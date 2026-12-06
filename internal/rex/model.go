@@ -30,7 +30,7 @@ type rsession struct {
 	history []focusEntry
 	// closing are the blocks a change closed: their block_closed goes out
 	// after the change's session_view_changed, as Rex sends it.
-	closing []string
+	closing []blockLife
 	// quiet is set while session.create makes the session, which sends
 	// no events of it until it is made.
 	quiet bool
@@ -163,7 +163,7 @@ func (s *Server) start(req *LayoutNode) (*LayoutNode, []*block, error) {
 
 // adopt makes started blocks the server's, owned by the client that
 // started them when it is attached to their session.
-func (s *Server) adopt(rs *rsession, started []*block, c *ctrl) {
+func (s *Server) adopt(rs *rsession, layout *LayoutNode, started []*block, c *ctrl) {
 	owns := false
 	if c != nil {
 		_, owns = c.sessions[rs.model.ID]
@@ -171,7 +171,11 @@ func (s *Server) adopt(rs *rsession, started []*block, c *ctrl) {
 	for _, b := range started {
 		s.blocks[b.id] = b
 		s.blockOrder = append(s.blockOrder, b.id)
-		s.emit(rs, "block_created", map[string]string{"block_id": b.id})
+		n, _ := find(layout, b.id)
+		if n == nil {
+			n = &LayoutNode{Block: rs.node(b.id)}
+		}
+		s.emit(rs, "block_created", s.life(n.Block, ""))
 		// The size a block starts with is its creator's request, as in Rex.
 		if sz := b.opts.Size; c != nil && sz != nil {
 			b.desired = map[*ctrl]termSize{c: {cols: int(sz.Columns), rows: int(sz.Rows), at: b.created}}
@@ -243,12 +247,13 @@ func (s *Server) watch(b *block) {
 	}
 	for _, rs := range s.rsessions {
 		if w := rs.placedIn(b.id); w != nil {
-			s.removeBlock(rs, w, b.id)
+			s.removeBlock(rs, w, b.id, "exit")
 			s.bump(rs)
 			break
 		}
-		if rs.takeDetached(b.id) != nil {
-			s.emit(rs, "block_closed", map[string]string{"block_id": b.id})
+		if n := rs.detached(b.id); n != nil {
+			s.emit(rs, "block_closed", s.life(n, "exit"))
+			rs.takeDetached(b.id)
 			break
 		}
 	}
@@ -260,15 +265,15 @@ func (s *Server) watch(b *block) {
 
 // removeBlock takes a block out of its window, the other side of its
 // split taking the split's place, or closes the window it was alone in.
-func (s *Server) removeBlock(rs *rsession, w *windowModel, id string) *block {
+func (s *Server) removeBlock(rs *rsession, w *windowModel, id, reason string) *block {
 	if len(w.blocks()) == 1 {
-		if bs := s.removeWindow(rs, w); len(bs) > 0 {
+		if bs := s.removeWindow(rs, w, reason); len(bs) > 0 {
 			return bs[0]
 		}
 		return nil
 	}
-	s.unplace(rs, w, id)
-	rs.closing = append(rs.closing, id)
+	n, _ := s.unplace(rs, w, id)
+	rs.closing = append(rs.closing, s.life(n, reason))
 	return s.dropBlock(id)
 }
 
@@ -317,14 +322,14 @@ func (rs *rsession) lastFocused(w *windowModel) string {
 
 // removeWindow closes a window, returning its blocks; the window that
 // last had the focus becomes the active one, as dropWindow says.
-func (s *Server) removeWindow(rs *rsession, w *windowModel) []*block {
+func (s *Server) removeWindow(rs *rsession, w *windowModel, reason string) []*block {
 	var out []*block
-	for _, id := range w.blocks() {
-		rs.closing = append(rs.closing, id)
-		if b := s.dropBlock(id); b != nil {
+	w.walk(func(n *LayoutBlock) {
+		rs.closing = append(rs.closing, s.life(n, reason))
+		if b := s.dropBlock(n.ID); b != nil {
 			out = append(out, b)
 		}
-	}
+	})
 	s.dropWindow(rs, w)
 	return out
 }
@@ -431,8 +436,8 @@ func (s *Server) bump(rs *rsession) {
 
 // closed sends block_closed for the blocks a change closed.
 func (s *Server) closed(rs *rsession) {
-	for _, id := range rs.closing {
-		s.emit(rs, "block_closed", map[string]string{"block_id": id})
+	for _, l := range rs.closing {
+		s.emit(rs, "block_closed", l)
 	}
 	rs.closing = nil
 }
@@ -504,6 +509,38 @@ func (rs *rsession) placedIn(id string) *windowModel {
 		return nil
 	}
 	return w
+}
+
+// node returns a block of the session, placed or detached, or nil.
+func (rs *rsession) node(id string) *LayoutBlock {
+	if w := rs.placedIn(id); w != nil {
+		n, _, _ := w.locate(id)
+		return n.Block
+	}
+	return rs.detached(id)
+}
+
+// blockLife is block_created's payload, and with a reason
+// block_closed's: the block as session.list_blocks lists it, since a
+// closed block can no longer be asked.
+type blockLife struct {
+	BlockID     string `json:"block_id"`
+	CreatorName string `json:"creator_name,omitempty"`
+	Flavor      string `json:"flavor,omitempty"`
+	Label       string `json:"label,omitempty"`
+	// Reason is request, exit or session.
+	Reason string `json:"reason,omitempty"`
+}
+
+// life is what block_created, or with a reason block_closed, says of the
+// block at n, read while the server still has it.
+func (s *Server) life(n *LayoutBlock, reason string) blockLife {
+	creator, flavor := s.kindOf(n.ID)
+	label := n.Label
+	if label == "" {
+		label = DefaultBlockLabel(n.ID)
+	}
+	return blockLife{BlockID: n.ID, CreatorName: creator, Flavor: flavor, Label: label, Reason: reason}
 }
 
 // detached returns a detached block of the session, or nil.
@@ -883,7 +920,7 @@ func (s *Server) load() {
 			}
 			for _, id := range w.blocks() {
 				if !again(id) {
-					s.removeBlock(rs, w, id)
+					s.removeBlock(rs, w, id, "exit")
 				}
 			}
 		}
@@ -897,6 +934,6 @@ func (s *Server) load() {
 			rs.model.Windows = []*windowModel{}
 		}
 		s.rsessions = append(s.rsessions, rs)
-		s.adopt(rs, started, nil)
+		s.adopt(rs, nil, started, nil)
 	}
 }

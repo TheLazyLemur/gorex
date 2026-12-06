@@ -8,8 +8,8 @@ import (
 )
 
 // apiMinRevision is the oldest API revision the server speaks, as Rex's.
-// A connection at an older revision than apiRevision gets each message in
-// that revision's shapes, by the changes in revisions.
+// A connection at an older revision than the newest of revisions gets
+// each message in that revision's shapes, by the changes in revisions.
 const apiMinRevision = 0
 
 // A revision is what one API revision changed for clients, as Rex's own
@@ -108,7 +108,21 @@ var revisions = []revision{
 			"session.bootstrap": {"/server_status/pairing"},
 		}},
 	{at: 31, hidden: map[string][]string{"com.superlogical.terminal.program_resume_records": {"/records/-/env"}}},
+	// shortcut: 36 is newer than GoRex speaks, so no connection gets what
+	// it added, as Rex leaves it out below 36; one can once GoRex speaks 36.
+	{at: 36, hidden: map[string][]string{
+		"block_closed":           {"/creator_name", "/flavor", "/label", "/reason"},
+		"block_created":          {"/creator_name", "/flavor", "/label"},
+		"session.describe_block": {"/block/layer_id"},
+		"session.list_blocks":    {"/blocks/-/layer_id"},
+		"target.complete":        {"/completions/-/target/layer_id"},
+		"target.resolve":         {"/results/-/target/layer_id", "/results/-/candidates/-/layer_id"},
+	}},
 }
+
+// newest is the newest revision of the table: a connection at an older
+// one gets its messages in that revision's shapes.
+var newest = revisions[len(revisions)-1].at
 
 // since is the revision each added name came with; blockSince each block
 // event's.
@@ -263,6 +277,10 @@ func downgradeEvent(e Event, rev int) (Event, bool) {
 	}
 	if since[se.Event.Type] > rev {
 		return e, false
+	}
+	if p := downgrade(se.Event.Type, se.Event.Payload, rev); string(p) != string(se.Event.Payload) {
+		se.Event.Payload = p
+		e.Payload, _ = json.Marshal(se)
 	}
 	if se.Event.Type == "block_event" {
 		var be struct {

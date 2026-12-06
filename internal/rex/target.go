@@ -48,6 +48,7 @@ type target struct {
 	Kind      string `json:"kind" jsonschema:"session, window, block or client."`
 	SessionID string `json:"session_id,omitempty" jsonschema:"The session, or the one holding the window or block; left out for a client."`
 	WindowID  string `json:"window_id,omitempty" jsonschema:"The window, or the one holding the block; left out otherwise."`
+	LayerID   string `json:"layer_id,omitempty" jsonschema:"The layer that holds the block, as session.view and session.set_layer_state name it. Left out for everything but blocks, and for detached blocks."`
 	BlockID   string `json:"block_id,omitempty" jsonschema:"The block, for a block."`
 	ClientID  string `json:"client_id,omitempty" jsonschema:"The client, for a client."`
 	Label     string `json:"label" jsonschema:"Its label, empty when it has none."`
@@ -340,7 +341,7 @@ func (f *finder) blockTarget(rs *rsession, id string) target {
 	var b *LayoutBlock
 	if w := rs.placedIn(id); w != nil {
 		n, _, _ := w.locate(id)
-		b, t.WindowID = n.Block, w.ID
+		b, t.WindowID, t.LayerID = n.Block, w.ID, w.layerOf(id)
 		t.Where = "window " + strconv.Itoa(slices.Index(rs.model.Windows, w)+1)
 	} else {
 		b = rs.detached(id)

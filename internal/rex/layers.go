@@ -193,6 +193,14 @@ func (w *windowModel) locate(id string) (n, parent *LayoutNode, f *floatModel) {
 	return nil, nil, nil
 }
 
+// layerOf returns the ID of the layer that holds a block of the window.
+func (w *windowModel) layerOf(id string) string {
+	if _, _, f := w.locate(id); f != nil {
+		return f.ID
+	}
+	return w.LayerID
+}
+
 // root returns where the layout of a layer is held: a floating layer's,
 // or the tiled one's when f is nil.
 func (w *windowModel) root(f *floatModel) **LayoutNode {
@@ -301,13 +309,13 @@ func (s *Server) sessionNewLayer(c *ctrl, in newLayerIn) (newLayerOut, error) {
 		}
 	}
 	if err != nil {
-		s.adopt(rs, started, c)
-		s.refuse(rs, started)
+		s.adopt(rs, layout, started, c)
+		s.refuse(rs, layout, started)
 		return newLayerOut{}, err
 	}
 	f := &floatModel{ID: newID("layer"), Bounds: in.Bounds, Layout: layout}
 	w.Floats = append(w.Floats, f)
-	s.adopt(rs, started, c)
+	s.adopt(rs, layout, started, c)
 	blocks := layout.Blocks()
 	if in.Focus {
 		s.activate(rs, w)
@@ -492,6 +500,8 @@ func (s *Server) sessionCloseLayer(_ *ctrl, in layerIn) (outRevision, error) {
 		return outRevision{}, err
 	}
 	blocks := f.Layout.Blocks()
+	var lives []blockLife
+	f.Layout.walk(func(n *LayoutBlock) { lives = append(lives, s.life(n, "request")) })
 	if len(blocks) == len(w.blocks()) {
 		s.dropWindow(rs, w)
 	} else {
@@ -502,9 +512,9 @@ func (s *Server) sessionCloseLayer(_ *ctrl, in layerIn) (outRevision, error) {
 	}
 	// As Rex: a layer's blocks close before the view changes.
 	var closed []*block
-	for _, id := range blocks {
-		s.emit(rs, "block_closed", map[string]string{"block_id": id})
-		closed = append(closed, s.dropBlock(id))
+	for _, l := range lives {
+		s.emit(rs, "block_closed", l)
+		closed = append(closed, s.dropBlock(l.BlockID))
 	}
 	s.bump(rs)
 	out := outRevision{rs.model.Revision}

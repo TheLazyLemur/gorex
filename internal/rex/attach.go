@@ -180,7 +180,7 @@ func (s *Server) detach(c *ctrl, rs *rsession) []*block {
 	if changed {
 		s.bump(rs)
 	}
-	closed := s.free(c, func(h *closeHold) bool { return h.rs == rs && !h.destroyed })
+	closed := s.free(c, "request", func(h *closeHold) bool { return h.rs == rs && !h.destroyed })
 	s.emit(rs, "client_disconnected", clientEvent{ClientID: c.id, Principal: c.principal})
 	return closed
 }

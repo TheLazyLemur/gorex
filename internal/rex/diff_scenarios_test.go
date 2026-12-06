@@ -492,6 +492,60 @@ var scenarios = []scenario{
 	}},
 	{"input method", inputMethodSteps()},
 	{"format area", formatAreaSteps()},
+	{"block lives and layers", blockLifeSteps()},
+}
+
+// blockLifeSteps are revision 36's: what block_created and block_closed
+// say of a block, and why it closed, and the layer of each block in
+// session.list_blocks, session.describe_block, target.resolve and
+// target.complete. The connections are older than 36, so the actor's
+// script, which hears at the server's own revision, labels another
+// session, one the observer is not attached to, with each event, and an
+// action of the configuration file, which calls at it, reports the
+// layers.
+func blockLifeSteps() []call {
+	script := `local function tell(ctx, kind, ev)
+  for _, s in ipairs(rex.call("session.list", {}).sessions) do
+    if s.session_id ~= ctx.session_id then
+      rex.call("session.set_label", {session_id = s.session_id, label = table.concat({kind, ev.creator_name or "-", ev.flavor or "-", ev.label or "-", ev.reason or "-"}, " ")})
+    end
+  end
+end
+rex.on("block_created", function(ctx, ev) tell(ctx, "created", ev) end)
+rex.on("block_closed", function(ctx, ev) tell(ctx, "closed", ev) end)`
+	in := func(more string) string { return `{"session_id":"session#1"` + more + `}` }
+	layout := func(label, command string) string {
+		return `{"block":{"flavor":"com.superlogical.terminal.shell","label":"` + label + `","options":{"shell":"none","login":false,"command":["/bin/sh","-c","` + command + `"],"cwd":"/tmp"}}}`
+	}
+	told := func(what string) call {
+		return call{observer, "session.list until " + strings.Replace(what, " ", " com.superlogical.terminal com.superlogical.terminal.shell ", 1), `{}`}
+	}
+	return []call{
+		{actor, "session.create", `{"label":"mailbox"}`},
+		{actor, "session.attach", `{"session_id":"session#2"}`},
+		{actor, "client.set_script", fmt.Sprintf(`{"scripts":[{"name":"lives.lua","source":%q}]}`, script)},
+		{actor, "config.use", `{"init.lua":"lives.lua"}`},
+		{actor, "server.config_reload words", `{}`},
+		{actor, "session.new_window", in(`,"layout":` + layout("main", "sleep 600"))},
+		told("created main -"),
+		{actor, "session.new_split", in(`,"anchor_id":"block#1","direction":"horizontal","side":"after","layout":` + sh)},
+		told("created shell -"),
+		{actor, "session.new_layer", in(`,"bounds":[0.1,0.1,0.5,0.5],"layout":` + layout("pop", "sleep 600"))},
+		told("created pop -"),
+		{actor, "session.new_block", in(`,"flavor":"com.superlogical.terminal.shell","label":"bg","options":{"shell":"none","login":false,"command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}`)},
+		told("created bg -"),
+		{actor, "client.action", `{"action":"blocks","args":{"s":"session#1","b":"block#3"}}`},
+		{actor, "block.close", in(`,"block_id":"block#4"`)},
+		told("closed bg request"),
+		{actor, "block.close", in(`,"block_id":"block#2"`)},
+		told("closed shell request"),
+		{actor, "session.close_layer", in(`,"layer_id":"layer#1"`)},
+		told("closed pop request"),
+		{actor, "session.new_window", in(`,"layout":` + layout("brief", "sleep 1"))},
+		told("closed brief exit"),
+		{actor, "session.close_window", in(`,"window_id":"window#1"`)},
+		told("closed main request"),
+	}
 }
 
 // formatAreaSteps ask format for parts of a terminal with scrollback and

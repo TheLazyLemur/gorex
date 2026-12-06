@@ -52,10 +52,12 @@ func (s *Server) roomForWindows(rs *rsession, windows int, window string, panes 
 
 // refuse closes blocks that joined a session for a change a limit
 // refused.
-func (s *Server) refuse(rs *rsession, started []*block) {
+func (s *Server) refuse(rs *rsession, layout *LayoutNode, started []*block) {
 	for _, b := range started {
+		n, _ := find(layout, b.id)
+		l := s.life(n.Block, "exit")
 		s.dropBlock(b.id)
-		s.emit(rs, "block_closed", map[string]string{"block_id": b.id})
+		s.emit(rs, "block_closed", l)
 	}
 	kill(started)
 }
