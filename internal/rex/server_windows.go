@@ -143,8 +143,7 @@ func freeBytes(path string) (int64, error) {
 }
 
 // socketOwner fails: tailscaled's LocalAPI is a named pipe here, with no
-// owner's user ID.
-// shortcut: tailnet listeners are refused on Windows; name the pipe's owner by its SID if anyone needs them there.
+// owner's user ID. No listener asks, as Windows refuses those that would.
 func socketOwner(string) (int, error) {
-	return 0, errors.New("GoRex does not listen through tailscaled on Windows")
+	return 0, errors.New("tailscaled socket ownership is unsupported on Windows")
 }

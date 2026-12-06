@@ -9,8 +9,10 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -160,7 +162,12 @@ func (r runFlags) primary() (string, rex.Listen, error) {
 		return l.Address, rex.Listen{}, nil
 	}
 	if strings.HasPrefix(l.Network, "tailnet") {
-		return "", l, usageError{fmt.Sprintf("--listen %s requires --extra-listen instead; the primary endpoint is where server status, stop, and autostart find the server", r.listen)}
+		e := r.listen
+		if l.Network == "tailnet-serve" {
+			// As Rex's, which names the socket by its cleaned path.
+			e = "tailnet-serve://" + (&url.URL{Path: l.Address}).EscapedPath()
+		}
+		return "", l, usageError{fmt.Sprintf("--listen %s requires --extra-listen instead; the primary endpoint is where server status, stop, and autostart find the server", e)}
 	}
 	if err := r.anonymous("listen", l); err != nil {
 		// As Rex's, which refuses it once the command line is read.
@@ -177,6 +184,9 @@ func (r runFlags) extraListens() ([]rex.Listen, error) {
 		l, err := rex.ParseListen(e)
 		if err == nil {
 			err = r.anonymous("extra-listen", l)
+		}
+		if err == nil && l.Network == "tailnet-serve" && runtime.GOOS == "windows" {
+			err = errors.New("tailnet-serve and login-server listeners require Unix sockets")
 		}
 		if err != nil {
 			return nil, usageError{fmt.Sprintf("invalid --extra-listen %q: %v", e, err)}
