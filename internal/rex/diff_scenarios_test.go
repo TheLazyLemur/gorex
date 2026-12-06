@@ -86,6 +86,7 @@ func tm(name string) string { return TerminalCreator + "." + name }
 // the observer attached to it.
 var scenarios = []scenario{
 	{"no session_id", noSessionSteps()},
+	{"malformed IDs and unknown methods", malformedSteps()},
 	{"a zombie in the foreground", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + zombieLayout + `}`},
 		{observer, "events.block until generation:2", `{"names":["process_changed"]}`},
@@ -692,6 +693,53 @@ func noSessionSteps() []call {
 		steps = append(steps, call{actor, m, `{}`})
 	}
 	return append(steps, call{actor, tm("pwd"), `{}`})
+}
+
+// malformedSteps name IDs that are not of their kind, or whose UUID is
+// malformed, which fail with bad_request before anything is looked up
+// but after the caller's attachment is checked, the first in the order
+// of their fields' names, a session method's session_id before the rest;
+// and methods there are not.
+func malformedSteps() []call {
+	key := `{"key":"a","mods":"","utf8":"a","code":97,"action":"press"}`
+	steps := []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.create", `{"label":"to"}`},
+		{stranger, "session.transfer_window", `{"session_id":"session#1","window_id":"x","to_session_id":"session#2"}`},
+		{actor, "session.view", `{"session_id":"session:01A23AF2-0000-7000-8000-00000000000A"}`},
+		{actor, "session.view", `{"session_id":"session:01a23af200007000800000000000000a"}`},
+		{actor, "session.view", `{"session_id":"session:{01a23af2-0000-7000-8000-00000000000a}"}`},
+	}
+	for _, s := range []call{
+		{actor, "session.transfer_window", `{"session_id":"x","window_id":"window#1","to_session_id":"session#2"}`},
+		{actor, "session.transfer_window", `{"session_id":"session#1","window_id":"window:zz","to_session_id":"session#2"}`},
+		{actor, "session.transfer_window", `{"session_id":"session#1","window_id":"window#1","to_session_id":"session:01a23af2-0000-7000-8000-00000000000g"}`},
+		{actor, "session.transfer_window", `{"session_id":"session#1","window_id":"y","to_session_id":"session#2","before_window_id":"w"}`},
+		{actor, "session.focus_window", `{"session_id":"","window_id":"window#1"}`},
+		{actor, "session.focus_window", `{"session_id":"session#1","window_id":"block#1"}`},
+		{actor, "session.swap_blocks", `{"session_id":"session#1","other_block_id":"y","block_id":"z"}`},
+		{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"x","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"split:x","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "session.raise_layer", `{"session_id":"session#1","layer_id":"layer:01a23af2-0000-7000-8000-00000000000a","relative_layer_id":"layer:zz"}`},
+		{actor, "session.own_block", `{"session_id":"session#1","block_ids":["block#1","x"]}`},
+		{actor, "session.view", `{"session_id":"session:urn:uuix:01a23af2-0000-7000-8000-00000000000a"}`},
+		{actor, "block.close", `{"session_id":"x","block_id":"y"}`},
+		{actor, "client.action", `{"session_id":"x","action":"x"}`},
+		{actor, "client.key", `{"session_id":"session#1","block_id":"y","key":` + key + `}`},
+		{actor, tm("pwd"), `{"session_id":"session#1","block_id":"x"}`},
+		{actor, "client.inspect", `{"client_id":"client:x"}`},
+		{actor, "client.perform", `{"client_id":"client:01a23af2-0000-7000-8000-00000000000a","action":"x","block_id":""}`},
+		{actor, "session.bootstrap", `{"event_scope":"session","attach_session_ids":[""]}`},
+		{actor, "focus_history.reverse", `{"session_id":"session#1","not_window_id":"x"}`},
+		{actor, "bogus", `{}`},
+		{actor, "session.bogus", `{"session_id":"session#1"}`},
+		{actor, tm("bogus"), `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, "block.method", `{"session_id":"session#1","block_id":"block#1","method":"bogus","args":{}}`},
+	} {
+		s.method += " message"
+		steps = append(steps, s)
+	}
+	return steps
 }
 
 // zombieLayout is a block whose program holds the terminal until a line

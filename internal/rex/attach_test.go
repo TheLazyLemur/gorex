@@ -102,12 +102,12 @@ func TestAttachRule(t *testing.T) {
 	// when
 	// ... it names the session, one that does not exist, and the session to client.list and session.detach
 	unattached := codeOf(c, "session.view", map[string]any{"session_id": sid})
-	missing := codeOf(c, "session.view", map[string]any{"session_id": "session:nope"})
+	missing := codeOf(c, "session.view", map[string]any{"session_id": "session:00000000-0000-0000-0000-000000000000"})
 	listed := codeOf(c, "client.list", map[string]any{"session_id": sid})
-	detached := codeOf(c, "session.detach", map[string]any{"session_id": "session:nope"})
+	detached := codeOf(c, "session.detach", map[string]any{"session_id": "session:00000000-0000-0000-0000-000000000000"})
 	must(t, c, "session.attach_all", map[string]any{"event_scope": "session"}, nil)
 	all := codeOf(c, "session.view", map[string]any{"session_id": sid})
-	connect := codeOf(c, "data.connect", map[string]any{"session_id": sid, "block_id": "block:nope", "data_ref_id": "terminal"})
+	connect := codeOf(c, "data.connect", map[string]any{"session_id": sid, "block_id": "block:00000000-0000-0000-0000-000000000000", "data_ref_id": "terminal"})
 	scope := codeOf(c, "session.attach_all", map[string]any{"event_scope": "everything"})
 
 	// then

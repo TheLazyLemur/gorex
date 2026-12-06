@@ -406,7 +406,7 @@ func (s *Server) callBlock(c *ctrl, sessionID, blockID string, cr *blockCreator,
 	}
 	m := b.creator.methods[name]
 	if m == nil {
-		return nil, apiErr(CodeMethodNotFound, "%s blocks have no method %q", b.creator.name, name)
+		return nil, apiErr(CodeMethodNotFound, "method not found: %q", name)
 	}
 	out, err := m.run(s, c, b, args)
 	if err != nil {

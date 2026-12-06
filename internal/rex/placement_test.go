@@ -149,7 +149,7 @@ func TestDescribeBlock(t *testing.T) {
 	must(t, c, "session.describe_block", map[string]any{"session_id": sid, "block_id": blocks[0]}, &d)
 	var cl creatorsOut
 	must(t, c, "block_creator.list", map[string]any{}, &cl)
-	missing := codeOf(c, "session.describe_block", map[string]any{"session_id": sid, "block_id": "block:nope"})
+	missing := codeOf(c, "session.describe_block", map[string]any{"session_id": sid, "block_id": "block:00000000-0000-0000-0000-000000000000"})
 
 	// then
 	// ... both list the terminal's methods, the creators the onboarding block and the tunnel too, and a block not in the session is not found

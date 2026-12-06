@@ -25,8 +25,8 @@ func (s *Server) checkAttached(c *ctrl, name string, params json.RawMessage) err
 		Server    string `json:"server"`
 	}
 	// A client.action for another server's session names none of this
-	// one's.
-	if attachFree[name] || json.Unmarshal(params, &p) != nil || p.SessionID == "" || name == "client.action" && p.Server != "" {
+	// one's; a malformed session_id fails as the request is decoded.
+	if attachFree[name] || json.Unmarshal(params, &p) != nil || idError("session", p.SessionID) != "" || name == "client.action" && p.Server != "" {
 		return nil
 	}
 	s.mu.Lock()

@@ -313,13 +313,20 @@ func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *metho
 	cr, _ := creatorCalled(name)
 	byName := m == nil && cr != nil
 	if m == nil && !byName {
-		return nil, nil, apiErr(CodeMethodNotFound, "no method %q", name)
+		return nil, nil, apiErr(CodeMethodNotFound, "netapi: no handler for method %q", name)
 	}
 	if m != nil && m.local && !c.principal.local() {
 		// Rex's code and message, with a status of its own.
 		return nil, m, &APIError{Code: CodeInternal, Msg: fmt.Sprintf("method %q requires the local Unix socket", name), Status: 403}
 	}
 	if err := s.checkAttached(c, name, params); err != nil {
+		return nil, m, err
+	}
+	asked := name
+	if byName {
+		asked = "block.method"
+	}
+	if err := checkIDs(asked, params); err != nil {
 		return nil, m, err
 	}
 	if byName {
