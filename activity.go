@@ -318,15 +318,15 @@ func (s *shared) worldEvent(h *hostConn, e rex.Event) {
 			Name    string          `json:"name"`
 			Payload json.RawMessage `json:"payload"`
 		}
-		if json.Unmarshal(se.Event.Payload, &be) == nil && s.applyBlockEvent(be.BlockID, be.Name, be.Payload) {
+		if json.Unmarshal(se.Event.Payload, &be) == nil && s.applyBlockEvent(h, be.BlockID, be.Name, be.Payload) {
 			s.redraw()
 		}
 	}
 }
 
-// applyBlockEvent takes a block's event into the world, reporting whether
-// it changed what the sidebar shows.
-func (s *shared) applyBlockEvent(id, name string, payload json.RawMessage) bool {
+// applyBlockEvent takes the event of a block on host h into the world,
+// reporting whether it changed what the sidebar shows.
+func (s *shared) applyBlockEvent(h *hostConn, id, name string, payload json.RawMessage) bool {
 	w := s.world
 	switch name {
 	case "title_changed":
@@ -338,7 +338,7 @@ func (s *shared) applyBlockEvent(id, name string, payload json.RawMessage) bool 
 		w.titles[id] = ev.Title
 		w.mu.Unlock()
 	case "process_changed":
-		in, err := rex.ProcessChanged(id, payload)
+		in, err := h.client.ProcessChanged(id, payload)
 		if err != nil {
 			return false
 		}

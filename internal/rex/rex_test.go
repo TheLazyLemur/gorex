@@ -4,6 +4,7 @@ package rex
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -537,6 +538,52 @@ func TestBlocksDirAtStart(t *testing.T) {
 	// ... both name the directory
 	if rex != dir || gorex != dir {
 		t.Errorf("Rex %q, GoRex %q, want %q", rex, gorex, dir)
+	}
+}
+
+// TestBlockArgsOnlyFromThisMachine checks that Blocks names a program's
+// arguments only to a client of this machine's own server: Rex's process
+// method never sends them, so they are read from this machine's process
+// table, which says nothing of a host reached at its endpoint.
+func TestBlockArgsOnlyFromThisMachine(t *testing.T) {
+	// given
+	// ... a server whose block runs the test's shell with an argument
+	dir := testDir(t)
+	local, _ := serve(t, dir)
+	defer local.Shutdown()
+	arg := map[bool]string{false: "-s", true: "/q"}[runtime.GOOS == "windows"]
+	var created struct {
+		SessionID string `json:"session_id"`
+	}
+	block := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{testShell, arg}, Dir: testWork}}}
+	must(t, local, "session.create", map[string]any{"initial_windows": []map[string]any{{"layout": block}}}, &created)
+	must(t, local, "session.attach", map[string]any{"session_id": created.SessionID}, nil)
+
+	// ... and a client that reaches it as a remote host, at its endpoint
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	remote, err := DialApp(ctx, Endpoint(socketIn(dir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remote.Close()
+	must(t, remote, "session.attach", map[string]any{"session_id": created.SessionID}, nil)
+
+	// when
+	// ... each asks what runs in the block once the shell runs
+	var here []BlockInfo
+	for deadline := time.Now().Add(5 * time.Second); (len(here) != 1 || here[0].Shell == "") && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		here, _ = local.Blocks(created.SessionID)
+	}
+	there, err := remote.Blocks(created.SessionID)
+
+	// then
+	// ... the local client has the shell's argument, the remote one none
+	if len(here) != 1 || !slices.Contains(here[0].Args, arg) {
+		t.Errorf("local %+v", here)
+	}
+	if err != nil || len(there) != 1 || there[0].Shell == "" || there[0].Args != nil {
+		t.Errorf("remote %+v: %v", there, err)
 	}
 }
 
