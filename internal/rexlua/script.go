@@ -436,7 +436,9 @@ func (r *run) exit(L *lua.LState, fn string) int {
 		L.RaiseError("%s: code must be %s, got %s", fn, codes[fn], v.Type())
 	}
 	s := r.script
-	s.stopped, s.code = true, code&0xff
+	// Whole, as Rex keeps it: the system keeps what it can of an exit
+	// status, a byte on Unix and all 32 bits on Windows.
+	s.stopped, s.code = true, code
 	s.end()
 	L.RaiseError("the script stopped")
 	return 0
