@@ -202,6 +202,19 @@ func keyName(tok string) (string, error) {
 	return "", fmt.Errorf("unknown key %q", tok)
 }
 
+// usChar is the character a US keyboard types without shift at the key
+// client.key names so, as i for key_i, or 0 for none.
+func usChar(name string) rune {
+	if c, ok := strings.CutPrefix(name, "key_"); ok && len(c) == 1 {
+		return rune(c[0])
+	}
+	if c, ok := strings.CutPrefix(name, "digit_"); ok && len(c) == 1 {
+		return rune(c[0])
+	}
+	return map[string]rune{"backquote": '`', "backslash": '\\', "bracket_left": '[', "bracket_right": ']', "comma": ',',
+		"equal": '=', "minus": '-', "period": '.', "quote": '\'', "semicolon": ';', "slash": '/'}[name]
+}
+
 // modeName is what a mode's name may be.
 var modeName = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
@@ -267,6 +280,11 @@ func Pressed(mods []string, name string, unshifted rune) (layout, place, byName 
 		}
 	}
 	byName, _ = keyName(name)
+	none := unshifted == 0
+	if none {
+		// Rex reads a key that names no code point as a US keyboard types it.
+		unshifted = usChar(name)
+	}
 	if unshifted == ' ' {
 		layout = "space"
 	} else if unshifted != 0 && unicode.IsControl(unshifted) {
@@ -285,6 +303,11 @@ func Pressed(mods []string, name string, unshifted rune) (layout, place, byName 
 	}
 	if c, ok := codes[strings.ToLower(code.String())]; ok {
 		place = b.String() + "[" + c + "]"
+	}
+	if none && layout == "" && place != "" {
+		// A place that types no character on a US keyboard, as IntlYen,
+		// Rex spells by client.key's name, which no binding can write.
+		layout = name
 	}
 	if layout != "" {
 		layout = b.String() + layout

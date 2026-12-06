@@ -42,3 +42,8 @@ rex.bind("ctrl+tab", spelled)
 rex.bind("ctrl+enter", spelled)
 rex.bind("ctrl+escape", spelled)
 rex.bind("ctrl+backspace", spelled)
+-- A key with no code point is spelled as a US keyboard types it, else by its name.
+rex.bind("ctrl+i", spelled)
+rex.bind("alt+[", spelled)
+rex.bind("shift+1", spelled)
+rex.bind("ctrl+[IntlYen]", spelled)
