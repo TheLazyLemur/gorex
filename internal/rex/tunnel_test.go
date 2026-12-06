@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -106,8 +107,12 @@ func tunnelTranscript(t *testing.T, c *Client, dir, target string) string {
 		}
 		return out.BlockID
 	}
+	// info of a block the server refused to make is none.
 	info := func(block string) map[string]any {
-		var out map[string]any
+		out := map[string]any{}
+		if block == "" {
+			return out
+		}
 		must(t, c, "block.method", map[string]any{"session_id": sid.ID, "block_id": block, "method": "info"}, &out)
 		b, _ := json.Marshal(out)
 		fmt.Fprintf(&log, "info: %s\n", b)
@@ -169,16 +174,17 @@ func tunnelTranscript(t *testing.T, c *Client, dir, target string) string {
 	// a listen tunnel on a Unix socket, and its close
 	sock := newBlock("listen", map[string]any{"path": filepath.Join(dir, "s", "t.sock")})
 	info(sock)
-	st, err := os.Stat(filepath.Join(dir, "s", "t.sock"))
-	fmt.Fprintf(&log, "socket: %v %v\n", st.Mode(), err)
+	st, err := os.Lstat(filepath.Join(dir, "s", "t.sock"))
+	fmt.Fprintf(&log, "socket: %v %v\n", fileMode(st), err)
 	// the session's SSH agent tunnel, where the server picks, and the
 	// options and the second one it refuses
 	newBlock("listen", map[string]any{"ssh_agent": true, "port": 5})
 	newBlock("listen", map[string]any{"ssh_agent": true, "path": filepath.Join(dir, "a.sock")})
 	agent := newBlock("listen", map[string]any{"ssh_agent": true, "client_target": "/agent"})
-	agents := filepath.Dir(info(agent)["address"].(string))
+	agentSocket, _ := info(agent)["address"].(string)
+	agents := filepath.Dir(agentSocket)
 	newBlock("listen", map[string]any{"ssh_agent": true})
-	for _, b := range []string{dial, listen, sock, agent} {
+	for _, b := range slices.DeleteFunc([]string{dial, listen, sock, agent}, func(b string) bool { return b == "" }) {
 		must(t, c, "block.close", map[string]any{"session_id": sid.ID, "block_id": b}, nil)
 	}
 	_, err = os.Stat(filepath.Join(dir, "s", "t.sock"))
@@ -187,13 +193,22 @@ func tunnelTranscript(t *testing.T, c *Client, dir, target string) string {
 	fmt.Fprintf(&log, "after close: socket gone %t, port closed %t, agent's socket gone %t\n", errors.Is(err, os.ErrNotExist), derr != nil, errors.Is(aerr, os.ErrNotExist))
 
 	out := log.String()
-	out = strings.ReplaceAll(out, agents, "<agents>")
+	out = replacePath(out, agents+string(filepath.Separator), "<agents>"+string(filepath.Separator))
 	for id, name := range map[string]string{dial: "<dial>", listen: "<listen>", sock: "<socket>", agent: "<agent>", c.ID: "<client>", target: "<target>", sid.ID[len(sid.ID)-12:]: "<session>"} {
-		out = strings.ReplaceAll(out, id, name)
+		// A block the server refused has no ID to replace.
+		if id != "" {
+			out = strings.ReplaceAll(out, id, name)
+		}
 	}
 	out = regexp.MustCompile(`127\.0\.0\.1:\d+`).ReplaceAllString(out, "127.0.0.1:<port>")
 	real, _ := filepath.EvalSymlinks(dir)
-	return strings.ReplaceAll(strings.ReplaceAll(out, real, "<dir>"), dir, "<dir>")
+	return replacePath(replacePath(out, real, "<dir>"), dir, "<dir>")
+}
+
+// replacePath replaces path in out with name, as it is and as JSON
+// writes it, which on Windows doubles its backslashes.
+func replacePath(out, path, name string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(out, strings.Trim(jsonString(path), `"`), strings.Trim(jsonString(name), `"`)), path, name)
 }
 
 // TestTunnels checks the tunnel creator against Rex's (story 114): dial
@@ -224,4 +239,12 @@ func TestTunnels(t *testing.T) {
 	if rex != gorex {
 		t.Errorf("Rex:\n%s\nGoRex:\n%s", rex, gorex)
 	}
+}
+
+// fileMode is a file's mode, or none when there is no file.
+func fileMode(fi os.FileInfo) os.FileMode {
+	if fi == nil {
+		return 0
+	}
+	return fi.Mode()
 }

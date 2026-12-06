@@ -26,15 +26,15 @@ func resumer(t *testing.T) string {
 			return
 		}
 		resumerBuild.dir = dir
-		cmd := exec.Command("go", "build", "-o", filepath.Join(dir, "claude"), "./testdata/resumer")
+		cmd := exec.Command("go", "build", "-o", filepath.Join(dir, "claude"+exeSuffix), "./testdata/resumer")
 		cmd.Env = append(os.Environ(), "HOME="+accountHome)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			resumerBuild.err = fmt.Errorf("building the resumer: %v\n%s", err, out)
 			return
 		}
-		b, _ := os.ReadFile(filepath.Join(dir, "claude"))
+		b, _ := os.ReadFile(filepath.Join(dir, "claude"+exeSuffix))
 		for _, name := range []string{"codex", "vim"} {
-			if err := os.WriteFile(filepath.Join(dir, name), b, 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, name+exeSuffix), b, 0o755); err != nil {
 				resumerBuild.err = err
 			}
 		}

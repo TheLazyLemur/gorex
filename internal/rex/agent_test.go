@@ -57,8 +57,8 @@ func TestAgentDrivesGoRex(t *testing.T) {
 
 	// when
 	// ... the agent follows the guide
-	tab := ids(cli("window", "new", "Logs", "--focus=false", "--json", "--shell=none", "--", "/bin/cat"))[0]
-	split := ids(cli("split", "-b", pane, "--split=below", "--focus=false", "--json", "--shell=none", "--", "/bin/cat"))[0]
+	tab := ids(cli(append([]string{"window", "new", "Logs", "--focus=false", "--json", "--shell=none", "--"}, catCmd...)...))[0]
+	split := ids(cli(append([]string{"split", "-b", pane, "--split=below", "--focus=false", "--json", "--shell=none", "--"}, catCmd...)...))[0]
 	cli("send", "-b", tab, "hello from the agent")
 	cli("send-key", "-b", tab, "enter")
 	screen := captureUntil(t, cli, tab, "hello from the agent")

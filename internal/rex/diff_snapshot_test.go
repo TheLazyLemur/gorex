@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -14,13 +15,19 @@ import (
 	"github.com/coder/websocket"
 )
 
-// snapshotScript prints, once a line is typed, a screen with a title,
+// snapshotSteps print, once a line is typed, a screen with a title,
 // scrollback, colours, wide characters, prompts OSC 133 marks (at its
 // first row, in the scrollback, and its last) and a cursor mid-line,
-// then waits. Its title says when it is ready for the line: echo is off.
-const snapshotScript = `stty -echo; printf '\033]2;ready\007'; read x; printf '\033]2;diff\007\033]133;A\007$ \033]133;B\007loop\n\033]133;C\007'; i=0
-while [ $i -lt 30 ]; do printf 'line %d \033[1;3%dmcolour\033[0m\n' $i $((i % 8)); i=$((i + 1)); done
-printf 'wide: \346\227\245\346\234\254 \303\251\n\033]133;D;0\007\033]133;A\007$ \033]133;B\007END'; sleep 600`
+// then wait. Its title says when it is ready for the line: echo is off,
+// and the terminal raw, so each line ends in CR LF.
+var snapshotSteps = func() []string {
+	screen := "\x1b]2;diff\a\x1b]133;A\a$ \x1b]133;B\aloop\r\n\x1b]133;C\a"
+	for i := range 30 {
+		screen += fmt.Sprintf("line %d \x1b[1;3%dmcolour\x1b[0m\r\n", i, i%8)
+	}
+	screen += "wide: 日本 é\r\n\x1b]133;D;0\a\x1b]133;A\a$ \x1b]133;B\aEND"
+	return []string{"raw", "print", "\x1b]2;ready\a", "readline", "print", screen, "sleep", "600"}
+}()
 
 // wsReader reads a data connection's messages as one stream of bytes.
 type wsReader struct {
@@ -43,7 +50,7 @@ func (r *wsReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// streamSnapshot runs snapshotScript in a 40×10 block of a new session
+// streamSnapshot runs snapshotSteps in a 40×10 block of a new session
 // on the server Dial reaches, and returns the snapshot a stream of it
 // starts with, once the script printed all it prints.
 func streamSnapshot(t *testing.T) []byte {
@@ -59,7 +66,7 @@ func streamSnapshot(t *testing.T) []byte {
 	var win struct {
 		BlockIDs []string `json:"block_ids"`
 	}
-	layout := `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c",` + jsonString(snapshotScript) + `],"cwd":"/tmp"}}}`
+	layout := `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":` + standinJSON(snapshotSteps...) + `,"cwd":` + jsonString(testWork) + `}}}`
 	steps := []struct {
 		method string
 		args   any

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"gorex/internal/fakessh"
 )
@@ -74,7 +73,7 @@ func terminfoCases() []cliCase {
 		}
 		resolved, _ := filepath.EvalSymlinks(dir)
 		fakeSSHDirs.Store(resolved, true)
-		sshPath = "PATH=" + dir + ":/usr/bin:/bin"
+		sshPath = "PATH=" + pathOf(dir)
 	}
 	viaSSH := func() []string { return []string{"HOME=" + home, sshPath} }
 	// tic is the remote's tic, ending with status.
@@ -229,7 +228,7 @@ func TestTerminfoEntry(t *testing.T) {
 	// given
 	// ... a socket neither CLI connects to, to print the entry
 	testHome(t)
-	sock := filepath.Join(testDir(t), "server.sock")
+	sock := socketIn(testDir(t))
 
 	// when
 	// ... each CLI prints its entry
@@ -260,7 +259,7 @@ func TestTerminfoAcrossApps(t *testing.T) {
 	// given
 	// ... an account GoRex's CLI set up
 	testHome(t)
-	sock := filepath.Join(testDir(t), "server.sock")
+	sock := socketIn(testDir(t))
 	if _, stderr, err := gorexCLI(t, sock, nil, "", "terminfo", "setup"); err != nil {
 		t.Fatalf("GoRex's setup: %v\n%s", err, stderr)
 	}
@@ -286,30 +285,27 @@ func TestTerminfoAcrossApps(t *testing.T) {
 func TestTerminalType(t *testing.T) {
 	// given
 	// ... an account GoRex's CLI set up, whose ssh reads its home's
-	// configuration, and a server started there with a block that prints
-	// its TERM
+	// configuration, and a server started there with a block that writes
+	// its environment
 	testHome(t)
 	t.Setenv("PATH", sshDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if _, stderr, err := gorexCLI(t, filepath.Join(testDir(t), "server.sock"), nil, "", "terminfo", "setup"); err != nil {
+	if _, stderr, err := gorexCLI(t, socketIn(testDir(t)), nil, "", "terminfo", "setup"); err != nil {
 		t.Fatalf("setup: %v\n%s", err, stderr)
 	}
 	dir := testDir(t)
 	c, _ := serveAt(t, dir)
 	defer c.Shutdown()
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", `echo "TERM=$TERM"; sleep 600`}, Dir: testWork}}}
-	sid, blocks := newSession(t, c, layout)
-	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	out := filepath.Join(dir, "env")
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin("env", out, "sleep", "600"), Dir: testWork}}}
+	newSession(t, c, layout)
 
 	// when
-	// ... the block's screen is read once it has printed it
-	var out formatOut
-	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.Content, "TERM=") && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		must(t, c, TerminalCreator+".format", map[string]any{"session_id": sid, "block_id": blocks[0], "args": map[string]any{"trim": true}}, &out)
-	}
+	// ... the block has written its environment
+	env := envWritten(out)
 
 	// then
-	// ... it is xterm-rex
-	if got := strings.TrimSpace(out.Content); got != "TERM=xterm-rex" {
-		t.Errorf("the block printed %q", got)
+	// ... its TERM is xterm-rex
+	if got := envValue(env, "TERM"); got != "xterm-rex" {
+		t.Errorf("the block's TERM is %q", got)
 	}
 }

@@ -17,6 +17,7 @@ import (
 // as a busy server's polls miss a program that reports and is
 // interrupted at once, Rex's removal coming all the same.
 func TestStatusLeavesWithAProgramNoPollSaw(t *testing.T) {
+	needBash(t)
 	// given
 	// ... an interactive bash in a block, which the server has seen lead the terminal
 	c, _ := serve(t, testDir(t))

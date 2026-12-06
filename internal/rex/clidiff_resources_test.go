@@ -80,7 +80,7 @@ func resourceCases() []cliCase {
 			{"name": "y", "args": true},
 		}}, nil)
 	}
-	sh := []string{"--shell=none", "--", "/bin/cat"}
+	sh := append([]string{"--shell=none", "--"}, catCmd...)
 	with := func(args ...string) []string { return append(args, sh...) }
 	cases := []cliCase{
 		// Bad command lines, which end before anything connects.

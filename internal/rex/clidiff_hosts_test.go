@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -18,12 +19,12 @@ import (
 // the server's directory, whose path is each server's own, so that the
 // hosts' tables line up alike.
 func hostsCases() []cliCase {
-	home := func() []string { return []string{"REX_HOME=unix://<dir>/server.sock", "HOME=<dir>"} }
+	home := func() []string { return []string{"REX_HOME=<endpoint>", "HOME=<dir>"} }
 	c := func(args ...string) cliCase { return cliCase{args: args, env: home} }
 	// away follows a home no server listens at.
 	away := func(args ...string) cliCase {
 		return cliCase{args: args, env: func() []string {
-			return []string{"REX_HOME=unix:///tmp/gorex-test-no-such.sock", "HOME=<dir>"}
+			return []string{"REX_HOME=" + noSuchHome, "HOME=<dir>"}
 		}}
 	}
 	// own is a home of the case's own, where home.json is kept.
@@ -44,7 +45,7 @@ func hostsCases() []cliCase {
 		c("hosts"),
 		c("hosts", "list", "--json"),
 		c("hosts", "add", "studio", "<tcp>"),
-		c("hosts", "add", "u", "unix:///tmp/gorex-test-no-such.sock", "--icon", "star"),
+		c("hosts", "add", "u", noSuchHome, "--icon", "star"),
 		c("hosts", "add", "STUDIO", "127.0.0.1:1"),
 		c("hosts", "add"),
 		c("hosts", "add", "v"),
@@ -78,12 +79,12 @@ func hostsCases() []cliCase {
 		c("hosts", "list"),
 		c("home"),
 		c("home", "--json"),
-		c("home", "set", "unix://<dir>/server.sock"),
+		c("home", "set", "<endpoint>"),
 		c("home", "unset"),
 		c("home", "extra"),
-		own("home", "set", "unix:///tmp/gorex-test-no-such.sock"),
+		own("home", "set", noSuchHome),
 		own("home", "set"),
-		own("home", "set", "unix://<dir>/server.sock"),
+		own("home", "set", "<endpoint>"),
 		own("home", "set", "<tcp>", "--label", "tcp"),
 		own("home"),
 		own("hosts"),
@@ -176,7 +177,7 @@ func TestHostsHeldForHome(t *testing.T) {
 	testHome(t)
 	dir := testDir(t)
 	sock := socketIn(dir)
-	env := []string{"REX_HOME=unix://" + sock, "HOME=" + dir}
+	env := []string{"REX_HOME=" + Endpoint(sock), "HOME=" + dir}
 	gorexCLI(t, sock, env, "", "hosts", "add", "later", "127.0.0.1:13")
 
 	// when
@@ -189,7 +190,7 @@ func TestHostsHeldForHome(t *testing.T) {
 
 	// then
 	// ... the home keeps the host, which is no longer held
-	if err != nil || listErr != nil || stdout != "LABEL  ENDPOINTS     FROM         SOURCE\nlater  127.0.0.1:13  server.sock  stored\n" || len(kept.Hosts) != 1 || kept.Hosts[0].Label != "later" {
+	if err != nil || listErr != nil || !slices.Equal(strings.Fields(stdout), []string{"LABEL", "ENDPOINTS", "FROM", "SOURCE", "later", "127.0.0.1:13", filepath.Base(sock), "stored"}) || len(kept.Hosts) != 1 || kept.Hosts[0].Label != "later" {
 		t.Errorf("rex hosts: %v %q %q; the home keeps %s (%v)", err, stdout, stderr, indent(kept.Hosts), listErr)
 	}
 }

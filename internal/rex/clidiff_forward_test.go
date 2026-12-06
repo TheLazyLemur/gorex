@@ -152,7 +152,7 @@ func forwardCases() []cliCase {
 	stale := func(t *testing.T, c *Client) {
 		var st statusOut
 		must(t, c, "server.status", map[string]any{}, &st)
-		ln, err := net.Listen("unix", filepath.Join(filepath.Dir(st.Listeners[0].Addresses[0]), "stale.sock"))
+		ln, err := net.Listen("unix", filepath.Join(socketDir(st.Listeners[0].Addresses[0]), "stale.sock"))
 		if err != nil {
 			t.Fatal(err)
 		}

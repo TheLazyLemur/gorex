@@ -13,9 +13,9 @@ import (
 	"github.com/coder/websocket"
 )
 
-// attachedTo makes a session with a block running script, its client
-// attached first, and returns the session.
-func attachedTo(t *testing.T, c *Client, script string) string {
+// attachedTo makes a session with a block running standin with steps, its
+// client attached first, and returns the session.
+func attachedTo(t *testing.T, c *Client, steps ...string) string {
 	t.Helper()
 	var s struct {
 		ID string `json:"session_id"`
@@ -26,7 +26,7 @@ func attachedTo(t *testing.T, c *Client, script string) string {
 	if err := c.Call("session.attach", map[string]any{"session_id": s.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin(steps...)}}}
 	if err := c.Call("session.new_window", map[string]any{"session_id": s.ID, "layout": layout}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestEventDropped(t *testing.T) {
 
 	// when
 	// ... a program in the session asks for a notification of 2,000 bytes
-	session := attachedTo(t, c, `printf '\033]9;%s\007' "$(printf '%02000d' 0)"; sleep 600`)
+	session := attachedTo(t, c, "print", "\x1b]9;"+strings.Repeat("0", 2000)+"\a", "sleep", "600")
 
 	// then
 	// ... the client gets an event_dropped in its place, naming the block's event
@@ -84,7 +84,7 @@ func TestEventBacklog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := attachedTo(t, slow, `sleep 600`)
+	session := attachedTo(t, slow, "sleep", "600")
 	var once sync.Once
 	stuck := make(chan struct{})
 	slow.OnEvent(func(Event) { <-stuck })
@@ -103,8 +103,7 @@ func TestEventBacklog(t *testing.T) {
 	// ... a program in the session asks for 10,000 notifications of 1,000
 	// bytes, and once the other client has heard 9,000, over 9 MiB, the
 	// slow one reads again
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c",
-		`b=$(printf '%01000d' 0); i=0; while [ $i -lt 10000 ]; do printf '\033]9;%s\007' "$b"; i=$((i+1)); done; sleep 600`}}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin("repeat", "10000", "\x1b]9;"+strings.Repeat("0", 1000)+"\a", "sleep", "600")}}}
 	if err := c.Call("session.new_window", map[string]any{"session_id": session, "layout": layout}, nil); err != nil {
 		t.Fatal(err)
 	}
