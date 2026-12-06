@@ -7,3 +7,4 @@ print(rex.call("session.list") == nil, rex.invoke("x") == nil, select("#", rex.o
 print(type(channel), type(coroutine), type(debug), type(io), type(os), type(require), type(dofile), type(loadstring), package.cpath, arg, _VERSION)
 print(type(io.popen), type(os.execute), type(os.exit), type(os.getenv))
 print(package.path)
+print(select(2, pcall(rex.block)), select(2, pcall(rex.block, 5)), select("#", rex.block("tests")))

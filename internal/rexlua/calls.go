@@ -118,7 +118,7 @@ func (r *run) clientCall(L *lua.LState, server, method string) int {
 }
 
 // server is rex.server(name): the calls of a server of the client's, by
-// the name the client gave it, as rex.call, rex.session and
+// the name the client gave it, as rex.call, rex.session, rex.block and
 // rex.block.call make them.
 func (r *run) server(L *lua.LState) int {
 	name := L.CheckString(1)
@@ -132,6 +132,7 @@ func (r *run) server(L *lua.LState) int {
 	t.RawSetString("call", L.NewFunction(func(L *lua.LState) int { return r.callOn(L, name) }))
 	r.forward(L, session, "session", works, func(L *lua.LState, m string) int { return r.sessionCall(L, name, m) })
 	block.RawSetString("call", L.NewFunction(func(L *lua.LState) int { return r.blockCallOn(L, name) }))
+	callable(L, block, L.NewFunction(func(L *lua.LState) int { return r.blockOn(L, name) }))
 	t.RawSetString("session", session)
 	t.RawSetString("block", block)
 	L.Push(t)
