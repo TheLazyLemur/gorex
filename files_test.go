@@ -1,10 +1,9 @@
-//go:build !windows
-
 package main
 
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -14,14 +13,15 @@ import (
 	"gorex/internal/rex"
 )
 
-// catting starts typing "cat " at the focused pane's shell prompt, for
-// the paths a test sends to finish, and returns the pane.
+// catting starts typing a command that writes out the files it names at
+// the focused pane's shell prompt, for the paths a test sends to finish,
+// and returns the pane.
 func catting(t *testing.T, a *App, tt *ui.Tester) *Pane {
 	t.Helper()
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	p.term.Send([]byte("cat "))
-	waitFor(t, tt, "cat typed", func() bool { return strings.HasSuffix(strings.TrimSpace(p.term.Text()), testShell.prompt+" cat") })
+	p.term.Send([]byte(standinLine("files") + " "))
+	waitFor(t, tt, "the command typed", func() bool { return strings.HasSuffix(strings.TrimSpace(p.term.Text()), " files") })
 	return p
 }
 
@@ -45,11 +45,11 @@ func filesIn(t *testing.T, names ...string) []string {
 func middle(p *Pane) (float32, float32) { return p.bounds.X + p.bounds.W/2, p.bounds.Y + p.bounds.H/2 }
 
 // TestPasteFiles checks that pasting the clipboard's files types their
-// paths, shell-escaped, and that pasting an image alone types the path of
+// paths, as the system's shells read them, and that pasting an image alone types the path of
 // a file holding it, as Rex's terminals do (story 99).
 func TestPasteFiles(t *testing.T) {
 	// given
-	// ... a shell with cat typed, two files on the clipboard, one with a space and a quote in its name
+	// ... a shell with a command typed, two files on the clipboard, one with a space and a quote in its name
 	a, tt := newTestApp(t)
 	was := pastedDir
 	pastedDir = t.TempDir()
@@ -69,7 +69,7 @@ func TestPasteFiles(t *testing.T) {
 	p.term.Send([]byte("\r"))
 
 	// then
-	// ... cat read both files and the image's file, under the pasted images' folder
+	// ... the command read both files and the image's file, under the pasted images' folder
 	waitFor(t, tt, "cat's output", func() bool { return strings.Contains(p.term.Text(), "<a b's.txt><c.txt>png-bytes") })
 	if images, _ := filepath.Glob(filepath.Join(pastedDir, "*", "image.png")); len(images) != 1 {
 		t.Errorf("pasted images %q", images)
@@ -80,7 +80,7 @@ func TestPasteFiles(t *testing.T) {
 // Insert File…, have their paths typed there.
 func TestDropFiles(t *testing.T) {
 	// given
-	// ... a shell with cat typed, and Insert File… choosing a file
+	// ... a shell with a command typed, and Insert File… choosing a file
 	a, tt := newTestApp(t)
 	p := catting(t, a, tt)
 	chosen := filesIn(t, "chosen.txt")
@@ -97,7 +97,7 @@ func TestDropFiles(t *testing.T) {
 	p.term.Send([]byte("\r"))
 
 	// then
-	// ... the pane took the drop, and cat read both files
+	// ... the pane took the drop, and the command read both files
 	waitFor(t, tt, "cat's output", func() bool { return strings.Contains(p.term.Text(), "<dropped file.txt><chosen.txt>") })
 	if !took {
 		t.Error("the pane did not take the drop")
@@ -108,8 +108,11 @@ func TestDropFiles(t *testing.T) {
 // the host, which types the paths they landed at, and that a folder or a
 // file over Rex's 100 MiB is refused before anything goes (story 112).
 func TestRemoteUpload(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a host types the paths its uploads landed at escaped with backslashes, for a POSIX shell, as Rex's does; cmd.exe, a Windows host's shell here, reads them as folders")
+	}
 	// given
-	// ... a host's shell with cat typed, two files, a folder, and a file of 100 MiB and a byte
+	// ... a host's shell with a command typed, two files, a folder, and a file of 100 MiB and a byte
 	a, tt, _ := onHost(t)
 	p := catting(t, a, tt)
 	files := filesIn(t, "one.txt", "two.txt")
@@ -130,7 +133,7 @@ func TestRemoteUpload(t *testing.T) {
 	p.term.Send([]byte("\r"))
 
 	// then
-	// ... both were refused, and cat read the two files where the host put them
+	// ... both were refused, and the command read the two files where the host put them
 	waitFor(t, tt, "cat's output", func() bool { return strings.Contains(p.term.Text(), "<one.txt><two.txt>") })
 	screen := p.term.Text()
 	if !strings.HasSuffix(folder, "can't be uploaded. Try a selection of regular files.") || !strings.Contains(tooBig, "big.bin") ||

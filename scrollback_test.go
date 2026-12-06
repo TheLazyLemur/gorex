@@ -1,5 +1,3 @@
-//go:build !windows
-
 package main
 
 import (
@@ -29,7 +27,7 @@ func TestScrollActions(t *testing.T) {
 	// given
 	// ... a pane with 300 lines of output, its view at the bottom
 	a, tt := newTestApp(t)
-	printed(t, a, tt, "seq 1 300", "\n300\n")
+	printed(t, a, tt, standinLine("seq", "300", "1"), "\n300\n")
 	term := a.tab().Focus.term
 	bottom, rows, _ := term.Viewport()
 
@@ -57,17 +55,17 @@ func TestScrollActions(t *testing.T) {
 // one before it, showing it.
 func TestFind(t *testing.T) {
 	// given
-	// ... a pane with 200 lines of output, and its find bar open
+	// ... a pane with 200 lines of output, q1 to q200, which nothing else on the screen spells, and its find bar open
 	a, tt := newTestApp(t)
-	printed(t, a, tt, "seq 1 200", "\n200\n")
+	printed(t, a, tt, standinLine("lines", "200", "q"), "\nq200\n")
 	term := a.tab().Focus.term
 	run(a, "client.find.open", nil)
 	tt.Frame()
 	tt.Frame()
 
 	// when
-	// ... 17 is typed, then Find Next runs
-	tt.Type("17")
+	// ... q17 is typed, then Find Next runs
+	tt.Type("q17")
 	tt.Frame()
 	first := a.find.matches[a.find.cur]
 	run(a, "client.find.next", nil)
@@ -75,12 +73,23 @@ func TestFind(t *testing.T) {
 	top, rows, _ := term.Viewport()
 
 	// then
-	// ... 17, 117 and 170 to 179 match, 179 first, then 178, which shows
+	// ... q17 and q170 to q179 match, q179 first, then q178, which shows
 	firstText, _ := term.Line(first.Row)
 	nextText, _ := term.Line(next.Row)
-	if len(a.find.matches) != 12 || strings.TrimSpace(string(firstText)) != "179" || strings.TrimSpace(string(nextText)) != "178" || next.Row < top || next.Row >= top+rows {
+	if len(a.find.matches) != 11 || strings.TrimSpace(string(firstText)) != "q179" || strings.TrimSpace(string(nextText)) != "q178" || next.Row < top || next.Row >= top+rows {
 		t.Errorf("%d matches, first %q, next %q at row %d, view %d+%d", len(a.find.matches), string(firstText), string(nextText), next.Row, top, rows)
 	}
+}
+
+// markedPrompts is a command line that prints three prompts, P1 to P3,
+// each marked with OSC 133 and followed by more output than a screen,
+// then done.
+func markedPrompts() string {
+	var steps []string
+	for _, p := range []string{"P1", "P2", "P3"} {
+		steps = append(steps, hexStep("\033]133;A\007"+p+"\n"), "seq", "300", "1")
+	}
+	return standinLine(append(steps, hexStep("done\n"))...)
 }
 
 // TestPromptJumps checks that Jump to Previous and Next Prompt scroll the
@@ -89,7 +98,7 @@ func TestPromptJumps(t *testing.T) {
 	// given
 	// ... three marked prompts, each followed by more output than a screen
 	a, tt := newTestApp(t)
-	printed(t, a, tt, `for i in 1 2 3; do printf '\033]133;A\007P%s\n' $i; seq 1 300; done; echo done`, "\ndone\n")
+	printed(t, a, tt, markedPrompts(), "\ndone\n")
 	term := a.tab().Focus.term
 	topLine := func() string {
 		top, _, _ := term.Viewport()
@@ -120,7 +129,7 @@ func TestPromptJumpsRestored(t *testing.T) {
 	// given
 	// ... three marked prompts printed, then a second app on the same server
 	a, tt := newTestApp(t)
-	printed(t, a, tt, `for i in 1 2 3; do printf '\033]133;A\007P%s\n' $i; seq 1 300; done; echo done`, "\ndone\n")
+	printed(t, a, tt, markedPrompts(), "\ndone\n")
 	b := newShared(dial(t)).newWindow("")
 	bt := ui.NewTester(b.view, 1000, 620)
 	waitFor(t, bt, "the restored pane", func() bool {
@@ -146,12 +155,12 @@ func TestPromptJumpsRestored(t *testing.T) {
 
 // TestCopyMode checks that copy mode's default keys move its cursor by
 // rows and words, select and yank: k 0 w v e y copies the word after the
-// first on the line above the prompt, and leaves copy mode.
+// first on the line above the cursor, and leaves copy mode.
 func TestCopyMode(t *testing.T) {
 	// given
-	// ... a line of three words above the prompt, the keymap loaded, and copy mode entered
+	// ... a line of three words above the cursor, where a program waits (a shell's prompt would not be next below it in cmd.exe, which leaves a line empty first), the keymap loaded, and copy mode entered
 	a, tt := newTestApp(t)
-	printed(t, a, tt, "echo alpha beta gamma", "\nalpha beta gamma\n")
+	printed(t, a, tt, standinLine(hexStep("alpha beta gamma\n"), "cat"), "alpha beta gamma")
 	waitFor(t, tt, "the keymap", func() bool { return a.bound != nil })
 	run(a, "pane.copy_mode.enter", nil)
 	tt.Frame()
@@ -176,7 +185,7 @@ func TestQuickLookShown(t *testing.T) {
 	// given
 	// ... a web link printed after 300 lines (the command not spelling it), and the view scrolled to the top, away from it
 	a, tt := newTestApp(t)
-	printed(t, a, tt, "seq 1 300; echo https:''//example.com/x", "\nhttps://example.com/x\n")
+	printed(t, a, tt, standinLine("seq", "300", "1", hexStep("https://example.com/x\n")), "\nhttps://example.com/x\n")
 	run(a, "client.scroll.top", nil)
 
 	// when
