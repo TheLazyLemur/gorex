@@ -110,7 +110,10 @@ func serverRunCmd() *cobra.Command {
 		Use:   "run",
 		Short: "Run GoRex's server in the foreground until it stops",
 		Args:  cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := pipeMode(cmd); err != nil {
+				return err
+			}
 			sock, primary, err := r.primary()
 			if err != nil {
 				return err
@@ -139,6 +142,15 @@ func serverRunCmd() *cobra.Command {
 	}
 	r.register(cmd.Flags(), true)
 	return cmd
+}
+
+// pipeMode refuses --socket-mode on Windows, as Rex does, where the
+// server listens on a named pipe.
+func pipeMode(cmd *cobra.Command) error {
+	if runtime.GOOS == "windows" && cmd.Flags().Changed("socket-mode") {
+		return usageError{"--socket-mode applies to Unix sockets; Windows named pipes use the owner's access control list"}
+	}
+	return nil
 }
 
 // primary is where --listen asks the server to listen: its socket, or
@@ -277,6 +289,9 @@ func serverStartCmd(g *globals) *cobra.Command {
 		Short: "Start a server in the background, which outlives the command, unless one runs",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := pipeMode(cmd); err != nil {
+				return err
+			}
 			if elevated {
 				return fail(exitFailed, "--elevated is for Windows alone: here a server runs with the rights of whoever starts it")
 			}
