@@ -134,10 +134,10 @@ func (s *Server) start(session string, req *LayoutNode, c *ctrl) (*LayoutNode, [
 				return before, err
 			}
 			after, err := walk(n.Split.After)
-			if err != nil {
+			if err != nil && after == nil {
 				return before, err
 			}
-			return &LayoutNode{Split: &LayoutSplit{ID: newID("split"), Direction: n.Split.Direction, Ratio: cmp(n.Split.Ratio, 0.5), Before: before, After: after}}, nil
+			return &LayoutNode{Split: &LayoutSplit{ID: newID("split"), Direction: n.Split.Direction, Ratio: cmp(n.Split.Ratio, 0.5), Before: before, After: after}}, err
 		}
 		o := BlockOptions{}
 		if n.Block.Options != nil {
