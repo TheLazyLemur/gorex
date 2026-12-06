@@ -74,7 +74,7 @@ var where = []struct {
 	// elsewhere for a server the request did not list.
 	{[]string{"server", "servers"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"client.queue"}, [6]rule{raises, actionsOnly, works, works, works, actionsOnly}},
-	{[]string{"exec", "exec.start"}, [6]rule{works, works, works, works, missing, missing}},
+	{[]string{"exec", "exec.start", "exec.session"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"layout.*", "json.*", "log"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"sleep", "wait", "stop", "after", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
 	{[]string{"args", "session_id", "block_id"}, [6]rule{missing, missing, works, works, missing, missing}},

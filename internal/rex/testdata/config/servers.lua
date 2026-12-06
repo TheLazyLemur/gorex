@@ -30,3 +30,10 @@ end }
 rex.action{ name = "unlisted", title = "Unlisted", run = function() return enc(pcall(rex.server, "nope")) end }
 rex.action{ name = "names", title = "Names", run = function() return enc(rex.servers()) end }
 rex.action{ name = "here", title = "Here", run = function() return enc(#rex.call("session.list", {}).sessions) end }
+rex.action{ name = "exec", title = "Exec", run = function()
+  return enc(rex.exec.session({ "sh", "-c", "printf 'a  b\\n\\n'; echo $FOO-$ZZ-$N; exit 3" },
+    { env = { FOO = "bar", ZZ = false, N = 3 }, cwd = "/" }))
+end }
+rex.action{ name = "exectimeout", title = "Exec timeout", run = function()
+  return enc(rex.exec.session({ "sh", "-c", "echo started; sleep 5" }, { timeout = 0.5 }))
+end }

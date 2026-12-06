@@ -191,7 +191,8 @@ func doCases() []cliCase {
 		e("local h = rex.exec.start({'sleep', '5'}) h:kill('SIGINT') return h:wait()"),
 		e("local h = rex.exec.start({'sleep', '5'}) h:kill(9) return h:wait()"),
 		e("local h = rex.exec.start({'sleep', '5'}) return {h:kill('SIGBOGUS') == nil}"),
-		e("return {type(rex.exec), getmetatable(rex.exec) ~= nil, type(rex.exec.start)}"),
+		e("return {type(rex.exec), getmetatable(rex.exec) ~= nil, type(rex.exec.start), type(rex.exec.session)}"),
+		e("local function why(...) return select(2, rex.exec.session(...)) end return {why('x'), why({}), why({n=1}), why({'echo', {}}), why({'echo'}, 5), why({'echo'}, {cwd=1}), why({'echo'}, {env=5}), why({'echo'}, {env={['A=B']='x'}}), why({'echo'}, {env={A=true}}), why({'echo'}, {timeout='x'}), why({'echo'}, {timeout=0}), why({'echo', 1}, {bogus=1, env={A=false, B=2}})}"),
 		// sleeping and timers
 		e("rex.sleep(0.2) return 'slept'"),
 		e("rex.sleep()"), e("rex.sleep(-1)"), e("rex.sleep('x')"),
