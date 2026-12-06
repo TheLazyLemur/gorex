@@ -94,8 +94,8 @@ func (k *Runtime) close() {
 }
 
 // Press runs the functions bound to keys, each a sequence that may end
-// with the key pressed, as the keyboard's layout spells it or by its
-// place, the latest bound first, until one returns true, and reports
+// with the key pressed, as the keyboard's layout spells it, by its place
+// or by its name, the latest bound first, until one returns true, and reports
 // whether one did. Each is called as fn(ctx, ev), the tables of the JSON
 // objects ctx and ev, its calls reaching host for scope. It fails with
 // the first function that raises an error, or that ctx ends while it

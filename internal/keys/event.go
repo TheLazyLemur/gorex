@@ -72,6 +72,11 @@ var eventKeys = func() map[string]string {
 	for i := 1; i <= 25; i++ {
 		keys[fmt.Sprintf("f%d", i)] = fmt.Sprintf("f%d", i)
 	}
+	for _, c := range keyCodes {
+		if _, ok := keys[snake(c)]; !ok {
+			keys[snake(c)] = snake(c)
+		}
+	}
 	return keys
 }()
 
@@ -80,14 +85,7 @@ var eventKeys = func() map[string]string {
 var physicalKeys = func() map[string]string {
 	names := map[string]string{}
 	for _, c := range Codes {
-		var b strings.Builder
-		for i, r := range c {
-			if i > 0 && (unicode.IsUpper(r) || unicode.IsDigit(r) && !unicode.IsDigit(rune(c[i-1]))) {
-				b.WriteByte('_')
-			}
-			b.WriteRune(unicode.ToLower(r))
-		}
-		names[strings.ToLower(c)] = b.String()
+		names[strings.ToLower(c)] = snake(c)
 	}
 	return names
 }()
