@@ -151,7 +151,7 @@ func performMethods() []*method {
 				"args that are not an object, or that the action's declared schema refuses, fail with bad_request. A client that declared its actions with client.keymap, but not this one, fails the call with not_supported; one that declared none is asked anyway.",
 				"A client that does not answer in time fails the call with timeout; it is not told, and may still perform the action. One that answers with an error fails the call with its code and message.",
 				"As the request ends, client_performed tells the connections whose event_scope is all how; a request to no connected client sends none."),
-		def("client.reply", "Answer a client_perform_requested, client_call_requested or client_prompt_requested event.", (*Server).clientReply).readsOnly().
+		def("client.reply", "Answer a client_perform_requested, client_call_requested or client_prompt_requested event.", (*Server).clientReply).readsOnly().asCaller().
 			example(replyIn{CallID: "1", Result: json.RawMessage(`{"revision":7}`)}, struct{}{}).
 			note("Send the event's call_id on the connection that heard it, with result, null when there is none, or error, never both.",
 				"An action not performed answers error with not_supported, refused or internal; the client that asked gets that code and message. An empty code counts as internal, and a message of more than 4096 bytes is cut, ending with an ellipsis.",

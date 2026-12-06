@@ -269,6 +269,9 @@ func Pressed(mods []string, name string, unshifted rune) (layout, place, byName 
 	byName, _ = keyName(name)
 	if unshifted == ' ' {
 		layout = "space"
+	} else if unshifted != 0 && unicode.IsControl(unshifted) {
+		// Rex spells a control character as itself, as "\t" for tab.
+		layout = string(unshifted)
 	} else if s, err := keyName(string(unshifted)); unshifted > ' ' && err == nil {
 		layout = s
 	} else {

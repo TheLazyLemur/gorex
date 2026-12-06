@@ -85,7 +85,7 @@ type keymapConfig struct {
 
 func keymapMethods() []*method {
 	return []*method{
-		def("client.keymap", "Resolve the calling client's key bindings, and declare the actions it performs.", (*Server).clientKeymap).readsOnly().
+		def("client.keymap", "Resolve the calling client's key bindings, and declare the actions it performs.", (*Server).clientKeymap).readsOnly().asCaller().
 			example(keymapIn{
 				Actions:   []clientAction{{Name: "pane.split", Kind: "client", Title: "Split Pane"}},
 				Defaults:  []keyLayer{{Name: "default", Bindings: []keyBinding{{Keys: []string{"cmd+d"}, Action: "pane.split", Args: json.RawMessage(`{"direction":"right"}`)}}}},
@@ -101,7 +101,7 @@ func keymapMethods() []*method {
 				"actions, when not empty, replaces the actions the client declared, which client.inspect lists and client.perform checks; a change tells the watchers with client_changed. A binding of overrides to an action neither the client nor the server has then gets a warning.",
 				"A removal that removes nothing gets a warning, but in defaults, of a key the server cannot read, or one that blocks a key in a mode.",
 				"A binding or removal with a mode belongs to that mode. A removal in a mode with no action blocks its key there; one with a mode and no keys removes the whole mode beneath it.",
-				"A layer with no name, a name with a colon, or one another layer of the request has; a mode of other than lowercase letters, digits, _ and -, or named root; a removal of a whole mode that names an action; a client_id; or a top-level bindings fails with bad_request.",
+				"A layer with no name, a name with a colon, or one another layer of the request has; a mode of other than lowercase letters, digits, _ and -, or named root; a removal of a whole mode that names an action; another client's client_id; or a top-level bindings fails with bad_request.",
 				"Call it again after each keymap_changed whose hash differs from the one kept."),
 	}
 }
@@ -112,9 +112,6 @@ var modeName = regexp.MustCompile(`^[a-z0-9_-]+$`)
 func (s *Server) clientKeymap(c *ctrl, in keymapIn) (keymapOut, error) {
 	var fields map[string]json.RawMessage
 	json.Unmarshal(in.raw, &fields)
-	if _, ok := fields["client_id"]; ok {
-		return keymapOut{}, apiErr(CodeBadRequest, "client_id is not accepted: the keymap is always the calling client's")
-	}
 	if _, ok := fields["bindings"]; ok {
 		return keymapOut{}, apiErr(CodeBadRequest, "bindings is not accepted: send the client's bindings as a layer in defaults")
 	}

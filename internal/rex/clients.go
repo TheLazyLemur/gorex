@@ -61,9 +61,9 @@ type principal struct {
 
 func clientMethods() []*method {
 	return []*method{
-		def("client.set_label", "Set the label of the connection's client.", (*Server).clientSetLabel).readsOnly().
+		def("client.set_label", "Set the label of the connection's client.", (*Server).clientSetLabel).readsOnly().asCaller().
 			example(setClientLabelIn{Label: "studio"}, struct{}{}).
-			note("The label is the caller's own: a request with a client_id fails with bad_request.",
+			note("The label is the caller's own: a request with another client's client_id fails with bad_request.",
 				"It is trimmed of spaces; one of only spaces removes the label. Labels need not be unique.",
 				"A label of more than 64 bytes, not UTF-8, or with a control character fails with bad_request, the message naming the rule."),
 		def("client.list", "List the connected clients.", (*Server).clientList).readsOnly().
@@ -77,11 +77,6 @@ func (s *Server) clientSetLabel(c *ctrl, in setClientLabelIn) (struct{}, error) 
 	// The JSON decoder swaps a lone surrogate escape for U+FFFD, so the
 	// check is of the request itself; bytes that are not UTF-8 close the
 	// connection before they reach a method.
-	var fields map[string]json.RawMessage
-	json.Unmarshal(in.raw, &fields)
-	if _, ok := fields["client_id"]; ok {
-		return struct{}{}, apiErr(CodeBadRequest, "a client labels only itself: send no client_id")
-	}
 	// A U+FFFD the request did not spell, as bytes or as �, is the
 	// decoder's swap for a lone surrogate escape.
 	spelled := bytes.Count(in.raw, []byte("�")) + bytes.Count(bytes.ToLower(in.raw), []byte(`�`))
@@ -197,16 +192,21 @@ type undoCloseOut struct {
 // client.undo_close.
 func laterClientMethods() []*method {
 	return []*method{
-		def("client.set_script", "Load this client's Lua scripts, in place of those it loaded before.", (*Server).clientSetScript).readsOnly().
+		def("client.set_script", "Load this client's Lua scripts, in place of those it loaded before.", (*Server).clientSetScript).readsOnly().asCaller().
 			example(setScriptIn{Scripts: []luaScript{{Name: "init.lua", Source: "rex.bind(\"ctrl+g\", function(ctx, ev)\n  return true\nend)"}}},
 				setScriptOut{Bindings: []string{"ctrl+g"}}).
-			note("The scripts are the client's own and apply in every session it attaches to: a request with session_id or client_id fails with bad_request, as does one without scripts or with a script without source.",
+			note("The scripts are the client's own and apply in every session it attaches to: a request with session_id or another client's client_id fails with bad_request, as does one without scripts or with a script without source.",
 				"A script that does not parse, raises an error, or runs for more than 5 seconds as it loads fails the call with bad_request, and the scripts loaded before stay.",
 				"Loading scripts changes the client's keymap without keymap_changed: call client.keymap again.",
 				"The scripts run in the server, in one Lua state, without print, require, io, os or what else reaches files, programs or Lua itself; rex.exec, the timers and rex.args are not theirs. Their calls run as this client, in the session a key or an event is for.",
 				"What they bind is a layer of this client's keymap above the configuration file's; a key sent to client.key reaches the functions they bound before the configuration file's. Their rex.on handlers run, in turn, for the events of the sessions the client attached to.",
 				"The actions they define run nowhere: rex.invoke reaches none of them, nor the configuration file's."),
-		undoClose(),
+		def("client.undo_close", "Reopen the pane, window or session this client closed last, when it can still be undone.", (*Server).clientUndoClose).asCaller().
+			example(struct{}{}, undoCloseOut{SessionID: exSession, WindowID: exWindow, BlockID: exBlock}).
+			note("Each call reopens the caller's newest close that can still be undone, in any session; there is no redo. Only a close that asked with undoable_for_secs above zero can be, for that many seconds after it, 600 at most.",
+				"Blocks and windows come back where they were, with their IDs, owned by the caller and focused; a destroyed session comes back at its place in the list, with no client attached and its blocks without an owner.",
+				"Leaving a session lets go of the caller's closes there, whose blocks then close.",
+				"With nothing left to reopen the call fails with not_found; a request with another client's client_id with bad_request."),
 	}
 }
 
@@ -215,10 +215,8 @@ func laterClientMethods() []*method {
 func (s *Server) clientSetScript(c *ctrl, in setScriptIn) (setScriptOut, error) {
 	var fields map[string]json.RawMessage
 	json.Unmarshal(in.raw, &fields)
-	for _, f := range []string{"session_id", "client_id"} {
-		if _, ok := fields[f]; ok {
-			return setScriptOut{}, apiErr(CodeBadRequest, "%s is not accepted: a client's scripts apply in every session it attaches to", f)
-		}
+	if _, ok := fields["session_id"]; ok {
+		return setScriptOut{}, apiErr(CodeBadRequest, "session_id is not accepted: a client's scripts apply in every session it attaches to")
 	}
 	if in.Scripts == nil {
 		return setScriptOut{}, apiErr(CodeBadRequest, "scripts is required, as a list")
@@ -256,25 +254,4 @@ func (s *Server) clientSetScript(c *ctrl, in setScriptIn) (setScriptOut, error) 
 		out.Diagnostics = append(out.Diagnostics, diagnostic(d))
 	}
 	return out, nil
-}
-
-// undoClose is client.undo_close, which takes no arguments and refuses
-// a client_id.
-func undoClose() *method {
-	m := def("client.undo_close", "Reopen the pane, window or session this client closed last, when it can still be undone.", (*Server).clientUndoClose).
-		example(struct{}{}, undoCloseOut{SessionID: exSession, WindowID: exWindow, BlockID: exBlock}).
-		note("Each call reopens the caller's newest close that can still be undone, in any session; there is no redo. Only a close that asked with undoable_for_secs above zero can be, for that many seconds after it, 600 at most.",
-			"Blocks and windows come back where they were, with their IDs, owned by the caller and focused; a destroyed session comes back at its place in the list, with no client attached and its blocks without an owner.",
-			"Leaving a session lets go of the caller's closes there, whose blocks then close.",
-			"With nothing left to reopen the call fails with not_found; a request with client_id with bad_request.")
-	run := m.run
-	m.run = func(s *Server, c *ctrl, params json.RawMessage) (any, error) {
-		var fields map[string]json.RawMessage
-		json.Unmarshal(params, &fields)
-		if _, ok := fields["client_id"]; ok {
-			return nil, apiErr(CodeBadRequest, "client_id is not accepted: a client undoes only its own closes")
-		}
-		return run(s, c, params)
-	}
-	return m
 }

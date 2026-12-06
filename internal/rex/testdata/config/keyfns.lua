@@ -36,3 +36,9 @@ rex.bind("caps_lock", named)
 rex.bind("[MediaPlayPause]", named)
 rex.bind("ctrl+numpad_enter", named)
 rex.bind("alt+arrow_left", named)
+-- A label holds no control character, so each is spelled as ^ and its code.
+local function spelled(ctx, ev) rex.session.set_label{label = (ev.keybinding:gsub("%c", function(c) return "^" .. c:byte() end))} return true end
+rex.bind("ctrl+tab", spelled)
+rex.bind("ctrl+enter", spelled)
+rex.bind("ctrl+escape", spelled)
+rex.bind("ctrl+backspace", spelled)
