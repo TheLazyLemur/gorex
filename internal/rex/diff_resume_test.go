@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || freebsd || linux
 
 package rex
 
@@ -185,7 +185,7 @@ func detectScenarios(bin string) []scenario {
 		// killed; its record goes a while later.
 		withRules(detectRules, scenario{"program resume detected leaves", []call{
 			{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,` +
-				`"command":["/bin/bash","--norc","--noprofile","-i"],"cwd":"/tmp","size":{"columns":40,"rows":10},` +
+				`"command":["` + bash + `","--norc","--noprofile","-i"],"cwd":"/tmp","size":{"columns":40,"rows":10},` +
 				`"initial_input":` + jsonString("NO_REPORT=1 perl -e 'alarm 2; exec @ARGV' "+vim+" -f y\n") + `}}}}`},
 			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
 			{observer, "events.block until owner_exited", `{"names":["program_resume_changed"]}`},

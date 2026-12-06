@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || freebsd || linux
 
 package rex
 
@@ -764,13 +764,13 @@ func malformedSteps() []call {
 // zombieLayout is a block whose program holds the terminal until a line
 // is typed, then gives it to a child of its own process group once the
 // child has exited, never reaping it.
-const zombieLayout = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/usr/bin/perl","-e",` +
+var zombieLayout = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["` + perl + `","-e",` +
 	`"use POSIX; $SIG{TTOU} = 'IGNORE'; my $done = 0; $SIG{CHLD} = sub { $done = 1 }; my $line = <STDIN>; my $p = fork; if (!$p) { setpgid(0, 0); exit 0 } setpgid($p, $p); select(undef, undef, undef, 0.01) until $done; tcsetpgrp(0, $p); print \"READY\\n\"; sleep 600"` +
 	`],"cwd":"/tmp","size":{"columns":40,"rows":10}}}}`
 
 // reapedLayout is zombieLayout with the child reaped: the terminal's
 // foreground is a process group none of whose processes is left, as a
 // shell's is while the rest of a pipeline outlives its first command.
-const reapedLayout = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/usr/bin/perl","-e",` +
+var reapedLayout = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["` + perl + `","-e",` +
 	`"use POSIX; $SIG{TTOU} = 'IGNORE'; my $line = <STDIN>; pipe(my $r, my $w); my $p = fork; if (!$p) { close $w; setpgid(0, 0); <$r>; POSIX::_exit(0) } close $r; setpgid($p, $p); tcsetpgrp(0, $p); close $w; waitpid($p, 0); print \"READY\\n\"; sleep 600"` +
 	`],"cwd":"/tmp","size":{"columns":40,"rows":10}}}}`

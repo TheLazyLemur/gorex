@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || freebsd || linux
 
 package rex
 
@@ -110,7 +110,7 @@ var eventScenarios = []scenario{
 	// bash itself, not /bin/sh, which execs it: a server under load can
 	// see the /bin/sh first.
 	{"a process starts", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/bash","--norc","--noprofile"],"cwd":"/tmp","size":{"columns":40,"rows":10}}}}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["` + bash + `","--norc","--noprofile"],"cwd":"/tmp","size":{"columns":40,"rows":10}}}}}`},
 		{observer, "events.block until generation:2", `{"names":["process_changed"]}`},
 		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"sleep 1\n"}}`},
 		{observer, "events.block until generation:4", `{"names":["process_changed"]}`},

@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || freebsd || linux
 
 package rex
 
@@ -146,7 +146,7 @@ func TestResumeDetectedRun(t *testing.T) {
 	c, done := serveAt(t, dir)
 	no := false
 	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor,
-		Options: &BlockOptions{Shell: "/bin/bash", Login: &no, Dir: testWork, InitialInput: "NO_REPORT=1 vim\n"}}})
+		Options: &BlockOptions{Shell: bash, Login: &no, Dir: testWork, InitialInput: "NO_REPORT=1 vim\n"}}})
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 	resumeRecords(t, c, sid, blocks[0], trustedOne)
 

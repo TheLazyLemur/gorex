@@ -1,4 +1,4 @@
-//go:build darwin || linux || windows
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -74,6 +74,16 @@ func serveWith(t *testing.T, o ServeOptions) (*Client, chan error) {
 
 // dialSocket connects to the server listening on sock as Dial does.
 func dialSocket(sock string) (*Client, error) { return dialApp(socketClient(sock)) }
+
+// bash and perl are the system's, or where FreeBSD's packages put them.
+var bash, perl = systemOr("/bin/bash"), systemOr("/usr/bin/perl")
+
+func systemOr(path string) string {
+	if _, err := os.Stat(path); err == nil {
+		return path
+	}
+	return "/usr/local/bin/" + filepath.Base(path)
+}
 
 // testDir makes a directory for the test, removed as it ends. It is in
 // /tmp but on Windows, so that a socket's path in it is short enough for

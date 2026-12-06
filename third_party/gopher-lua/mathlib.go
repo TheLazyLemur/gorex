@@ -215,11 +215,10 @@ func mathRandom(L *LState) int {
 // same on every CPU.
 func mathRandomseed(L *LState) int {
 	f := float64(L.CheckNumber(1))
+	// A NaN seeds with its own bits, as the machine made it: x86's 0/0
+	// has its sign bit set, arm64's not.
 	seed := math.Float64bits(f)
-	switch {
-	case f != f:
-		seed = 0x7ff8000000000000
-	case f >= -9223372036854775808 && f < 9223372036854775808:
+	if f >= -9223372036854775808 && f < 9223372036854775808 {
 		seed = uint64(int64(f))
 	}
 	L.G.random = newRandom(seed)
