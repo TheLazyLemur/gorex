@@ -51,6 +51,8 @@ type settingsWindow struct {
 	tsHost *string
 	// hostSheet is the Edit Host sheet open (hostsheet.go).
 	hostSheet *hostSheet
+	// agentNote is SSH agent status's, as last checked (sshagent.go).
+	agentNote string
 }
 
 // showSettings opens Settings, or brings it to the front, as
@@ -91,7 +93,8 @@ func (w *settingsWindow) refresh() {
 		if err := ownServer(func(c *rex.Client) error { return c.Call("hosts.list", map[string]any{}, &out) }); err != nil {
 			log.Printf("hosts.list: %v", err)
 		}
-		w.update(func() { w.report, w.hosts = r, out.Hosts })
+		note := agentStatus(out.Hosts)
+		w.update(func() { w.report, w.hosts, w.agentNote = r, out.Hosts, note })
 	}()
 }
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,9 @@ func (s *shared) startTunnel(label, endpoint string) (*sshTunnel, error) {
 		return nil, errors.New("this GoRex has no rex CLI to reach ssh:// hosts with")
 	}
 	cmd := exec.Command(bin, "__internal", "ssh-tunnel", endpoint)
+	if env := agentEnv(); env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
