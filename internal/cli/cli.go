@@ -103,7 +103,7 @@ func Main(args []string) int {
 		return e.code
 	}
 	// Anything else came from parsing the command line.
-	fmt.Fprintf(os.Stderr, "\nUsage:\n  %s\n\nSee \"%s --help\" for the details.\n", usageLine(cmd), cmd.CommandPath())
+	fmt.Fprintf(os.Stderr, "\nUsage:\n  %s\n\nRun \"%s --help\" for more information.\n", usageLine(cmd), cmd.CommandPath())
 	return exitUsage
 }
 

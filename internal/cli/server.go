@@ -232,7 +232,7 @@ func serverStartCmd(g *globals) *cobra.Command {
 				// As Rex's, the server it would start stops at once, and
 				// says why as server run does.
 				e := fail(exitFailed, "starting the server: the server stopped before it was ready: exit status %d", exitUsage)
-				e.lines = []string{g.errorLabel() + " " + err.Error(), "", "Usage:", "  rex server run [flags]", "", `See "rex server run --help" for the details.`, ""}
+				e.lines = []string{g.errorLabel() + " " + err.Error(), "", "Usage:", "  rex server run [flags]", "", `Run "rex server run --help" for more information.`, ""}
 				return e
 			}
 			logPath := rex.DetachedLog(r.stateDir, t.sock)
