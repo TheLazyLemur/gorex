@@ -208,14 +208,7 @@ func (r *run) send(L *lua.LState, server, fn, method string, args any) int {
 	if err != nil {
 		return failed(L, err.Error())
 	}
-	var out json.RawMessage
-	if sc, ok := r.host.(ServerCaller); ok && server != "" {
-		out, err = sc.CallServer(server, method, b)
-	} else if server != "" {
-		err = fmt.Errorf("%s: no server named %q here", fn, server)
-	} else {
-		out, err = r.host.Call(method, b)
-	}
+	out, err := r.reach(server, fn, method, b)
 	var nm *NoMethod
 	if base, name, _ := strings.Cut(method, "."); errors.As(err, &nm) && fn == "rex."+method && forwarded[base] != nil {
 		L.RaiseError("%s: no such method%s", method, didYouMean(name, members[base]))
@@ -234,6 +227,17 @@ func (r *run) send(L *lua.LState, server, fn, method string, args any) int {
 		return 2
 	}
 	return 1
+}
+
+// reach calls method on a server, "" for this one, for the function fn.
+func (r *run) reach(server, fn, method string, args json.RawMessage) (json.RawMessage, error) {
+	if sc, ok := r.host.(ServerCaller); ok && server != "" {
+		return sc.CallServer(server, method, args)
+	}
+	if server != "" {
+		return nil, fmt.Errorf("%s: no server named %q here", fn, server)
+	}
+	return r.host.Call(method, args)
 }
 
 // invoke is rex.invoke(name[, args]): an action the run defines, else,

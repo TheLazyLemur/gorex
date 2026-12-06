@@ -71,6 +71,10 @@ func goValue(v lua.LValue, seen ...*lua.LTable) (any, error) {
 			obj[lua.LVAsString(k)], err = goValue(e, seen...)
 		})
 		return obj, err
+	case *lua.LUserData:
+		if h, ok := v.Value.(*blockHandle); ok {
+			return h.block, nil
+		}
 	}
 	return nil, fmt.Errorf("JSON has no %s", v.Type())
 }

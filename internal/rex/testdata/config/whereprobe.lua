@@ -36,6 +36,7 @@ local calls = {
   { "call", function(f) return f("session.list") end },
   { "session.view", function(f) return f{} end },
   { "session.list_blocks", function(f) return f{} end },
+  { "block", function(f) return f("block:00000000-0000-0000-0000-000000000000") end },
   { "block.call", function(f) return f("com.superlogical.terminal", "title", {}) end },
   { "invoke", function(f) return f("probe_none") end },
   { "client.queue", function(f) return f("client.mode.exit_all") end },

@@ -68,7 +68,7 @@ var where = []struct {
 	{[]string{"set"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
 	{[]string{"match.*"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"on"}, [6]rule{warns, raises, works, raises, works, raises}},
-	{[]string{"call", "session.*", "client.*", "block.call"}, [6]rule{fails, works, works, works, works, works}},
+	{[]string{"call", "session.*", "client.*", "block", "block.call"}, [6]rule{fails, works, works, works, works, works}},
 	{[]string{"invoke"}, [6]rule{warns, works, works, works, warns, works}},
 	// Not in Rex's table: rex.server raises while the file loads, and
 	// elsewhere for a server the request did not list.
