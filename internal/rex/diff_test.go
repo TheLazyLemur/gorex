@@ -121,6 +121,9 @@ type outcome struct {
 //   - A run of short ID completions, in target.complete, is sorted by
 //     placeholder: Rex sorts them by their hex digits, which each server
 //     draws at random.
+//   - On Windows, a session.list_clients result's clients are sorted by
+//     client: its clock gives attachments the same time under load, and
+//     Rex lists clients that attached at the same time in no fixed order.
 //   - A run of client_disconnected events is sorted by client, and of
 //     block_closed events by block: Rex sends those of a destroyed session
 //     in no fixed order. A client_left goes after the client_performed of
@@ -532,6 +535,12 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 			m.collect(e)
 		}
 		o.Result, o.Events = m.normalise(res), m.normalise(events).([]any)
+		if r, _ := o.Result.(map[string]any); method == "session.list_clients" && runtime.GOOS == "windows" && r != nil {
+			cs, _ := r["clients"].([]any)
+			slices.SortFunc(cs, func(a, b any) int {
+				return strings.Compare(a.(map[string]any)["client_id"].(string), b.(map[string]any)["client_id"].(string))
+			})
+		}
 		if result, _ := o.Result.(map[string]any); method == "target.resolve" && result["results"] != nil {
 			r := result["results"].([]any)
 			queries := jsonValue([]byte(s.args)).(map[string]any)["queries"].([]any)
