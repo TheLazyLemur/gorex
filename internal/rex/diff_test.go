@@ -83,11 +83,12 @@ var prologue = []call{
 // sh is a layout of one block whose program prints nothing and runs
 // longer than any scenario. shell none keeps Rex from starting it through
 // the user's login shell, and login false from starting it through
-// /usr/bin/login, which gives it the account's home. On Windows it waits
-// on ping, as Windows has no sleep.
+// /usr/bin/login, which gives it the account's home. On Windows, which has
+// no sleep, standin sleeps: one process the server ends with the block,
+// where cmd.exe's ping outlived it and kept its console host for minutes.
 var sh = map[bool]string{
 	false: `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","sleep 600"],"cwd":"/tmp"}}}`,
-	true:  `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["cmd.exe","/c","ping -n 600 127.0.0.1 >nul"],"cwd":` + jsonString(testWork) + `}}}`,
+	true:  `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":` + standinJSON("sleep", "600") + `,"cwd":` + jsonString(testWork) + `}}}`,
 }[runtime.GOOS == "windows"]
 
 // outcome is what one step gave: its result or error code, and the
