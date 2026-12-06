@@ -176,6 +176,8 @@ func serverDir(t *testing.T) string {
 	// Read before HOME moves, which it follows but on Windows.
 	cache, _ := os.UserCacheDir()
 	t.Setenv("HOME", dir)
+	// Windows' home is USERPROFILE.
+	t.Setenv("USERPROFILE", dir)
 	if runtime.GOOS != "windows" {
 		if runtime.GOOS == "darwin" {
 			if err := os.Mkdir(filepath.Join(dir, "Library"), 0o700); err != nil {

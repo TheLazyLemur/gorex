@@ -89,7 +89,7 @@ func TestGoToDirectory(t *testing.T) {
 
 	// then
 	// ... it listed the folder itself and deep, and a second tab's shell runs in deep
-	if listed != "~/proj,deep" || len(a.tabs) != 2 {
+	if listed != filepath.Join("~", "proj")+",deep" || len(a.tabs) != 2 {
 		t.Errorf("listed %q; %d tabs", listed, len(a.tabs))
 	}
 	waitFor(t, tt, "the new tab's shell in deep", func() bool {
