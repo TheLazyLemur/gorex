@@ -438,7 +438,7 @@ func (s *Server) sessionDestroy(c *ctrl, in destroyIn) (struct{}, error) {
 			hearing = append(hearing, c)
 		}
 	}
-	slices.SortFunc(attached, func(a, b *ctrl) int { return a.sessions[rs.model.ID].Compare(b.sessions[rs.model.ID]) })
+	slices.SortFunc(attached, func(a, b *ctrl) int { return a.sessions[rs.model.ID].n - b.sessions[rs.model.ID].n })
 	p, _ := json.Marshal(map[string]string{"session_id": rs.model.ID})
 	if d := s.undoable(c, rs, in.UndoableForSecs); d > 0 && len(rs.model.Windows) > 0 {
 		// As Rex: each client leaves as from session.detach, its blocks

@@ -161,8 +161,9 @@ func (s *Server) attach(c *ctrl, rs *rsession) {
 	if _, ok := c.sessions[rs.model.ID]; ok {
 		return
 	}
+	s.attaches++
 	at := time.Now()
-	c.sessions[rs.model.ID] = at
+	c.sessions[rs.model.ID] = attachment{at, s.attaches}
 	s.emit(rs, "client_connected", clientEvent{ClientID: c.id, Principal: c.principal, ConnectedAt: &at})
 }
 
@@ -347,17 +348,12 @@ func (s *Server) sessionListClients(_ *ctrl, in inSession) (listClientsOut, erro
 			all = append(all, c)
 		}
 	}
-	slices.SortFunc(all, func(a, b *ctrl) int {
-		if d := a.sessions[in.SessionID].Compare(b.sessions[in.SessionID]); d != 0 {
-			return d
-		}
-		return a.seq - b.seq
-	})
+	slices.SortFunc(all, func(a, b *ctrl) int { return a.sessions[in.SessionID].n - b.sessions[in.SessionID].n })
 	out := listClientsOut{Clients: []sessionClient{}}
 	for _, c := range all {
 		info := c.info
 		info.Label = c.label
-		sc := sessionClient{ClientID: ID(c.id), Principal: c.principal, Info: info, ConnectedAt: c.sessions[in.SessionID], ConnectionState: "connected"}
+		sc := sessionClient{ClientID: ID(c.id), Principal: c.principal, Info: info, ConnectedAt: c.sessions[in.SessionID].at, ConnectionState: "connected"}
 		if c.conn == nil {
 			lost := c.lostAt
 			sc.ConnectionState, sc.ConnectionLostAt = "lost", &lost

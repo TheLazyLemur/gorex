@@ -494,7 +494,7 @@ func (s *Server) join(conn *wsConn, who principal, h hello) (c *ctrl, resumed bo
 	fresh := c == nil
 	if fresh {
 		s.ctrlSeq++
-		c = &ctrl{id: newID("client"), seq: s.ctrlSeq, connected: time.Now(), sessions: map[string]time.Time{}}
+		c = &ctrl{id: newID("client"), seq: s.ctrlSeq, connected: time.Now(), sessions: map[string]attachment{}}
 		s.ctrls[c] = struct{}{}
 	}
 	before := c.listed()
