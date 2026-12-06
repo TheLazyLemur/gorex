@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -162,7 +163,7 @@ func TestDifferentialServers(t *testing.T) {
 				}
 				err := home.Call("client.action", in, &res)
 				outMu.Lock()
-				out = append(out, normal.Replace(sc.action+" "+string(res.Result)+" "+errText(err)))
+				out = append(out, anyPID.ReplaceAllString(normal.Replace(sc.action+" "+string(res.Result)+" "+errText(err)), "${1}<pid>"))
 				outMu.Unlock()
 			}
 			mu.Lock()
@@ -187,6 +188,10 @@ func TestDifferentialServers(t *testing.T) {
 		}
 	}
 }
+
+// anyPID is a process's ID in JSON, or in JSON quoted in JSON, such as
+// a title's owner's, which Windows' console sets.
+var anyPID = regexp.MustCompile(`(pid\\?":)\d+`)
 
 // errText is an error's text, empty for none.
 func errText(err error) string {

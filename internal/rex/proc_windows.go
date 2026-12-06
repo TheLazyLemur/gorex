@@ -31,7 +31,7 @@ func inspect(pid int) (p procInfo) {
 	if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) == nil {
 		// As Rex: a Windows program is invoked by its image's path.
 		p.path = windows.UTF16ToString(buf[:n])
-		p.name, p.invoked = exeName(p.path), p.path
+		p.name, p.invoked = filepath.Base(p.path), p.path
 	}
 	p.user = accountOf(h)
 	p.args = processArgs(h)
@@ -60,15 +60,6 @@ func accountOf(h windows.Handle) string {
 		return ""
 	}
 	return domain + `\` + name
-}
-
-// exeName is path's last element without a trailing .exe, in any case.
-func exeName(path string) string {
-	base := filepath.Base(path)
-	if ext := filepath.Ext(base); strings.EqualFold(ext, ".exe") {
-		return base[:len(base)-len(ext)]
-	}
-	return base
 }
 
 // unicodeString is Windows's UNICODE_STRING. Buffer is an address in
