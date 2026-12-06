@@ -25,6 +25,7 @@ var (
 type pty struct {
 	mu        sync.Mutex
 	console   windows.Handle // the HPCON; 0 once closed
+	hosted    *hostedConsole // what console points to when OpenConsole.exe hosts it
 	process   windows.Handle // the program; 0 once waited for
 	in, out   *os.File       // in: typed input for the console; out: what it shows
 	processID int
@@ -42,16 +43,24 @@ func startPTY(_, path string, argv []string, dir string, env []string, cols, row
 		return nil, fmt.Errorf("pty: %w", err)
 	}
 	var hpc windows.Handle
-	err := windows.CreatePseudoConsole(coord(cols, rows), inR, outW, 0, &hpc)
+	var hosted *hostedConsole
+	var err error
+	if path := openConsolePath(); path != "" {
+		if hosted, err = startOpenConsole(path, coord(cols, rows), inR, outW); err == nil {
+			hpc = windows.Handle(uintptr(unsafe.Pointer(hosted)))
+		}
+	} else if err = windows.CreatePseudoConsole(coord(cols, rows), inR, outW, 0, &hpc); err != nil {
+		err = fmt.Errorf("pty: CreatePseudoConsole: %w", err)
+	}
 	// The console holds its own copies; ours would keep read from seeing EOF.
 	windows.CloseHandle(inR)
 	windows.CloseHandle(outW)
 	if err != nil {
 		windows.CloseHandle(inW)
 		windows.CloseHandle(outR)
-		return nil, fmt.Errorf("pty: CreatePseudoConsole: %w", err)
+		return nil, err
 	}
-	p := &pty{console: hpc, in: os.NewFile(uintptr(inW), "conpty-in"), out: os.NewFile(uintptr(outR), "conpty-out")}
+	p := &pty{console: hpc, hosted: hosted, in: os.NewFile(uintptr(inW), "conpty-in"), out: os.NewFile(uintptr(outR), "conpty-out")}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		dir, _ = os.UserHomeDir()
 	}
@@ -132,7 +141,11 @@ func (p *pty) close() error {
 	// has been read, and the reader may be waiting on our caller; so close it
 	// elsewhere, and close out only after it so read drains what remains.
 	go func() {
-		windows.ClosePseudoConsole(hpc)
+		if p.hosted != nil {
+			p.hosted.close()
+		} else {
+			windows.ClosePseudoConsole(hpc)
+		}
 		p.out.Close()
 	}()
 	return nil
@@ -144,6 +157,9 @@ func (p *pty) resize(cols, rows int) error {
 	defer p.mu.Unlock()
 	if p.console == 0 {
 		return os.ErrClosed
+	}
+	if p.hosted != nil {
+		return p.hosted.resize(coord(cols, rows))
 	}
 	return windows.ResizePseudoConsole(p.console, coord(cols, rows))
 }
