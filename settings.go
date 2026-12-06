@@ -173,6 +173,8 @@ type settings struct {
 	ShowRecentPaths  *bool    `json:"insertPathShowsRecentPaths,omitempty"`
 	GeneratedTitles  bool     `json:"prefersGeneratedTitles,omitempty"`
 	StartupCommand   string   `json:"terminalStartupCommand,omitempty"`
+	SSHAgent         string   `json:"sshAgentChoice,omitempty"`
+	SSHAgentPath     string   `json:"sshAgentCustomPath,omitempty"`
 }
 
 // on is a setting that is on unless set off.

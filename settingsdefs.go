@@ -205,7 +205,7 @@ var settingsList = slices.Concat(
 		{page: "remoteHosts", section: "Install Rex on Other Devices", title: "Set up a new server", kind: rowSetting, wide: true,
 			help: "How to install a server on another machine.", row: (*settingsWindow).newServerCard},
 	},
-	later(phaseRemote, "remoteHosts", "SSH", "SSH agent", "SSH agent socket", "SSH agent status"),
+	sshAgentSettings(),
 	[]*setting{
 		{page: "interface", section: "Appearance", title: "Color scheme", key: "interface.appearance.scheme", act: "Color Scheme", kind: choiceSetting,
 			help: "Light, dark, or as the system is.", values: []string{"auto", "light", "dark"}, labels: []string{"Auto", "Light", "Dark"},
