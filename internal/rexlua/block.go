@@ -20,31 +20,47 @@ func init() {
 	bodies["rex.block"] = (*run).block
 }
 
-// block is rex.block([block]): a handle of the block named by ID,
-// label or handle, or of the current block. A full ID in a session is
-// taken as it is; anything else is looked up, and one that names no
-// single block gives nil and why.
-func (r *run) block(L *lua.LState) int {
-	h := &blockHandle{r: r, server: r.scope.Server, session: r.scope.SessionID}
+// block is rex.block([block]) on this server.
+func (r *run) block(L *lua.LState) int { return r.blockOn(L, r.scope.Server) }
+
+// blockOn is rex.block([block]) on a server, "" for this one: a handle
+// of the block named by ID, label or handle, or of the current block.
+// The work's session and block are current on its own server alone. A
+// full ID in a session is taken as it is; anything else is looked up,
+// and one that names no single block gives nil and why. While the
+// configuration file loads, a good argument gives nil and why too, as
+// nothing can be called then.
+func (r *run) blockOn(L *lua.LState, server string) int {
+	h := &blockHandle{r: r, server: server}
+	var current string
+	if server == r.scope.Server {
+		h.session, current = r.scope.SessionID, r.scope.BlockID
+	}
 	switch v := L.Get(1).(type) {
 	case *lua.LNilType:
-		if r.scope.BlockID == "" {
+		if current == "" {
 			L.RaiseError(`rex.block: there is no current block, so pass a block ID or label, such as rex.block("tests")`)
 		}
-		h.block = r.scope.BlockID
+		h.block = current
 	case *lua.LUserData:
 		other, ok := v.Value.(*blockHandle)
 		if !ok {
 			L.ArgError(1, "block ID, label or block handle expected, got userdata")
 		}
+		if r.ctx == configLoad {
+			return r.cannotCall(L, "rex.block")
+		}
 		h.server, h.session, h.block = other.server, other.session, other.block
 	case lua.LString:
+		if r.ctx == configLoad {
+			return r.cannotCall(L, "rex.block")
+		}
 		if rest, ok := strings.CutPrefix(string(v), "block:"); ok && isUUID(rest) && h.session != "" {
 			h.block = string(v)
 			break
 		}
 		var err error
-		if h.session, h.block, err = r.findBlock(string(v)); err != nil {
+		if h.session, h.block, err = r.findBlock(server, h.session, current, string(v)); err != nil {
 			if r.ctx == clientLoad {
 				r.warn(r.where(L), "rex.block: "+err.Error())
 			}
@@ -57,20 +73,26 @@ func (r *run) block(L *lua.LState) int {
 	return 1
 }
 
-// findBlock asks target.resolve for the session and ID of the one block
-// query names, where the work runs.
-func (r *run) findBlock(query string) (session, block string, err error) {
+// findBlock asks target.resolve on a server for the session and ID of
+// the one block query names, where the work runs: in session and block
+// when set.
+func (r *run) findBlock(server, session, block, query string) (string, string, error) {
+	in := map[string]any{"kinds": []string{"block"}, "queries": []string{query}}
 	context := map[string]string{}
-	for k, v := range map[string]string{"session_id": r.scope.SessionID, "block_id": r.scope.BlockID} {
+	for k, v := range map[string]string{"session_id": session, "block_id": block} {
 		if v != "" {
 			context[k] = v
 		}
 	}
-	b, err := json.Marshal(map[string]any{"kinds": []string{"block"}, "queries": []string{query}, "context": context})
+	// Rex's leaves out a context with nothing in it.
+	if len(context) > 0 {
+		in["context"] = context
+	}
+	b, err := json.Marshal(in)
 	if err != nil {
 		return "", "", err
 	}
-	raw, err := r.reach(r.scope.Server, "rex.block", "target.resolve", b)
+	raw, err := r.reach(server, "rex.block", "target.resolve", b)
 	if err != nil {
 		return "", "", err
 	}

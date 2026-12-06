@@ -31,6 +31,8 @@ var serversCases = []serversCase{
 	{action: "block", listed: true, server: "other", session: true, otherBlock: true},
 	{action: "handle", listed: true},
 	{action: "handle"},
+	{action: "blockhandle", listed: true},
+	{action: "blockhandle", listed: true, server: "other", session: true, otherBlock: true},
 	{action: "unlisted", listed: true},
 	{action: "names", listed: true},
 	{action: "here", listed: true},

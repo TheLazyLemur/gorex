@@ -27,6 +27,11 @@ rex.action{ name = "handle", title = "Handle", run = function()
   table.sort(keys)
   return enc(ok, table.concat(keys, ","), s.call("session.list", {})) .. " " .. type((s.session.view{}))
 end }
+rex.action{ name = "blockhandle", title = "Block handle", run = function()
+  local b = rex.server("other").block
+  local h = b("block:00000000-0000-0000-0000-000000000000")
+  return enc(type(b), type(b.call), pcall(b), select(2, pcall(b, 5)), {b("nolabel")}, tostring(h), {h:title{}}, h == rex.block(h), tostring(b("block:0000000A-0000-0000-0000-000000000000")))
+end }
 rex.action{ name = "unlisted", title = "Unlisted", run = function() return enc(pcall(rex.server, "nope")) end }
 rex.action{ name = "names", title = "Names", run = function() return enc(rex.servers()) end }
 rex.action{ name = "here", title = "Here", run = function() return enc(#rex.call("session.list", {}).sessions) end }

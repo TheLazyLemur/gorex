@@ -68,7 +68,10 @@ var where = []struct {
 	{[]string{"set"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
 	{[]string{"match.*"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"on"}, [6]rule{warns, raises, works, raises, works, raises}},
-	{[]string{"call", "session.*", "client.*", "block", "block.call"}, [6]rule{fails, works, works, works, works, works}},
+	{[]string{"call", "session.*", "client.*", "block.call"}, [6]rule{fails, works, works, works, works, works}},
+	// rex.block fails while the file loads, as Rex's table has it, but
+	// checks its argument first, as Rex's does, so its body fails it.
+	{[]string{"block"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"invoke"}, [6]rule{warns, works, works, works, warns, works}},
 	// Not in Rex's table: rex.server raises while the file loads, and
 	// elsewhere for a server the request did not list.
@@ -422,13 +425,7 @@ func (r *run) ruled(L *lua.LState, name string, ru rule, body func(*run, *lua.LS
 	case warns:
 		return L.NewFunction(func(L *lua.LState) int { return r.warning(L, name) })
 	case fails:
-		return L.NewFunction(func(L *lua.LState) int {
-			msg := "nothing can be called while the configuration file loads, as no client is asking; call it from an action"
-			r.warn(r.where(L), name+": "+msg)
-			L.Push(lua.LNil)
-			L.Push(lua.LString(msg))
-			return 2
-		})
+		return L.NewFunction(func(L *lua.LState) int { return r.cannotCall(L, name) })
 	case raises:
 		return L.NewFunction(func(L *lua.LState) int {
 			L.RaiseError("%s: %s", name, raised[r.ctx])
@@ -436,6 +433,16 @@ func (r *run) ruled(L *lua.LState, name string, ru rule, body func(*run, *lua.LS
 		})
 	}
 	return nil
+}
+
+// cannotCall is what the function named name does where it fails: it
+// warns, and gives nil and why.
+func (r *run) cannotCall(L *lua.LState, name string) int {
+	msg := "nothing can be called while the configuration file loads, as no client is asking; call it from an action"
+	r.warn(r.where(L), name+": "+msg)
+	L.Push(lua.LNil)
+	L.Push(lua.LString(msg))
+	return 2
 }
 
 // raised is why a function raises an error in each context.
