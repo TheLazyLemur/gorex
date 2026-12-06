@@ -188,6 +188,7 @@ Settings	client.setting.interface.panes.headers	Pane Header Behavior
 Settings	client.setting.interface.window.sidebar_text_size	Sidebar Text Size
 Settings	client.setting.interface.window.window_width	Preserve Width When Resizing Sidebar
 Settings	client.setting.interface.window.sidebar_swipe	Sidebar Swipe Gesture
+Settings	client.setting.interface.undo_close.undo_close	Undo Close Time
 Settings	client.setting.interface.pane_padding.horizontal	Padding X
 Settings	client.setting.interface.pane_padding.vertical	Padding Y
 Settings	client.setting.interface.pane_padding.color	Fill Padding with Program Colors

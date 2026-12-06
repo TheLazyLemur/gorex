@@ -80,8 +80,7 @@ began), and follow it as it is updated.
   2026): Open at login's "needs approval" row and Login Items button
   (phase 7; done, unit 7.5); Closing last tab also on a program's exit, and a kept
   session's New Tab button (phase 7; done, unit 7.5); Undo Close's time limit, Off to 5
-  minutes, and Change Undo Close Time (phase 7; unit 7.5 has the limit
-  up to the server's minute, not the action); outbound embedded
+  minutes, and Change Undo Close Time (phase 7; done, unit 7.5); outbound embedded
   Tailscale and the Pair from Another Device sheet (phase 6, with 83);
   `client.key_hints.show` bound inside a sequence opens the full panel and
   the sequence waits on (phase 4; done, `TestShowKeyHints`: GoRex's one

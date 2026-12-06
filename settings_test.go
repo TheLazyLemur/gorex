@@ -118,6 +118,7 @@ func TestSettingActions(t *testing.T) {
 		{"interface.toolbar.auto_hide_toolbar", map[string]any{"value": "hidden"}, func() any { return prefs.ToolbarBehavior }, "hidden", "toolbarBehavior"},
 		{"interface.tab_closing.last_tab", nil, func() any { return prefs.LastTab }, "keep_session", "lastTabClosing"},
 		{"interface.panes.headers", nil, func() any { return prefs.PaneHeaders }, "on_hover", "paneHeaderVisibility"},
+		{"interface.undo_close.undo_close", map[string]any{"value": "300"}, func() any { return undoLimit() }, 5 * time.Minute, "undoCloseSeconds"},
 		{"interface.pane_padding.horizontal", map[string]any{"increase": float64(2)}, func() any { return num(prefs.PaddingX, 0) }, float64(defaultPadX + 2), "terminalPaddingX"},
 		{"terminal.typography.line_height", map[string]any{"value": float64(10)}, func() any { return termFont.LineHeight }, float32(1.1), "terminalCellHeightPercent"},
 		{"terminal.shell.command", map[string]any{"value": "htop -d 10"}, func() any { return prefs.StartupCommand }, "htop -d 10", "terminalStartupCommand"},
