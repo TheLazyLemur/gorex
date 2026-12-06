@@ -30,12 +30,17 @@ type revision struct {
 	// renamed is a member of a method's request and result given a new
 	// name.
 	renamed *renamed
+	// rewritten are the requests the revision changed in code, by method,
+	// and how one from an older revision reads now, reporting whether it
+	// changed.
+	rewritten map[string]func(map[string]any) bool
 }
 
 type renamed struct{ method, from, to string }
 
 // revisions are Rex's API revisions after 0, in order. Those to 24 are
-// Rex.app 1.0.0's published list; 25 to 31 follow Rex 1.0.1's notes.
+// Rex.app 1.0.0's published list; 25 to 31 follow Rex 1.0.1's notes, and
+// 32 to 37 Rex 1.0.2's.
 var revisions = []revision{
 	{at: 1, renamed: &renamed{"session.new_split", "/anchor_block_id", "/anchor_id"}},
 	{at: 2, hidden: map[string][]string{
@@ -108,9 +113,6 @@ var revisions = []revision{
 			"session.bootstrap": {"/server_status/pairing"},
 		}},
 	{at: 31, hidden: map[string][]string{"com.superlogical.terminal.program_resume_records": {"/records/-/env"}}},
-	// shortcut: 32 and 36 are newer than GoRex speaks, so no connection
-	// gets what they added, as Rex leaves it out below them; one can once
-	// GoRex speaks them.
 	{at: 32, hidden: map[string][]string{
 		"server.status":            {"/tailscale/outbound"},
 		"server.tailscale.disable": {"/tailscale/outbound"},
@@ -121,6 +123,13 @@ var revisions = []revision{
 		"session.bootstrap":        {"/server_status/tailscale/outbound"},
 		"tailscale_status_changed": {"/outbound"},
 	}},
+	{at: 33, rewritten: map[string]func(map[string]any) bool{
+		"block.close":          undoableForSecs,
+		"session.close_window": undoableForSecs,
+		"session.destroy":      undoableForSecs,
+	}},
+	// 34 added only GET /api/pairing/dial, an HTTP route.
+	{at: 35, added: []string{"com.superlogical.terminal.input"}},
 	{at: 36, hidden: map[string][]string{
 		"block_closed":           {"/creator_name", "/flavor", "/label", "/reason"},
 		"block_created":          {"/creator_name", "/flavor", "/label"},
@@ -129,6 +138,7 @@ var revisions = []revision{
 		"target.complete":        {"/completions/-/target/layer_id"},
 		"target.resolve":         {"/results/-/target/layer_id", "/results/-/candidates/-/layer_id"},
 	}},
+	{at: 37, hidden: map[string][]string{"com.superlogical.terminal.format": {"/args/area"}}},
 }
 
 // newest is the newest revision of the table: a connection at an older
@@ -206,7 +216,7 @@ func upgrade(method string, payload json.RawMessage, rev int) (json.RawMessage, 
 	var v any
 	changed := false
 	for _, r := range revisions {
-		if r.at <= rev || (r.hidden[method] == nil && (r.renamed == nil || r.renamed.method != method)) {
+		if r.at <= rev || (r.hidden[method] == nil && r.rewritten[method] == nil && (r.renamed == nil || r.renamed.method != method)) {
 			continue
 		}
 		if v == nil && json.Unmarshal(payload, &v) != nil {
@@ -222,6 +232,9 @@ func upgrade(method string, payload json.RawMessage, rev int) (json.RawMessage, 
 		for _, p := range r.hidden[method] {
 			changed = hide(v, p) || changed
 		}
+		if m, ok := v.(map[string]any); ok && r.rewritten[method] != nil {
+			changed = r.rewritten[method](m) || changed
+		}
 	}
 	if !changed {
 		return payload, nil
@@ -229,18 +242,19 @@ func upgrade(method string, payload json.RawMessage, rev int) (json.RawMessage, 
 	return json.Marshal(v)
 }
 
-// undoableForSecs is a close's request from a connection below revision
-// 33 in that revision's shape, changed in code as Rex changes it:
-// undoable true, with no undoable_for_secs, becomes 60 seconds.
-func undoableForSecs(payload json.RawMessage) json.RawMessage {
-	var m map[string]json.RawMessage
-	if json.Unmarshal(payload, &m) != nil || string(m["undoable"]) != "true" || m["undoable_for_secs"] != nil {
-		return payload
+// undoableForSecs reads a close's request from a connection below
+// revision 33 as Rex does: undoable goes, and undoable true, with no
+// undoable_for_secs, becomes 60 seconds.
+func undoableForSecs(m map[string]any) bool {
+	u, ok := m["undoable"]
+	if !ok {
+		return false
 	}
 	delete(m, "undoable")
-	m["undoable_for_secs"] = json.RawMessage("60")
-	b, _ := json.Marshal(m)
-	return b
+	if _, set := m["undoable_for_secs"]; u == true && !set {
+		m["undoable_for_secs"] = 60
+	}
+	return true
 }
 
 // downgrade turns a result or an event's payload of name into revision

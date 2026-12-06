@@ -55,7 +55,7 @@ func (s *Server) roomForWindows(rs *rsession, windows int, window string, panes 
 func (s *Server) refuse(rs *rsession, layout *LayoutNode, started []*block) {
 	for _, b := range started {
 		n, _ := find(layout, b.id)
-		l := s.life(n.Block, "exit")
+		l := s.life(n.Block, "request")
 		s.dropBlock(b.id)
 		s.emit(rs, "block_closed", l)
 	}

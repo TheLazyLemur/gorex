@@ -205,6 +205,33 @@ func commandCases() []cliCase {
 		must(t, c, "block.method", map[string]any{"session_id": w.session, "block_id": w.blocks["one"], "method": "write", "args": map[string]any{"data": "hello there\nwrapped " + strings.Repeat("x", 100)}}, nil)
 		screen(t, c, w.session, w.blocks["one"])
 	}
+	// bytes adds to a fresh w a window of two blocks that show each byte
+	// they read, as cat -v does: raw, and paste, which has bracketed paste on.
+	bytes := func(t *testing.T, c *Client) {
+		fresh(t, c)
+		shows := func(label, modes string) *LayoutNode {
+			return &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: label, Options: &BlockOptions{Shell: "none", Login: new(bool),
+				Command: []string{"/bin/sh", "-c", "stty raw -echo; printf '" + modes + ">'; exec cat -uv"}}}}
+		}
+		var out newWindowOut
+		must(t, c, "session.new_window", map[string]any{"session_id": w.session, "layout": &LayoutNode{Split: &LayoutSplit{Direction: "horizontal", Ratio: 0.5,
+			Before: shows("raw", ""), After: shows("paste", `\033[?2004h`)}}}, &out)
+		w.blocks["raw"], w.blocks["paste"] = string(out.BlockIDs[0]), string(out.BlockIDs[1])
+		for _, b := range out.BlockIDs {
+			var shown struct {
+				Content string `json:"content"`
+			}
+			for deadline := time.Now().Add(5 * time.Second); !strings.Contains(shown.Content, ">"); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the blocks that show bytes did not start")
+				}
+				must(t, c, "block.method", map[string]any{"session_id": w.session, "block_id": b, "method": "format", "args": map[string]any{}}, &shown)
+			}
+		}
+	}
+	shown := func(t *testing.T, c *Client) string {
+		return "raw: " + screen(t, c, w.session, w.blocks["raw"]) + "\npaste: " + screen(t, c, w.session, w.blocks["paste"])
+	}
 	cat := []string{"--shell=none", "--", "/bin/cat"}
 	with := func(args ...string) []string { return append(args, cat...) }
 	sh := func(script string, args ...string) []string {
@@ -329,6 +356,10 @@ func commandCases() []cliCase {
 		{args: []string{"send", "-s", "w"}, stdin: "piped\nin", before: fresh, check: typed},
 		{args: []string{"send", "-s", "w", "-b", "nosuch", "hi"}, before: fresh},
 		{args: []string{"send", "hi"}, before: fresh},
+		{args: []string{"send", "-s", "w", "-b", "raw", "--submit", "hi\r\n"}, before: bytes, check: shown},
+		{args: []string{"send", "-s", "w", "-b", "paste", "--submit", "two\nlines\n"}, before: bytes, check: shown},
+		{args: []string{"send", "-s", "w", "-b", "raw", "--submit"}, stdin: "piped line\n", before: bytes, check: shown},
+		{args: []string{"send", "-s", "w", "-b", "paste", "--submit"}, stdin: "piped\r\n", before: bytes, check: shown},
 
 		// send-key
 		{args: []string{"send-key", "-s", "w", "a", "A", "shift+a", "space", "[Slash]", "1", "/", "shift+1", "[", "]", `\`, ";", "'", ",", ".", "`", "-", "=",

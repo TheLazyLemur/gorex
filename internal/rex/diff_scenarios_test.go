@@ -530,11 +530,9 @@ var scenarios = []scenario{
 // blockLifeSteps are revision 36's: what block_created and block_closed
 // say of a block, and why it closed, and the layer of each block in
 // session.list_blocks, session.describe_block, target.resolve and
-// target.complete. The connections are older than 36, so the actor's
-// script, which hears at the server's own revision, labels another
-// session, one the observer is not attached to, with each event, and an
-// action of the configuration file, which calls at it, reports the
-// layers.
+// target.complete. The actor's script labels another session, one the
+// observer is not attached to, with each event a script hears, and an
+// action of the configuration file reports the layers as Lua sees them.
 func blockLifeSteps() []call {
 	script := `local function tell(ctx, kind, ev)
   for _, s in ipairs(rex.call("session.list", {}).sessions) do
@@ -582,8 +580,7 @@ rex.on("block_closed", function(ctx, ev) tell(ctx, "closed", ev) end)`
 
 // formatAreaSteps ask format for parts of a terminal with scrollback and
 // of one on the alternate screen, through client.action, and for areas
-// it refuses. Called as a method, format leaves area out: it came with
-// revision 37, newer than the connection's, so the reply is the whole.
+// it refuses, and as a method.
 // The observer waits for output, so that the actor's request ids, which
 // ordered_after gives, are the same on each server.
 func formatAreaSteps() []call {
@@ -625,9 +622,8 @@ func formatAreaSteps() []call {
 
 // inputMethodSteps send the terminal's input method every kind of part,
 // through client.action, to a program with bracketed paste on and to one
-// with it off, then parts it refuses, which send nothing: z would show.
-// Called as a method, input needs revision 35, newer than the
-// connection's, whatever its arguments.
+// with it off, then parts it refuses, which send nothing: z would show,
+// and as a method.
 func inputMethodSteps() []call {
 	parts := `{"parts":[{"text":"a\u001b[A"},{"paste":"x\u0003y\u001b\tz\nq\r"},{"paste":""},{"text":""},{"text":"b","paste":null},` +
 		`{"key":"ctrl+c"},{"key":"enter"},{"key":"up"},{"key":"a"},{"key":"shift+a"},{"key":"alt+b"},{"key":"f5"},{"key":"ENTER"},{"key":"[KeyQ]"},{"key":"ctrl+shift+x"}]}`

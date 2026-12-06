@@ -663,7 +663,7 @@ func (a *App) closeSidebarTab(session string, t *Tab) {
 }
 
 func (a *App) endSidebarTab(session string, t *Tab) {
-	a.hostOf(session).client.Call("session.close_window", map[string]any{"session_id": session, "window_id": t.WID, "undoable": a.undoable()}, nil)
+	a.hostOf(session).client.Call("session.close_window", a.closing(map[string]any{"session_id": session, "window_id": t.WID}), nil)
 	if session == a.session {
 		a.sync()
 	}

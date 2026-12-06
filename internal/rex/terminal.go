@@ -91,9 +91,6 @@ type writeOut struct {
 	BytesWritten int `json:"bytes_written" jsonschema:"How many bytes were queued: data's length in UTF-8."`
 }
 
-// inputRevision is the API revision input came with.
-const inputRevision = 35
-
 type inputIn struct {
 	Parts []inputPart `json:"parts" jsonschema:"What to send, in order, each part one of text, paste or key, all in one write."`
 }
