@@ -90,7 +90,7 @@ func terminfoCases() []cliCase {
 		}
 	}
 	bothLeft := func(*testing.T, *Client) string { return terminfoFiles(home) + remoteEntries(remote) }
-	return []cliCase{
+	cases := []cliCase{
 		{args: []string{"terminfo", "status"}, setup: fresh, env: in()},
 		{args: []string{"terminfo", "status", "--json"}, env: in()},
 		{args: []string{"terminfo", "setup", "--dry-run"}, env: in(), check: left},
@@ -156,6 +156,13 @@ func terminfoCases() []cliCase {
 		// Its show is its own entry's source, which TestTerminfoEntry
 		// compares.
 		{args: []string{"terminfo", "show"}, exitOnly: true},
+	}
+	if runtime.GOOS == "windows" {
+		// The fake ssh's host runs commands with sh, as a Unix host does,
+		// and Windows has none: rex terminfo host is left untried there.
+		return cases
+	}
+	return append(cases, []cliCase{
 		// rex terminfo host, in a home afresh, reaching a remote one.
 		{args: []string{"terminfo", "host", "ls"}, setup: remoteHost, env: viaSSH},
 		{args: []string{"terminfo", "host", "ls", "--json"}, env: viaSSH},
@@ -185,7 +192,7 @@ func terminfoCases() []cliCase {
 		{args: []string{"terminfo", "host", "ls", "x"}, env: viaSSH},
 		{args: []string{"terminfo", "host", "bogus"}, env: viaSSH},
 		{args: []string{"terminfo", "host"}, exitOnly: true},
-	}
+	}...)
 }
 
 // remoteEntries are the files of a remote home's terminfo directory, by
