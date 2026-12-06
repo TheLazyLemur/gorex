@@ -1,5 +1,3 @@
-//go:build darwin || linux
-
 package main
 
 import (
@@ -58,6 +56,9 @@ func gorexCLI(t *testing.T) string {
 // running; it returns that server's instance.
 func sshHosts(t *testing.T) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake ssh's host is this machine, where it runs what ssh is given with /bin/sh, as an ssh:// host does; Windows has no /bin/sh")
+	}
 	bin, remote := testDir(t), testDir(t)
 	t.Cleanup(func() { os.RemoveAll(bin); os.RemoveAll(remote) })
 	script, err := fakessh.Script(remote, filepath.Join(bin, "ssh.log"))

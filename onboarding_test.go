@@ -1,5 +1,3 @@
-//go:build darwin || linux
-
 package main
 
 import (
@@ -40,19 +38,16 @@ func noAgentDirs(t *testing.T) {
 func TestOnboarding(t *testing.T) {
 	// given
 	// ... a home with a tmux configuration and Claude Code's folder, and a
-	// stand-in for claude that writes its prompt to a file
+	// stand-in for claude that writes its prompt to a file, then waits
 	keepPrefs(t)
 	noAgentDirs(t)
+	got := filepath.Join(t.TempDir(), "prompt.txt")
+	t.Setenv("STANDIN_STEPS", "args "+got+" sleep 60")
 	a, tt := newTestApp(t)
 	writeHome(t, map[string]string{".tmux.conf": "set -g prefix C-a\n", ".claude/.keep": ""})
 	home, _ := os.UserHomeDir()
-	got := filepath.Join(home, "prompt.txt")
-	agent := filepath.Join(home, "agent.sh")
-	if err := os.WriteFile(agent, []byte("#!/bin/sh\nprintf '%s' \"$1\" > "+got+"\nsleep 60\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	saved := agentProgram
-	agentProgram = func(string) string { return agent }
+	agentProgram = func(string) string { return standinBin }
 	t.Cleanup(func() { agentProgram = saved })
 	other, err := rex.Dial()
 	if err != nil {

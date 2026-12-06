@@ -22,27 +22,28 @@ import (
 
 // testShell is the shell the tests' terminals run: path is its program,
 // prompt what its prompt ends with, and run a command line that changes to
-// dir and keeps program running for a few seconds. say is a command line
+// dir and keeps program running for a few seconds. cd is what changes its
+// directory to the path typed after it, on any drive. say is a command line
 // with which the shell itself writes text, of printable characters and
 // escapes, so that the shell, not a program it starts, is what wrote it:
 // cmd.exe's echo takes the escape from escVar, which TestMain sets.
 var testShell = func() struct {
-	path, prompt, run, program, dir string
-	say                             func(text string) string
+	path, prompt, run, program, dir, cd string
+	say                                 func(text string) string
 } {
 	type shell = struct {
-		path, prompt, run, program, dir string
-		say                             func(text string) string
+		path, prompt, run, program, dir, cd string
+		say                                 func(text string) string
 	}
 	if runtime.GOOS == "windows" {
 		dir := os.Getenv("SystemRoot")
 		say := func(text string) string { return "echo " + strings.ReplaceAll(text, "\033", "%"+escVar+"%") }
-		return shell{path: "cmd.exe", prompt: ">", run: "cd /d " + dir + " && ping -n 4 127.0.0.1 >nul", program: "PING", dir: dir, say: say}
+		return shell{path: "cmd.exe", prompt: ">", run: "cd /d " + dir + " && ping -n 4 127.0.0.1 >nul", program: "PING", dir: dir, cd: "cd /d ", say: say}
 	}
 	say := func(text string) string {
 		return "printf '" + strings.NewReplacer(`\`, `\\`, "\033", `\033`, "'", `'\''`, "%", "%%").Replace(text) + "'"
 	}
-	return shell{path: "/bin/sh", prompt: "$", run: "cd /usr/bin && sleep 3", program: "sleep", dir: "/usr/bin", say: say}
+	return shell{path: "/bin/sh", prompt: "$", run: "cd /usr/bin && sleep 3", program: "sleep", dir: "/usr/bin", cd: "cd ", say: say}
 }()
 
 // escVar names the variable whose value is the escape character, which

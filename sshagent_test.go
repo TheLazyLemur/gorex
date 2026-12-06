@@ -1,5 +1,3 @@
-//go:build darwin || linux
-
 package main
 
 import (
@@ -8,6 +6,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh/agent"
@@ -51,6 +51,9 @@ func throwawayAgent(t *testing.T, keys int) string {
 // keys it holds, and which saved hosts ~/.ssh/config gives an agent of
 // their own.
 func TestSSHAgentStatus(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("SSH agent chooses among agents at Unix sockets, as Rex's app does on macOS; Windows' ssh asks its agent at a named pipe, which GoRex does not read yet")
+	}
 	// given
 	// ... the app; the test's own agents, one with a key and one without; a socket nothing listens on, and a file
 	keepPrefs(t)
@@ -118,16 +121,14 @@ func TestSSHAgentStatus(t *testing.T) {
 // the agent SSH agent chose for keys, and with System, the app's own.
 func TestSSHAgentForHosts(t *testing.T) {
 	// given
-	// ... the app, a helper that writes down the agent ssh would ask, and a custom agent chosen
+	// ... the app, a helper that writes down its environment, with the agent ssh would ask, and a custom agent chosen
 	keepPrefs(t)
 	a, _ := newTestApp(t)
 	t.Setenv("SSH_AUTH_SOCK", "/the/app's/own.sock")
-	dir := testDir(t)
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	helper, out := filepath.Join(dir, "rex"), filepath.Join(dir, "agent")
-	os.WriteFile(helper, []byte("#!/bin/sh\nprintf %s \"$SSH_AUTH_SOCK\" >> '"+out+"'\necho >> '"+out+"'\n"), 0o755)
+	out := filepath.Join(t.TempDir(), "env")
+	t.Setenv("STANDIN_STEPS", "env "+out)
 	was := rexCLI
-	rexCLI = func() string { return helper }
+	rexCLI = func() string { return standinBin }
 	t.Cleanup(func() { rexCLI = was })
 	run(a, "client.setting.remote_hosts.ssh.agent", map[string]any{"value": "custom"})
 	run(a, "client.setting.remote_hosts.ssh.custom_path", map[string]any{"value": "~/agent.sock"})
@@ -139,17 +140,21 @@ func TestSSHAgentForHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-first.ended
+	custom, _ := os.ReadFile(out)
 	run(a, "client.setting.remote_hosts.ssh.agent", map[string]any{"value": "system"})
 	second, err := a.startTunnel("h", "ssh://h")
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-second.ended
+	own, _ := os.ReadFile(out)
 
 	// then
 	// ... the first asked the custom agent, its ~ the home's, and the second the app's own
-	b, _ := os.ReadFile(out)
-	if want := filepath.Join(os.Getenv("HOME"), "agent.sock") + "\n/the/app's/own.sock\n"; string(b) != want {
-		t.Errorf("agents %q, want %q", b, want)
+	if want := "\nSSH_AUTH_SOCK=" + filepath.Join(os.Getenv("HOME"), "agent.sock") + "\n"; !strings.Contains(string(custom), want) {
+		t.Errorf("the first helper's environment lacks %q:\n%s", want, custom)
+	}
+	if want := "\nSSH_AUTH_SOCK=/the/app's/own.sock\n"; !strings.Contains(string(own), want) {
+		t.Errorf("the second helper's environment lacks %q:\n%s", want, own)
 	}
 }

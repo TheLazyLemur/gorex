@@ -1,7 +1,9 @@
 // Command standin stands in for the shell commands a test's terminal
 // runs, the same program on every system, where a shell would differ. It
 // does its arguments' steps in turn, each a word and its argument, if it
-// takes one:
+// takes one. With STANDIN_STEPS set, it does that variable's steps, words
+// between spaces, whatever its arguments, so that it can stand in for a
+// program whose arguments are not the test's to choose:
 //
 //	cd DIR          changes its directory to DIR
 //	pwd             writes its directory
@@ -12,9 +14,13 @@
 //	                write control characters
 //	seq N WIDTH     writes the numbers 1 to N, each a line, with zeros
 //	                before them to WIDTH digits
+//	lines N TEXT    writes TEXT and each number from 1 to N, a line each
 //	repeat N TEXT   writes TEXT N times
 //	sleep SECONDS   waits
 //	cat             copies its input to its output until the input ends
+//	files FILE...   copies each file its other arguments name to its output
+//	args FILE       writes the arguments it was started with to FILE, a
+//	                line each
 //	catv            cat, showing control characters as cat -v does
 //	discard         reads its input for ever, past its ends, and drops it;
 //	                the keys that interrupt, quit or suspend a program do
@@ -51,6 +57,9 @@ import (
 
 func main() {
 	steps := os.Args[1:]
+	if s := os.Getenv("STANDIN_STEPS"); s != "" {
+		steps = strings.Fields(s)
+	}
 	next := func() string {
 		if len(steps) == 0 {
 			fmt.Fprintln(os.Stderr, "standin: a step lacks its argument")
@@ -93,6 +102,13 @@ func main() {
 				fmt.Fprintf(&b, "%0*d\n", width, i)
 			}
 			os.Stdout.WriteString(b.String())
+		case "lines":
+			n, text := int(number()), next()
+			var b strings.Builder
+			for i := 1; i <= n; i++ {
+				fmt.Fprintf(&b, "%s%d\n", text, i)
+			}
+			os.Stdout.WriteString(b.String())
 		case "pwd":
 			dir, _ := os.Getwd()
 			os.Stdout.WriteString(dir)
@@ -103,6 +119,20 @@ func main() {
 			time.Sleep(time.Duration(number() * float64(time.Second)))
 		case "cat":
 			io.Copy(os.Stdout, os.Stdin)
+		case "files":
+			for len(steps) > 0 {
+				b, err := os.ReadFile(next())
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "standin:", err)
+					os.Exit(1)
+				}
+				os.Stdout.Write(b)
+			}
+		case "args":
+			if err := os.WriteFile(next(), []byte(strings.Join(os.Args[1:], "\n")), 0o600); err != nil {
+				fmt.Fprintln(os.Stderr, "standin:", err)
+				os.Exit(1)
+			}
 		case "catv":
 			buf := make([]byte, 4096)
 			for {

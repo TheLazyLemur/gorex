@@ -1,5 +1,3 @@
-//go:build !windows
-
 package main
 
 import (
@@ -22,7 +20,7 @@ func TestQueriesAnsweredOnce(t *testing.T) {
 
 	// when
 	// ... a program asks for the device attributes and the device status, then shows what it reads
-	tt.Type(`stty raw -echo; printf '\033[c\033]7501;?\007\033[5n'; exec cat -v`)
+	tt.Type(standinLine("raw", hexStep("\033[c\033]7501;?\007\033[5n"), "catv"))
 	tt.Key(0, ui.KeyEnter)
 	waitFor(t, tt, "the status's answer", func() bool { return strings.Contains(p.term.Text(), "^[[0n") })
 	tt.Type("x")
@@ -90,7 +88,7 @@ func TestColourQueries(t *testing.T) {
 
 	// when
 	// ... a program asks for the background and the colour scheme
-	tt.Type(`stty raw -echo; printf '\033]11;?\007\033[?996n\033[5n'; exec cat -v`)
+	tt.Type(standinLine("raw", hexStep("\033]11;?\007\033[?996n\033[5n"), "catv"))
 	tt.Key(0, ui.KeyEnter)
 	waitFor(t, tt, "the status's answer", func() bool { return strings.Contains(p.term.Text(), "^[[0n") })
 

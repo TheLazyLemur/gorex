@@ -1,5 +1,3 @@
-//go:build !windows
-
 package main
 
 import (
@@ -76,7 +74,7 @@ func TestFileURLOfWindowsPath(t *testing.T) {
 
 // TestLinkClick checks that ⌘-click opens a web link a program printed,
 // a file it named relative to the pane's directory with a line number,
-// and a file whose name has a space, unquoted, as ls prints it through
+// and a file whose name has a space, unquoted, as ls prints it, through
 // a pipeline whose first command ends before the rest, which leaves the
 // terminal a while to a process group with none left; and that a row
 // running docker links no file (story 97).
@@ -90,21 +88,21 @@ func TestLinkClick(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("notes"), 0o644)
 	os.WriteFile(filepath.Join(dir, "My Notes.txt"), []byte("notes"), 0o644)
 	browser := opened(t)
-	p.term.Send([]byte("cd " + dir + "\r"))
-	waitFor(t, tt, "the pane's directory", func() bool { return p.info.Dir == dir })
+	p.term.Send([]byte(testShell.cd + dir + "\r"))
+	waitFor(t, tt, "the pane's directory", func() bool { return samePath(p.info.Dir, dir) })
 
 	// when
 	// ... the pane prints a link, notes.txt:3, My Notes.txt and a docker command naming notes.txt, and each is ⌘-clicked
-	x, y, w := shown(t, a, tt, "printf 'see https://example.com/a?b=1.\\n'", "see https://")
+	x, y, w := shown(t, a, tt, standinLine(hexStep("see https://example.com/a?b=1.\n")), "see https://")
 	tt.ClickAtWith(ui.Cmd, at(x, w, 8), y)
 	link := next(t, tt, browser)
-	x, y, w = shown(t, a, tt, "printf 'error at notes.txt:3: x\\n'", "error at")
+	x, y, w = shown(t, a, tt, standinLine(hexStep("error at notes.txt:3: x\n")), "error at")
 	tt.ClickAtWith(ui.Cmd, at(x, w, 10), y)
 	file := next(t, tt, browser)
-	x, y, w = shown(t, a, tt, "ls -1 | (sleep 0.5; sort)", "My Notes.txt")
+	x, y, w = shown(t, a, tt, standinLine(hexStep("My Notes.txt\nnotes.txt\n"))+" | "+standinLine("sleep", "0.5", "cat"), "My Notes.txt")
 	tt.ClickAtWith(ui.Cmd, at(x, w, 1), y)
 	spaced := next(t, tt, browser)
-	x, y, w = shown(t, a, tt, "printf 'docker run notes.txt\\n'", "docker run")
+	x, y, w = shown(t, a, tt, standinLine(hexStep("docker run notes.txt\n")), "docker run")
 	tt.ClickAtWith(ui.Cmd, at(x, w, 12), y)
 	tt.Frame()
 
@@ -136,19 +134,19 @@ func TestLinkQuestions(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	os.WriteFile(filepath.Join(dir, "run.sh"), []byte("#!/bin/sh\n"), 0o755)
 	browser := opened(t)
-	p.term.Send([]byte("cd " + dir + "\r"))
-	waitFor(t, tt, "the pane's directory", func() bool { return p.info.Dir == dir })
+	p.term.Send([]byte(testShell.cd + dir + "\r"))
+	waitFor(t, tt, "the pane's directory", func() bool { return samePath(p.info.Dir, dir) })
 
 	// when
 	// ... an ssh:// link is ⌘-clicked and opened, and run.sh is ⌘-clicked and cancelled
-	x, y, w := shown(t, a, tt, "printf 'go ssh://devbox/x\\n'", "go ssh://")
+	x, y, w := shown(t, a, tt, standinLine(hexStep("go ssh://devbox/x\n")), "go ssh://")
 	tt.ClickAtWith(ui.Cmd, at(x, w, 5), y)
 	tt.Frame()
 	asked := a.asking.title
 	tt.Click("Open")
 	tt.Frame()
 	link := next(t, tt, browser)
-	x, y, w = shown(t, a, tt, "printf 'try run.sh\\n'", "try run.sh")
+	x, y, w = shown(t, a, tt, standinLine(hexStep("try run.sh\n")), "try run.sh")
 	tt.ClickAtWith(ui.Cmd, at(x, w, 5), y)
 	tt.Frame()
 	script := a.asking.message
@@ -223,9 +221,9 @@ func TestLinkMenu(t *testing.T) {
 	was := showInFolder
 	showInFolder = func(f string) { revealed = append(revealed, f) }
 	t.Cleanup(func() { showInFolder = was })
-	p.term.Send([]byte("cd " + dir + "\r"))
-	waitFor(t, tt, "the pane's directory", func() bool { return p.info.Dir == dir })
-	x, y, w := shown(t, a, tt, "printf 'see notes.txt\\n'", "see notes")
+	p.term.Send([]byte(testShell.cd + dir + "\r"))
+	waitFor(t, tt, "the pane's directory", func() bool { return samePath(p.info.Dir, dir) })
+	x, y, w := shown(t, a, tt, standinLine(hexStep("see notes.txt\n")), "see notes")
 	choose := func(item string) []string {
 		tt.RightClickAt(at(x, w, 5), y)
 		tt.Frame()
@@ -271,9 +269,9 @@ func onHost(t *testing.T) (*App, *ui.Tester, string) {
 	os.Chtimes(notes, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour))
 	os.WriteFile(filepath.Join(dir, "setup.sh"), []byte("echo hi\n"), 0o644)
 	p := a.tab().Focus
-	p.term.Send([]byte("cd " + dir + "\r"))
+	p.term.Send([]byte(testShell.cd + dir + "\r"))
 	// Under a shell without line editing, as Linux's dash, the terminal echoes what is typed before the prompt comes back ahead of it.
-	waitFor(t, tt, "the pane's directory", func() bool { return p.info.Dir == dir })
+	waitFor(t, tt, "the pane's directory", func() bool { return samePath(p.info.Dir, dir) })
 	return a, tt, dir
 }
 
@@ -299,7 +297,7 @@ func TestRemoteLinkClick(t *testing.T) {
 	a, tt, dir := onHost(t)
 	port := hostWeb(t).Port()
 	browser := opened(t)
-	x, y, w := shown(t, a, tt, "printf 'see notes.txt\\n'", "see notes")
+	x, y, w := shown(t, a, tt, standinLine(hexStep("see notes.txt\n")), "see notes")
 	click := func(n int) {
 		// The notice the last copy raised may cover the row, at the top of
 		// the window: it does under Linux's short /tmp, whose cd line
@@ -317,18 +315,18 @@ func TestRemoteLinkClick(t *testing.T) {
 	click(5)
 	again := next(t, tt, browser)
 	copied, _ := url.Parse(first)
-	os.WriteFile(copied.Path, []byte("my edits"), 0o644)
+	os.WriteFile(pathOf(copied), []byte("my edits"), 0o644)
 	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("the host's new notes"), 0o644)
 	os.Chtimes(filepath.Join(dir, "notes.txt"), time.Now().Add(-2*time.Hour), time.Now().Add(-2*time.Hour))
 	click(5)
 	changed := next(t, tt, browser)
-	x, y, w = shown(t, a, tt, "printf 'run setup.sh\\n'", "run setup")
+	x, y, w = shown(t, a, tt, standinLine(hexStep("run setup.sh\n")), "run setup")
 	click(5)
 	waitFor(t, tt, "the question", func() bool { return a.asking != nil })
 	asked := a.asking.title + ": " + a.asking.message
 	tt.Click("Open Anyway")
 	script := next(t, tt, browser)
-	x, y, w = shown(t, a, tt, "printf 'at http://localhost:"+port+"/docs\\n'", "at http")
+	x, y, w = shown(t, a, tt, standinLine(hexStep("at http://localhost:"+port+"/docs\n")), "at http")
 	click(5)
 	page := next(t, tt, browser)
 
@@ -358,7 +356,7 @@ func TestRemotePreview(t *testing.T) {
 	was := quickLook
 	quickLook = func(items []string) error { previews <- items; return nil }
 	t.Cleanup(func() { quickLook = was })
-	x, y, w := shown(t, a, tt, "clear; printf 'see notes.txt or https://example.com/x\\n'", "see notes")
+	x, y, w := shown(t, a, tt, standinLine(hexStep(clearScreen+"see notes.txt or https://example.com/x\n")), "see notes")
 	preview := func() []string {
 		var got []string
 		waitFor(t, tt, "a preview", func() bool {

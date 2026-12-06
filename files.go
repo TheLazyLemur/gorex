@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo"
 
@@ -100,9 +102,25 @@ func (a *App) sendFiles(p *Pane, files []string) {
 	}
 	var typed strings.Builder
 	for _, f := range files {
-		typed.WriteString(rex.ShellQuoted(f) + " ")
+		typed.WriteString(typedFile(f) + " ")
 	}
 	p.term.Paste(typed.String())
+}
+
+// typedFile is a file's path as this system's shells read it: escaped
+// with backslashes, as Rex types it, but on Windows, whose paths are
+// made of them, and whose cmd.exe and PowerShell both take a path in
+// double quotes, which no file's name there holds.
+func typedFile(f string) string {
+	if runtime.GOOS != "windows" {
+		return rex.ShellQuoted(f)
+	}
+	if strings.ContainsFunc(f, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(`\:._-`, r)
+	}) {
+		return `"` + f + `"`
+	}
+	return f
 }
 
 // upload sends files to p's host, which types their paths once all
