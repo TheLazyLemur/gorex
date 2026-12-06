@@ -714,7 +714,7 @@ func startForward(c *rex.Client, session, arg string, t rex.ForwardTarget) (*por
 		ln.Close()
 		return nil, err
 	}
-	f := &portForward{arg: arg, target: t, url: t.At(ln.Addr().String()), session: session, block: out.BlockID, ln: ln}
+	f := &portForward{arg: arg, target: t, url: t.At(net.JoinHostPort("localhost", strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))), session: session, block: out.BlockID, ln: ln}
 	f.client.Store(c)
 	go f.accept()
 	return f, nil

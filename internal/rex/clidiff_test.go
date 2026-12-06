@@ -49,8 +49,8 @@ type cliCase struct {
 	// before a tab, as where rex __complete describes each completion in
 	// each CLI's own words.
 	values bool
-	// prose takes out of stdout, after the rest, what each CLI says in its
-	// own words.
+	// prose takes out of stdout, after the rest, and out of stderr what
+	// each CLI says in its own words.
 	prose func(string) string
 	// ignore are lines of stdout left out of the comparison, as flags of
 	// Rex's that a later phase brings.
@@ -303,6 +303,9 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 		lines = append(lines, l)
 	}
 	o.Stderr = strings.Join(lines, "\n")
+	if cc.prose != nil {
+		o.Stderr = cc.prose(o.Stderr)
+	}
 	return o
 }
 

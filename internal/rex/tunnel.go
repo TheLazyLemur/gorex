@@ -184,7 +184,7 @@ func (s *Server) startTunnel(id, flavor string, raw json.RawMessage) (*block, er
 		t.network, t.addr, t.requested = "unix", resolved, path
 	}
 	if t.listen {
-		ln, err := listenTunnel(t.network, t.addr)
+		ln, err := ListenTunnel(t.network, t.addr)
 		if err != nil {
 			return nil, fail("%v", err)
 		}
@@ -215,9 +215,10 @@ func socketOption(path string) (string, error) {
 	return filepath.Clean(path), nil
 }
 
-// listenTunnel listens on a TCP address, or on a Unix socket made for
-// its owner alone, replacing one nothing listens on.
-func listenTunnel(network, addr string) (net.Listener, error) {
+// ListenTunnel listens on a TCP address, or on a Unix socket made for
+// its owner alone, replacing one nothing listens on: a listen tunnel's,
+// or the CLI's for a forward.
+func ListenTunnel(network, addr string) (net.Listener, error) {
 	if network == "tcp" {
 		return net.Listen("tcp", addr)
 	}

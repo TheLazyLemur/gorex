@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -79,7 +80,12 @@ func forwardCases() []cliCase {
 				t.Errorf("%d tunnels as the forward runs", len(ts))
 				return
 			}
-			conn, err := net.DialTimeout("tcp", ts[0][field].(string), 5*time.Second)
+			address := ts[0][field].(string)
+			network := "tcp"
+			if strings.HasPrefix(address, "/") {
+				network = "unix"
+			}
+			conn, err := net.DialTimeout(network, address, 5*time.Second)
 			heard := fmt.Sprint(err)
 			if err == nil {
 				heard = talk(conn, "ping")
@@ -113,12 +119,47 @@ func forwardCases() []cliCase {
 		must(t, c, "session.new_block", map[string]any{"session_id": w.session, "flavor": DialFlavor, "options": map[string]any{"host": "localhost", "port": 1}}, &d)
 		must(t, c, "session.disown_block", map[string]any{"session_id": w.session, "block_ids": []string{b.BlockID, d.BlockID}}, nil)
 	}
+	// stale leaves a socket nothing listens on beside the server's, as a
+	// killed forward does.
+	stale := func(t *testing.T, c *Client) {
+		var st statusOut
+		must(t, c, "server.status", map[string]any{}, &st)
+		ln, err := net.Listen("unix", filepath.Join(filepath.Dir(st.Listeners[0].Addresses[0]), "stale.sock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ln.(*net.UnixListener).SetUnlinkOnClose(false)
+		ln.Close()
+	}
+	// listening opens a window whose block, label, runs a Python script,
+	// and waits until ports lists want of its addresses and ports.
+	listening := func(label, script string, want int) func(t *testing.T, c *Client) {
+		return func(t *testing.T, c *Client) {
+			var out struct {
+				BlockIDs []string `json:"block_ids"`
+			}
+			layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: label, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", `exec python3 -I -c "$0"`, script}}}}
+			must(t, c, "session.new_window", map[string]any{"session_id": w.session, "layout": layout}, &out)
+			var ports struct {
+				Ports []struct {
+					Port int `json:"port"`
+				} `json:"ports"`
+			}
+			for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+				must(t, c, "block.method", map[string]any{"session_id": w.session, "block_id": out.BlockIDs[0], "method": "ports"}, &ports)
+				if len(ports.Ports) == want {
+					return
+				}
+			}
+			t.Fatalf("%s listens at %d addresses and ports, not %d", label, len(ports.Ports), want)
+		}
+	}
 	running := func(cc cliCase, during func(*testing.T, *Client), until string) cliCase {
 		cc.interrupted, cc.during, cc.until, cc.check = true, during, until, left
 		return cc
 	}
 	// Each server picks its own free port for a listen tunnel.
-	ports := regexp.MustCompile(`(127\.0\.0\.1|localhost):\d{5}\b`)
+	ports := regexp.MustCompile(`(127\.0\.0\.1|localhost|\[::1\]):\d{5}\b`)
 	cases := []cliCase{
 		// no session yet
 		{args: []string{"forward", "ls"}},
@@ -135,6 +176,17 @@ func forwardCases() []cliCase {
 		running(cliCase{args: []string{"forward", "new", "-R", "0:" + target}}, through("address"), ""),
 		running(cliCase{args: []string{"forward", "share", port}}, through("address"), ":"),
 		running(cliCase{args: []string{"forward", "share", "http://localhost:" + port + "/x"}}, through("address"), ":"),
+		running(cliCase{args: []string{"forward", "share", "--bind", "::1", port}}, through("address"), ":"),
+		running(cliCase{args: []string{"forward", "share", "--bind", "*", port}}, through("address"), ":"),
+		running(cliCase{args: []string{"forward", "open", "--url-only", "--bind", "::1", port}}, through("client_address"), "http://"),
+		running(cliCase{args: []string{"forward", "new", "-L", "<dir>/stale.sock:" + target}, setup: stale}, through("client_address"), ""),
+		// forwards to the port a terminal's program listens on, the first
+		// of its addresses
+		running(cliCase{args: []string{"forward", "open", "--url-only", "web"}, setup: listening("web", webScript, 2)}, through("client_address"), "http://"),
+		{args: []string{"forward", "open", "--url-only", "webs"}, setup: listening("webs", websScript, 2)},
+		{args: []string{"forward", "open", "--url-only", "quiet"}, setup: listening("quiet", "import time; time.sleep(600)", 0)},
+		{args: []string{"forward", "open", "--url-only", "70000"}},
+		{args: []string{"forward", "open", "--url-only", "nosuch"}},
 		// forwards refused
 		{args: []string{"forward", "new"}},
 		{args: []string{"forward", "new", "-L", "bogus"}},
@@ -160,6 +212,23 @@ func forwardCases() []cliCase {
 	}
 	return cases
 }
+
+// webScript listens on one port of 127.0.0.1 and ::1, and answers "web"
+// on 127.0.0.1's.
+const webScript = `import socket
+a = socket.create_server(("127.0.0.1", 0))
+b = socket.create_server(("::1", a.getsockname()[1]), family=socket.AF_INET6)
+while True:
+    c, _ = a.accept(); c.recv(64); c.sendall(b"web"); c.close()`
+
+// websScript listens on a port of 127.0.0.1 and a higher one of every
+// IPv6 interface.
+const websScript = `import socket, time
+a = socket.create_server(("127.0.0.1", 0))
+for p in range(a.getsockname()[1] + 1, 65536):
+    try: b = socket.create_server(("::", p), family=socket.AF_INET6); break
+    except OSError: pass
+time.sleep(600)`
 
 func init() {
 	cliRuns = append(cliRuns, struct {
