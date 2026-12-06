@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/tailscale/hujson"
@@ -19,10 +21,11 @@ const hookCommand = "rex __internal session-start"
 
 // handler is a command hook handler, its fields in Rex's order.
 type handler struct {
-	Type          string `json:"type"`
-	Command       string `json:"command"`
-	Timeout       int    `json:"timeout"`
-	StatusMessage string `json:"statusMessage,omitempty"`
+	Type          string   `json:"type"`
+	Command       string   `json:"command"`
+	Args          []string `json:"args,omitempty"`
+	Timeout       int      `json:"timeout"`
+	StatusMessage string   `json:"statusMessage,omitempty"`
 }
 
 // group is a SessionStart entry holding handlers.
@@ -36,7 +39,16 @@ func (a *agent) handler(naming bool) handler {
 	if !naming {
 		flag = noNaming
 	}
-	// shortcut: the command runs under /bin/sh, as Rex's does on macOS and Linux; give Windows its own form when GoRex's agents run there.
+	if runtime.GOOS == "windows" {
+		// Run without a shell, as Rex's there.
+		return handler{
+			Type:          "command",
+			Command:       "rex",
+			Args:          strings.Fields(strings.TrimPrefix(hookCommand, "rex ") + " --agent " + a.id + flag),
+			Timeout:       5,
+			StatusMessage: a.statusMessage,
+		}
+	}
 	return handler{
 		Type:          "command",
 		Command:       "/bin/sh -c '" + hookCommand + " --agent " + a.id + flag + " 2>/dev/null || true'",
@@ -78,7 +90,7 @@ func readHooks(path string) (*hookDoc, error) {
 		g := fmt.Sprintf("/hooks/SessionStart/%d/hooks", i)
 		for j := range d.array(g) {
 			p := fmt.Sprintf("%s/%d", g, j)
-			if c, ok := d.find(p + "/command").(hujson.Literal); ok && strings.Contains(c.String(), hookCommand) {
+			if h, ok := d.handlerAt(p); ok && strings.Contains(strings.Join(append([]string{h.Command}, h.Args...), " "), hookCommand) {
 				d.owned = append(d.owned, p)
 			}
 		}
@@ -113,18 +125,25 @@ func (d *hookDoc) state(a *agent, naming bool) string {
 	return Outdated
 }
 
-// holds reports whether the first handler setup installed is h, as Rex
-// judges one: by its type, command and timeout alone, so that the words
-// each app's agents show as the hook runs keep either app's setup current.
-func (d *hookDoc) holds(h handler) bool {
-	v := d.v.Find(d.owned[0]).Clone()
-	v.Standardize()
-	var have handler
-	if json.Unmarshal(v.Pack(), &have) != nil {
-		return false
+// handlerAt is the handler at ptr, if it is one.
+func (d *hookDoc) handlerAt(ptr string) (handler, bool) {
+	v := d.v.Find(ptr)
+	if v == nil {
+		return handler{}, false
 	}
-	have.StatusMessage, h.StatusMessage = "", ""
-	return have == h
+	c := v.Clone()
+	c.Standardize()
+	var h handler
+	return h, json.Unmarshal(c.Pack(), &h) == nil
+}
+
+// holds reports whether the first handler setup installed is h, as Rex
+// judges one: by its type, command, arguments and timeout alone, so that
+// the words each app's agents show as the hook runs keep either app's
+// setup current.
+func (d *hookDoc) holds(h handler) bool {
+	have, ok := d.handlerAt(d.owned[0])
+	return ok && have.Type == h.Type && have.Command == h.Command && slices.Equal(have.Args, h.Args) && have.Timeout == h.Timeout
 }
 
 // install puts a's handler in place of the first one setup installed, or

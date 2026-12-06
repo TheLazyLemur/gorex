@@ -123,7 +123,7 @@ func item(kind, path, state string, err error) Item {
 }
 
 func hookItem(e Env, s scope, a *agent, naming bool) Item {
-	path, none := a.hookPath(e, s)
+	path, none := a.setupPath(e, s)
 	if none != "" {
 		return Item{Kind: Hook, State: Unsupported}
 	}
@@ -181,7 +181,7 @@ func Setup(e Env, o Options) (Result, error) {
 			break
 		}
 		st := Step{Harnesses: []string{a.id}, Kind: Hook}
-		path, none := a.hookPath(e, s)
+		path, none := a.setupPath(e, s)
 		if none != "" {
 			st.Change, st.Reason = Skipped, none
 			r.Steps = append(r.Steps, st)

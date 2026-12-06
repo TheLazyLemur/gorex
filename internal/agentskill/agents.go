@@ -53,8 +53,9 @@ type agent struct {
 	// hookFile is the hook file in dir, and projectHookFile in a project;
 	// none for an agent without command hooks.
 	hookFile, projectHookFile string
-	// noHooks and noProjectHooks say why an agent takes no hook.
-	noHooks, noProjectHooks string
+	// noHooks and noProjectHooks say why an agent takes no hook, and
+	// noWindowsHooks why setup installs none on Windows.
+	noHooks, noProjectHooks, noWindowsHooks string
 	// statusMessage is shown by the agent as the hook runs, when it shows
 	// one.
 	statusMessage string
@@ -78,6 +79,7 @@ var agents = []*agent{
 		dir:        func(e Env) string { return orHome(e, "CODEX_HOME", ".codex") },
 		projectDir: ".codex", hookFile: "hooks.json",
 		noProjectHooks: "Codex runs a project's hooks only once the user trusts the project and each hook; set the hook up for the account instead",
+		noWindowsHooks: "Codex can only run hooks through a shell, and on Windows Rex's hooks run without one",
 		statusMessage:  "Reading the GoRex terminal's context",
 		invocation:     "$rex",
 		shared:         "app-server",
@@ -195,6 +197,16 @@ func (a *agent) oldSkillPath(e Env, s scope) string {
 		return filepath.Join(s.root, a.projectDir, "skills", "rex")
 	}
 	return filepath.Join(a.dir(e), "skills", "rex")
+}
+
+// setupPath is the hook file setup installs into, or why it installs
+// none here: as hookPath, but on Windows, where a hook runs without a
+// shell, none for an agent that needs one. Remove still looks for one.
+func (a *agent) setupPath(e Env, s scope) (path, none string) {
+	if runtime.GOOS == "windows" && a.noWindowsHooks != "" {
+		return "", a.noWindowsHooks
+	}
+	return a.hookPath(e, s)
 }
 
 // hookPath is the agent's hook file, or why it has none here.
