@@ -159,7 +159,7 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 	}
 	if j := o.job; j != nil {
 		kind := shellKind(path)
-		if jargv, jenv, err := j.prepare(kind, slices.Clone(argv), env); err != nil {
+		if jargv, jenv, err := j.prepare(path, slices.Clone(argv), env); err != nil {
 			log.Printf("rex: not resuming %s in block %s, starting a shell: %v (shell %s)", j.program, id, err, kind)
 		} else {
 			argv, env = jargv, jenv

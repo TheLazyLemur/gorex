@@ -3,12 +3,16 @@
 package rex
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 )
 
 // A restored terminal whose program a trust rule lets run again starts
@@ -35,11 +39,12 @@ func shellKind(path string) string {
 	return strings.TrimPrefix(filepath.Base(path), "-")
 }
 
-// prepare writes the job's files for the shell of kind and gives the
+// prepare writes the job's files for the shell at path and gives the
 // arguments and environment the shell starts with; login says whether
 // it starts as a login shell, whose profile the job then reads.
-func (j *resumeJob) prepare(kind string, argv, env []string) ([]string, []string, error) {
-	if kind != "zsh" && kind != "bash" && kind != "fish" {
+func (j *resumeJob) prepare(path string, argv, env []string) ([]string, []string, error) {
+	kind := shellKind(path)
+	if kind != "zsh" && kind != "bash" && kind != "fish" && (kind != "nu" || !nuRunsJobs(path)) {
 		return argv, env, errShellUnsupported
 	}
 	if err := os.MkdirAll(j.root, 0o700); err != nil {
@@ -86,6 +91,9 @@ func (j *resumeJob) prepare(kind string, argv, env []string) ([]string, []string
 	case "fish":
 		write("job.fish", fishJob(len(j.vars)))
 		argv = append(argv, "-C", "builtin source "+fishQuote(filepath.Join(dir, "job.fish"))+" "+fishQuote(dir))
+	case "nu":
+		write("job.nu", nuJob(dir, j.argv, j.vars))
+		argv = append(argv, "--execute", "source "+nuQuote(filepath.Join(dir, "job.nu")))
 	}
 	if err != nil {
 		os.RemoveAll(dir)
@@ -265,4 +273,164 @@ if builtin set -q gorex_argv[1]
   builtin emit fish_postexec $gorex_line
 end
 `
+}
+
+// nuHooks are the closures a nushell job and its probe share: flat
+// flattens a list of hooks, and wrap makes a hook one that runs as
+// nushell itself would run it, as Rex's do.
+const nuHooks = `let flat = {|l|
+mut t = [$l]; mut o = []
+while not ($t | is-empty) {
+let x = $t.0; $t = ($t | skip 1)
+match ($x | describe -d).type { list => { $t = $x ++ $t }, nothing => {}, _ => { $o = $o ++ [$x] } }
+}
+$o
+}
+let wrap = {|x, k|
+let r = if ($x | describe -d).type == record { $x } else { {code: $x} }
+let c = $r.condition?; let f = $r.code?
+let args = {|| if $k == null { [] } else { [null ($env | get $k)] } }
+let s = if ($f | describe -d).type != string { null } else if $k == null { $f } else {
+"let before = null; let after = $env." + ($k | to nuon) + "\n" + $f
+}
+{
+condition: {|| ($k == null or $k in $env) and (try {
+($c == null or (do --env $c ...(do $args))) and ($s == null or ($s | nu-check --debug))
+} catch {|e| print --stderr $e.rendered; false }) }
+code: (if $s != null { $s } else { {||
+try { do --env $f ...(do $args) } catch {|e| if $e.exit_code? == null { print --stderr $e.rendered } }
+} })
+}
+}
+`
+
+// nuHookProbe runs its arguments as nuTrampoline does, once the hooks of
+// a first prompt have run: only a nushell that runs them runs a job.
+const nuHookProbe = `def --env --wrapped main [_, p: string, ...a: string] {
+let p = ($p | str substring --utf-8-bytes 1..); let a = ($a | str substring --utf-8-bytes 1..)
+$env.config.hooks.pre_prompt = ['print --no-newline "rex-nu-hook "']
+do --env {|run|
+let h = $env.config.hooks
+` + nuHooks + `mut l = []
+for k in ($h.env_change? | default {} | columns) {
+for x in (do $flat ($h.env_change | get $k)) { $l = $l ++ [(do $wrap $x $k)] }
+}
+for x in (do $flat $h.pre_prompt?) { $l = $l ++ [(do $wrap $x null)] }
+let d = $h.display_output?
+$env.config.hooks.display_output = [{|| $env.config.hooks.display_output = $d }] ++ $l ++ [$run]
+} {|| exec $p ...$a }
+}`
+
+// nuJobRunners holds, by nushell's path, whether it runs nuHookProbe,
+// probed once as Rex does: nushell before 0.115 runs no hook there.
+var nuJobRunners sync.Map
+
+// nuRunsJobs says whether the nushell sh runs a job.
+func nuRunsJobs(sh string) bool {
+	runs, probed := nuJobRunners.Load(sh)
+	if !probed {
+		// A nushell that hangs fails the probe rather than holding up the block.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		out, err := exec.CommandContext(ctx, sh, "--no-config-file", "--no-std-lib", "--commands", nuHookProbe, "--", "x/bin/echo", "xrex-nu-probe", "x*").Output()
+		cancel()
+		runs = err == nil && string(out) == "rex-nu-hook rex-nu-probe *\n"
+		nuJobRunners.Store(sh, runs)
+	}
+	return runs.(bool)
+}
+
+// nuJob is the job.nu of a nushell job in dir that runs argv with vars,
+// which nushell sources once its startup files have run: it puts itself
+// in the first prompt's pre_prompt hooks, after the others and the
+// pre_execution hooks, then runs them again once the program has ended,
+// as for a command the user typed.
+func nuJob(dir string, argv, vars []string) string {
+	params, run := "", "let s = try { run-external $n ...$a; 0 } catch {|e|\n"
+	var kv []string
+	if len(vars) > 0 {
+		params = ", v"
+		run = `let s = try {
+with-env ($v | chunks 2 | reduce --fold {} {|kv, r| $r | upsert $kv.0 $kv.1 }) {
+run-external $n ...$a; null
+}
+0
+} catch {|e|
+`
+		for _, v := range vars {
+			k, v, _ := strings.Cut(v, "=")
+			kv = append(kv, k, v)
+		}
+	}
+	line := "^" + nuWord(argv[0])
+	for _, w := range argv[1:] {
+		line += " " + nuWord(w)
+	}
+	args := nuString(dir) + " " + nuString(argv[0]) + " " + nuList(argv[1:]) + " " + nuString(line)
+	if len(vars) > 0 {
+		args += " " + nuList(kv)
+	}
+	return "do --env {|d, n, a, line" + params + "|\n" + nuHooks + `let h = $env.config.hooks
+let o = $h.pre_prompt?
+let pre = (do $flat $o | each {|x| do $wrap $x null })
+let exe = (do $flat $h.pre_execution? | each {|x| do $wrap $x null })
+let edit = if ($exe | is-empty) { [] } else { [{|| commandline edit --replace $line }] }
+let run = {||
+if ($exe | is-not-empty) { commandline edit --replace '' }
+try { ^rm -rf -- $d } catch {|e| print --stderr $e.rendered }
+sleep 10ms
+let t = (date now)
+` + run + `if $e.exit_code? != null { $e.exit_code } else {
+print --stderr $"Error: ($e.details?.labels?.0?.text? | default $e.msg)"; 1
+}
+}
+$env.CMD_DURATION_MS = (((date now) - $t) / 1ms | math floor | into string)
+$env.LAST_EXIT_CODE = $s
+sleep 10ms
+}
+$env.config.hooks.pre_prompt = (
+[{|| $env.config.hooks.pre_prompt = $o }] ++ $pre ++ $edit ++ $exe ++ [$run] ++ $pre
+)
+} ` + args + "\n"
+}
+
+// nuString is s as a nushell string, as Rex writes it: everything but
+// ASCII letters and digits escaped.
+func nuString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
+			b.WriteRune(r)
+		} else {
+			fmt.Fprintf(&b, `\u{%x}`, r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+func nuList(words []string) string {
+	quoted := make([]string, len(words))
+	for i, w := range words {
+		quoted[i] = nuString(w)
+	}
+	return "[" + strings.Join(quoted, ", ") + "]"
+}
+
+// nuQuote quotes s for nushell as Rex does: in single quotes, unless it
+// holds one or an ASCII control character, which single quotes cannot.
+func nuQuote(s string) string {
+	if strings.ContainsFunc(s, func(r rune) bool { return r == '\'' || r < ' ' || r == 0x7f }) {
+		return nuString(s)
+	}
+	return "'" + s + "'"
+}
+
+// nuWord is s as a word of a nushell command line, as Rex writes it:
+// bare when nushell reads nothing in it.
+func nuWord(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789%+,-./:=@_") == "" {
+		return s
+	}
+	return nuQuote(s)
 }

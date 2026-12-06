@@ -758,6 +758,14 @@ func startRex(t *testing.T, flags ...string) string {
 	}
 	testHome(t)
 	dir := testDir(t)
+	runRex(t, bin, dir, flags...)
+	return dir
+}
+
+// runRex runs the Rex bin in dir as startRex does, and returns what stops
+// it, which also runs as the test ends.
+func runRex(t *testing.T, bin, dir string, flags ...string) (stop func()) {
+	t.Helper()
 	cmd := exec.Command(bin, append([]string{"server", "run", "--listen", "unix://" + filepath.Join(dir, "server.sock"),
 		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "init.lua")}, flags...)...)
 	for _, kv := range os.Environ() {
@@ -765,7 +773,7 @@ func startRex(t *testing.T, flags ...string) string {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	log, err := os.Create(filepath.Join(dir, "rex.log"))
+	log, err := os.OpenFile(filepath.Join(dir, "rex.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -779,7 +787,7 @@ func startRex(t *testing.T, flags ...string) string {
 		log.Close()
 		close(done)
 	}()
-	t.Cleanup(func() {
+	stop = sync.OnceFunc(func() {
 		cmd.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-done:
@@ -788,17 +796,18 @@ func startRex(t *testing.T, flags ...string) string {
 			<-done
 		}
 	})
+	t.Cleanup(stop)
 	for i := 0; i < 250; i++ {
 		// Listening, not only there: Rex makes its socket before it listens.
 		if conn, err := net.Dial("unix", filepath.Join(dir, "server.sock")); err == nil {
 			conn.Close()
-			return dir
+			return stop
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "rex.log"))
 	t.Fatalf("Rex did not start:\n%s", b)
-	return ""
+	return stop
 }
 
 // differences lists the JSON paths where two values differ.
