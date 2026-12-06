@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -519,6 +520,9 @@ func TestTrackpadGestures(t *testing.T) {
 // names, and that Force Bold and Italic Styles, which shows for a font
 // with no bold or italic face, draws its bold thicker.
 func TestFontFaces(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("MyGo picks a font's faces by name on macOS alone, and Monaco is macOS's")
+	}
 	// given
 	// ... a pane showing a line of text, then one of bold text (another, for
 	// waiting on the screen to tell the two apart)

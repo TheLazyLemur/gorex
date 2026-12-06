@@ -67,6 +67,9 @@ func TestExtendedPalette(t *testing.T) {
 // TestChangeTheme checks that Change Theme… lists the themes of the
 // appearance shown under Rex's groups and chooses the one picked for it.
 func TestChangeTheme(t *testing.T) {
+	if len(rexBuiltIns()) == 0 {
+		t.Skip("no Rex.app installed, whose themes are the built-in ones")
+	}
 	// given
 	// ... the app shown light
 	keepPrefs(t)

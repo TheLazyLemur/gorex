@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -402,6 +403,9 @@ func rgbOf(c ui.Color) [3]uint8 { return [3]uint8{c.R, c.G, c.B} }
 // title white; key hints as plain glyphs, not chips; and a › on a row
 // that opens a page.
 func TestPaletteRowsLook(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Rex's default keys, whose hints it checks, are macOS's")
+	}
 	// given
 	// ... the app dark in Charcoal Atelier's colours, the sidebar hidden
 	charcoalDark(t)
@@ -440,6 +444,9 @@ func TestPaletteRowsLook(t *testing.T) {
 // filled chip, the last box 15 in from the panel's right edge.
 // (⌘↩'s text is also a row's key further down the list.)
 func TestPaletteFooterLook(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("Rex's look was measured in macOS's system font; elsewhere the app's text is another font's size")
+	}
 	// given
 	// ... the app dark in Charcoal Atelier's colours, the sidebar hidden
 	charcoalDark(t)
