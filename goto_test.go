@@ -79,8 +79,8 @@ func TestViewActivity(t *testing.T) {
 	for _, p := range []*Pane{first, second} {
 		waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
 	}
-	first.stream.Write([]byte(`printf '\033]7501;state=working:app=Builder\033\\'` + "\n"))
-	second.stream.Write([]byte(`printf '\033]7501;state=blocked:app=Asker\033\\'` + "\n"))
+	report(first, "state=working:app=Builder")
+	report(second, "state=blocked:app=Asker")
 	a.focus(first)
 	waitFor(t, tt, "both reports", func() bool {
 		_, w := a.world.blockStatus(first.Block)

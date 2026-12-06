@@ -164,7 +164,7 @@ func TestCopyOnSelection(t *testing.T) {
 	a, tt := newTestApp(t)
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	tt.Type("clear; echo selectme")
+	tt.Type(standinLine(hexStep(clearScreen + "selectme\n")))
 	tt.Key(0, ui.KeyEnter)
 	waitFor(t, tt, "the word", func() bool {
 		return strings.Count(p.term.Text(), "selectme") == 1 && !strings.Contains(p.term.Text(), "echo")
@@ -224,7 +224,7 @@ func TestLinksThatOpenApps(t *testing.T) {
 	browser := opened(t)
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	tt.Type("clear; echo ssh://host.invalid")
+	tt.Type(standinLine(hexStep(clearScreen + "ssh://host.invalid\n")))
 	tt.Key(0, ui.KeyEnter)
 	waitFor(t, tt, "the link", func() bool {
 		return strings.Count(p.term.Text(), "ssh://") == 1 && !strings.Contains(p.term.Text(), "echo")
@@ -526,7 +526,7 @@ func TestFontFaces(t *testing.T) {
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
 	show := func(line, want string) {
-		tt.Type("clear; printf '" + line + `\n'`)
+		tt.Type(standinLine(hexStep(clearScreen + line + "\n")))
 		tt.Key(0, ui.KeyEnter)
 		waitFor(t, tt, want, func() bool { return strings.HasPrefix(p.term.Text(), want) })
 	}
@@ -555,7 +555,7 @@ func TestFontFaces(t *testing.T) {
 	styled := ink()
 	set("Font style", "")
 	set("Terminal font", "Monaco")
-	show(`\033[1mMMMMMMMMMM\033[0m`, "MMMMMMMMMM")
+	show("\033[1mMMMMMMMMMM\033[0m", "MMMMMMMMMM")
 	shown, plain := lacksStyles(), ink()
 	set("Force bold and italic styles", true)
 	forced := ink()
@@ -576,7 +576,7 @@ func TestDisplayP3(t *testing.T) {
 	a, tt := newTestApp(t)
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	tt.Type(`clear; printf '\033[48;2;200;100;50m    \033[0mX\n'`)
+	tt.Type(standinLine(hexStep(clearScreen + "\033[48;2;200;100;50m    \033[0mX\n")))
 	tt.Key(0, ui.KeyEnter)
 	waitFor(t, tt, "the cells", func() bool { return strings.HasPrefix(p.term.Text(), "    X") })
 	tt.Frame()
@@ -610,7 +610,7 @@ func TestTextColours(t *testing.T) {
 	a, tt := newTestApp(t)
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	tt.Type(`clear; printf '\033[38;2;250;250;250m████\033[38;2;140;20;30m████\033[0m\n'`)
+	tt.Type(standinLine(hexStep(clearScreen + "\033[38;2;250;250;250m████\033[38;2;140;20;30m████\033[0m\n")))
 	tt.Key(0, ui.KeyEnter)
 	waitFor(t, tt, "the blocks", func() bool { return strings.HasPrefix(p.term.Text(), "████████") })
 	tt.Frame()
@@ -656,7 +656,7 @@ func TestProgramColours(t *testing.T) {
 	a, tt := newTestApp(t)
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	tt.Type(`printf '\033[48;2;10;80;40m\033[2J\033[H'`)
+	tt.Type(standinLine(hexStep("\033[48;2;10;80;40m\033[2J\033[H")))
 	tt.Key(0, ui.KeyEnter)
 	waitFor(t, tt, "the green screen", func() bool { _, ok := p.term.EdgeBackground(); tt.Frame(); return ok })
 	at := func() [2][3]uint8 {

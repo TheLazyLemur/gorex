@@ -181,7 +181,7 @@ func TestProgramActivitySettings(t *testing.T) {
 
 	// when
 	// ... the program notifies with OSC 9, then blocks
-	p.stream.Write([]byte(`printf '\033]9;tests passed\033\\'` + "\n"))
+	printOut(p, "\033]9;tests passed\033\\")
 	report(p, "state=blocked:kind=question")
 	waitFor(t, tt, "the blocked record", func() bool { r, _ := a.world.blockStatus(p.Block); return r.State == "blocked" })
 	tt.Frame()

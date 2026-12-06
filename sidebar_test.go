@@ -110,7 +110,7 @@ func TestSidebarRows(t *testing.T) {
 	session := labels(a)[0]
 	p := a.tabs[1].Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	p.stream.Write([]byte(`printf '\033]7501;state=working\033\\'` + "\n"))
+	report(p, "state=working")
 	a.selectTab(0)
 	waitFor(t, tt, "devbox and the working tab", func() bool {
 		_, d := tt.Find("devbox")
@@ -200,7 +200,7 @@ func TestTitleRowActivity(t *testing.T) {
 	// ... the window is drawn quiet, then the second tab's program blocks, then the eye is clicked
 	tt.Frame()
 	quiet := badge()
-	p.stream.Write([]byte(`printf '\033]7501;state=blocked\033\\'` + "\n"))
+	report(p, "state=blocked")
 	waitFor(t, tt, "the blocked program", func() bool { tt.Frame(); return a.wantsAttention() })
 	tt.Frame()
 	eye, palette, toggle := find("Show Activity"), find("Command Palette"), find("Hide Sidebar")
@@ -329,13 +329,13 @@ func TestActivity(t *testing.T) {
 	a, tt := newTestApp(t)
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	p.stream.Write([]byte(`printf '\033]7501;state=blocked:kind=permission\033\\'` + "\n"))
+	report(p, "state=blocked:kind=permission")
 
 	// when
 	// ... Toggle Activity shows Activity, then the program reports that it is 40% done working
 	actionNamed("client.sidebar.activity.toggle").run(a, nil)
 	waitFor(t, tt, "the blocked program in Activity", func() bool { return shows(tt, "Blocked") && shows(tt, "Waiting for permission") })
-	p.stream.Write([]byte(`printf '\033]7501;state=working:progress=40\033\\'` + "\n"))
+	report(p, "state=working:progress=40")
 
 	// then
 	// ... Activity lists it as working, 40% along, and no longer blocked

@@ -156,7 +156,7 @@ func TestQuickSwitcher(t *testing.T) {
 	first := a.tab().Focus
 	a.split(false)
 	waitFor(t, tt, "the shell", func() bool { return first.term != nil && strings.Contains(first.term.Text(), testShell.prompt) })
-	first.stream.Write([]byte(`printf '\033]7501;state=working:app=Builder\033\\'` + "\n"))
+	report(first, "state=working:app=Builder")
 	run(a, "session.new", nil)
 	nameSecond(t, tt, a, "play")
 	waitFor(t, tt, "the report and both sessions in the world", func() bool {
@@ -255,7 +255,7 @@ func TestPaletteTabRows(t *testing.T) {
 	a.setTabName(a.tabs[0], "news")
 	p := a.tabs[0].Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	p.stream.Write([]byte(`printf '\033]7501;state=working\033\\'` + "\n"))
+	report(p, "state=working")
 	waitFor(t, tt, "the working program", func() bool { r, ok := a.world.tabStatus(a.tabs[0]); return ok && r.State == "working" })
 	a.noSidebar = true
 
@@ -486,12 +486,12 @@ func TestSwitcherSessionsLook(t *testing.T) {
 	a.renameSession("work")
 	first := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return first.term != nil && strings.Contains(first.term.Text(), testShell.prompt) })
-	first.stream.Write([]byte(`printf '\033]7501;state=working\033\\'` + "\n"))
+	report(first, "state=working")
 	run(a, "session.new", nil)
 	nameSecond(t, tt, a, "play")
 	second := a.tab().Focus
 	waitFor(t, tt, "the second shell", func() bool { return second.term != nil && strings.Contains(second.term.Text(), testShell.prompt) })
-	second.stream.Write([]byte(`printf '\033]7501;state=blocked\033\\'` + "\n"))
+	report(second, "state=blocked")
 	waitFor(t, tt, "both reports", func() bool {
 		_, ok := a.world.blockStatus(first.Block)
 		_, ok2 := a.world.blockStatus(second.Block)

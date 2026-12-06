@@ -7,6 +7,9 @@
 //	pwd             writes its directory
 //	print TEXT      writes TEXT
 //	eprint TEXT     writes TEXT to its standard error
+//	hex HEX         writes the bytes HEX spells, two hexadecimal digits a
+//	                byte, so that a command line typed into any shell can
+//	                write control characters
 //	seq N WIDTH     writes the numbers 1 to N, each a line, with zeros
 //	                before them to WIDTH digits
 //	repeat N TEXT   writes TEXT N times
@@ -31,6 +34,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -73,6 +77,13 @@ func main() {
 			os.Stdout.WriteString(next())
 		case "eprint":
 			os.Stderr.WriteString(next())
+		case "hex":
+			b, err := hex.DecodeString(next())
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "standin:", err)
+				os.Exit(2)
+			}
+			os.Stdout.Write(b)
 		case "seq":
 			n, width := int(number()), int(number())
 			var b strings.Builder

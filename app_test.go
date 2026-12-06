@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -21,15 +22,52 @@ import (
 
 // testShell is the shell the tests' terminals run: path is its program,
 // prompt what its prompt ends with, and run a command line that changes to
-// dir and keeps program running for a few seconds.
-var testShell = func() struct{ path, prompt, run, program, dir string } {
-	type shell = struct{ path, prompt, run, program, dir string }
+// dir and keeps program running for a few seconds. say is a command line
+// with which the shell itself writes text, of printable characters and
+// escapes, so that the shell, not a program it starts, is what wrote it:
+// cmd.exe's echo takes the escape from escVar, which TestMain sets.
+var testShell = func() struct {
+	path, prompt, run, program, dir string
+	say                             func(text string) string
+} {
+	type shell = struct {
+		path, prompt, run, program, dir string
+		say                             func(text string) string
+	}
 	if runtime.GOOS == "windows" {
 		dir := os.Getenv("SystemRoot")
-		return shell{path: "cmd.exe", prompt: ">", run: "cd /d " + dir + " && ping -n 4 127.0.0.1 >nul", program: "PING", dir: dir}
+		say := func(text string) string { return "echo " + strings.ReplaceAll(text, "\033", "%"+escVar+"%") }
+		return shell{path: "cmd.exe", prompt: ">", run: "cd /d " + dir + " && ping -n 4 127.0.0.1 >nul", program: "PING", dir: dir, say: say}
 	}
-	return shell{path: "/bin/sh", prompt: "$", run: "cd /usr/bin && sleep 3", program: "sleep", dir: "/usr/bin"}
+	say := func(text string) string {
+		return "printf '" + strings.NewReplacer(`\`, `\\`, "\033", `\033`, "'", `'\''`, "%", "%%").Replace(text) + "'"
+	}
+	return shell{path: "/bin/sh", prompt: "$", run: "cd /usr/bin && sleep 3", program: "sleep", dir: "/usr/bin", say: say}
 }()
+
+// escVar names the variable whose value is the escape character, which
+// cannot be typed into cmd.exe.
+const escVar = "TEST_ESCAPE"
+
+// standinBin is internal/rex's testdata/standin, which TestMain builds: a
+// program that does the steps it is given, the same on every system, for
+// the commands the tests type into a shell.
+var standinBin string
+
+// standinLine is a command line that runs standin with steps, which the
+// test's shell, sh or cmd.exe, takes alike: each step a word neither
+// quotes.
+func standinLine(steps ...string) string {
+	return `"` + standinBin + `" ` + strings.Join(steps, " ")
+}
+
+// clearScreen is what clear writes: the cursor home, the screen and the
+// scrollback erased.
+const clearScreen = "\033[H\033[2J\033[3J"
+
+// hexStep is the standin step that writes text exactly, control
+// characters and all.
+func hexStep(text string) string { return "hex " + hex.EncodeToString([]byte(text)) }
 
 // testDir makes a new directory for a test, which the test removes. It is
 // in /tmp but on Windows: macOS's own temporary directory is too deep for a
@@ -1000,8 +1038,9 @@ rex.bind("ctrl+shift+h", "pane.focus", { direction = "left" })
 	waitFor(t, tt, "the shell and the keymap", func() bool {
 		return first.term != nil && strings.Contains(first.term.Text(), testShell.prompt) && a.bound != nil
 	})
-	first.term.Send([]byte("clear\r"))
-	waitFor(t, tt, "the terminal focused", func() bool { return a.focusReq == nil && !strings.Contains(first.term.Text(), "clear") })
+	first.term.Send([]byte(standinLine(hexStep(clearScreen)) + "\r"))
+	waitFor(t, tt, "the command line", func() bool { return strings.Contains(first.term.Text(), "standin") })
+	waitFor(t, tt, "the terminal focused and cleared", func() bool { return a.focusReq == nil && !strings.Contains(first.term.Text(), "standin") })
 
 	// when
 	// ... ⌃S then V split the pane, and ⌃⇧H focuses the first one again
@@ -1254,7 +1293,7 @@ func TestAppOnRexOtherOwner(t *testing.T) {
 
 	// when
 	// ... the shell prints a line longer than the server's 50 columns, then goes back to its row's start
-	if err := block("write", map[string]string{"data": "printf '%060d\\rB\\n' 0\r"}, nil); err != nil {
+	if err := block("write", map[string]string{"data": standinLine(hexStep(strings.Repeat("0", 60)+"\rB\n")) + "\r"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, tt, "the server's screen", func() bool { return strings.Contains(screen(), "B000") })

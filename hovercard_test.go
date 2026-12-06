@@ -22,7 +22,7 @@ func TestHoverCard(t *testing.T) {
 	a.renamePane("quartz")
 	quartz := logs.Focus
 	waitFor(t, tt, "jade's shell", func() bool { return jade.term != nil && strings.Contains(jade.term.Text(), testShell.prompt) })
-	jade.stream.Write([]byte(`printf '\033]7501;state=working:progress=40:msg=SW5zdGFsbGluZw==\033\\'` + "\n"))
+	report(jade, "state=working:progress=40:msg=SW5zdGFsbGluZw==")
 	a.selectTab(0)
 	waitFor(t, tt, "the logs row, both panes' directories and jade's report", func() bool {
 		_, row := tt.Find("logs ")
