@@ -109,9 +109,20 @@ func DialCLIVia(ctx context.Context, dial func(context.Context) (net.Conn, error
 }
 
 // DialURL connects, as DialCLI does, to the server whose TCP endpoint is
-// base, an http:// or https:// URL with no path.
-func DialURL(ctx context.Context, base string) (*Client, error) {
-	return sayHello(ctx, http.DefaultClient, base, cliInfo(), "")
+// base, an http:// or https:// URL with no path; as Rex's command line, to
+// one on the tailnet through DialTailnet on the server at this machine's
+// socket sock first, then, whatever that answers, directly.
+func DialURL(ctx context.Context, base, sock string) (*Client, error) {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if host, port, err := net.SplitHostPort(addr); err == nil && tailnetHost(host) {
+			if c, err := DialTailnet(ctx, sock, host, port); err == nil {
+				return c, nil
+			}
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	return sayHello(ctx, &http.Client{Transport: tr}, base, cliInfo(), "")
 }
 
 // socketBase is the URL of a server over its socket, as Rex names it,

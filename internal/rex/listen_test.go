@@ -100,7 +100,7 @@ func TestExtraListeners(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer viaSocket.Close()
-	viaTCP, err := DialURL(ctx, "http://"+st.Listeners[2].Addresses[0])
+	viaTCP, err := DialURL(ctx, "http://"+st.Listeners[2].Addresses[0], "")
 	if err != nil {
 		t.Fatal(err)
 	}

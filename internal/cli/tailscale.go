@@ -25,6 +25,7 @@ type tailscaleStatus struct {
 	AuthURL    string   `json:"auth_url"`
 	Tags       []string `json:"tags"`
 	ControlURL string   `json:"control_url"`
+	Outbound   bool     `json:"outbound"`
 	HTTPS      *struct {
 		State string `json:"state"`
 		URL   string `json:"url"`
@@ -49,6 +50,9 @@ func printTailscale(w io.Writer, raw json.RawMessage) {
 	line("authenticate", ts.AuthURL)
 	line("tags", strings.Join(ts.Tags, ", "))
 	line("control server", ts.ControlURL)
+	if ts.Outbound {
+		line("outbound", "on, so this machine reaches tailnet hosts through it")
+	}
 	if ts.HTTPS != nil {
 		line("https", cmp.Or(ts.HTTPS.URL, ts.HTTPS.State))
 	}
