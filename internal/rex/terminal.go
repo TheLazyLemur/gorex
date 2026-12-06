@@ -325,7 +325,7 @@ func userName(uid int) string {
 // script returns the absolute path of the script an interpreter runs:
 // its first argument that is not a flag.
 func (p procInfo) script() string {
-	if !interpreters[strings.TrimPrefix(p.name, "-")] {
+	if !interpreters[exeName(strings.TrimPrefix(p.name, "-"))] {
 		return ""
 	}
 	for _, a := range p.args[1:] {

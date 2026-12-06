@@ -26,9 +26,19 @@ var interpreters = map[string]bool{
 	"ruby": true, "perl": true, "php": true, "sh": true, "bash": true, "dash": true,
 }
 
-// programName is the name the process is best known by.
+// exeName is path's last element without a trailing .exe, in any case.
+func exeName(path string) string {
+	base := filepath.Base(path)
+	if ext := filepath.Ext(base); strings.EqualFold(ext, ".exe") {
+		return base[:len(base)-len(ext)]
+	}
+	return base
+}
+
+// programName is the name the process is best known by, without the
+// .exe a Windows program's name ends with.
 func (p procInfo) programName() string {
-	name := strings.TrimPrefix(p.name, "-")
+	name := exeName(strings.TrimPrefix(p.name, "-"))
 	if len(p.args) > 0 {
 		arg0 := strings.TrimPrefix(filepath.Base(p.args[0]), "-")
 		if strings.HasSuffix(strings.ToLower(arg0), ".exe") {
