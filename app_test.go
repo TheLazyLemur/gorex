@@ -128,14 +128,17 @@ func rexTestApp(t *testing.T, dir, config string) (*App, *ui.Tester) {
 
 // serverDir makes the directory of the test's server and points the
 // test's environment at it: the server's data, its configuration file, and
-// but on Windows the home of the server and its shells, with no startup
-// files yet the user's caches, where MyGo keeps libghostty.
+// the home of the server and its shells, with no startup files yet, but
+// for Windows, which keeps them under LOCALAPPDATA, the user's caches,
+// where MyGo keeps libghostty.
 func serverDir(t *testing.T) string {
 	t.Helper()
 	dir := testDir(t)
 	t.Setenv("GOREX_DIR", dir)
+	// Read before HOME moves, which it follows but on Windows.
+	cache, _ := os.UserCacheDir()
+	t.Setenv("HOME", dir)
 	if runtime.GOOS != "windows" {
-		cache, _ := os.UserCacheDir()
 		if runtime.GOOS == "darwin" {
 			if err := os.Mkdir(filepath.Join(dir, "Library"), 0o700); err != nil {
 				t.Fatal(err)
@@ -146,7 +149,6 @@ func serverDir(t *testing.T) string {
 		} else {
 			t.Setenv("XDG_CACHE_HOME", cache)
 		}
-		t.Setenv("HOME", dir)
 		for _, v := range []string{"ZDOTDIR", "ENV", "BASH_ENV", "XDG_CONFIG_HOME"} {
 			t.Setenv(v, "")
 		}
