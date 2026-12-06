@@ -258,12 +258,20 @@ func peerPrincipal(c net.Conn) principal {
 // uidOf is 0 on Windows, which has no Unix user IDs.
 func uidOf(int) int { return 0 }
 
-// noCtty is nothing on Windows, whose consoles are no files.
-const noCtty = 0
+var (
+	procAttachConsole = kernel32.NewProc("AttachConsole")
+	procFreeConsole   = kernel32.NewProc("FreeConsole")
+)
 
-// terminalOf is empty on Windows.
-// shortcut: Rex's hook relays to a Windows console too; GoRex's hook reports nothing there until its agents run on Windows.
-func terminalOf(int) string { return "" }
+// openTerminalOf opens the console of the process pid for writing, as
+// Rex's hook does: it leaves its own console, when it has one, for pid's.
+func openTerminalOf(pid int) (*os.File, error) {
+	procFreeConsole.Call()
+	if ok, _, err := procAttachConsole.Call(uintptr(pid)); ok == 0 {
+		return nil, err
+	}
+	return os.OpenFile("CONOUT$", os.O_WRONLY, 0)
+}
 
 // ctimeOf is when a file last changed: Windows keeps no ctime, so
 // its modification time.

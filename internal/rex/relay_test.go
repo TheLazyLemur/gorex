@@ -23,9 +23,9 @@ import (
 func hookReport(t *testing.T, bin, sock, token, stdin string, args ...string) (programresume.Report, int, error) {
 	t.Helper()
 	target, env := guardedEnv(t, sock, nil, "__internal")
-	hook := fmt.Sprintf("%q -S %q --autostart=false __internal session-start --agent claude", bin, target)
+	hook := hookLine(bin, "-S", target, "--autostart=false", "__internal", "session-start", "--agent", "claude")
 	env = append(env, programresume.TokenVar+"="+token, "REX_BLOCK=block:01a242b8-1583-7651-9fb4-000000000000", "HOOK="+hook, "HOOK_STDIN="+stdin)
-	p, err := startPTY("", filepath.Join(resumer(t), "claude"), append([]string{"claude"}, args...), testDir(t), env, 80, 24)
+	p, err := startPTY("", filepath.Join(resumer(t), "claude"+exeSuffix), append([]string{"claude"}, args...), testDir(t), env, 80, 24)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +58,17 @@ func hookReport(t *testing.T, bin, sock, token, stdin string, args ...string) (p
 	return r, pid, err
 }
 
+// hookLine is the command line of args, each in double quotes, as an
+// agent's hook names it to its shell, sh or cmd; no arg may hold what
+// either reads inside them.
+func hookLine(args ...string) string {
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = `"` + a + `"`
+	}
+	return strings.Join(quoted, " ")
+}
+
 // TestHookRelaysAsRex checks that GoRex's SessionStart hook reports to
 // Claude Code's terminal what Rex's hook reports: the command that
 // resumes the session, with the flags of Claude's command line the claude
@@ -65,7 +76,7 @@ func hookReport(t *testing.T, bin, sock, token, stdin string, args ...string) (p
 // rule excepts.
 func TestHookRelaysAsRex(t *testing.T) {
 	testHome(t)
-	sock := filepath.Join(testDir(t), "none.sock")
+	sock := socketIn(testDir(t))
 	session := `{"session_id":"` + resumeSession + `","source":"startup"}`
 	for _, tc := range []struct {
 		stdin, args string

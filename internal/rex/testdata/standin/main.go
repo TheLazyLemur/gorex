@@ -1,0 +1,153 @@
+// Command standin stands in for the shell commands a test's terminal
+// runs, the same program on every system, where a shell would differ. It
+// does its arguments' steps in turn, each a word and its argument, if it
+// takes one:
+//
+//	cd DIR          changes its directory to DIR
+//	print TEXT      writes TEXT
+//	repeat N TEXT   writes TEXT N times
+//	sleep SECONDS   waits
+//	cat             copies its input to its output until the input ends
+//	catv            cat, showing control characters as cat -v does
+//	raw             puts its terminal in raw mode, without echo
+//	readline        reads its input up to the end of a line
+//	titles          sets its terminal's title to each line it reads, until
+//	                its input ends
+//	env FILE        writes its environment to FILE, a line a variable, sorted
+//	touch FILE      makes FILE, empty
+//	exit N          ends with status N
+//	kill            kills itself, as SIGKILL does
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/term"
+)
+
+func main() {
+	steps := os.Args[1:]
+	next := func() string {
+		if len(steps) == 0 {
+			fmt.Fprintln(os.Stderr, "standin: a step lacks its argument")
+			os.Exit(2)
+		}
+		w := steps[0]
+		steps = steps[1:]
+		return w
+	}
+	number := func() float64 {
+		n, err := strconv.ParseFloat(next(), 64)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "standin:", err)
+			os.Exit(2)
+		}
+		return n
+	}
+	for len(steps) > 0 {
+		switch step := next(); step {
+		case "cd":
+			if err := os.Chdir(next()); err != nil {
+				fmt.Fprintln(os.Stderr, "standin:", err)
+				os.Exit(1)
+			}
+		case "print":
+			os.Stdout.WriteString(next())
+		case "repeat":
+			n := int(number())
+			os.Stdout.WriteString(strings.Repeat(next(), n))
+		case "sleep":
+			time.Sleep(time.Duration(number() * float64(time.Second)))
+		case "cat":
+			io.Copy(os.Stdout, os.Stdin)
+		case "catv":
+			buf := make([]byte, 4096)
+			for {
+				n, err := os.Stdin.Read(buf)
+				os.Stdout.WriteString(visible(buf[:n]))
+				if err != nil {
+					break
+				}
+			}
+		case "raw":
+			if _, err := term.MakeRaw(int(os.Stdin.Fd())); err != nil {
+				fmt.Fprintln(os.Stderr, "standin:", err)
+				os.Exit(1)
+			}
+		case "readline":
+			b := make([]byte, 1)
+			for {
+				n, err := os.Stdin.Read(b)
+				if err != nil || n == 1 && (b[0] == '\n' || b[0] == '\r') {
+					break
+				}
+			}
+		case "titles":
+			for line := []byte{}; ; {
+				b := make([]byte, 1)
+				if _, err := os.Stdin.Read(b); err != nil {
+					break
+				}
+				if b[0] != '\n' && b[0] != '\r' {
+					line = append(line, b[0])
+					continue
+				}
+				os.Stdout.WriteString("\x1b]0;" + string(line) + "\a")
+				line = line[:0]
+			}
+		case "env":
+			file, env := next(), os.Environ()
+			slices.Sort(env)
+			// Written aside, then renamed, so that a reader never sees it half written.
+			if err := os.WriteFile(file+".tmp", []byte(strings.Join(env, "\n")+"\n"), 0o600); err != nil {
+				fmt.Fprintln(os.Stderr, "standin:", err)
+				os.Exit(1)
+			}
+			if err := os.Rename(file+".tmp", file); err != nil {
+				fmt.Fprintln(os.Stderr, "standin:", err)
+				os.Exit(1)
+			}
+		case "touch":
+			if err := os.WriteFile(next(), nil, 0o600); err != nil {
+				fmt.Fprintln(os.Stderr, "standin:", err)
+				os.Exit(1)
+			}
+		case "kill":
+			p, _ := os.FindProcess(os.Getpid())
+			p.Kill()
+			time.Sleep(time.Hour)
+		case "exit":
+			os.Exit(int(number()))
+		default:
+			fmt.Fprintf(os.Stderr, "standin: no step %q\n", step)
+			os.Exit(2)
+		}
+	}
+}
+
+// visible is b as cat -v shows it.
+func visible(b []byte) string {
+	var out strings.Builder
+	for _, c := range b {
+		if c >= 0x80 {
+			out.WriteString("M-")
+			c -= 0x80
+		}
+		switch {
+		case c == 0x7f:
+			out.WriteString("^?")
+		case c < 0x20 && c != '\t' && c != '\n':
+			out.WriteByte('^')
+			out.WriteByte(c + 0x40)
+		default:
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
+}

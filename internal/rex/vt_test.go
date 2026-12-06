@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -15,6 +16,9 @@ import (
 // resize: Rex's messages wait for the sequence to end, a stream that
 // starts inside it finishes it, and the program's exit comes last.
 func TestMessagesAtGround(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Windows pseudoconsole passes on no escape sequence until it is whole")
+	}
 	// given
 	// ... a program that waits for a line, prints the start of an escape
 	// sequence, waits for another, then ends it and exits, its first
@@ -22,14 +26,13 @@ func TestMessagesAtGround(t *testing.T) {
 	// and not in its snapshot
 	c, _ := serve(t, testDir(t))
 	defer c.Shutdown()
-	script := `stty -echo; read x; printf '\033[3'; read x; printf '1mX'`
 	var sess struct {
 		ID      string `json:"session_id"`
 		Windows []struct {
 			BlockIDs []string `json:"block_ids"`
 		} `json:"initial_windows"`
 	}
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}, Dir: testWork}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin("raw", "readline", "print", "\x1b[3", "readline", "print", "1mX"), Dir: testWork}}}
 	if err := c.Call("session.create", map[string]any{"initial_windows": []map[string]any{{"layout": layout}}}, &sess); err != nil {
 		t.Fatal(err)
 	}

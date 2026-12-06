@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -18,7 +17,6 @@ import (
 
 // resumer is the directory of the resumer stand-in, testdata/resumer,
 // built once and copied as claude, codex and vim, which TestMain removes.
-// On Windows they are programs only with .exe.
 func resumer(t *testing.T) string {
 	t.Helper()
 	resumerBuild.Do(func() {
@@ -28,15 +26,15 @@ func resumer(t *testing.T) string {
 			return
 		}
 		resumerBuild.dir = dir
-		cmd := exec.Command("go", "build", "-o", filepath.Join(dir, "claude"+exe), "./testdata/resumer")
+		cmd := exec.Command("go", "build", "-o", filepath.Join(dir, "claude"+exeSuffix), "./testdata/resumer")
 		cmd.Env = append(os.Environ(), "HOME="+accountHome)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			resumerBuild.err = fmt.Errorf("building the resumer: %v\n%s", err, out)
 			return
 		}
-		b, _ := os.ReadFile(filepath.Join(dir, "claude"+exe))
+		b, _ := os.ReadFile(filepath.Join(dir, "claude"+exeSuffix))
 		for _, name := range []string{"codex", "vim"} {
-			if err := os.WriteFile(filepath.Join(dir, name+exe), b, 0o755); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, name+exeSuffix), b, 0o755); err != nil {
 				resumerBuild.err = err
 			}
 		}
@@ -46,8 +44,6 @@ func resumer(t *testing.T) string {
 	}
 	return resumerBuild.dir
 }
-
-var exe = map[bool]string{true: ".exe"}[runtime.GOOS == "windows"]
 
 var resumerBuild struct {
 	sync.Once

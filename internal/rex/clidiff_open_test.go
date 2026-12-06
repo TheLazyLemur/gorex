@@ -124,7 +124,7 @@ func init() {
 func TestRexOpenAlias(t *testing.T) {
 	// given
 	// ... GoRex's CLI linked as rex-open, a GoRex server, and an app that owns a block and keeps what it is asked to open
-	link := filepath.Join(testDir(t), "rex-open")
+	link := filepath.Join(testDir(t), "rex-open"+exeSuffix)
 	if err := os.Symlink(gorexCLIBin(t), link); err != nil {
 		t.Fatal(err)
 	}

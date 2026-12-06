@@ -501,7 +501,7 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 	for _, k := range slices.Clone(keys) {
 		switch k {
 		case "TERM", "COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "TMUX", "TMUX_PANE", "STY",
-			"WINDOWID", "COLUMNS", "LINES", "SHLVL", "OLDPWD", "_", programresume.TokenVar:
+			"TERMINFO", "LC_TERMINAL", "LC_TERMINAL_VERSION", "WINDOWID", "COLUMNS", "LINES", "SHLVL", "OLDPWD", "_", programresume.TokenVar:
 			unset(k)
 			continue
 		}

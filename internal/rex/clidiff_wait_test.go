@@ -14,10 +14,11 @@ import (
 func waitCases() []cliCase {
 	var made struct{ session, block string }
 	// running makes a session labelled session whose one block, labelled
-	// block, runs script, with no shell to report its status in its place.
-	running := func(session, block, script string) func(*testing.T, *Client) {
+	// block, runs standin with steps, with no shell to report its status
+	// in its place.
+	running := func(session, block string, steps ...string) func(*testing.T, *Client) {
 		return func(t *testing.T, c *Client) {
-			layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: block, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}}}}
+			layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: block, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin(steps...)}}}
 			var out struct {
 				ID      string `json:"session_id"`
 				Windows []struct {
@@ -54,27 +55,27 @@ func waitCases() []cliCase {
 		must(t, c, "session.destroy", map[string]any{"session_id": made.session}, nil)
 	}
 	// exited has the program exit before the command starts waiting.
-	exited := func(session, block, script string) func(*testing.T, *Client) {
+	exited := func(session, block string, steps ...string) func(*testing.T, *Client) {
 		return func(t *testing.T, c *Client) {
-			running(session, block, script)(t, c)
+			running(session, block, steps...)(t, c)
 			time.Sleep(500 * time.Millisecond)
 		}
 	}
 	return []cliCase{
-		{args: []string{"wait", "seven"}, before: running("s1", "seven", "read x; exit 7"), during: enter},
-		{args: []string{"wait", "seven2", "--json"}, before: running("s2", "seven2", "read x; exit 7"), during: enter},
-		{args: []string{"wait", "killed", "--json"}, before: running("s3", "killed", "read x; kill -9 $$"), during: enter},
-		{args: []string{"wait", "big"}, before: running("s4", "big", "read x; exit 300"), during: enter},
-		{args: []string{"wait", "zero", "--json"}, before: running("s5", "zero", "read x; exit 0"), during: enter},
-		{args: []string{"wait", "quick"}, before: exited("s6", "quick", "exit 5")},
+		{args: []string{"wait", "seven"}, before: running("s1", "seven", "readline", "exit", "7"), during: enter},
+		{args: []string{"wait", "seven2", "--json"}, before: running("s2", "seven2", "readline", "exit", "7"), during: enter},
+		{args: []string{"wait", "killed", "--json"}, before: running("s3", "killed", "readline", "kill"), during: enter},
+		{args: []string{"wait", "big"}, before: running("s4", "big", "readline", "exit", "300"), during: enter},
+		{args: []string{"wait", "zero", "--json"}, before: running("s5", "zero", "readline", "exit", "0"), during: enter},
+		{args: []string{"wait", "quick"}, before: exited("s6", "quick", "exit", "5")},
 		{args: []string{"wait", "quick", "--json"}},
 		{args: []string{"wait", "-s", "s6", "quick"}},
 		{args: []string{"wait", "-w", "1", "-s", "s6", "quick", "--json"}},
-		{args: []string{"wait", "-s", "s7", "1", "--json"}, before: running("s7", "short", "read x"), during: enter},
-		{args: []string{"wait", "s8", "--json"}, before: running("s8", "cat8", "exec cat"), during: end},
-		{args: []string{"wait", "cat9", "--json"}, before: running("s9", "cat9", "exec cat"), during: end},
-		{args: []string{"wait", "-s", "s10", "1"}, before: running("s10", "cat10", "exec cat"), during: end},
-		{args: []string{"wait", "cat11", "--for", "200ms"}, before: running("s11", "cat11", "exec cat")},
+		{args: []string{"wait", "-s", "s7", "1", "--json"}, before: running("s7", "short", "readline"), during: enter},
+		{args: []string{"wait", "s8", "--json"}, before: running("s8", "cat8", "cat"), during: end},
+		{args: []string{"wait", "cat9", "--json"}, before: running("s9", "cat9", "cat"), during: end},
+		{args: []string{"wait", "-s", "s10", "1"}, before: running("s10", "cat10", "cat"), during: end},
+		{args: []string{"wait", "cat11", "--for", "200ms"}, before: running("s11", "cat11", "cat")},
 		{args: []string{"wait", "cat11", "--for", "200ms", "--json"}},
 		{args: []string{"wait", "s11", "--for", "200ms"}},
 		{args: []string{"wait", "-s", "s11", "1", "--for", "100ms"}},

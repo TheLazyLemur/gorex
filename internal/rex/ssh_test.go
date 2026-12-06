@@ -35,6 +35,9 @@ var fakeSSHDirs sync.Map
 // CLI's environment for it: its PATH, then a home of the test's own.
 func fakeSSH(t *testing.T, gorex bool) (env []string, remote, log string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake ssh's host runs commands with sh, as a Unix host does, and Windows has none")
+	}
 	dir, remote := testDir(t), testDir(t)
 	log = filepath.Join(dir, "ssh.log")
 	script, err := fakessh.Script(remote, log)
@@ -58,7 +61,7 @@ func fakeSSH(t *testing.T, gorex bool) (env []string, remote, log string) {
 	// The CLI's own sockets and askpass socket go in a directory of the test's.
 	t.Setenv("GOREX_DIR", testDir(t))
 	t.Cleanup(func() { stopRemote(remote) })
-	return []string{"PATH=" + dir + ":/usr/bin:/bin", "HOME=" + testDir(t)}, remote, log
+	return []string{"PATH=" + pathOf(dir), "HOME=" + testDir(t)}, remote, log
 }
 
 // remoteSocket is where the server GoRex's rex starts in the remote home
@@ -106,7 +109,7 @@ func fakeSSHFirst(env []string) bool {
 // ssh:// address that fakeSSH's ssh reaches.
 func sshCLI(t *testing.T, env []string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
-	return gorexCLI(t, filepath.Join(testDir(t), "unused.sock"), env, "", args...)
+	return gorexCLI(t, socketIn(testDir(t)), env, "", args...)
 }
 
 // TestSSHReachesHostServer checks that -S ssh://HOST starts GoRex's server
@@ -205,7 +208,7 @@ func TestSSHForwardSocketBehindALock(t *testing.T) {
 	// given
 	// ... rex events forwarding to a host
 	env, remote, log := fakeSSH(t, true)
-	events := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "-S", "ssh://devbox", "events")
+	events := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "-S", "ssh://devbox", "events")
 	if err := events.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +217,7 @@ func TestSSHForwardSocketBehindALock(t *testing.T) {
 
 	// when
 	// ... rex ls reaches the host while it runs
-	ls := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "-S", "ssh://devbox", "ls")
+	ls := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "-S", "ssh://devbox", "ls")
 	out, err := ls.CombinedOutput()
 
 	// then
@@ -233,7 +236,7 @@ func TestSSHForwardEndsWithItsCommand(t *testing.T) {
 	// given
 	// ... rex events forwarding to a host
 	env, _, log := fakeSSH(t, true)
-	events := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "-S", "ssh://devbox", "events")
+	events := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "-S", "ssh://devbox", "events")
 	if err := events.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +340,7 @@ func TestSSHTunnelAsksTheApp(t *testing.T) {
 	// given
 	// ... a host whose ssh asks for a key's passphrase, and the helper started for it
 	env, remote, _ := fakeSSH(t, true)
-	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "__internal", "ssh-tunnel", "ssh://asker")
+	cmd := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "__internal", "ssh-tunnel", "ssh://asker")
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {
@@ -382,7 +385,7 @@ func TestSSHTunnelWithoutPrompts(t *testing.T) {
 	// given
 	// ... a host with GoRex's rex that refuses forwarding, and the helper started for it without prompts
 	env, _, log := fakeSSH(t, true)
-	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "__internal", "ssh-tunnel", "--no-prompt", "ssh://noforward")
+	cmd := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "__internal", "ssh-tunnel", "--no-prompt", "ssh://noforward")
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {
@@ -417,7 +420,7 @@ func TestSSHTunnelReconnects(t *testing.T) {
 	// given
 	// ... a host whose first forward drops after its first connection, and the helper started for it
 	env, _, _ := fakeSSH(t, true)
-	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "__internal", "ssh-tunnel", "--no-prompt", "ssh://flaky")
+	cmd := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "__internal", "ssh-tunnel", "--no-prompt", "ssh://flaky")
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {
@@ -457,7 +460,7 @@ func TestSSHTunnelEndsWithTheApp(t *testing.T) {
 	// given
 	// ... a host with GoRex's rex, and the helper ready for it
 	env, _, log := fakeSSH(t, true)
-	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "__internal", "ssh-tunnel", "--no-prompt", "ssh://devbox")
+	cmd := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "__internal", "ssh-tunnel", "--no-prompt", "ssh://devbox")
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {
@@ -485,7 +488,7 @@ func TestSSHOutputGone(t *testing.T) {
 	// given
 	// ... a host with GoRex's rex, and rex ls for it, its output already gone
 	env, _, log := fakeSSH(t, true)
-	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "-S", "ssh://devbox", "ls")
+	cmd := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "-S", "ssh://devbox", "ls")
 	out, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

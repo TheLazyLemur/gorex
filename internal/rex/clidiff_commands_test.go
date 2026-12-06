@@ -232,7 +232,7 @@ func commandCases() []cliCase {
 	shown := func(t *testing.T, c *Client) string {
 		return "raw: " + screen(t, c, w.session, w.blocks["raw"]) + "\npaste: " + screen(t, c, w.session, w.blocks["paste"])
 	}
-	cat := []string{"--shell=none", "--", "/bin/cat"}
+	cat := append([]string{"--shell=none", "--"}, catCmd...)
 	with := func(args ...string) []string { return append(args, cat...) }
 	sh := func(script string, args ...string) []string {
 		return append(args, "--shell=none", "--", "/bin/sh", "-c", script)

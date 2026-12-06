@@ -3,7 +3,6 @@
 package rex
 
 import (
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,25 +31,21 @@ func TestRexVariables(t *testing.T) {
 	o.BinDir = filepath.Join(dir, "bin")
 	c, _ := serveWith(t, o)
 	defer c.Shutdown()
-	script := `env | grep -e '^REX_' -e '^TERM_PROGRAM=' | sort; echo "PATH=${PATH%%:*}"; echo END; sleep 600`
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}, Dir: testWork}}}
-	sid, blocks := newSession(t, c, layout)
-	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	out := filepath.Join(dir, "env")
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin("env", out, "sleep", "600"), Dir: testWork}}}
+	_, blocks := newSession(t, c, layout)
 
 	// when
-	// ... the block's screen is read once it has printed them
-	var out formatOut
-	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.Content, "END") && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		must(t, c, TerminalCreator+".format", map[string]any{"session_id": sid, "block_id": blocks[0], "args": map[string]any{"trim": true}}, &out)
-	}
+	// ... the block has written its environment
+	env := envWritten(out)
 
 	// then
-	// ... only REX_BIN_DIR, REX_BLOCK and REX_SERVER are set, REX_BIN_DIR naming GoRex's CLI's directory, first on PATH, REX_SERVER GoRex's socket as a unix:// URL, and TERM_PROGRAM is rex
-	sock := "unix://" + (&url.URL{Path: filepath.Join(dir, "server.sock")}).EscapedPath()
+	// ... only REX_BIN_DIR, REX_BLOCK and REX_SERVER are set, REX_BIN_DIR naming GoRex's CLI's directory, first on PATH, REX_SERVER GoRex's socket's URL, and TERM_PROGRAM is rex
+	got := slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return !strings.HasPrefix(kv, "REX_") && !strings.HasPrefix(kv, "TERM_PROGRAM=") })
 	bin := filepath.Join(dir, "bin")
-	want := "REX_BIN_DIR=" + bin + "\nREX_BLOCK=" + blocks[0] + "\nREX_SERVER=" + sock + "\nTERM_PROGRAM=rex\nPATH=" + bin + "\nEND"
-	if got := strings.TrimSpace(out.Content); got != want {
-		t.Errorf("variables\n%s\nwant\n%s", got, want)
+	want := []string{"REX_BIN_DIR=" + bin, "REX_BLOCK=" + blocks[0], "REX_SERVER=" + Endpoint(socketIn(dir)), "TERM_PROGRAM=rex"}
+	if first, _, _ := strings.Cut(envValue(env, "PATH"), string(os.PathListSeparator)); !slices.Equal(got, want) || first != bin {
+		t.Errorf("variables %q and PATH %s, want %q and %s first", got, envValue(env, "PATH"), want, bin)
 	}
 }
 
@@ -59,14 +54,18 @@ func TestRexVariables(t *testing.T) {
 // and not the rest of that shell's.
 func TestDifferentialStartEnv(t *testing.T) {
 	// given
-	// ... a starting shell with variables Rex's server keeps, on some systems or all, and others it drops, and for each CLI a socket no server listens on yet
+	// ... a starting shell with variables Rex's server keeps, on some systems or all, and others it drops, the outer terminal's among them, and for each CLI a socket no server listens on yet
 	testHome(t)
 	probe := map[string]string{"ODD_VAR": "odd", "EDITOR": "ed", "MAIL": "/nowhere", "LC_MESSAGES": "C", "TZ": "UTC", "all_proxy": "socks5://127.0.0.1:9",
 		"DISPLAY": ":9", "WAYLAND_DISPLAY": "w", "XAUTHORITY": "/nowhere", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nowhere",
-		"OneDrive": "od", "SESSIONNAME": "sn", "JAVA_HOME": "jh", "VCPKG_ROOT": "vr", "PROCESSOR_LEVEL": "99", "PROCESSOR_ZZ": "pz", "CLIENTNAME": "cn", "PROMPT": "pr"}
+		"OneDrive": "od", "SESSIONNAME": "sn", "JAVA_HOME": "jh", "VCPKG_ROOT": "vr", "PROCESSOR_LEVEL": "99", "PROCESSOR_ZZ": "pz", "CLIENTNAME": "cn", "PROMPT": "pr",
+		"LC_TERMINAL": "lt", "LC_TERMINAL_VERSION": "3"}
 	for k, v := range probe {
 		t.Setenv(k, v)
 	}
+	// The terminfo variables, which no CLI the tests run is given, go as the terminal's options.
+	options := []string{"--env", "TERMINFO=/nowhere/terminfo", "--env", "TERMINFO_DIRS=/nowhere/dirs"}
+	probe["TERMINFO"], probe["TERMINFO_DIRS"] = "/nowhere/terminfo", "/nowhere/dirs"
 	rexBin, err := exec.LookPath("rex")
 	if err != nil {
 		t.Skip("no rex on PATH")
@@ -80,19 +79,13 @@ func TestDifferentialStartEnv(t *testing.T) {
 		dir := testDir(t)
 		sock, env := socketIn(dir), filepath.Join(dir, "env")
 		t.Cleanup(func() { stopAt(sock) })
-		dump := map[bool][]string{false: {"/bin/sh", "-c", `env > "$0.tmp"; mv "$0.tmp" "$0"; sleep 600`, env},
-			true: {"cmd.exe", "/c", "set > " + env + ".tmp && move /y " + env + ".tmp " + env + " >nul && ping -n 600 127.0.0.1 >nul"}}[runtime.GOOS == "windows"]
-		for _, args := range [][]string{{"server", "start", "--restore=false"}, append([]string{"new", "env", "--shell=none", "--"}, dump...)} {
+		for _, args := range [][]string{{"server", "start", "--restore=false"}, slices.Concat([]string{"new", "env", "--shell=none"}, options, []string{"--"}, standin("env", env, "sleep", "600"))} {
 			if _, stderr, err := guardedCLI(t, bin, sock, nil, "", args...); err != nil {
 				t.Fatalf("%s's rex %q: %v: %s", name, args, err, stderr)
 			}
 		}
-		var b []byte
-		for deadline := time.Now().Add(10 * time.Second); len(b) == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			b, _ = os.ReadFile(env)
-		}
-		for line := range strings.Lines(string(b)) {
-			if k, v, _ := strings.Cut(strings.TrimSpace(line), "="); probe[k] == v {
+		for _, line := range envWritten(env) {
+			if k, v, _ := strings.Cut(line, "="); probe[k] == v {
 				got[name] = append(got[name], k)
 			}
 		}
@@ -111,6 +104,9 @@ func TestDifferentialStartEnv(t *testing.T) {
 // the server was started with, as Rex does after a chsh; and that SHELL
 // names it in a terminal running another shell too, as in Rex.
 func TestLoginShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows' account database holds no login shell")
+	}
 	// given
 	// ... the account's login shell, read as Rex reads it, and a GoRex server started, as before a chsh, with SHELL naming another
 	out, err := exec.Command("/bin/sh", "-c", `if command -v dscl >/dev/null; then dscl . -read "/Users/$(id -un)" UserShell | sed 's/^UserShell: //'; else getent passwd "$(id -u)" | cut -d: -f7; fi`).Output()
@@ -173,28 +169,24 @@ func TestBrowser(t *testing.T) {
 			testHome(t)
 			o := DefaultOptions(dir)
 			o.BinDir = filepath.Join(dir, "bin")
-			writeFile(t, filepath.Join(o.BinDir, tc.rexOpen), "#!/bin/sh\n")
-			if err := os.Chmod(filepath.Join(o.BinDir, tc.rexOpen), 0o755); err != nil {
+			writeFile(t, filepath.Join(o.BinDir, tc.rexOpen+exeSuffix), "#!/bin/sh\n")
+			if err := os.Chmod(filepath.Join(o.BinDir, tc.rexOpen+exeSuffix), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			c, _ := serveWith(t, o)
 			defer c.Shutdown()
 
 			// when
-			// ... a block made with the case's variables prints its BROWSER
-			script := `echo "BROWSER=$BROWSER"; echo END; sleep 600`
-			layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", script}, Dir: testWork, Env: tc.env}}}
-			sid, blocks := newSession(t, c, layout)
-			must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
-			var out formatOut
-			for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.Content, "END") && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-				must(t, c, TerminalCreator+".format", map[string]any{"session_id": sid, "block_id": blocks[0], "args": map[string]any{"trim": true}}, &out)
-			}
+			// ... a block made with the case's variables writes its environment
+			out := filepath.Join(dir, "env")
+			layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin("env", out, "sleep", "600"), Dir: testWork, Env: tc.env}}}
+			newSession(t, c, layout)
+			env := envWritten(out)
 
 			// then
 			// ... BROWSER is what the case wants
-			if got := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(out.Content), "END")); got != tc.want {
-				t.Errorf("printed %q, want %q", got, tc.want)
+			if got := "BROWSER=" + envValue(env, "BROWSER"); got != tc.want {
+				t.Errorf("BROWSER is %q, want %q", got, tc.want)
 			}
 		})
 	}

@@ -4,9 +4,7 @@ package rex
 
 import (
 	"maps"
-	"net"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -153,16 +151,11 @@ func TestCLITableRex(t *testing.T) {
 	// connects to, and the table
 	dir := testDir(t)
 	testHome(t)
-	l, err := net.Listen("unix", filepath.Join(dir, "server.sock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
 	want := tableEntries(t, true)
 
 	// when
 	// ... Rex's help is read for every command
-	got := rexHelpTable(t, filepath.Join(dir, "server.sock"))
+	got := rexHelpTable(t, socketIn(dir))
 
 	// then
 	// ... it says what the table says

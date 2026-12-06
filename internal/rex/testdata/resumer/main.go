@@ -15,8 +15,8 @@
 // never reports.
 //
 // With HOOK set, it runs a hook instead, as an agent runs its
-// SessionStart hook: HOOK under /bin/sh with HOOK_STDIN on its stdin, and
-// waits a moment once it has ended.
+// SessionStart hook: HOOK under /bin/sh, or cmd on Windows, with
+// HOOK_STDIN on its stdin, and waits a moment once it has ended.
 package main
 
 import (
@@ -24,14 +24,13 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 )
 
 func main() {
 	if hook := os.Getenv("HOOK"); hook != "" {
-		cmd := exec.Command("/bin/sh", "-c", hook)
+		cmd := hookCmd(hook)
 		cmd.Stdin = strings.NewReader(os.Getenv("HOOK_STDIN"))
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		cmd.Run()

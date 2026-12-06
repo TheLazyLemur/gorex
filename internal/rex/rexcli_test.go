@@ -49,12 +49,7 @@ func rexTarget(sock string) (string, error) {
 	if runtime.GOOS == "windows" {
 		// A test's server listens on the pipe socketIn names after a
 		// directory the test made; the live Rex's is rex-<SID>.
-		made := false
-		testDirs.Range(func(dir, _ any) bool {
-			made = socketIn(dir.(string)) == sock
-			return !made
-		})
-		if !made {
+		if socketDir(sock) == "" {
 			return "", fmt.Errorf("target pipe %s is not one of a directory this test made", sock)
 		}
 		return Endpoint(sock), nil
@@ -87,6 +82,23 @@ func rexTarget(sock string) (string, error) {
 	return (&url.URL{Scheme: "unix", Path: filepath.Clean(sock)}).String(), nil
 }
 
+// socketDir is the directory of the server listening on sock: its
+// directory, or on Windows, where a socket is a pipe named after it, the
+// directory testDir made whose pipe it is, or none.
+func socketDir(sock string) string {
+	if runtime.GOOS != "windows" {
+		return filepath.Dir(sock)
+	}
+	made := ""
+	testDirs.Range(func(dir, _ any) bool {
+		if socketIn(dir.(string)) == sock {
+			made = dir.(string)
+		}
+		return made == ""
+	})
+	return made
+}
+
 // rexCLI runs Rex's own CLI, with args, against the server listening on
 // sock, through guardedCLI; it is skipped when no rex is installed. Every
 // Rex CLI a test runs goes through here.
@@ -113,6 +125,9 @@ func gorexCLI(t *testing.T, sock string, env []string, stdin string, args ...str
 	return guardedCLI(t, gorexCLIBin(t), sock, env, stdin, args...)
 }
 
+// exeSuffix ends the name of a program's file: .exe on Windows.
+var exeSuffix = map[bool]string{false: "", true: ".exe"}[runtime.GOOS == "windows"]
+
 // gorexCLIBin is GoRex's CLI, built the first time it is asked for.
 func gorexCLIBin(t *testing.T) string {
 	t.Helper()
@@ -123,13 +138,21 @@ func gorexCLIBin(t *testing.T) string {
 			return
 		}
 		// Windows runs a program by its .exe name alone.
-		cliBuild.dir, cliBuild.bin = dir, filepath.Join(dir, map[bool]string{false: "rex", true: "rex.exe"}[runtime.GOOS == "windows"])
+		cliBuild.dir, cliBuild.bin = dir, filepath.Join(dir, "rex"+exeSuffix)
 		// With the account's home, not the test's, so that the build finds
 		// the module and build caches.
 		cmd := exec.Command("go", "build", "-o", cliBuild.bin, "gorex/cmd/rex")
 		cmd.Env = append(os.Environ(), "HOME="+accountHome, "USERPROFILE="+accountProfile)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			cliBuild.err = fmt.Errorf("building cmd/rex: %v\n%s", err, out)
+		}
+		// Windows finds a program's DLLs beside it or on PATH, which a
+		// test may give a CLI of its own: libghostty-vt's goes beside it.
+		for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+			if b, err := os.ReadFile(filepath.Join(d, "ghostty-vt.dll")); err == nil {
+				cliBuild.err = os.WriteFile(filepath.Join(dir, "ghostty-vt.dll"), b, 0o755)
+				break
+			}
 		}
 	})
 	if cliBuild.err != nil {
@@ -213,7 +236,15 @@ var agentVariables = []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "OPENCODE_CONFI
 
 // systemPath are the directories of a PATH a test gives that need not be
 // its own: they hold no coding agent.
-var systemPath = []string{"/usr/bin", "/bin", "/usr/sbin", "/sbin"}
+var systemPath = map[bool][]string{
+	false: {"/usr/bin", "/bin", "/usr/sbin", "/sbin"},
+	true:  {filepath.Join(os.Getenv("SystemRoot"), "System32"), os.Getenv("SystemRoot")},
+}[runtime.GOOS == "windows"]
+
+// pathOf is a PATH of dirs, then systemPath's.
+func pathOf(dirs ...string) string {
+	return strings.Join(append(dirs, systemPath...), string(os.PathListSeparator))
+}
 
 // guardedEnv is the environment guardedCmd runs a CLI in, for args, and
 // the target's URL: REX_SERVER the target, no other Rex variable of this
@@ -263,7 +294,14 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 		}
 	}
 	path := sshDir + string(os.PathListSeparator) + os.Getenv("PATH")
-	return target, append(append(out, "REX_SERVER="+target, "HOME="+testHome(t), "PATH="+path), env...)
+	out = append(append(out, "REX_SERVER="+target, "HOME="+testHome(t), "PATH="+path), env...)
+	// Windows's home is USERPROFILE: a home env gives is its too.
+	for _, kv := range env {
+		if home, ok := strings.CutPrefix(kv, "HOME="); ok && runtime.GOOS == "windows" {
+			out = append(out, "USERPROFILE="+home)
+		}
+	}
+	return target, out
 }
 
 // testAddrs holds the TCP addresses of the servers tests started, on
@@ -287,16 +325,22 @@ func testServerArg(v string, env []string) bool {
 	return !strings.ContainsAny(v, ":/.") && slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "REX_HOME=") })
 }
 
-// noSuchSocket is a socket no server has, which a home may name, to be
-// away.
-const noSuchSocket = "/tmp/gorex-test-no-such.sock"
+// noSuchHome is the endpoint of a socket no server has, which a home may
+// name, to be away.
+var noSuchHome = map[bool]string{false: "unix:///tmp/gorex-test-no-such.sock", true: "npipe:////./pipe/gorex-test-no-such"}[runtime.GOOS == "windows"]
 
 // testHomeEndpoint reports whether REX_HOME's value is a test server's:
 // a socket in a directory the test made, or a loopback address one
 // listens on.
 func testHomeEndpoint(v string) bool {
+	if v == noSuchHome {
+		return true
+	}
 	if p, ok := strings.CutPrefix(v, "unix://"); ok {
-		return inTestDir(p) || p == noSuchSocket
+		return inTestDir(p)
+	}
+	if p, ok := strings.CutPrefix(v, "npipe://"); ok {
+		return socketDir(filepath.FromSlash(p)) != ""
 	}
 	_, ok := testAddrs.Load(v)
 	return ok
@@ -352,6 +396,7 @@ func finish(t *testing.T, cmd *exec.Cmd, args []string, while func()) error {
 func whileCLI(t *testing.T, bin, sock string, env []string, c *Client, during func(*testing.T, *Client), interrupt bool, until string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	cmd := guardedCmd(t, bin, sock, env, args...)
+	interruptible(cmd)
 	var out, errOut lockedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err = finish(t, cmd, args, func() {
@@ -386,7 +431,7 @@ func whileCLI(t *testing.T, bin, sock string, env []string, c *Client, during fu
 			}
 			break
 		}
-		cmd.Process.Signal(os.Interrupt)
+		interruptCmd(cmd)
 	})
 	return out.String(), errOut.String(), err
 }
@@ -422,8 +467,8 @@ type cliStep struct {
 // cliSteps are run in order against a throwaway Rex and a GoRex server.
 // Every block runs a command of its own, never the user's shell.
 var cliSteps = []cliStep{
-	{args: []string{"new", "work", "--shell=none", "--", "/bin/cat"}},
-	{args: []string{"session", "new", "other", "--json", "--shell=none", "--", "/bin/cat"}},
+	{args: append([]string{"new", "work", "--shell=none", "--"}, catCmd...)},
+	{args: append([]string{"session", "new", "other", "--json", "--shell=none", "--"}, catCmd...)},
 	{args: []string{"ls"}},
 	{args: []string{"ls", "--json"}},
 	{args: []string{"session", "inspect", "work"}},
@@ -431,9 +476,9 @@ var cliSteps = []cliStep{
 	{args: []string{"capture", "-s", "work", "--trim"}, until: "hello"},
 	{args: []string{"send-key", "-s", "work", "enter"}},
 	{args: []string{"block", "call", "-s", "work", "size"}},
-	{args: []string{"split", "-s", "work", "--shell=none", "--", "/bin/cat"}},
+	{args: append([]string{"split", "-s", "work", "--shell=none", "--"}, catCmd...)},
 	{args: []string{"block", "ls", "-s", "work"}},
-	{args: []string{"window", "new", "-s", "work", "--shell=none", "--", "/bin/cat"}},
+	{args: append([]string{"window", "new", "-s", "work", "--shell=none", "--"}, catCmd...)},
 	{args: []string{"window", "ls", "-s", "work"}},
 	{args: []string{"window", "rename", "-s", "work", "-w", "2", "second"}},
 	{args: []string{"block", "rename", "-s", "work", "-w", "1", "named"}},
@@ -444,9 +489,9 @@ var cliSteps = []cliStep{
 	{args: []string{"window", "ls", "-s", "job"}},
 	{args: []string{"client", "ls"}},
 	{args: []string{"api", "call", "session.list"}},
-	{args: []string{"run", "-s", "job", "--wait", "--shell=none", "--", "/bin/sh", "-c", "sleep 0.5; exit 3"}},
-	{args: []string{"run", "-s", "job", "--keep-open", "--wait", "--shell=none", "--", "/bin/sh", "-c", "exit 0"}},
-	{args: []string{"split", "-s", "job", "--wait", "--shell=none", "--", "/bin/sh", "-c", "exit 4"}},
+	{args: append([]string{"run", "-s", "job", "--wait", "--shell=none", "--"}, standin("sleep", "0.5", "exit", "3")...)},
+	{args: append([]string{"run", "-s", "job", "--keep-open", "--wait", "--shell=none", "--"}, standin("exit", "0")...)},
+	{args: append([]string{"split", "-s", "job", "--wait", "--shell=none", "--"}, standin("exit", "4")...)},
 	{args: []string{"block", "ls", "-s", "job"}},
 	{args: []string{"kill", "other"}},
 	{args: []string{"ls"}},
@@ -556,26 +601,33 @@ func serveProcess(t *testing.T, dir string) chan error {
 	return nil
 }
 
-// TestMain makes the ssh testSSH is, and removes it and the GoRex CLI
-// gorexCLI built.
+// TestMain builds the programs in sshDir, and removes them and the GoRex
+// CLI gorexCLI built.
 func TestMain(m *testing.M) {
 	// Run as fakeSSH's ssh, the test binary is that ssh alone.
 	if code, ok := fakessh.Run(); ok {
 		os.Exit(code)
 	}
-	dir, err := os.MkdirTemp("", "gorex-ssh")
-	if err != nil {
-		panic(err)
+	// A test binary a test starts again uses the programs its starter
+	// built, or, run as serveProcess's server, none.
+	build := os.Getenv(programsVar) == "" && os.Getenv("GOREX_SERVE_PROCESS") == ""
+	if build {
+		// With the account's home, not the test's, so that the build finds
+		// the module and build caches.
+		cmd := exec.Command("go", "build", "-o", sshDir+string(filepath.Separator), "./testdata/ssh", "./testdata/standin")
+		cmd.Env = append(os.Environ(), "HOME="+accountHome, "USERPROFILE="+accountProfile)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			panic(fmt.Sprintf("building the tests' programs: %v\n%s", err, out))
+		}
+		os.Setenv(programsVar, sshDir)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte(testSSH), 0o755); err != nil {
-		panic(err)
-	}
-	sshDir = dir
 	// No server or CLI a test runs lends this account's SSH agent.
 	os.Unsetenv("SSH_AUTH_SOCK")
 	CheckCall = guardCall
 	code := m.Run()
-	os.RemoveAll(dir)
+	if build {
+		os.RemoveAll(sshDir)
+	}
 	if cliBuild.dir != "" {
 		os.RemoveAll(cliBuild.dir)
 	}
@@ -589,21 +641,18 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// testSSH is the ssh a CLI the tests run finds first on its PATH, in
-// sshDir: the account's, but reading the configuration in HOME, the
-// test's, alone, as ssh reads the account's own home's otherwise. An ssh
-// told which file to read, or asked its version, is the account's as it
-// is.
-const testSSH = `#!/bin/sh
-for a; do
-	case $a in -F|-V) exec /usr/bin/ssh "$@";; esac
-done
-config=$HOME/.ssh/config
-[ -f "$config" ] || config=/dev/null
-exec /usr/bin/ssh -F "$config" "$@"
-`
+// sshDir holds the programs TestMain builds from testdata: ssh, which a
+// CLI the tests run finds first on its PATH, and standin. Its path is the
+// test process's own.
+var sshDir = func() string {
+	if dir := os.Getenv(programsVar); dir != "" {
+		return dir
+	}
+	return filepath.Join(os.TempDir(), fmt.Sprintf("gorex-test-%d", os.Getpid()))
+}()
 
-var sshDir string
+// programsVar names sshDir to a test binary a test starts again.
+const programsVar = "GOREX_TEST_PROGRAMS"
 
 // TestServeProcess is the server serveProcess runs.
 func TestServeProcess(t *testing.T) {
@@ -673,6 +722,9 @@ func TestRexCLI(t *testing.T) {
 }
 
 func TestRexCLIGuard(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the guard of Unix sockets and their symlinks; Windows' admits a made directory's pipe alone")
+	}
 	// given
 	// ... a socket the test made, a symlink to the live Rex's socket in a
 	// directory it made, a socket in a directory it did not make, a plain
@@ -743,7 +795,7 @@ func TestGuardKeepsAgentDirectories(t *testing.T) {
 	for _, name := range agentVariables {
 		t.Setenv(name, "/account/"+name)
 	}
-	sock := filepath.Join(testDir(t), "server.sock")
+	sock := socketIn(testDir(t))
 
 	// when
 	// ... the guard makes a CLI's environment

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -169,7 +170,7 @@ func catSession(t *testing.T, c *Client, label string) (session, block string) {
 			BlockIDs []string `json:"block_ids"`
 		} `json:"initial_windows"`
 	}
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/cat"}}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: catCmd}}}
 	if err := c.Call("session.create", map[string]any{"label": label, "initial_windows": []map[string]any{{"layout": layout}}}, &out); err != nil {
 		t.Fatal(err)
 	}
@@ -193,6 +194,9 @@ var (
 	// runtime directory, on Linux: Rex in its state, GoRex in its own
 	// directory.
 	linuxAppDir = regexp.MustCompile(`\.local/state/rex/(run/)?|\.config/GoRex/`)
+	// windowsPipe is each CLI's own pipe on Windows: Rex's one per user,
+	// GoRex's one per directory.
+	windowsPipe = regexp.MustCompile(`pipe(\\\\|\\)(rex-S-[0-9-]+|gorex-[0-9a-f]+)\b`)
 	// cliVersion is the version a CLI says it is, as a client of the
 	// server, with a preview's suffix; each CLI's is its own.
 	cliVersion = regexp.MustCompile(`("name": "rex",\s*"version": "|\brex )\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?`)
@@ -258,6 +262,7 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 	o.Stdout = homeHost.ReplaceAllString(o.Stdout, "(host <hex>…)")
 	o.Stdout = appDir.ReplaceAllString(o.Stdout, "Library/Application${1}Support/<app>")
 	o.Stdout = linuxAppDir.ReplaceAllString(o.Stdout, "<app>/")
+	o.Stdout = windowsPipe.ReplaceAllString(o.Stdout, "pipe${1}<app>")
 	o.Stdout = bareUUID.ReplaceAllString(o.Stdout, "${1}<host>")
 	o.Stdout = cliText(m, windowLabel.ReplaceAllString(o.Stdout, "Window <hex>"))
 	o.Stdout = callFailure.ReplaceAllString(o.Stdout, `stream response \"control-<n>\" failed: <words> (status=`)
@@ -334,22 +339,24 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 		if cc.before != nil {
 			cc.before(t, c)
 		}
-		dir := filepath.Dir(sock)
+		dir := socketDir(sock)
 		for name, text := range cc.files {
 			writeFile(t, filepath.Join(dir, name), text)
 		}
+		placed := strings.NewReplacer("<endpoint>", Endpoint(sock), "<dir>", dir, "<tcp>", tcp)
 		var env []string
 		if cc.env != nil {
 			for _, kv := range cc.env() {
-				env = append(env, strings.ReplaceAll(strings.ReplaceAll(kv, "<dir>", dir), "<tcp>", tcp))
+				env = append(env, placed.Replace(kv))
 			}
 		}
 		var stdout, stderr string
 		var err error
-		// <dir> in an argument is the directory of the server's socket.
+		// <dir> in an argument is the directory of the server's socket,
+		// and <endpoint> the socket's URL.
 		args := slices.Clone(cc.args)
 		for i := range args {
-			args[i] = strings.ReplaceAll(strings.ReplaceAll(args[i], "<dir>", dir), "<tcp>", tcp)
+			args[i] = placed.Replace(args[i])
 		}
 		if cc.interrupted || cc.during != nil {
 			stdout, stderr, err = whileCLI(t, bin, sock, env, c, cc.during, cc.interrupted, cc.until, args...)
@@ -358,7 +365,8 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 		}
 		// Each CLI's server has a socket of its own, in a directory of
 		// its own, and each case a home, when it gives one, of its own.
-		pairs := []string{sock, "<socket>", filepath.Dir(sock), "<dir>"}
+		// A pipe's name, which names a home, is its server's own too.
+		pairs := []string{Endpoint(sock), "<endpoint>", sock, "<socket>", strings.TrimPrefix(sock, `\\.\pipe\`), "<pipe>", dir, "<dir>"}
 		if tcp != "" {
 			pairs = append(pairs, tcp, "<tcp>")
 		}
@@ -545,7 +553,7 @@ func TestCLIDifferential(t *testing.T) {
 		// cases start one with the CLI's own server start, stopped as the
 		// test ends if they leave it running
 		server := func(t *testing.T) (string, *Client) {
-			sock := filepath.Join(testDir(t), "server.sock")
+			sock := socketIn(testDir(t))
 			t.Cleanup(func() { stopAt(sock) })
 			return sock, nil
 		}
@@ -560,13 +568,7 @@ func TestCLIDifferential(t *testing.T) {
 		t.Parallel()
 		// given
 		// ... a socket no server listens on
-		sock := filepath.Join(testDir(t), "server.sock")
-		l, err := net.Listen("unix", sock)
-		if err != nil {
-			t.Fatal(err)
-		}
-		l.(*net.UnixListener).SetUnlinkOnClose(false)
-		l.Close()
+		sock := staleSocket(t, testDir(t))
 
 		// when
 		// ... each command line runs through each CLI
@@ -600,4 +602,21 @@ func TestCLIAutostart(t *testing.T) {
 	if err != nil || stdout != "LABEL  ID\n" {
 		t.Errorf("rex --autostart ls: %v, %q, %q", err, stdout, stderr)
 	}
+}
+
+// staleSocket is dir's socket, left by a server that has gone; on
+// Windows, where the socket is a pipe, nothing is left.
+func staleSocket(t *testing.T, dir string) string {
+	t.Helper()
+	sock := socketIn(dir)
+	if runtime.GOOS == "windows" {
+		return sock
+	}
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.(*net.UnixListener).SetUnlinkOnClose(false)
+	l.Close()
+	return sock
 }

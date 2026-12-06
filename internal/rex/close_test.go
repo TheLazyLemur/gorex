@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -70,6 +72,9 @@ func waitForeground(t *testing.T, c *Client, session, block, name string) {
 // TestKeepaliveTimeout checks that the server closes a control connection
 // whose client stops answering pings, with Rex's status and reason.
 func TestKeepaliveTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a pipe, Rex's as GoRex's, buffers nothing on Windows: a client that reads nothing gets no close frame")
+	}
 	// given
 	// ... a server that pings every 50 ms and waits 50 ms for each answer,
 	// and a client that says hello, then reads nothing, so answers no ping
@@ -98,11 +103,13 @@ func TestKeepaliveTimeout(t *testing.T) {
 // more than 16 MiB behind closes with 1013, so that the client starts over.
 func TestDataReconnectRequired(t *testing.T) {
 	// given
-	// ... a block that prints 24 MiB, then sleeps, and a data connection to
-	// it that reads nothing
-	c, _ := serve(t, testDir(t))
+	// ... a block that prints 24 MiB, then marks that it has, then sleeps,
+	// and a data connection to it that reads nothing
+	dir := testDir(t)
+	c, _ := serve(t, dir)
 	defer c.Shutdown()
-	session := attachedTo(t, c, `head -c 25165824 /dev/zero | tr '\0' x; exec sleep 600`)
+	printed := filepath.Join(dir, "printed")
+	session := attachedTo(t, c, "repeat", "25165824", "x", "touch", printed, "sleep", "600")
 	blocks, err := c.Blocks(session)
 	if err != nil {
 		t.Fatal(err)
@@ -110,9 +117,8 @@ func TestDataReconnectRequired(t *testing.T) {
 	ws := openData(t, c, session, blocks[0].ID, terminalDataRef)
 
 	// when
-	// ... the block has printed it all, its program sleeping, and the
-	// client reads
-	waitForeground(t, c, session, blocks[0].ID, "sleep")
+	// ... the block has printed it all, and the client reads
+	waitFile(printed)
 	ce := closeOf(t, ws)
 
 	// then
@@ -129,7 +135,7 @@ func TestDataProviderUnavailable(t *testing.T) {
 	// ... a terminal block
 	c, _ := serve(t, testDir(t))
 	defer c.Shutdown()
-	session := attachedTo(t, c, `sleep 600`)
+	session := attachedTo(t, c, "sleep", "600")
 	blocks, err := c.Blocks(session)
 	if err != nil {
 		t.Fatal(err)

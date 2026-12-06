@@ -55,7 +55,7 @@ func TestDifferentialServers(t *testing.T) {
 	}
 	socks := map[string][2]string{}
 	rexHome, rexOther := startRex(t), startRex(t)
-	socks["Rex"] = [2]string{filepath.Join(rexHome, "server.sock"), filepath.Join(rexOther, "server.sock")}
+	socks["Rex"] = [2]string{socketIn(rexHome), socketIn(rexOther)}
 	ourHome, ourOther := testDir(t), testDir(t)
 	homeC, _ := serveAt(t, ourHome)
 	otherC, _ := serveAt(t, ourOther)
@@ -91,7 +91,7 @@ func TestDifferentialServers(t *testing.T) {
 			if len(reload.Diagnostics) != 0 {
 				t.Errorf("%s found the configuration wrong: %v", name, reload.Diagnostics)
 			}
-			block := map[string]any{"flavor": ShellFlavor, "options": map[string]any{"shell": "none", "command": []string{"/bin/sh"}, "login": false}}
+			block := map[string]any{"flavor": ShellFlavor, "options": map[string]any{"shell": "none", "command": []string{testShell}, "login": false}}
 			var made struct {
 				ID string `json:"session_id"`
 			}
@@ -101,7 +101,10 @@ func TestDifferentialServers(t *testing.T) {
 			var view SessionView
 			must(t, other, "session.view", map[string]any{"session_id": made.ID}, &view)
 			otherBlock := string(view.Windows[0].FocusedBlockID)
-			normal := strings.NewReplacer(made.ID, "<session>", otherBlock, "<block>", filepath.Dir(pair[0]), "<dir>")
+			// The home's directory as it is, and quoted, which on Windows
+			// doubles its backslashes.
+			dir := socketDir(pair[0])
+			normal := strings.NewReplacer(made.ID, "<session>", otherBlock, "<block>", strings.Trim(jsonString(dir), `"`), "<dir>", dir, "<dir>")
 			var out []string
 			var outMu sync.Mutex
 			home.OnEvent(func(e Event) {

@@ -6,7 +6,6 @@ package rex
 
 import (
 	"errors"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -76,7 +75,7 @@ func TestSIGTERM(t *testing.T) {
 		PID int `json:"pid"`
 	}
 	if err := c.Call("session.create", map[string]any{"label": "kept", "initial_windows": []any{map[string]any{"layout": map[string]any{"block": map[string]any{
-		"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"shell": "none", "login": false, "command": []string{"/bin/cat"}}}}}}}, nil); err != nil {
+		"flavor": "com.superlogical.terminal.shell", "options": map[string]any{"shell": "none", "login": false, "command": catCmd}}}}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Call("server.status", map[string]any{}, &st); err != nil {
@@ -118,7 +117,7 @@ func TestSSHInterrupted(t *testing.T) {
 	// given
 	// ... rex reaching a host whose login never ends, in a process group of its own as a terminal's command is
 	env, _, log := fakeSSH(t, true)
-	cmd := guardedCmd(t, gorexCLIBin(t), filepath.Join(testDir(t), "unused.sock"), env, "-S", "ssh://slow", "ls")
+	cmd := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "-S", "ssh://slow", "ls")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

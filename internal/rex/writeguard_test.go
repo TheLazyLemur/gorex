@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -333,11 +334,14 @@ func refuseLoginsAt(sock string, args []string) error {
 // and lets it reach one running a program of the test's. A login program
 // runs in GoRex alone: the guard starts none in Rex.
 func TestWriteGuard(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no login program, and HOME moves no terminal's home there, its profile")
+	}
 	testHome(t)
 	no, root := false, "/"
-	own := &BlockOptions{Shell: "none", Login: &no, Command: []string{"/bin/cat"}}
-	home := &BlockOptions{Shell: "none", Command: []string{"/bin/cat"}, Login: &no, Env: EnvVars{"HOME": &root}}
-	login := &BlockOptions{Shell: "none", Command: []string{"/bin/cat"}}
+	own := &BlockOptions{Shell: "none", Login: &no, Command: catCmd}
+	home := &BlockOptions{Shell: "none", Command: catCmd, Login: &no, Env: EnvVars{"HOME": &root}}
+	login := &BlockOptions{Shell: "none", Command: catCmd}
 	servers := map[string]struct {
 		start func(t *testing.T) (string, *Client)
 		kinds map[string]*BlockOptions
@@ -414,7 +418,7 @@ func TestLoginGuard(t *testing.T) {
 	no, yes, root := false, true, "/"
 	cat := func(login *bool, env EnvVars) map[string]any {
 		return map[string]any{"session_id": "session:00000000-0000-0000-0000-000000000000", "layout": &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor,
-			Options: &BlockOptions{Shell: "none", Login: login, Command: []string{"/bin/cat"}, Env: env}}}}
+			Options: &BlockOptions{Shell: "none", Login: login, Command: catCmd, Env: env}}}}
 	}
 	requests := []struct {
 		name    string
@@ -433,13 +437,13 @@ func TestLoginGuard(t *testing.T) {
 		args    []string
 		refused bool
 	}{
-		{[]string{"new", "--shell=none", "--", "/bin/cat"}, false},
-		{[]string{"new", "--", "/bin/cat"}, true},
-		{[]string{"run", "--shell", "/bin/sh", "--", "/bin/cat"}, true},
+		{append([]string{"new", "--shell=none", "--"}, catCmd...), false},
+		{append([]string{"new", "--"}, catCmd...), true},
+		{append([]string{"run", "--shell", "/bin/sh", "--"}, catCmd...), true},
 		{[]string{"window", "new", "--shell=none", "--shell=/bin/sh"}, true},
 		{[]string{"split", "--help"}, false},
-		{[]string{"api", "call", "session.new_block", `{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":["/bin/cat"]}}`}, true},
-		{[]string{"api", "call", "session.new_block", `{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/cat"]}}`}, false},
+		{[]string{"api", "call", "session.new_block", `{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","command":` + standinJSON("cat") + `}}`}, true},
+		{[]string{"api", "call", "session.new_block", `{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":` + standinJSON("cat") + `}}`}, false},
 	}
 
 	// when

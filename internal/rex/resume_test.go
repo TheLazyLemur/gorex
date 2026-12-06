@@ -20,7 +20,7 @@ func resumeShells(t *testing.T) {
 	t.Helper()
 	bin := resumer(t)
 	testHome(t)
-	t.Setenv("PATH", strings.Join(append([]string{bin}, systemPath...), string(os.PathListSeparator)))
+	t.Setenv("PATH", pathOf(bin))
 	for _, name := range []string{"ZDOTDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
 		t.Setenv(name, testDir(t))
 	}
@@ -109,9 +109,9 @@ func TestRestartStartsShells(t *testing.T) {
 	work, _ = filepath.EvalSymlinks(work)
 	c, done := serveAt(t, dir)
 	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor,
-		Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", "cd " + work + " && exec sleep 600"}}}})
+		Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin("cd", work, "touch", filepath.Join(dir, "moved"), "sleep", "600")}}})
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
-	waitForeground(t, c, sid, blocks[0], "sleep")
+	waitFile(filepath.Join(dir, "moved"))
 
 	// when
 	// ... the server stops and starts again
@@ -138,6 +138,7 @@ func TestRestartStartsShells(t *testing.T) {
 // a detect rule with run names, starts again after a restart as run's
 // command, the first job of its shell.
 func TestResumeDetectedRun(t *testing.T) {
+	needBash(t)
 	// given
 	// ... a server whose rule names vim and runs claude in its place, and a shell of the test's own running a stand-in vim that never reports
 	resumeShells(t)
