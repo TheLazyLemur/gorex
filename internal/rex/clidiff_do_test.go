@@ -58,7 +58,7 @@ func doCases() []cliCase {
 	// belled opens a window whose program rings the bell.
 	belled := func(t *testing.T, c *Client) {
 		must(t, c, "session.attach", map[string]any{"session_id": w.session}, nil)
-		must(t, c, "session.new_window", map[string]any{"session_id": w.session, "layout": json.RawMessage(`{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/sh","-c","printf '\\007'; exec sleep 600"],"cwd":"/tmp"}}}`)}, nil)
+		must(t, c, "session.new_window", map[string]any{"session_id": w.session, "layout": json.RawMessage(`{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":` + standinJSON("print", "\a", "sleep", "600") + `,"cwd":` + jsonString(testWork) + `}}}`)}, nil)
 	}
 	return []cliCase{
 		// results and errors

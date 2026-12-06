@@ -84,6 +84,14 @@ func dialSocket(sock string) (*Client, error) { return dialApp(socketClient(sock
 // bash and perl are the system's, or where FreeBSD's packages put them.
 var bash, perl = systemOr("/bin/bash"), systemOr("/usr/bin/perl")
 
+// needBash skips a test that runs an interactive bash where there is none,
+// as on Windows.
+func needBash(t *testing.T) {
+	if _, err := os.Stat(bash); err != nil {
+		t.Skip("no bash")
+	}
+}
+
 func systemOr(path string) string {
 	if _, err := os.Stat(path); err == nil {
 		return path

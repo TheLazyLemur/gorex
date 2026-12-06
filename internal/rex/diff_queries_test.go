@@ -4,8 +4,8 @@ package rex
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -89,25 +89,24 @@ func TestTerminalVersion(t *testing.T) {
 	}
 	created := c.Call("session.create", map[string]any{}, &sess)
 	attached := c.Call("session.attach", map[string]any{"session_id": sess.ID}, nil)
-	var layout map[string]any
-	json.Unmarshal([]byte(program(`stty raw -echo; printf '\033[>q\033[5n'; exec cat -v`, "")), &layout)
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin("raw", "print", "\x1b[>q", "catv"), Dir: testWork}}}
 	opened := c.Call("session.new_window", map[string]any{"session_id": sess.ID, "layout": layout}, &w)
 	if created != nil || attached != nil || opened != nil {
 		t.Fatal(created, attached, opened)
 	}
 
 	// when
-	// ... its screen is read once the answers came
+	// ... its screen is read once the answer came
 	var out struct {
 		Content string `json:"content"`
 	}
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(out.Content, "[0n") && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(out.Content, "^[\\") && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		c.Call(TerminalCreator+".format", map[string]any{"session_id": sess.ID, "block_id": w.BlockIDs[0], "unwrap": true}, &out)
 	}
 
 	// then
 	// ... the answer names rex and GoRex's version
-	if want := "^[P>|rex " + Version + "^[\\^[[0n"; out.Content != want {
+	if want := "^[P>|rex " + Version + "^[\\"; out.Content != want {
 		t.Errorf("answered %q, want %q", out.Content, want)
 	}
 }
@@ -116,6 +115,9 @@ func TestTerminalVersion(t *testing.T) {
 // scenario's files are still there when a server, loaded, reads the
 // program's output only once it is waiting for input.
 func TestKittyQueriesReadLate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("kittyQueries is a POSIX shell script")
+	}
 	// given
 	// ... kittyQueries run in a terminal nobody reads until cat echoes a line
 	p, err := startPTY("late", "/bin/sh", []string{"/bin/sh", "-c", kittyQueries}, t.TempDir(),

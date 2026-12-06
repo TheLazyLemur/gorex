@@ -20,8 +20,7 @@ func eventsCases() []cliCase {
 	// Its program sets the terminal's title to each line it reads.
 	settled := func(t *testing.T, c *Client, session, label string) (string, string) {
 		t.Helper()
-		titles := []string{"/bin/sh", "-c", `stty -echo; while read l; do printf '\033]0;%s\007' "$l"; done`}
-		layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: label, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: titles}}}
+		layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: label, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin("raw", "titles")}}}
 		var out struct {
 			ID      string `json:"session_id"`
 			Windows []struct {
@@ -38,7 +37,7 @@ func eventsCases() []cliCase {
 				} `json:"foreground"`
 			}
 			must(t, c, "block.method", map[string]any{"session_id": out.ID, "block_id": block, "method": "process", "args": map[string]any{}}, &p)
-			if p.Foreground != nil && p.Foreground.Name == "sh" || time.Now().After(deadline) {
+			if p.Foreground != nil && p.Foreground.Name == "standin" || time.Now().After(deadline) {
 				break
 			}
 		}
@@ -79,7 +78,7 @@ func eventsCases() []cliCase {
 			ID       string   `json:"window_id"`
 			BlockIDs []string `json:"block_ids"`
 		}
-		layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/cat"}}}}
+		layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: catCmd}}}
 		must(t, c, "session.new_window", map[string]any{"session_id": e.session, "layout": layout}, &out)
 		w.window, w.block = out.ID, out.BlockIDs[0]
 		time.Sleep(500 * time.Millisecond)
@@ -171,7 +170,7 @@ func eventsCases() []cliCase {
 		{args: []string{"events", "-s", "e", "--all"}},
 		{args: []string{"events", "x"}},
 		{args: []string{"wait", "eb"}, before: relabel, interrupted: true},
-		{args: []string{"run", "-s", "e", "--wait", "--shell=none", "--", "/bin/cat"}, interrupted: true},
+		{args: append([]string{"run", "-s", "e", "--wait", "--shell=none", "--"}, catCmd...), interrupted: true},
 	}
 }
 

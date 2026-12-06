@@ -27,6 +27,9 @@ import (
 // starts it, serves on the socket systemd passed it, tells systemd it is
 // ready, and leaves that socket for systemd to remove when it stops.
 func TestSystemdSocket(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("systemd passes its socket as a descriptor, which Windows cannot")
+	}
 	// given
 	// ... the socket systemd listens on, as descriptor 3, and the one it waits on for the server's readiness
 	dir := testDir(t)
@@ -177,7 +180,10 @@ func TestDifferentialPrimaryTCP(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			cmd.Process.Signal(syscall.SIGTERM)
+			// Windows has no SIGTERM to send.
+			if cmd.Process.Signal(syscall.SIGTERM) != nil {
+				cmd.Process.Kill()
+			}
 			cmd.Wait()
 		})
 		var c *Client
@@ -194,12 +200,14 @@ func TestDifferentialPrimaryTCP(t *testing.T) {
 		must(t, c, "server.whoami", map[string]any{}, &who)
 		out := filepath.Join(dir, "env")
 		newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool),
-			Command: []string{"/bin/sh", "-c", `env | grep '^REX_' | cut -d= -f1 | sort > "$0.tmp"; mv "$0.tmp" "$0"; sleep 600`, out}, Dir: testWork}}})
-		var vars []byte
-		for deadline := time.Now().Add(10 * time.Second); vars == nil && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			vars, _ = os.ReadFile(out)
+			Command: standin("env", out, "sleep", "600"), Dir: testWork}}})
+		var vars []string
+		for _, kv := range envWritten(out) {
+			if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "REX_") {
+				vars = append(vars, k)
+			}
 		}
-		got[name] = strings.NewReplacer(addr, "<addr>").Replace(indent(st.Listeners) + "\n" + who.Principal.Kind + " " + who.Principal.Transport + "\n" + strings.Join(strings.Fields(string(vars)), " "))
+		got[name] = strings.NewReplacer(addr, "<addr>").Replace(indent(st.Listeners) + "\n" + who.Principal.Kind + " " + who.Principal.Transport + "\n" + strings.Join(vars, " "))
 	}
 
 	// then

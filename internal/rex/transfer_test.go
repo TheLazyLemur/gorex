@@ -75,7 +75,7 @@ func transferTranscript(t *testing.T, c *Client, dir string) string {
 	// A file whose status changed within the last second has no version,
 	// as Chtimes changes it.
 	time.Sleep(1100 * time.Millisecond)
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/cat"}, Dir: dir}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: catCmd, Dir: dir}}}
 	sid, blocks := newSession(t, c, layout)
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 	ids := map[string]string{blocks[0]: "<block>"}
@@ -150,12 +150,12 @@ func transferTranscript(t *testing.T, c *Client, dir string) string {
 	fmt.Fprintf(&log, "typed: %s\n", screen.Content)
 
 	out := log.String()
-	out = regexp.MustCompile(`/\S*/uploads/\d+-[0-9a-f]{16}/`).ReplaceAllString(out, "<uploads>/")
+	out = regexp.MustCompile(`\S*[/\\]uploads[/\\]+\d+-[0-9a-f]{16}[/\\]+`).ReplaceAllString(out, "<uploads>/")
 	for id, name := range ids {
 		out = strings.ReplaceAll(out, strings.TrimPrefix(id, "block:"), name)
 	}
 	real, _ := filepath.EvalSymlinks(dir)
-	return strings.ReplaceAll(strings.ReplaceAll(out, real, "<dir>"), dir, "<dir>")
+	return replacePath(replacePath(out, real, "<dir>"), dir, "<dir>")
 }
 
 // TestTransfers checks that a terminal's downloads and uploads go as
@@ -227,7 +227,7 @@ func uploadsTranscript(t *testing.T, c *Client, mnt string) string {
 	if room < 4<<20 || room > MaxUpload {
 		t.Fatalf("the volume has %d bytes over MinUploadFree, not a few MB", room)
 	}
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/cat"}, Dir: testDir(t)}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: catCmd, Dir: testDir(t)}}}
 	var log strings.Builder
 	upload := func(sid, block string, size int64, label string) map[string]any {
 		var out map[string]any

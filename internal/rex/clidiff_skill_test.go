@@ -35,11 +35,11 @@ func skillCases() []cliCase {
 			}
 			home = dir
 			for _, p := range programs {
-				writeMode(t, filepath.Join(home, "bin", p), "#!/bin/sh\nexit 1\n", 0o755)
+				writeMode(t, filepath.Join(home, "bin", p+exeSuffix), "#!/bin/sh\nexit 1\n", 0o755)
 			}
 		}
 	}
-	path := func() string { return filepath.Join(home, "bin") + ":/usr/bin:/bin:/usr/sbin:/sbin" }
+	path := func() string { return pathOf(filepath.Join(home, "bin")) }
 	in := func(more ...func() string) func() []string {
 		return func() []string {
 			env := []string{"HOME=" + home, "PATH=" + path()}
@@ -119,7 +119,7 @@ func skillCases() []cliCase {
 		// An agent set up with session naming, and one found later.
 		{args: []string{"skill", "setup", "--session-naming"}, setup: fresh("claude"), env: in(), prose: words, check: left},
 		{args: []string{"skill", "setup", "--json"}, before: func(t *testing.T, _ *Client) {
-			writeMode(t, filepath.Join(home, "bin", "codex"), "#!/bin/sh\nexit 1\n", 0o755)
+			writeMode(t, filepath.Join(home, "bin", "codex"+exeSuffix), "#!/bin/sh\nexit 1\n", 0o755)
 		}, env: in(), prose: words, check: left},
 		{args: []string{"skill", "status", "--json"}, env: in(), prose: words},
 
@@ -379,7 +379,7 @@ func TestSkillInstallsAgree(t *testing.T) {
 		t.Skip("no rex on PATH")
 	}
 	bins := map[string]string{"Rex's": rexBin, "GoRex's": gorexCLIBin(t)}
-	sock := filepath.Join(testDir(t), "server.sock")
+	sock := socketIn(testDir(t))
 	envs := map[string][]string{}
 	for name, bin := range bins {
 		for _, naming := range []string{"--session-naming", "--session-naming=false"} {
@@ -388,9 +388,9 @@ func TestSkillInstallsAgree(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, p := range skillAgents {
-				writeMode(t, filepath.Join(home, "bin", p), "#!/bin/sh\nexit 1\n", 0o755)
+				writeMode(t, filepath.Join(home, "bin", p+exeSuffix), "#!/bin/sh\nexit 1\n", 0o755)
 			}
-			env := []string{"HOME=" + home, "PATH=" + filepath.Join(home, "bin") + ":/usr/bin:/bin:/usr/sbin:/sbin"}
+			env := []string{"HOME=" + home, "PATH=" + pathOf(filepath.Join(home, "bin"))}
 			if _, stderr, err := guardedCLI(t, bin, sock, env, "", "skill", "setup", naming); err != nil {
 				t.Fatalf("%s rex skill setup %s: %v\n%s", name, naming, err, stderr)
 			}
@@ -428,21 +428,18 @@ func TestHookUnderSharedProcess(t *testing.T) {
 	if err != nil {
 		t.Skip("no rex on PATH")
 	}
-	sock := filepath.Join(testDir(t), "server.sock")
+	sock := socketIn(testDir(t))
 	home, err := filepath.EvalSymlinks(testDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := []string{"HOME=" + home, "PATH=/usr/bin:/bin", "REX_BLOCK=block:" + noID}
-	codex := filepath.Join(resumer(t), "codex")
+	env := []string{"HOME=" + home, "PATH=" + pathOf(), "REX_BLOCK=block:" + noID}
+	codex := filepath.Join(resumer(t), "codex"+exeSuffix)
 	underAppServer := func(bin string) string {
 		cmd := guardedCmd(t, bin, sock, env, "__internal", "session-start", "--agent", "codex")
-		var hook []string
-		for _, a := range cmd.Args {
-			hook = append(hook, ShellQuoted(a))
-		}
+		hook := hookLine(cmd.Args...)
 		cmd.Path, cmd.Args = codex, []string{codex, "app-server"}
-		cmd.Env = append(cmd.Env, "HOOK="+strings.Join(hook, " "))
+		cmd.Env = append(cmd.Env, "HOOK="+hook)
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		if err := finish(t, cmd, cmd.Args, nil); err != nil {

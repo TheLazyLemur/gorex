@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,7 +42,7 @@ func reloadDuringAction(t *testing.T, sock, dir string) string {
 	t.Helper()
 	marker := filepath.Join(dir, "started")
 	writeFile(t, filepath.Join(dir, "init.lua"), `rex.action{ name = "slow", title = "Slow", run = function(ctx, args)
-  rex.exec({ "/bin/sh", "-c", 'touch "$0"; exec sleep 10', args.marker })
+  rex.exec({ `+strings.Trim(standinJSON("touch", marker, "sleep", "10"), "[]")+` })
   return "done"
 end }
 `)
@@ -53,7 +54,7 @@ end }
 	must(t, app, "server.config_reload", map[string]any{}, nil)
 	acted := make(chan error, 1)
 	go func() {
-		acted <- app.Call("client.action", map[string]any{"action": "slow", "args": map[string]any{"marker": marker}}, nil)
+		acted <- app.Call("client.action", map[string]any{"action": "slow"}, nil)
 	}()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if _, err := os.Stat(marker); err == nil {
