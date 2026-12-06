@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"unicode/utf16"
@@ -81,7 +80,11 @@ func (p *pty) spawn(path string, argv []string, dir string, env []string) error 
 	// own standard handles (its log) rather than the console's.
 	si.Flags = windows.STARTF_USESTDHANDLES
 	si.StdInput, si.StdOutput, si.StdErr = windows.InvalidHandle, windows.InvalidHandle, windows.InvalidHandle
-	cmdline, err := windows.UTF16PtrFromString(commandLine(path, argv))
+	app, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	cmdline, err := windows.UTF16PtrFromString(commandLine(argv))
 	if err != nil {
 		return err
 	}
@@ -95,7 +98,7 @@ func (p *pty) spawn(path string, argv []string, dir string, env []string) error 
 	// Ctrl-C interrupt programs in the console.
 	procSetConsoleCtrlHandler.Call(0, 0)
 	var pi windows.ProcessInformation
-	if err := windows.CreateProcess(nil, cmdline, nil, nil, false,
+	if err := windows.CreateProcess(app, cmdline, nil, nil, false,
 		windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_UNICODE_ENVIRONMENT,
 		&block[0], wdir, &si.StartupInfo, &pi); err != nil {
 		return fmt.Errorf("pty: starting %s: %w", path, err)
@@ -218,14 +221,15 @@ func coord(cols, rows int) windows.Coord {
 	return windows.Coord{X: int16(min(max(cols, 1), 0x7FFF)), Y: int16(min(max(rows, 1), 0x7FFF))}
 }
 
-// commandLine is a Windows command line running path with argv's
-// arguments; path takes argv[0]'s place.
-func commandLine(path string, argv []string) string {
-	parts := []string{windows.EscapeArg(path)}
-	if len(argv) > 1 {
-		for _, a := range argv[1:] {
-			parts = append(parts, windows.EscapeArg(a))
-		}
+// commandLine is argv as a Windows command line, its program's name as
+// it was given, as in Rex, or a rawLine as it is.
+func commandLine(argv []string) string {
+	if line, ok := strings.CutPrefix(argv[0], rawLine); ok {
+		return line
+	}
+	parts := make([]string, len(argv))
+	for i, a := range argv {
+		parts[i] = windows.EscapeArg(a)
 	}
 	return strings.Join(parts, " ")
 }
@@ -267,7 +271,7 @@ func shellCommand(cmd []string) (path string, argv []string, name string, err er
 			continue
 		}
 		name = exeName(c)
-		argv = []string{filepath.Base(c)}
+		argv = []string{path}
 		if strings.EqualFold(name, "pwsh") || strings.EqualFold(name, "powershell") {
 			argv = append(argv, "-NoExit", "-Command", powershellPrompt)
 		}
@@ -277,7 +281,7 @@ func shellCommand(cmd []string) (path string, argv []string, name string, err er
 }
 
 // powershellPrompt makes PowerShell keep its process's working directory
-// at its location: cd moves only the location, and processDir reads the
+// at its location: cd moves only the location, and processParams reads the
 // process's directory. It wraps the prompt the profile set, so the prompt
 // looks the same and still sees whether the last command failed.
 const powershellPrompt = `$global:GoRexSavedPrompt = ${function:prompt}; ` +

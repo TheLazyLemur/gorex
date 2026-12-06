@@ -801,9 +801,12 @@ func runRex(t *testing.T, bin, dir string, flags ...string) (stop func()) {
 		close(done)
 	}()
 	stop = sync.OnceFunc(func() {
-		// Windows has no SIGTERM to send.
+		// Windows has no SIGTERM to send: Rex is asked to stop as SIGTERM
+		// asks it, saving its sessions.
 		if cmd.Process.Signal(syscall.SIGTERM) != nil {
-			cmd.Process.Kill()
+			if c, err := dialSocket(socketIn(dir)); err == nil {
+				c.Shutdown()
+			}
 		}
 		select {
 		case <-done:
