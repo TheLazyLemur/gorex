@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -19,12 +20,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 //go:generate sh -c "tic -x -o compiled.tmp xterm-rex.terminfo && cp compiled.tmp/*/xterm-rex xterm-rex.compiled && rm -r compiled.tmp"
 
 // Source is the entry's terminfo source, which rex terminfo show prints
-// and rex terminfo host would compile on another machine.
+// and rex terminfo host install compiles on another machine.
 //
 //go:embed xterm-rex.terminfo
 var Source string
@@ -145,6 +147,66 @@ func (a Account) Hosts() []string {
 		}
 	}
 	return hosts
+}
+
+// RecordHost records host as having the entry, unless it is recorded
+// already in any case, and ForgetHost forgets it in any case; each tells
+// whether it changed the record, and writes the guard again where there
+// is one, so that it lets the recorded hosts through.
+func (a Account) RecordHost(host string) (bool, error) {
+	// The guard names the host in a Match line, which other characters
+	// would break.
+	for _, r := range host {
+		if !(r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r)) || strings.ContainsRune(".-_:", r)) {
+			return false, fmt.Errorf("invalid host: %q contains %q, and a host may use only letters, digits, '.', '-', '_' and ':'", host, r)
+		}
+	}
+	b, err := os.ReadFile(a.HostsFile())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if slices.ContainsFunc(a.Hosts(), func(h string) bool { return strings.EqualFold(h, host) }) {
+		return false, nil
+	}
+	if len(b) > 0 && !bytes.HasSuffix(b, []byte("\n")) {
+		b = append(b, '\n')
+	}
+	return true, a.writeHosts(append(b, host+"\n"...))
+}
+
+func (a Account) ForgetHost(host string) (bool, error) {
+	b, err := os.ReadFile(a.HostsFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	var kept []string
+	found := false
+	for _, l := range strings.SplitAfter(string(b), "\n") {
+		if strings.EqualFold(strings.TrimSpace(l), host) {
+			found = true
+		} else {
+			kept = append(kept, l)
+		}
+	}
+	if !found {
+		return false, nil
+	}
+	return true, a.writeHosts([]byte(strings.Join(kept, "")))
+}
+
+func (a Account) writeHosts(b []byte) error {
+	if err := os.MkdirAll(a.ConfigDir, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(a.HostsFile(), b, 0o644); err != nil {
+		return err
+	}
+	if _, err := os.Stat(a.Guard()); err != nil {
+		return nil
+	}
+	return a.WriteGuard()
 }
 
 // guardHeader is the guard's comment, in GoRex's words; a guard is

@@ -70,7 +70,8 @@ func Run() (code int, ok bool) {
 // stranger asks once whether to trust its host key, as ssh asks of a
 // host it does not know,
 // slow never finishes logging in, and flaky's first forward ends after
-// its first connection.
+// its first connection. ssh -G, which connects nowhere, is ssh's own,
+// reading the configuration in HOME alone.
 func Main(remote, log string, args []string) int {
 	if f, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 		fmt.Fprintln(f, strings.Join(args, " "))
@@ -83,7 +84,16 @@ options:
 	for ; i < len(args); i++ {
 		switch args[i] {
 		case "-T", "-N":
-		case "-o":
+		case "-G":
+			config := filepath.Join(os.Getenv("HOME"), ".ssh", "config")
+			if _, err := os.Stat(config); err != nil {
+				config = os.DevNull
+			}
+			cmd := exec.Command("/usr/bin/ssh", append([]string{"-F", config}, args...)...)
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+			cmd.Run()
+			return cmd.ProcessState.ExitCode()
+		case "-o", "-p":
 			i++
 		case "-L":
 			i++
