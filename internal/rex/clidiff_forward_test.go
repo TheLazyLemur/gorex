@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -211,7 +212,12 @@ func forwardCases() []cliCase {
 			var out struct {
 				BlockIDs []string `json:"block_ids"`
 			}
-			layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: label, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/sh", "-c", `exec python3 -I -c "$0"`, script}}}}
+			// Windows has no sh; its Python is python there.
+			command := []string{"/bin/sh", "-c", `exec python3 -I -c "$0"`, script}
+			if runtime.GOOS == "windows" {
+				command = []string{"python", "-I", "-c", script}
+			}
+			layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Label: label, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: command}}}
 			must(t, c, "session.new_window", map[string]any{"session_id": w.session, "layout": layout}, &out)
 			var ports struct {
 				Ports []struct {
@@ -261,11 +267,32 @@ func forwardCases() []cliCase {
 		running(cliCase{args: []string{"forward", "share", "--bind", "::1", port}}, through("address"), ":"),
 		running(cliCase{args: []string{"forward", "share", "--bind", "*", port}}, through("address"), ":"),
 		running(cliCase{args: []string{"forward", "open", "--url-only", "--bind", "::1", port}}, through("client_address"), "http://"),
+	}
+	sockets := []cliCase{
 		running(cliCase{args: []string{"forward", "new", "-L", "<dir>/stale.sock:" + target}, setup: stale}, through("client_address"), ""),
 		// the same forwards again take over the blocks killed ones left,
 		// and the others left are warned of
 		running(cliCase{args: []string{"forward", "new", "-L", "<dir>/take.sock:" + target}, setup: killed}, counted, ""),
 		running(cliCase{args: []string{"forward", "new", "-R", "<dir>/rtake.sock:" + target}}, counted, ""),
+	}
+	agents := []cliCase{
+		running(cliCase{args: []string{"forward", "ssh-agent", "--agent", agent}}, throughTerminal, ""),
+		running(cliCase{args: []string{"forward", "ssh-agent", "--agent", agent}, setup: leftAgent}, throughTerminal, ""),
+	}
+	if runtime.GOOS == "windows" {
+		// Rex refuses a Unix socket at either end of a forward on Windows,
+		// and an SSH agent's forward: the refusals are compared instead.
+		sockets = []cliCase{
+			{args: []string{"forward", "new", "-L", "<dir>/stale.sock:" + target}},
+			{args: []string{"forward", "new", "-L", "/tmp/take.sock:" + target}},
+			{args: []string{"forward", "new", "-R", "<dir>/rtake.sock:" + target}},
+			{args: []string{"forward", "new", "-R", "/tmp/rtake.sock:" + target}},
+			{args: []string{"forward", "new", "-L", "0:/tmp/target.sock"}},
+			{args: []string{"forward", "new", "-R", "0:/tmp/here.sock"}},
+		}
+		agents = []cliCase{{args: []string{"forward", "ssh-agent", "--agent", agent}}}
+	}
+	cases = slices.Concat(cases, sockets, []cliCase{
 		{args: []string{"forward", "close", "--orphaned"}},
 		// forwards to the port a terminal's program listens on, the first
 		// of its addresses
@@ -274,8 +301,7 @@ func forwardCases() []cliCase {
 		{args: []string{"forward", "open", "--url-only", "quiet"}, setup: listening("quiet", "import time; time.sleep(600)", 0)},
 		{args: []string{"forward", "open", "--url-only", "70000"}},
 		{args: []string{"forward", "open", "--url-only", "nosuch"}},
-		running(cliCase{args: []string{"forward", "ssh-agent", "--agent", agent}}, throughTerminal, ""),
-		running(cliCase{args: []string{"forward", "ssh-agent", "--agent", agent}, setup: leftAgent}, throughTerminal, ""),
+	}, agents, []cliCase{
 		// forwards refused
 		{args: []string{"forward", "new"}},
 		{args: []string{"forward", "new", "-L", "bogus"}},
@@ -296,7 +322,7 @@ func forwardCases() []cliCase {
 		{args: []string{"forward", "ls"}},
 		{args: []string{"forward", "close", "--all"}},
 		{args: []string{"forward", "ls"}},
-	}
+	})
 	for i := range cases {
 		cases[i].prose = func(out string) string { return ports.ReplaceAllString(out, "${1}:<port>") }
 	}

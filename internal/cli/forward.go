@@ -58,6 +58,11 @@ type fwdSpec struct {
 // starts with ~.
 func isPath(s string) bool { return strings.Contains(s, "/") || strings.HasPrefix(s, "~") }
 
+// noSocketHere is Rex's refusal of a socket on this machine on Windows.
+func noSocketHere(path string) string {
+	return fmt.Sprintf("the socket %q is on this machine, and Unix sockets are not supported on Windows", path)
+}
+
 // parseForward reads [bind_address:]port|socket:host:hostport|socket.
 func parseForward(remote bool, s string) (fwdSpec, error) {
 	f := fwdSpec{remote: remote, bind: "127.0.0.1"}
@@ -491,6 +496,14 @@ func forwardNewCmd(g *globals) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				// As Rex's: the end of a forward here may not be a socket on Windows.
+				here := spec.listenPath
+				if spec.remote {
+					here = spec.path
+				}
+				if runtime.GOOS == "windows" && here != "" {
+					return usageError{fmt.Sprintf("forward %q: %s", s, noSocketHere(here))}
+				}
 				specs = append(specs, spec)
 			}
 			return g.forwarding(session, specs, func(*conn, []*fwd) error { return nil })
@@ -608,9 +621,10 @@ func (g *globals) terminalTarget(session, block string) (rex.ForwardTarget, stri
 		PID     int    `json:"pid"`
 	}
 	type process struct {
-		PID  int    `json:"pid"`
-		Name string `json:"name"`
-		Path string `json:"path"`
+		PID   int    `json:"pid"`
+		Name  string `json:"name"`
+		Path  string `json:"path"`
+		Argv0 string `json:"argv0"`
 	}
 	t := rex.ForwardTarget{URL: &url.URL{Scheme: "http"}}
 	s, err := g.connect()
@@ -652,9 +666,11 @@ func (g *globals) terminalTarget(session, block string) (rex.ForwardTarget, stri
 	e := fail(exitFailed, "the programs in block %q listen on %d ports; forward one with:", block, len(ports))
 	for _, p := range ports {
 		line := "  rex forward open " + net.JoinHostPort(host(p), strconv.Itoa(p.Port))
-		// shortcut: a process is shown by its path, else its name; what Rex shows for one with neither, or for a script, is unprobed.
+		// As Rex's: a process is shown as invoked, python on Windows, else by its path, else its name.
+		// shortcut: what Rex shows for one with none of them, or for a script, is unprobed.
 		if i := slices.IndexFunc(out.Processes, func(q process) bool { return q.PID == p.PID }); i >= 0 {
-			line += "  (" + cmp.Or(out.Processes[i].Path, out.Processes[i].Name) + ")"
+			q := out.Processes[i]
+			line += "  (" + cmp.Or(q.Argv0, q.Path, q.Name) + ")"
 		}
 		e.lines = append(e.lines, line)
 	}
@@ -924,6 +940,9 @@ func forwardSSHAgentCmd(g *globals) *cobra.Command {
 			}
 			if agent == "" {
 				return usageError{"no SSH agent to forward: SSH_AUTH_SOCK is not set; start an agent or give --agent"}
+			}
+			if runtime.GOOS == "windows" {
+				return usageError{noSocketHere(agent)}
 			}
 			path, err := filepath.Abs(agent)
 			if err != nil {
