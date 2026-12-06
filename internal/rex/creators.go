@@ -21,8 +21,26 @@ type blockCreator struct {
 	actions []clientAction
 }
 
-// creators are the creators GoRex has, sorted by name; Rex has more.
-var creators = []*blockCreator{onboarding, terminal, tunnel}
+// creators are the creators GoRex has, sorted by name.
+var creators = []*blockCreator{fsCreator, onboarding, terminal, tunnel}
+
+// offered are the creators the server offers: all but the fs block's
+// with NoFS, as Rex's with --no-fs.
+func (s *Server) offered() []*blockCreator {
+	if s.opts.NoFS {
+		return slices.DeleteFunc(slices.Clone(creators), func(c *blockCreator) bool { return c == fsCreator })
+	}
+	return creators
+}
+
+// creatorOf returns the creator that provides a flavor the server offers.
+func (s *Server) creatorOf(name string) (*blockCreator, error) {
+	c, err := creatorOf(name)
+	if c == fsCreator && s.opts.NoFS {
+		return nil, apiErr(CodeNotFound, "block flavor not found: %q", name)
+	}
+	return c, err
+}
 
 var terminal = &blockCreator{
 	name: TerminalCreator, title: "Terminal", description: "A terminal that runs a shell, or a program of your choosing.",
@@ -47,7 +65,7 @@ func creatorOf(name string) (*blockCreator, error) {
 			return c, nil
 		}
 	}
-	return nil, apiErr(CodeNotFound, "no creator provides %q", name)
+	return nil, apiErr(CodeNotFound, "block flavor not found: %q", name)
 }
 
 // creatorCalled returns the creator a block method's full name names,
@@ -63,16 +81,17 @@ func creatorCalled(name string) (*blockCreator, string) {
 
 // startBlock starts a block of a flavor its creator provides.
 func (s *Server) startBlock(id, flavor string, o BlockOptions) (*block, error) {
-	c, err := creatorOf(flavor)
+	c, err := s.creatorOf(flavor)
 	if err != nil {
 		return nil, err
 	}
 	if c == onboarding {
 		return s.startOnboarding(id, o.Step), nil
 	}
-	// A tunnel starts from its own options, with session.new_block.
+	// A tunnel or fs block starts from its own options, with
+	// session.new_block.
 	if c != terminal {
-		// shortcut: a tunnel in a layout, and one kept to start again with its session, are not GoRex's; the CLI's forwards make them detached. Start them here when a client places one.
+		// shortcut: a tunnel or fs block in a layout, and one kept to start again with its session, are not GoRex's; the CLI's forwards make them detached. Start them here when a client places one.
 		return nil, apiErr(CodeBadRequest, "a %s block is made with session.new_block", c.name)
 	}
 	if o.Shell == "" {
@@ -123,9 +142,9 @@ func (c *blockCreator) blockType() blockType {
 	return t
 }
 
-func blockTypes() []blockType {
+func blockTypes(cs []*blockCreator) []blockType {
 	out := []blockType{}
-	for _, c := range creators {
+	for _, c := range cs {
 		out = append(out, c.blockType())
 	}
 	return out

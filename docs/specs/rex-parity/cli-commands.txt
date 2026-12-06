@@ -338,7 +338,7 @@ rex server run [flags]
 	--max-panes N (default 64)
 	--max-sessions N (default 64)
 	--max-windows N (default 64)
-	--no-fs  # phase 6
+	--no-fs
 	--restore (default true)
 	--socket-mode MODE
 	--state-dir DIR

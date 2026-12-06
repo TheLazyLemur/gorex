@@ -152,11 +152,11 @@ func TestDescribeBlock(t *testing.T) {
 	missing := codeOf(c, "session.describe_block", map[string]any{"session_id": sid, "block_id": "block:00000000-0000-0000-0000-000000000000"})
 
 	// then
-	// ... both list the terminal's methods, the creators the onboarding block and the tunnel too, and a block not in the session is not found
+	// ... both list the terminal's methods, the creators the fs block, the onboarding block and the tunnel too, and a block not in the session is not found
 	if d.Block.BlockID != ID(blocks[0]) || d.Block.Placement != "placed" || len(d.API.Methods) != len(terminalMethods) || d.API.Methods["write"].InputSchema == nil {
 		t.Errorf("described %+v", d)
 	}
-	if len(cl.Creators) != 3 || cl.Creators[0].Name != OnboardingCreator || cl.Creators[2].Name != TunnelCreator || cl.Creators[1].Name != TerminalCreator || cl.Creators[1].Flavors[0].Flavor != ShellFlavor || len(cl.Creators[1].API.Methods) != len(terminalMethods) || missing != CodeNotFound {
+	if len(cl.Creators) != 4 || cl.Creators[0].Name != FSCreator || cl.Creators[1].Name != OnboardingCreator || cl.Creators[3].Name != TunnelCreator || cl.Creators[2].Name != TerminalCreator || cl.Creators[2].Flavors[0].Flavor != ShellFlavor || len(cl.Creators[2].API.Methods) != len(terminalMethods) || missing != CodeNotFound {
 		t.Errorf("creators %+v; a missing block %q", cl, missing)
 	}
 }

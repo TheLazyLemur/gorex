@@ -9,9 +9,9 @@ import (
 )
 
 // llmsText is GoRex's reference of its API, as Markdown, made from the
-// methods it has, for GET /llms.txt.
-func llmsText() string {
-	help := helpAll()
+// methods it has and the creators cs, for GET /llms.txt.
+func llmsText(cs []*blockCreator) string {
+	help := helpAll(cs)
 	var b strings.Builder
 	fmt.Fprintf(&b, `# GoRex API
 

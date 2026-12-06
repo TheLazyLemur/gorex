@@ -200,15 +200,15 @@ func optionsSchema() *jsonschema.Schema {
 
 func (s *Server) blockCreatorList(*ctrl, struct{}) (creatorsOut, error) {
 	out := creatorsOut{Creators: []creator{}}
-	for _, c := range creators {
+	for _, c := range s.offered() {
 		out.Creators = append(out.Creators, creator{Name: c.name, Title: c.title, Description: c.description, HostID: s.hostID, Flavors: c.flavors, API: c.api()})
 	}
 	return out, nil
 }
 
 func (s *Server) sessionHelp(*ctrl, inSession) (any, error) {
-	out := sessionHelp{HTTP: helpPaths{HelpPath: "/api/help", ControlPath: "/api/control"}, BlockTypes: blockTypes()}
-	all := helpAll().Methods
+	out := sessionHelp{HTTP: helpPaths{HelpPath: "/api/help", ControlPath: "/api/control"}, BlockTypes: blockTypes(s.offered())}
+	all := helpAll(s.offered()).Methods
 	for _, name := range sessionAnswers {
 		if i := slices.IndexFunc(all, func(m MethodHelp) bool { return m.Name == name }); i >= 0 {
 			out.Methods = append(out.Methods, all[i])
@@ -222,12 +222,12 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	if err := checkLabel(label); err != nil {
 		return newBlockOut{}, err
 	}
-	cr, err := creatorOf(in.Flavor)
+	cr, err := s.creatorOf(in.Flavor)
 	if err != nil {
 		return newBlockOut{}, err
 	}
 	var o BlockOptions
-	if len(in.Options) > 0 && string(in.Options) != "null" && cr != tunnel {
+	if len(in.Options) > 0 && string(in.Options) != "null" && cr != tunnel && cr != fsCreator {
 		if err := json.Unmarshal(in.Options, &o); err != nil {
 			return newBlockOut{}, apiErr(CodeBadRequest, "options: %v", err)
 		}
@@ -247,13 +247,18 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	}
 	var layout *LayoutNode
 	var started []*block
-	if cr == tunnel {
-		b, err := s.startTunnel(newID("block"), in.Flavor, in.Options)
+	if cr == tunnel || cr == fsCreator {
+		var b *block
+		if cr == tunnel {
+			b, err = s.startTunnel(newID("block"), in.Flavor, in.Options)
+		} else {
+			b, err = s.startFS(newID("block"), in.Options)
+		}
 		if err != nil {
 			return newBlockOut{}, err
 		}
 		if label == "" {
-			label = strings.TrimPrefix(in.Flavor, TunnelCreator+".")
+			label = strings.TrimPrefix(in.Flavor, cr.name+".")
 		}
 		layout, started = &LayoutNode{Block: &LayoutBlock{ID: b.id, Label: label}}, []*block{b}
 	} else if layout, started, err = s.start(&LayoutNode{Block: &LayoutBlock{Flavor: in.Flavor, Options: &o, Label: label}}); err != nil {
