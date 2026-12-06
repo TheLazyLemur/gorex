@@ -513,6 +513,50 @@ func TestCreateWithWindows(t *testing.T) {
 	}
 }
 
+// TestBlocksDirAtStart checks that Blocks names a new block's directory
+// when asked the moment the block is made, on Rex's server as on GoRex's:
+// Rex then describes only the process the terminal started, before it
+// runs the block's program, and no foreground.
+func TestBlocksDirAtStart(t *testing.T) {
+	// given
+	// ... a throwaway Rex and a GoRex server, and a directory
+	dir := testHome(t)
+	theirs, err := dialSocket(filepath.Join(startRex(t), "server.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer theirs.Close()
+	ours, _ := serve(t, testDir(t))
+	defer ours.Shutdown()
+
+	// when
+	// ... each makes a session whose block starts in the directory, and is asked at once what runs there
+	rex, gorex := dirAtStart(t, theirs, dir), dirAtStart(t, ours, dir)
+
+	// then
+	// ... both name the directory
+	if rex != dir || gorex != dir {
+		t.Errorf("Rex %q, GoRex %q, want %q", rex, gorex, dir)
+	}
+}
+
+// dirAtStart makes a session on c whose block runs the test's shell in
+// dir, and returns the directory Blocks names for it straight away.
+func dirAtStart(t *testing.T, c *Client, dir string) string {
+	t.Helper()
+	var created struct {
+		SessionID string `json:"session_id"`
+	}
+	block := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{testShell}, Dir: dir}}}
+	must(t, c, "session.create", map[string]any{"initial_windows": []map[string]any{{"layout": block}}}, &created)
+	must(t, c, "session.attach", map[string]any{"session_id": created.SessionID}, nil)
+	list, err := c.Blocks(created.SessionID)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("blocks %+v: %v", list, err)
+	}
+	return list[0].Dir
+}
+
 // TestHelp checks help.all: it describes every method the server has,
 // sorted by name, with how to call it, its schemas and examples.
 func TestHelp(t *testing.T) {

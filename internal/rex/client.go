@@ -502,7 +502,13 @@ func ProcessChanged(id string, payload json.RawMessage) (BlockInfo, error) {
 
 func (p process) info(id string) BlockInfo {
 	in := BlockInfo{ID: id, Exited: p.LastExit != nil}
-	if p.Child == nil || p.Foreground == nil {
+	if p.Child == nil {
+		return in
+	}
+	// Before the block's program runs, Rex names only the process the
+	// terminal started, already in the block's directory.
+	if p.Foreground == nil {
+		in.Dir = p.Child.CWD
 		return in
 	}
 	in.Shell = programName(*p.Child)
