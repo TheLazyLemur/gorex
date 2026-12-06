@@ -201,7 +201,7 @@ func sessionMethods() []*method {
 				"Sending both anchor_id and window_id, or a bad ratio or layout, fails with bad_request. An anchor or window that is not in the session fails with not_found; a session with no windows and no anchor, with conflict."),
 		def("session.close_window", "Close a window and end the programs of its blocks.", (*Server).sessionCloseWindow).
 			example(closeWindowIn{inSession: inSession{exSession}, WindowID: exWindow}, outRevision{Revision: 6}).
-			note("If the window was the active one, the one after it becomes active, or the one before when it was last.",
+			note("If the window was the active one, the window that last had the focus becomes active, or, when none of them had it, the one after it, or the one before when it was last.",
 				"A window that is not in the session fails with not_found; with no window_id and no windows, the call fails with conflict."),
 		def("block.close", "Close a block and end its program.", (*Server).blockClose).optional("session_id").
 			example(blockCloseIn{inSession: inSession{exSession}, BlockID: exBlock}, blockCloseOut{BlockID: exBlock, Revision: 7}).

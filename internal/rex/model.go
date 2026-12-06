@@ -315,8 +315,8 @@ func (rs *rsession) lastFocused(w *windowModel) string {
 	return blocks[0]
 }
 
-// removeWindow closes a window, returning its blocks; the window after
-// it becomes the active one, or the one before when it was last.
+// removeWindow closes a window, returning its blocks; the window that
+// last had the focus becomes the active one, as dropWindow says.
 func (s *Server) removeWindow(rs *rsession, w *windowModel) []*block {
 	var out []*block
 	for _, id := range w.blocks() {
@@ -330,6 +330,9 @@ func (s *Server) removeWindow(rs *rsession, w *windowModel) []*block {
 }
 
 // dropWindow takes a window out of its session, leaving its blocks be.
+// When it was the active one, the window that last had the focus takes
+// its place, or, when none of them had it, the one after it, or the one
+// before when it was last.
 func (s *Server) dropWindow(rs *rsession, w *windowModel) {
 	i := slices.Index(rs.model.Windows, w)
 	rs.model.Windows = slices.Delete(rs.model.Windows, i, i+1)
@@ -337,7 +340,14 @@ func (s *Server) dropWindow(rs *rsession, w *windowModel) {
 	if rs.model.Active == w.ID {
 		rs.model.Active = ""
 		if len(rs.model.Windows) > 0 {
-			s.activate(rs, rs.model.Windows[min(i, len(rs.model.Windows)-1)])
+			next := rs.model.Windows[min(i, len(rs.model.Windows)-1)]
+			for _, e := range slices.Backward(rs.history) {
+				if o := rs.placedIn(e.Block); o != nil {
+					next = o
+					break
+				}
+			}
+			s.activate(rs, next)
 		} else {
 			s.emit(rs, "active_window_changed", struct{}{})
 		}
