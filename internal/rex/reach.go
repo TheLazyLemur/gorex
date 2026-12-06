@@ -1,6 +1,8 @@
 package rex
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -9,14 +11,17 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
+	"tailscale.com/net/tsaddr"
 )
 
 // What the app and the command line share to reach other servers, and
@@ -47,6 +52,62 @@ func ProbeURLs(endpoint string) []string {
 	}
 	return []string{"https://" + endpoint, "https://" + net.JoinHostPort(endpoint, rexPort), "http://" + net.JoinHostPort(endpoint, rexPort)}
 }
+
+// dialProtocol is what a dial route's request asks to upgrade to: a plain
+// stream of bytes to where it leads.
+const dialProtocol = "rex.bytes.v1"
+
+// tailnetHost reports whether host is on the tailnet as Rex's command
+// line tells it: a Tailscale address or a name under ts.net.
+func tailnetHost(host string) bool {
+	if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		return tsaddr.IsTailscaleIP(ip)
+	}
+	return strings.HasSuffix(strings.ToLower(strings.TrimSuffix(host, ".")), ".ts.net")
+}
+
+// DialTailnet connects to host and port, an address of a host of the
+// server's list on the tailnet, through GET /api/tailnet/dial of the
+// server on the socket or pipe sock, as Rex's apiclient.DialTailnet: the
+// server's built-in Tailscale dials it, and every byte after its 101 is
+// the host's.
+func DialTailnet(ctx context.Context, sock, host, port string) (net.Conn, error) {
+	conn, err := dialPath(ctx, sock)
+	if err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
+	req, _ := http.NewRequest(http.MethodGet, socketBase+"/api/tailnet/dial?"+url.Values{"host": {host}, "port": {port}}.Encode(), nil)
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", dialProtocol)
+	br := bufio.NewReader(conn)
+	var res *http.Response
+	if err = req.Write(conn); err == nil {
+		res, err = http.ReadResponse(br, req)
+	}
+	if err == nil && res.StatusCode != http.StatusSwitchingProtocols {
+		body, _ := io.ReadAll(io.LimitReader(res.Body, 4<<10))
+		err = fmt.Errorf("tailnet dial %s: %s: %s", net.JoinHostPort(host, port), res.Status, bytes.TrimSpace(body))
+	}
+	// Once ctx has ended, its deadline is on conn: the dial failed.
+	if !stop() && err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return readerConn{conn, br}, nil
+}
+
+// readerConn is a connection whose reads come through r, which may hold
+// bytes already read from it.
+type readerConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c readerConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
 // appInfo is how GoRex's app says hello.
 func appInfo() clientInfo {

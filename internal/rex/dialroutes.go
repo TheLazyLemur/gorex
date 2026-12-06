@@ -16,13 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"tailscale.com/net/tsaddr"
 )
-
-// dialProtocol is what a dial route's request asks to upgrade to: a plain
-// stream of bytes to where it leads.
-const dialProtocol = "rex.bytes.v1"
 
 // refuseDial answers a dial route's request with Rex's JSON error, its
 // code left out when it has none.
@@ -100,11 +94,8 @@ func (s *Server) serveTailnetDial(w http.ResponseWriter, r *http.Request) {
 // address, a name under ts.net, or one under the tailnet's own MagicDNS
 // suffix while the node knows it.
 func onTailnet(n *tailnetNode, host string) bool {
-	if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
-		return tsaddr.IsTailscaleIP(ip)
-	}
-	name := strings.ToLower(strings.TrimSuffix(host, "."))
-	return strings.HasSuffix(name, ".ts.net") || n != nil && n.reaches(net.JoinHostPort(host, "0"))
+	_, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return tailnetHost(host) || err != nil && n != nil && n.reaches(net.JoinHostPort(host, "0"))
 }
 
 // listed reports whether host and port are an address of a host of the

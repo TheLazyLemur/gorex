@@ -3,7 +3,9 @@
 // Package tailnettest signs tests' Tailscale nodes in with the tests' own
 // control server: a Headscale container, gorex-headscale, published on
 // 127.0.0.1 alone, with a DERP of its own and no internet, never
-// Tailscale's. A test that needs it is skipped while it is not running.
+// Tailscale's, its MagicDNS names under gorex-test.ts.net, as Rex's command
+// line reaches only names under ts.net through a server's node. A test
+// that needs it is skipped while it is not running.
 package tailnettest
 
 import (

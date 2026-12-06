@@ -250,8 +250,8 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 	return target, append(append(out, "REX_SERVER="+target, "HOME="+testHome(t), "PATH="+path), env...)
 }
 
-// testAddrs holds the loopback TCP addresses of the servers tests
-// started, which a CLI may be pointed at.
+// testAddrs holds the TCP addresses of the servers tests started, on
+// loopback or the tests' tailnet, which a CLI may be pointed at.
 var testAddrs sync.Map
 
 // testServerArg reports whether a -S a case gives itself, past the

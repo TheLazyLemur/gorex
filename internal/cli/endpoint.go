@@ -92,7 +92,7 @@ func dialEndpoint(ctx context.Context, endpoint string) (dialed, []string) {
 	}
 	var failed []string
 	for _, u := range rex.ProbeURLs(endpoint) {
-		c, err := rex.DialURL(ctx, u)
+		c, err := rex.DialURL(ctx, u, thisMachine())
 		if err == nil {
 			return dialed{c, u}, nil
 		}
@@ -102,6 +102,18 @@ func dialEndpoint(ctx context.Context, endpoint string) (dialed, []string) {
 		}
 	}
 	return dialed{}, failed
+}
+
+// thisMachine is the socket of this machine's server, through which the
+// command line reaches tailnet hosts, as Rex's: REX_SERVER's when it names
+// one, else GoRex's own.
+func thisMachine() string {
+	if v := os.Getenv("REX_SERVER"); isSocket(v) {
+		if sock, err := socketPath(v); err == nil {
+			return sock
+		}
+	}
+	return rex.SocketPath()
 }
 
 // noSocket reports whether an attempt failed for want of a socket at
