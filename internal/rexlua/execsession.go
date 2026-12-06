@@ -142,18 +142,6 @@ func (r *run) execSession(L *lua.LState) int {
 		return fail("there is no session to run the command in. Call it from an action or from a handler for a session event")
 	}
 
-	// The terminal's shell runs sessionRunner, which sets the variables
-	// again after the login shell's startup files may have changed them.
-	names := slices.Sorted(maps.Keys(env))
-	command := []string{"/bin/sh", "-c", sessionRunner, "rex-run", fmt.Sprint(len(names))}
-	for _, name := range names {
-		if v, ok := env[name].(string); ok {
-			command = append(command, name+"="+v)
-		} else {
-			command = append(command, name)
-		}
-	}
-	command = append(command, argv...)
 	call := func(method string, args, out any) error {
 		b, err := json.Marshal(args)
 		if err != nil {
@@ -171,9 +159,22 @@ func (r *run) execSession(L *lua.LState) int {
 	if err := call("server.version", struct{}{}, &version); err != nil {
 		return fail("%v", err)
 	}
-	// shortcut: Rex runs a Windows host's command some other way, unseen here; learn it when GoRex serves Windows sessions.
-	if strings.HasPrefix(version.Platform, "windows") {
-		return fail("GoRex runs commands on Unix hosts alone, not on %s", version.Platform)
+	// On a Windows host, as Rex does there, the terminal runs the command
+	// itself. Elsewhere its shell runs sessionRunner, which sets the
+	// variables again after the login shell's startup files may have
+	// changed them.
+	command := argv
+	if !strings.HasPrefix(version.Platform, "windows") {
+		names := slices.Sorted(maps.Keys(env))
+		command = []string{"/bin/sh", "-c", sessionRunner, "rex-run", fmt.Sprint(len(names))}
+		for _, name := range names {
+			if v, ok := env[name].(string); ok {
+				command = append(command, name+"="+v)
+			} else {
+				command = append(command, name)
+			}
+		}
+		command = append(command, argv...)
 	}
 	type size struct {
 		Columns int `json:"columns"`

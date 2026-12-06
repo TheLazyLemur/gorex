@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -183,6 +184,9 @@ func (s *Server) startTunnel(id, session, flavor string, raw json.RawMessage) (*
 		if o.SSHAgent {
 			t.network, t.addr, t.agentFor = "unix", s.agents.path("f", session), session
 		}
+	}
+	if path != "" && runtime.GOOS == "windows" {
+		return nil, fail("path: Unix sockets are not supported on Windows")
 	}
 	if path != "" {
 		resolved, err := socketOption(path)
