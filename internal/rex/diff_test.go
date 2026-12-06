@@ -46,9 +46,10 @@ import (
 // directory, from a file of testdata/config or {"text": ...}, or removes
 // it for null;
 // server.status config gives server.status's config alone. A method
-// written "m words" leaves out its diagnostics' messages, and one written
+// written "m words" leaves out its diagnostics' messages, one written
 // "m settled" calls m again until its result stays the same a while, for
-// events a server may send late under load.
+// events a server may send late under load, and one written "m message"
+// compares its error's message too.
 type call struct {
 	conn   int
 	method string
@@ -368,6 +369,7 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 		method, until, _ := strings.Cut(s.method, " until ")
 		method, words := strings.CutSuffix(method, " words")
 		method, settled := strings.CutSuffix(method, " settled")
+		method, message := strings.CutSuffix(method, " message")
 		call := func() error { return conns[s.conn].Call(method, m.resolve(args), &res) }
 		switch {
 		case strings.HasPrefix(method, "stream."):
@@ -495,6 +497,9 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 		switch {
 		case errors.As(err, &ae):
 			o.Error = map[string]any{"code": ae.Code, "status": float64(ae.Status)}
+			if message {
+				o.Error.(map[string]any)["message"] = m.normalise(ae.Msg)
+			}
 		case err != nil:
 			t.Fatalf("%s %s: %v", s.method, s.args, err)
 		default:

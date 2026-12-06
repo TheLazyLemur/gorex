@@ -34,15 +34,6 @@ type performIn struct {
 	SessionID string          `json:"session_id,omitempty" jsonschema:"The session the action is for, passed on unchecked."`
 	BlockID   string          `json:"block_id,omitempty" jsonschema:"The block to act on in place of the client's focused one, passed on unchecked."`
 	TimeoutMS int64           `json:"timeout_ms,omitempty" jsonschema:"How long to wait for the answer once the client is asked, in milliseconds: 10000 by default, at most 30000."`
-	// raw is the request as sent, which tells an empty block_id from
-	// none.
-	raw json.RawMessage
-}
-
-func (in *performIn) UnmarshalJSON(b []byte) error {
-	type plain performIn
-	in.raw = b
-	return json.Unmarshal(b, (*plain)(in))
 }
 
 type performOut struct {
@@ -183,14 +174,6 @@ func (c *ctrl) asRequester() requester {
 	return requester{ClientID: l.ClientID, Info: l.Info, Principal: l.Principal}
 }
 
-// checkClientID refuses an ID that is not a client's.
-func checkClientID(id string) error {
-	if !strings.HasPrefix(id, "client:") || !validID(id) {
-		return apiErr(CodeBadRequest, "client ID must start with \"client:\" and hold a UUID: %q", id)
-	}
-	return nil
-}
-
 // ctrlByID returns the connected client of an ID, under the server's
 // lock.
 func (s *Server) ctrlByID(id string) (*ctrl, error) {
@@ -203,9 +186,6 @@ func (s *Server) ctrlByID(id string) (*ctrl, error) {
 }
 
 func (s *Server) clientInspect(_ *ctrl, in inspectIn) (inspectOut, error) {
-	if err := checkClientID(in.ClientID); err != nil {
-		return inspectOut{}, err
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, err := s.ctrlByID(in.ClientID)
@@ -225,17 +205,6 @@ func (s *Server) clientPerform(c *ctrl, in performIn) (performOut, error) {
 		return performOut{}, apiErr(CodeBadRequest, "action must be at most 256 bytes, but it is %d bytes", len(in.Action))
 	case in.TimeoutMS < 0:
 		return performOut{}, apiErr(CodeBadRequest, "timeout_ms must not be negative")
-	}
-	if err := checkClientID(in.ClientID); err != nil {
-		return performOut{}, err
-	}
-	var fields map[string]json.RawMessage
-	json.Unmarshal(in.raw, &fields)
-	if _, ok := fields["block_id"]; ok && (!strings.HasPrefix(in.BlockID, "block:") || !validID(in.BlockID)) {
-		return performOut{}, apiErr(CodeBadRequest, "block ID must start with \"block:\" and hold a UUID: %q", in.BlockID)
-	}
-	if _, ok := fields["session_id"]; ok && (!strings.HasPrefix(in.SessionID, "session:") || !validID(in.SessionID)) {
-		return performOut{}, apiErr(CodeBadRequest, "session ID must start with \"session:\" and hold a UUID: %q", in.SessionID)
 	}
 	if string(in.Args) == "null" {
 		in.Args = nil

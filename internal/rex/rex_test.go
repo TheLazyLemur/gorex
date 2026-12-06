@@ -407,11 +407,11 @@ func TestSessions(t *testing.T) {
 		code   string
 		status int
 	}{
-		{"session.view", map[string]any{"session_id": "session:nope"}, CodeSessionNotFound, 404},
+		{"session.view", map[string]any{"session_id": "session:00000000-0000-0000-0000-000000000000"}, CodeSessionNotFound, 404},
 		{"session.view", map[string]any{"lable": "x"}, CodeBadRequest, 400},
 		{"session.view", map[string]any{"session_id": 7}, CodeBadRequest, 400},
 		{"block.close", map[string]any{"session_id": sid}, CodeBadRequest, 400},
-		{"session.focus_block", map[string]any{"session_id": sid, "block_id": "block:nope"}, CodeNotFound, 404},
+		{"session.focus_block", map[string]any{"session_id": sid, "block_id": "block:00000000-0000-0000-0000-000000000000"}, CodeNotFound, 404},
 		{"session.new_window", map[string]any{"session_id": sid, "layout": &LayoutNode{Block: &LayoutBlock{Flavor: "com.example.nope"}}}, CodeNotFound, 404},
 		{"session.nope", map[string]any{}, CodeMethodNotFound, 404},
 	} {
@@ -821,15 +821,15 @@ func TestRelabel(t *testing.T) {
 		params map[string]any
 		code   string
 	}{
-		{"session.set_label", map[string]any{"session_id": "session:nope", "label": "x"}, CodeSessionNotFound},
+		{"session.set_label", map[string]any{"session_id": "session:00000000-0000-0000-0000-000000000000", "label": "x"}, CodeSessionNotFound},
 		{"session.set_label", map[string]any{"session_id": sid, "label": strings.Repeat("x", 129)}, CodeBadRequest},
 		{"session.set_label", map[string]any{"session_id": sid, "label": "a\tb"}, CodeBadRequest},
-		{"session.set_block_label", map[string]any{"session_id": "session:nope", "block_id": first}, CodeSessionNotFound},
+		{"session.set_block_label", map[string]any{"session_id": "session:00000000-0000-0000-0000-000000000000", "block_id": first}, CodeSessionNotFound},
 		{"session.set_block_label", map[string]any{"session_id": sid, "label": "x"}, CodeBadRequest},
 		{"session.set_block_label", map[string]any{"session_id": sid, "block_id": first, "label": strings.Repeat("x", 129)}, CodeBadRequest},
 		{"session.set_block_label", map[string]any{"session_id": sid, "block_id": first, "label": "a\nb"}, CodeBadRequest},
-		{"session.set_block_label", map[string]any{"session_id": sid, "block_id": "block:nope", "label": "x"}, CodeNotFound},
-		{"session.set_block_label", map[string]any{"session_id": sid, "block_id": split, "label": "x"}, CodeNotFound},
+		{"session.set_block_label", map[string]any{"session_id": sid, "block_id": "block:00000000-0000-0000-0000-000000000000", "label": "x"}, CodeNotFound},
+		{"session.set_block_label", map[string]any{"session_id": sid, "block_id": split, "label": "x"}, CodeBadRequest},
 	} {
 		var ae *APIError
 		if err := c.Call(tc.method, tc.params, nil); !errors.As(err, &ae) || ae.Code != tc.code {
