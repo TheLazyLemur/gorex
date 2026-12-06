@@ -15,6 +15,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -351,14 +353,46 @@ func SpawnLogged(logPath string, env []string, args ...string) error {
 	defer null.Close()
 	cmd := exec.Command(exe, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, logf, logf
-	if len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
-	}
+	cmd.Env = append(startEnv(os.Environ()), env...)
 	cmd.SysProcAttr = detached()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	return cmd.Process.Release()
+}
+
+// startVars name the variables of the starting environment a server
+// started in the background keeps, as Rex's does: the rest are the
+// starting program's own, not the login's, and would reach every
+// terminal. A name ending in _ keeps every variable it begins.
+var startVars = append([]string{"HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "TZ", "LANG", "LANGUAGE", "LC_", "XDG_", "REX_", "GOREX_",
+	"SSH_AUTH_SOCK", "TERMINFO", "TERMINFO_DIRS", "HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"},
+	map[string][]string{
+		"darwin":  {"__CF_USER_TEXT_ENCODING"},
+		"linux":   {"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"},
+		"freebsd": {"DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"},
+		// shortcut: Windows's are the system's and the profile's, unprobed against Rex's; check them with Rex on Windows (#28).
+		"windows": {"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "OS", "COMPUTERNAME", "USERNAME", "USERDOMAIN", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+			"APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "PUBLIC", "ALLUSERSPROFILE", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+			"COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432", "PSMODULEPATH", "NUMBER_OF_PROCESSORS", "PROCESSOR_"},
+	}[runtime.GOOS]...)
+
+// startEnv is what of environ a server started in the background keeps.
+func startEnv(environ []string) []string {
+	var out []string
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if slices.ContainsFunc(startVars, func(v string) bool {
+			// Windows's names are the same in any case.
+			if runtime.GOOS == "windows" {
+				name, v = strings.ToUpper(name), strings.ToUpper(v)
+			}
+			return name == v || strings.HasSuffix(v, "_") && strings.HasPrefix(name, v)
+		}) {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // hostID returns the host ID kept in dir, making one the first time;
