@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
 	"gorex/internal/rexlua"
@@ -145,6 +146,9 @@ func printReport(w io.Writer, r checkReport) error {
 			} else {
 				json.Unmarshal(body.Dir, &dirs)
 			}
+			for i, d := range dirs {
+				dirs[i] = ruleWord(d)
+			}
 			fmt.Fprintf(w, "    dir: %s%s\n", strings.Join(dirs, ", "), told("dir"))
 		}
 		if body.Detect {
@@ -193,10 +197,21 @@ func commandWords(command []json.RawMessage) string {
 			if matcher.Match == "any" {
 				word = "<any argument>"
 			}
+			words = append(words, word)
+			continue
 		}
-		words = append(words, word)
+		words = append(words, ruleWord(word))
 	}
 	return strings.Join(words, " ")
+}
+
+// ruleWord is a word or directory of a rule as Rex shows it: as it is
+// when it holds only letters, digits and _-.~^:=+@%/, else quoted.
+func ruleWord(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.~^:=+@%/") == "" {
+		return s
+	}
+	return strconv.Quote(s)
 }
 
 // flagKept reports whether a rule keeps a flag: "keep", or an object

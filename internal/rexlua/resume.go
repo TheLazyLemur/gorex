@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -293,6 +295,11 @@ func (r *run) resolveSettings(c *Config) {
 			rule = maps.Clone(rule)
 			rule["dir"] = dirs[0]
 		}
+		if rule["dir"] == false {
+			// Any directory, as no dir is.
+			rule = maps.Clone(rule)
+			delete(rule, "dir")
+		}
 		raw, _ := json.Marshal(rule)
 		out := ResumeRule{Name: name, BuiltIn: e.builtIn, Source: e.source, Rule: raw, Changes: e.changes}
 		if env, ok := e.rule["env"].(map[string]any); ok {
@@ -305,6 +312,48 @@ func (r *run) resolveSettings(c *Config) {
 		}
 		c.ResumeRules = append(c.ResumeRules, out)
 	}
+}
+
+// dirMistake is what is wrong with a rule's dir, as Rex words it: it is
+// left out, false for any directory, one path or a list of them, each
+// absolute (by this system's rule, as Rex's) or starting with ~ and a
+// separator for the account's own home.
+func dirMistake(dir any) string {
+	var dirs []string
+	switch d := dir.(type) {
+	case nil:
+		return ""
+	case bool:
+		if !d {
+			return ""
+		}
+	case string:
+		dirs = []string{d}
+	case []any:
+		for _, e := range d {
+			s, ok := e.(string)
+			if !ok {
+				return "must be a path, a list of paths, or false for any directory"
+			}
+			dirs = append(dirs, s)
+		}
+	}
+	if len(dirs) == 0 {
+		return "must be a path, a list of paths, or false for any directory"
+	}
+	if slices.Contains(dirs, "") {
+		return "a path is empty"
+	}
+	for _, d := range dirs {
+		switch {
+		case d == "~" || len(d) > 1 && d[0] == '~' && os.IsPathSeparator(d[1]):
+		case strings.HasPrefix(d, "~"):
+			return fmt.Sprintf("%q: only ~ for your own home is supported", d)
+		case !filepath.IsAbs(d):
+			return fmt.Sprintf("%q must be absolute or start with ~", d)
+		}
+	}
+	return ""
 }
 
 // ruleMistake is the mistake in a rule that leaves it out of force, as
@@ -337,6 +386,9 @@ func ruleMistake(key string, e *ruleEntry) (string, string) {
 		}
 	}
 	if _, ok := v["command"]; ok {
+		if msg := dirMistake(v["dir"]); msg != "" {
+			return at("dir"), fmt.Sprintf("setting: %s: dir: %s, so this rule is ignored", key, msg)
+		}
 		return "", ""
 	}
 	msg := fmt.Sprintf("setting: %s: command is missing, so this rule is ignored", key)
