@@ -172,7 +172,7 @@ func TestDifferentialPrimaryTCP(t *testing.T) {
 		})
 		var c *Client
 		for deadline := time.Now().Add(10 * time.Second); c == nil && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			c, _ = DialURL(context.Background(), "http://"+addr)
+			c, _ = DialURL(context.Background(), "http://"+addr, "")
 		}
 		if c == nil {
 			t.Fatalf("%s's server did not listen on %s", name, addr)
