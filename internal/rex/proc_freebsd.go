@@ -10,18 +10,20 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
 
-// kinfoProc is the head of FreeBSD's struct kinfo_proc on a 64-bit
-// machine, as kern.proc.pid gives it: where the fields read are.
-// shortcut: offsets from sys/user.h, never read on a FreeBSD machine (story 78 is cross-built only); check them on one, and add 32-bit machines' if one is needed.
+// kinfoProc is FreeBSD's struct kinfo_proc on a 64-bit machine, as
+// kern.proc.pid gives it: where the fields read are. Rex is built for
+// 64-bit FreeBSD alone, so there is no 32-bit layout.
 const (
 	kinfoProcSize = 1088
 	kiPPID        = 76
 	kiUID         = 168
 	kiStat        = 388
+	kiTdev        = 560
 	szomb         = 5
 	// kinfoFileSize is struct kinfo_file's, as kern.proc.cwd gives it,
 	// the path its last PATH_MAX bytes.
@@ -102,6 +104,10 @@ func peerPrincipal(c net.Conn) principal {
 		if cred, err := unix.GetsockoptXucred(int(fd), 0, unix.LOCAL_PEERCRED); err == nil {
 			uid, gid := int(cred.Uid), int(cred.Groups[0])
 			p.UID, p.GID, p.Display = &uid, &gid, "uid "+strconv.Itoa(uid)
+			// cr_pid shares struct xucred's last field, a union x/sys names only _.
+			if pid := int(*(*int32)(unsafe.Add(unsafe.Pointer(cred), unsafe.Sizeof(*cred)-unsafe.Sizeof(uintptr(0))))); pid > 0 {
+				p.PID = &pid
+			}
 		}
 	})
 	return p
@@ -120,9 +126,24 @@ func uidOf(pid int) int {
 const noCtty = syscall.O_NOCTTY
 
 // terminalOf is the path of the controlling terminal of the process
-// pid, empty when it has none.
-// shortcut: none read on FreeBSD, so a Claude hook relays no resume clear there; read ki_tdev once a FreeBSD machine can check it.
-func terminalOf(int) string { return "" }
+// pid, empty when it has none or it is no pseudo-terminal, as on Linux.
+func terminalOf(pid int) string {
+	k := kinfoProc(pid)
+	if k == nil {
+		return ""
+	}
+	// FreeBSD's device numbers name no device by themselves, so the
+	// terminal is the pseudo-terminal whose device is ki_tdev.
+	dev := binary.LittleEndian.Uint64(k[kiTdev:])
+	names, _ := os.ReadDir("/dev/pts")
+	for _, n := range names {
+		var st unix.Stat_t
+		if path := "/dev/pts/" + n.Name(); unix.Stat(path, &st) == nil && st.Rdev == dev {
+			return path
+		}
+	}
+	return ""
+}
 
 // ctimeOf is when a file's contents or status last changed, its
 // ctime, which no program can set back.

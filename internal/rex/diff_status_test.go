@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || freebsd || linux
 
 package rex
 
@@ -18,7 +18,7 @@ func mark(name string) string { return `sleep 0.2; printf '\033]2;` + name + `\0
 const statusEvents = `{"names":["program_status_changed","program_status_removed","title_changed","child_exited"]}`
 
 // bashBlock is a layout of one interactive bash, with no startup files.
-const bashBlock = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["/bin/bash","--norc","--noprofile","-i"],"cwd":"/tmp","size":{"columns":80,"rows":10}}}}`
+var bashBlock = `{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["` + bash + `","--norc","--noprofile","-i"],"cwd":"/tmp","size":{"columns":80,"rows":10}}}}`
 
 // typed is a terminal.write step that types text into block#1.
 func typed(text string) call {

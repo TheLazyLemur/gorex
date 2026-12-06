@@ -1,4 +1,4 @@
-//go:build darwin || linux || windows
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -44,7 +44,7 @@ func TestStatusLeavesWithAProgramNoPollSaw(t *testing.T) {
 		defer mu.Unlock()
 		return slices.ContainsFunc(heard, func(h string) bool { return strings.Contains(h, s) })
 	}
-	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{"/bin/bash", "--norc", "--noprofile", "-i"}, Dir: testWork}}}
+	layout := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: []string{bash, "--norc", "--noprofile", "-i"}, Dir: testWork}}}
 	sid, blocks := newSession(t, c, layout)
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 	for deadline := time.Now().Add(5 * time.Second); !has(`"name":"bash"`) && time.Now().Before(deadline); {
