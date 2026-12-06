@@ -53,6 +53,55 @@ func TestRexVariables(t *testing.T) {
 	}
 }
 
+// TestDifferentialStartEnv checks that a server rex server start starts
+// gives its terminals the variables of the starting shell Rex's does,
+// and not the rest of that shell's.
+func TestDifferentialStartEnv(t *testing.T) {
+	// given
+	// ... a starting shell with variables Rex's server keeps, on some systems or all, and others it drops, and for each CLI a socket no server listens on yet
+	testHome(t)
+	probe := map[string]string{"ODD_VAR": "odd", "EDITOR": "ed", "MAIL": "/nowhere", "LC_MESSAGES": "C", "TZ": "UTC", "all_proxy": "socks5://127.0.0.1:9",
+		"DISPLAY": ":9", "WAYLAND_DISPLAY": "w", "XAUTHORITY": "/nowhere", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nowhere"}
+	for k, v := range probe {
+		t.Setenv(k, v)
+	}
+	rexBin, err := exec.LookPath("rex")
+	if err != nil {
+		t.Skip("no rex on PATH")
+	}
+	bins := map[string]string{"Rex": rexBin, "GoRex": gorexCLIBin(t)}
+
+	// when
+	// ... each CLI starts its server, and a terminal there that runs no shell writes its environment to a file
+	got := map[string][]string{}
+	for name, bin := range bins {
+		dir := testDir(t)
+		sock := filepath.Join(dir, "server.sock")
+		t.Cleanup(func() { stopAt(sock) })
+		for _, args := range [][]string{{"server", "start", "--restore=false"}, {"new", "env", "--shell=none", "--", "/bin/sh", "-c", `env > "$0.tmp"; mv "$0.tmp" "$0"; sleep 600`, filepath.Join(dir, "env")}} {
+			if _, stderr, err := guardedCLI(t, bin, sock, nil, "", args...); err != nil {
+				t.Fatalf("%s's rex %q: %v: %s", name, args, err, stderr)
+			}
+		}
+		var b []byte
+		for deadline := time.Now().Add(10 * time.Second); len(b) == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			b, _ = os.ReadFile(filepath.Join(dir, "env"))
+		}
+		for line := range strings.Lines(string(b)) {
+			if k, v, _ := strings.Cut(strings.TrimSpace(line), "="); probe[k] == v {
+				got[name] = append(got[name], k)
+			}
+		}
+		slices.Sort(got[name])
+	}
+
+	// then
+	// ... the terminals of both have the same of them, and some
+	if !slices.Equal(got["GoRex"], got["Rex"]) || len(got["Rex"]) == 0 {
+		t.Errorf("GoRex's terminal has %q of the starting shell's variables, Rex's %q", got["GoRex"], got["Rex"])
+	}
+}
+
 // TestLoginShell checks that a terminal starts the account's login shell
 // as the account database holds it, and names it in SHELL, whatever SHELL
 // the server was started with, as Rex does after a chsh; and that SHELL
