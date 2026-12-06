@@ -92,7 +92,7 @@ type ctrl struct {
 	// sessions are those it attached to with session.attach or
 	// session.bootstrap, with when; scope is the event_scope of its
 	// session.attach_all, which lets it use every session.
-	sessions map[string]time.Time
+	sessions map[string]attachment
 	scope    string
 	// line holds the client.perform requests for it, the one it was
 	// asked first. actions are those it declared with client.keymap, nil
@@ -112,6 +112,14 @@ type ctrl struct {
 func (c *ctrl) attached(id string) bool {
 	_, ok := c.sessions[id]
 	return ok || c.scope != ""
+}
+
+// attachment is when a client attached to a session, and the server's
+// count of attachments then, which orders those Windows's coarse clock
+// gives the same time.
+type attachment struct {
+	at time.Time
+	n  int
 }
 
 // hears reports whether the client hears an event of a session.

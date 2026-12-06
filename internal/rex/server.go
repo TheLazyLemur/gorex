@@ -54,6 +54,7 @@ type Server struct {
 	exeTime   time.Time
 	instance  string // this run's UUID
 	ctrlSeq   int    // clients that joined
+	attaches  int    // attachments of clients to sessions
 
 	idempotency idempotency
 	stopping    bool // dropped clients no longer wait to reconnect
