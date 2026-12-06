@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -48,6 +49,9 @@ func trustedOne(rs []resumeOut) bool { return len(rs) == 1 && rs[0].Trusted && r
 // at a shell's prompt, starts again after a restart as that shell's
 // first job, in its directory, with the variables the rule keeps.
 func TestResumeAfterRestart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("its shells are Unix's, its command line runs env, which Windows lacks, and its paths are Unix's; TestDifferentialResumeWindows resumes a program after a restart in Git Bash, cmd.exe, PowerShell and nushell")
+	}
 	for _, kind := range []string{"zsh", "bash", "fish"} {
 		t.Run(kind, func(t *testing.T) {
 			// given

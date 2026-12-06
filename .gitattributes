@@ -1,2 +1,7 @@
+# LF everywhere, Windows checkouts too: GoRex embeds text files (the terminfo
+# entry, the skill's guide) that Rex prints with LF, and tests read tables.
+* text=auto eol=lf
+*.compiled binary
+
 # Vendored copies (MyGo, gopher-lua): kept out of GitHub's language stats.
 third_party/** linguist-vendored
