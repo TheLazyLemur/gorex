@@ -74,8 +74,11 @@ files each leaves, as ssh and terminfo read them.
 `TERM=xterm-rex`. `tools/terminfo-system-diff.sh` runs `setup --system`
 and `remove --system` of Rex's Linux CLI and of GoRex's in a Linux
 container each, as root and as an account without root, and compares what
-each prints and leaves in `/usr/share/terminfo` and `/etc/ssh`; it skips
-where there is no docker. A command of commands now refuses one it does not have,
+each prints and leaves in `/usr/share/terminfo` and `/etc/ssh`, then what
+`status` says to an account once there is an ssh to ask; it skips where
+there is no docker. `tools/terminfo-system-diff-freebsd.sh` does the same
+on a FreeBSD machine it is given a command to reach, where `--system` also
+adds and removes an Include line at the top of `/etc/ssh/ssh_config`. A command of commands now refuses one it does not have,
 with status 2, as Rex's do; before, GoRex printed its help.
 
 Left, with the phase that brings it:
@@ -131,10 +134,7 @@ Known differences from Rex:
   --system` is the same: Rex's rules in GoRex's words.
 - A server decides its terminals' `TERM` as it starts, as Rex's does, and
   runs `ssh -G` for it only once the entry is found.
-- Unchecked against Rex, as nothing here reaches them: `terminfo setup
-  --system` and `remove --system` on FreeBSD, where Rex's also add and
-  remove an Include line in `/etc/ssh/ssh_config` and GoRex's do not,
-  `TERMINFO` and `TERMINFO_DIRS` (not followed), a guard of
+- Unchecked against Rex, as nothing here reaches them: `TERMINFO` and `TERMINFO_DIRS` (not followed), a guard of
   home-manager's, an ssh older than OpenSSH 7.8,
   an Include line present but not first (moved to the top), `REX_TERM`
   naming an entry no directory has, and terminfo on Windows.

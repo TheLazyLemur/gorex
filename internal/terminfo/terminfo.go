@@ -307,6 +307,105 @@ Match exec "/bin/sh -c '[ x$TERM = x` + Name + ` ] && [ ! -f ~/.config/rex/ssh_c
 // SystemGuardState is GuardState for the system guard.
 func SystemGuardState() string { return guardState(SystemGuard, systemGuardText) }
 
+// systemGuardDefersTo is the account guard the system guard defers to:
+// the one in the home's .config, as ssh's ~ names it, whatever
+// XDG_CONFIG_HOME says.
+func (a Account) systemGuardDefersTo() string {
+	return filepath.Join(a.Home, ".config", "rex", "ssh_config")
+}
+
+// FreeBSD's ssh reads no directory of configuration files, so there
+// setup --system includes the system guard's from the top of
+// SystemSSHConfig, as Rex's does.
+const (
+	SystemSSHConfig   = "/etc/ssh/ssh_config"
+	SystemIncludeLine = `Include "/etc/ssh/ssh_config.d/*.conf"`
+	SystemCommentLine = `# Added by "rex terminfo setup --system". Remove it with "rex terminfo remove --system".`
+)
+
+// SystemIncludeState is, on FreeBSD, "already first" when SystemSSHConfig
+// starts with an Include line for the system guard's directory, quoted or
+// not, after comments, "not first" when one is elsewhere, and "added"
+// when there is none; elsewhere it is "".
+func SystemIncludeState() string {
+	if runtime.GOOS != "freebsd" {
+		return ""
+	}
+	b, _ := os.ReadFile(SystemSSHConfig)
+	state, first := "added", true
+	for _, l := range strings.Split(string(b), "\n") {
+		t := strings.TrimSpace(l)
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		if t == SystemIncludeLine || t == strings.ReplaceAll(SystemIncludeLine, `"`, "") {
+			if first {
+				return "already first"
+			}
+			state = "not first"
+		}
+		first = false
+	}
+	return state
+}
+
+// SystemSSHConfigWritable tells whether this account may write
+// SystemSSHConfig, which Rex's asks before it adds or removes the Include
+// line.
+// shortcut: a missing SystemSSHConfig counts as writable, so an account without root learns otherwise when the write fails; check Rex's dry run for one where it is missing.
+func SystemSSHConfigWritable() bool {
+	f, err := os.OpenFile(SystemSSHConfig, os.O_WRONLY, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	if err == nil {
+		f.Close()
+	}
+	return err == nil
+}
+
+// AddSystemInclude puts the Include line, and its comment, at the top of
+// SystemSSHConfig.
+func AddSystemInclude() error {
+	b, err := os.ReadFile(SystemSSHConfig)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return writeSystemSSHConfig(SystemCommentLine + "\n" + SystemIncludeLine + "\n" + string(b))
+}
+
+// RemoveSystemInclude takes the Include line out of SystemSSHConfig where
+// its comment marks it as setup's, and tells whether it found one.
+func RemoveSystemInclude(dryRun bool) (bool, error) {
+	b, err := os.ReadFile(SystemSSHConfig)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	lines := strings.SplitAfter(string(b), "\n")
+	for i := 0; i+1 < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == SystemCommentLine && strings.TrimSpace(lines[i+1]) == SystemIncludeLine {
+			if dryRun {
+				return true, nil
+			}
+			return true, writeSystemSSHConfig(strings.Join(slices.Delete(lines, i, i+2), ""))
+		}
+	}
+	return false, nil
+}
+
+func writeSystemSSHConfig(text string) error {
+	perm := os.FileMode(0o644)
+	if st, err := os.Stat(SystemSSHConfig); err == nil {
+		perm = st.Mode().Perm()
+	}
+	if err := writeFile(SystemSSHConfig, []byte(text), perm); err != nil {
+		return fmt.Errorf("writing %s: %w", SystemSSHConfig, err)
+	}
+	return nil
+}
+
 // WriteSystemGuard writes the system guard.
 func WriteSystemGuard() error {
 	err := os.MkdirAll(filepath.Dir(SystemGuard), 0o755)
@@ -402,8 +501,8 @@ type SSH struct {
 func FindSSH() SSH {
 	client, err := exec.LookPath("ssh")
 	if err != nil {
-		// shortcut: what Rex reports without ssh is unchecked; nothing here lacks one.
-		return SSH{}
+		// As Rex's: no ssh refuses SetEnv.
+		return SSH{SupportsSetenv: true}
 	}
 	var out bytes.Buffer
 	cmd := exec.Command(client, "-V")
@@ -473,6 +572,7 @@ type Status struct {
 	SystemGuardState       string   `json:"system_guard_state"`
 	HostsFile              string   `json:"hosts_file"`
 	Hosts                  []string `json:"hosts"`
+	SystemIncludeLine      string   `json:"system_include_line,omitempty"`
 	SystemGuardDefersTo    string   `json:"system_guard_defers_to"`
 	DowngradeInEffect      bool     `json:"downgrade_in_effect"`
 	DowngradeUnconditional bool     `json:"downgrade_unconditional"`
@@ -485,15 +585,18 @@ type Status struct {
 	ShellTerm              string   `json:"shell_term,omitempty"`
 	Conclusion             string   `json:"conclusion"`
 	Fix                    string   `json:"fix,omitempty"`
-	// HostLetThrough is the first recorded host, when ssh lets it through.
+	// HostLetThrough is the first recorded host, when ssh lets it through,
+	// and DefersUnread whether the system guard defers to an account guard
+	// the account's ssh configuration does not include.
 	HostLetThrough string `json:"-"`
+	DefersUnread   bool   `json:"-"`
 }
 
 // Reasons for a TERM.
 const (
 	reasonNoEntry = "the xterm-rex entry is not installed on this host"
 	reasonNoGuard = "ssh would carry the name to hosts that lack the entry"
-	reasonReady   = "the entry is installed and the ssh guard is active"
+	reasonReady   = "the entry is installed and the ssh guard is "
 	reasonMode    = "REX_TERM names this entry"
 )
 
@@ -505,7 +608,10 @@ func (a Account) Check() Status {
 	s := Status{
 		GuardFile: a.Guard(), GuardFileState: a.GuardState(), IncludeLine: "added",
 		SystemGuardFile: SystemGuard, SystemGuardState: SystemGuardState(), HostsFile: a.HostsFile(), Hosts: a.Hosts(),
-		SystemGuardDefersTo: a.Guard(), Mode: a.Getenv("REX_TERM"),
+		SystemIncludeLine: SystemIncludeState(), SystemGuardDefersTo: a.systemGuardDefersTo(), Mode: a.Getenv("REX_TERM"),
+	}
+	if _, err := os.Stat(s.SystemGuardDefersTo); err == nil && s.SystemGuardState == "current" {
+		s.DefersUnread = !a.IncludePresent()
 	}
 	if a.IncludeFirst() {
 		s.IncludeLine = "already first"
@@ -526,19 +632,28 @@ func (a Account) Check() Status {
 	s.DowngradeInEffect = ssh.Downgrades(Name, probeHost, "")
 	s.DowngradeUnconditional = ssh.Downgrades(Fallback, probeHost, "")
 	s.GuardWorksAlone = a.GuardWorksAlone(ssh)
-	if len(s.Hosts) > 0 && !ssh.Downgrades(Name, s.Hosts[0], "") {
+	if ssh.Client != "" && len(s.Hosts) > 0 && !ssh.Downgrades(Name, s.Hosts[0], "") {
 		s.HostLetThrough = s.Hosts[0]
 	}
 	switch {
 	case s.Entry == "":
 		s.AutoTerm, s.AutoReason = Fallback, reasonNoEntry
 		s.Conclusion, s.Fix = "Not ready: the xterm-rex entry is not installed for this account.", "rex terminfo setup"
-	case !s.DowngradeInEffect:
+	case ssh.Client != "" && !s.DowngradeInEffect:
 		s.AutoTerm, s.AutoReason = Fallback, reasonNoGuard
 		s.Guard, s.GuardDetail = "absent", "ssh -G would forward TERM unchanged"
 		s.Conclusion, s.Fix = "Not ready: ssh would forward Rex's terminal type to hosts that may not have the entry.", "rex terminfo setup"
+		if s.SystemGuardState == "current" && s.SystemIncludeLine == "added" {
+			s.Conclusion = fmt.Sprintf("Not ready: ssh never reads the machine-wide guard %s, because %s has no Include line for its directory.", SystemGuard, SystemSSHConfig)
+			s.Fix = "sudo rex terminfo setup --system"
+		}
 	default:
-		s.AutoTerm, s.AutoReason, s.Guard = Name, reasonReady, "active"
+		s.Guard = "active"
+		if ssh.Client == "" {
+			// Nothing can carry the name to another host.
+			s.Guard = "no-ssh-client"
+		}
+		s.AutoTerm, s.AutoReason = Name, reasonReady+s.Guard
 		s.Conclusion = "Ready: a terminal started here is given TERM=xterm-rex."
 		if s.named() {
 			s.Conclusion = fmt.Sprintf("Ready, but REX_TERM names %s, so that is what a terminal started here is given. Remove the variable to use what this account is set up for.", s.Mode)
@@ -560,13 +675,16 @@ func (s Status) named() bool { return s.Mode != "" && s.Mode != "auto" }
 
 // Term is the TERM a server started with the account's environment gives
 // its terminals: REX_TERM's entry, else the entry once it is installed and
-// ssh keeps its name from hosts without it, else Fallback. It asks ssh
-// only once the entry is found.
+// ssh, where there is one, keeps its name from hosts without it, else
+// Fallback. It asks ssh only once the entry is found.
 func (a Account) Term() string {
 	if m := a.Getenv("REX_TERM"); m != "" && m != "auto" {
 		return m
 	}
-	if entry, _ := a.FindEntry(); entry == "" || !FindSSH().Downgrades(Name, probeHost, "") {
+	if entry, _ := a.FindEntry(); entry == "" {
+		return Fallback
+	}
+	if ssh := FindSSH(); ssh.Client != "" && !ssh.Downgrades(Name, probeHost, "") {
 		return Fallback
 	}
 	return Name
