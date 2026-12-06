@@ -678,20 +678,27 @@ func (s *shared) onEvent(h *hostConn, e rex.Event) {
 		return
 	}
 	var se rex.SessionEvent
-	if e.Type == "session_event" && json.Unmarshal(e.Payload, &se) == nil && se.Event.Type == "block_event" {
-		var be struct {
-			Name    string `json:"name"`
-			Payload struct {
-				Title string `json:"title"`
-				Body  string `json:"body"`
-			} `json:"payload"`
-		}
-		var block struct {
-			BlockID string `json:"block_id"`
-		}
-		if json.Unmarshal(se.Event.Payload, &be) == nil && be.Name == "desktop_notification" && json.Unmarshal(se.Event.Payload, &block) == nil {
-			s.desktopNotification(block.BlockID, be.Payload.Title, be.Payload.Body)
-			return
+	var block struct {
+		BlockID string `json:"block_id"`
+	}
+	if e.Type == "session_event" && json.Unmarshal(e.Payload, &se) == nil && json.Unmarshal(se.Event.Payload, &block) == nil {
+		switch se.Event.Type {
+		case "block_closed":
+			if w := s.front(); w != nil {
+				w.update(func() { h.forwardClosed(block.BlockID) })
+			}
+		case "block_event":
+			var be struct {
+				Name    string `json:"name"`
+				Payload struct {
+					Title string `json:"title"`
+					Body  string `json:"body"`
+				} `json:"payload"`
+			}
+			if json.Unmarshal(se.Event.Payload, &be) == nil && be.Name == "desktop_notification" {
+				s.desktopNotification(block.BlockID, be.Payload.Title, be.Payload.Body)
+				return
+			}
 		}
 	}
 	s.winMu.Lock()

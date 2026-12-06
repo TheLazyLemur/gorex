@@ -359,6 +359,34 @@ func TestForwardPort(t *testing.T) {
 	}
 }
 
+// TestForwardTunnelClosed checks that a forward whose tunnel block
+// closes stops listening and leaves the list, as Rex's app drops it.
+func TestForwardTunnelClosed(t *testing.T) {
+	// given
+	// ... a forward Forward Port… made of a web server's port
+	a, tt := newTestApp(t)
+	u := hostWeb(t)
+	browser := opened(t)
+	pick(t, a, tt, "client.host.forward_port", u.Port(), func() bool { return true })
+	next(t, tt, browser)
+	f := a.forwards[0]
+
+	// when
+	// ... its tunnel block closes
+	if err := a.client.Call("block.close", map[string]any{"session_id": f.session, "block_id": f.block}, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, tt, "the forward to go", func() bool { return len(a.forwards) == 0 })
+
+	// then
+	// ... the port is free here again
+	ln, err := net.Listen("tcp", "127.0.0.1:"+u.Port())
+	if err != nil {
+		t.Fatalf("port %s still taken: %v", u.Port(), err)
+	}
+	ln.Close()
+}
+
 // TestOpenURL checks that client.url.open on a remote host opens a
 // localhost link through a forward of its port, a file:// one as a
 // downloaded copy, and any other link as it is (story 111).
