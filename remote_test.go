@@ -439,7 +439,7 @@ func TestOpenURL(t *testing.T) {
 	// when
 	// ... client.url.open asks for the web server's page by localhost, the file, and another site
 	page := open("http://localhost:" + u.Port() + "/docs?x=1")
-	copied := open("file://" + file)
+	copied := open(fileURL(file))
 	other := open("https://example.com/a")
 
 	// then
@@ -449,8 +449,9 @@ func TestOpenURL(t *testing.T) {
 		t.Errorf("opened %q for the page", page)
 	}
 	c, _ := url.Parse(copied)
-	b, err := os.ReadFile(c.Path)
-	if err != nil || string(b) != "the host's notes" || c.Path == file || filepath.Base(c.Path) != "notes.txt" {
+	here := filepath.FromSlash(pathOf(c))
+	b, err := os.ReadFile(here)
+	if err != nil || string(b) != "the host's notes" || here == file || filepath.Base(here) != "notes.txt" {
 		t.Errorf("opened %q for the file, holding %q (%v)", copied, b, err)
 	}
 	if other != "https://example.com/a" {
