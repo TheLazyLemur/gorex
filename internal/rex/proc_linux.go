@@ -227,3 +227,25 @@ func ctimeOf(fi os.FileInfo) time.Time {
 	}
 	return time.Unix(st.Ctim.Unix())
 }
+
+// loopbackUID is the user who opened c, a connection to a loopback
+// address, as the kernel's table of IPv4 TCP sockets has it.
+func loopbackUID(c net.Conn) (int, error) {
+	local, remote := c.LocalAddr().(*net.TCPAddr), c.RemoteAddr().(*net.TCPAddr)
+	hex := func(a *net.TCPAddr) string {
+		return fmt.Sprintf("%08X:%04X", binary.NativeEndian.Uint32(a.IP.To4()), a.Port)
+	}
+	// The peer's own socket: its local address is c's remote one.
+	want := hex(remote) + " " + hex(local)
+	b, err := os.ReadFile("/proc/net/tcp")
+	if err != nil {
+		return 0, err
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) > 7 && f[1]+" "+f[2] == want {
+			return strconv.Atoi(f[7])
+		}
+	}
+	return 0, fmt.Errorf("no socket of this machine's opened the connection from %s", remote)
+}

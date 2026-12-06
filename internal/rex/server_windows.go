@@ -1,6 +1,7 @@
 package rex
 
 import (
+	"errors"
 	"net"
 	"os"
 	"os/user"
@@ -139,4 +140,11 @@ func freeBytes(path string) (int64, error) {
 		return 0, err
 	}
 	return int64(avail), nil
+}
+
+// socketOwner fails: tailscaled's LocalAPI is a named pipe here, with no
+// owner's user ID.
+// shortcut: tailnet listeners are refused on Windows; name the pipe's owner by its SID if anyone needs them there.
+func socketOwner(string) (int, error) {
+	return 0, errors.New("GoRex does not listen through tailscaled on Windows")
 }

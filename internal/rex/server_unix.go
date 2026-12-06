@@ -160,3 +160,13 @@ func freeBytes(path string) (int64, error) {
 	}
 	return int64(st.Bavail) * int64(st.Bsize), nil
 }
+
+// socketOwner is the user who owns the socket at path: tailscaled's,
+// for its LocalAPI's.
+func socketOwner(path string) (int, error) {
+	var st unix.Stat_t
+	if err := unix.Stat(path, &st); err != nil {
+		return 0, err
+	}
+	return int(st.Uid), nil
+}

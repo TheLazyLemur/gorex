@@ -573,20 +573,31 @@ func (c *tailnetConn) refused() string {
 }
 
 // admit answers every request of a caller the server does not let in
-// with status 403.
+// with status 403. A caller through tailscaled is identified once for
+// each request, which keeps who it is.
 func admit(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if c, ok := r.Context().Value(connKey{}).(*tailnetConn); ok {
-			if why := c.refused(); why != "" {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusForbidden)
-				json.NewEncoder(w).Encode(map[string]string{"error": why})
-				return
-			}
+		var why string
+		switch c := r.Context().Value(connKey{}).(type) {
+		case *tailnetConn:
+			why = c.refused()
+		case *tailnetdConn:
+			var p principal
+			p, why = c.identify(r)
+			r = r.WithContext(context.WithValue(r.Context(), principalKey{}, p))
+		}
+		if why != "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			json.NewEncoder(w).Encode(map[string]string{"error": why})
+			return
 		}
 		h.ServeHTTP(w, r)
 	})
 }
+
+// principalKey keeps the caller admit identified in its request.
+type principalKey struct{}
 
 // dialOut connects to addr for a dial tunnel: through built-in Tailscale
 // when it runs and addr is on its tailnet, else as the machine connects.

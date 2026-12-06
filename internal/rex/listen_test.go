@@ -4,14 +4,21 @@ package rex
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"tailscale.com/client/local"
+	"tailscale.com/ipn"
+	"tailscale.com/tsnet"
 )
 
 // TestSystemdSocket checks that a server systemd started, as gorex.socket
@@ -200,5 +207,160 @@ func TestDifferentialPrimaryTCP(t *testing.T) {
 	}
 	if !strings.Contains(got["Rex"], `"primary": true`) || !strings.Contains(got["Rex"], "REX_BLOCK") || strings.Contains(got["Rex"], "REX_SERVER") {
 		t.Errorf("Rex's server:\n%s", got["Rex"])
+	}
+}
+
+// TestParseTailnetListen checks the tailnet endpoints ParseListen takes
+// and refuses, in the words Rex 1.0.2's server run used for each on a
+// Linux test host: a tailnet://host:port with an IP or no host, and a
+// tailnet-serve:// socket's absolute path, with no user information,
+// query or fragment.
+func TestParseTailnetListen(t *testing.T) {
+	// given
+	// ... endpoints, and what Rex made of each, as the Listen parsed and
+	// the error
+	cases := []struct{ endpoint, want string }{
+		{"tailnet://:7297", "{tailnet://:7297 tailnet :7297}<nil>"},
+		{"tailnet://100.64.1.4:7297", "{tailnet://100.64.1.4:7297 tailnet 100.64.1.4:7297}<nil>"},
+		{"tailnet://[fd7a:115c:a1e0::1]:7297", "{tailnet://[fd7a:115c:a1e0::1]:7297 tailnet [fd7a:115c:a1e0::1]:7297}<nil>"},
+		{"tailnet-serve:///run/rex.sock", "{tailnet-serve:///run/rex.sock tailnet-serve /run/rex.sock}<nil>"},
+		{"tailnet://u@:7297", `{  }listen endpoint "tailnet://u@:7297" must not include user information, a query, or a fragment`},
+		{"tailnet://:7297?x=1", `{  }listen endpoint "tailnet://:7297?x=1" must not include user information, a query, or a fragment`},
+		{"tailnet://:7297?", `{  }listen endpoint "tailnet://:7297?" must not include user information, a query, or a fragment`},
+		{"tailnet://:7297#", `{  }listen endpoint "tailnet://:7297#" must not include user information, a query, or a fragment`},
+		{"tailnet-serve:///rex?q", `{  }listen endpoint "tailnet-serve:///rex?q" must not include user information, a query, or a fragment`},
+		{"tailnet://:7297/p", `{  }tailnet endpoint "tailnet://:7297/p" must not include a path`},
+		{"tailnet://", `{  }tailnet endpoint "tailnet://" requires a host:port (host may be empty)`},
+		{"tailnet://:", `{  }tailnet endpoint "tailnet://:" requires a host:port (host may be empty)`},
+		{"tailnet://100.64.1.4", `{  }tailnet endpoint "tailnet://100.64.1.4" requires a host:port (host may be empty)`},
+		{"tailnet://foo:7297", `{  }tailnet endpoint "tailnet://foo:7297" requires an IP literal host`},
+		{"tailnet://:abc", `{  }parsing listen endpoint "tailnet://:abc": parse "tailnet://:abc": invalid port ":abc" after host`},
+		{"tailnet-serve://", `{  }tailnet-serve endpoint "tailnet-serve://" must contain an absolute path and no host`},
+		{"tailnet-serve://host/rex", `{  }tailnet-serve endpoint "tailnet-serve://host/rex" must contain an absolute path and no host`},
+		{"tailnet:7297", `{  }listen endpoint "tailnet:7297" requires tailnet:// syntax`},
+		{"tailnet-serve:rex", `{  }listen endpoint "tailnet-serve:rex" requires tailnet-serve:// syntax`},
+	}
+
+	// when
+	// ... each is parsed
+	var got []string
+	for _, c := range cases {
+		l, err := ParseListen(c.endpoint)
+		got = append(got, fmt.Sprint(l)+fmt.Sprint(err))
+	}
+
+	// then
+	// ... each is taken or refused as Rex's was
+	for i, c := range cases {
+		if got[i] != c.want {
+			t.Errorf("%s: got %s, want %s", c.endpoint, got[i], c.want)
+		}
+	}
+}
+
+// TestTailnetListenersLikeRex checks a server's tailnet:// and
+// tailnet-serve:// listeners against a throwaway Rex's. Both go through
+// the test tailscaled whose LocalAPI socket GOREX_TEST_TAILSCALED names,
+// never the machine's own: a node of Headscale's user gorex-test in
+// userspace networking, whose Tailscale Serve forwards a path to each
+// server's socket. It compares how each lists its listeners, who each
+// says a device of the owner and one of another user are, and which
+// each lets in, with only the host's owner admitted and then everyone
+// tailscaled identifies. The test runs on Linux, where the tailscaled
+// and both servers share a test container with Headscale.
+func TestTailnetListenersLikeRex(t *testing.T) {
+	// given
+	// ... the test tailscaled, its Serve configuration put back as the test ends, devices of its owner and of another user, and the flags of each admission
+	sock := os.Getenv("GOREX_TEST_TAILSCALED")
+	if sock == "" {
+		t.Skip("GOREX_TEST_TAILSCALED names no test tailscaled")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	lc := &local.Client{Socket: sock, UseSocketOnly: true}
+	st, err := lc.StatusWithoutPeers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, hostIP := strings.TrimSuffix(st.Self.DNSName, "."), st.TailscaleIPs[0].String()
+	kept, err := lc.GetServeConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lc.SetServeConfig(context.Background(), kept) })
+	devices := map[string]*tsnet.Server{"owner": newDevice(t, "gorex-test"), "other": newDevice(t, "gorex-other")}
+	modes := []string{"--tailnet-allow-identified=false", "--tailnet-allow-identified=true"}
+	servers := map[string]func(mode, serveSock string) *Client{
+		"rex": func(mode, serveSock string) *Client {
+			c, err := dialSocket(filepath.Join(startRex(t, mode, "--tailscaled-socket", sock, "--extra-listen", "tailnet://:0", "--extra-listen", "tailnet-serve://"+serveSock), "server.sock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { c.Close() })
+			return c
+		},
+		"gorex": func(mode, serveSock string) *Client {
+			o := DefaultOptions(testDir(t))
+			o.Tailscaled, o.TailnetAllowIdentified = sock, strings.HasSuffix(mode, "true")
+			for _, e := range []string{"tailnet://:0", "tailnet-serve://" + serveSock} {
+				l, err := ParseListen(e)
+				if err != nil {
+					t.Fatal(err)
+				}
+				o.Extra = append(o.Extra, l)
+			}
+			c, _ := serveWith(t, o)
+			t.Cleanup(func() { c.Shutdown() })
+			return c
+		},
+	}
+
+	// when
+	// ... in each admission, each server listens on a tailnet port and a socket Serve forwards /<server> to, and each device asks, through each, who it is, and for the API's help
+	got := map[string]string{}
+	for _, mode := range modes {
+		serve := &ipn.ServeConfig{TCP: map[uint16]*ipn.TCPPortHandler{80: {HTTP: true}}, Web: map[ipn.HostPort]*ipn.WebServerConfig{ipn.HostPort(host + ":80"): {Handlers: map[string]*ipn.HTTPHandler{}}}}
+		for name, start := range servers {
+			dir := testDir(t)
+			c := start(mode, filepath.Join(dir, "serve.sock"))
+			serve.Web[ipn.HostPort(host+":80")].Handlers["/"+name] = &ipn.HTTPHandler{Proxy: "unix:" + filepath.Join(dir, "serve.sock")}
+			if err := lc.SetServeConfig(ctx, serve); err != nil {
+				t.Fatal(err)
+			}
+			var status statusOut
+			must(t, c, "server.status", map[string]any{}, &status)
+			_, port, _ := net.SplitHostPort(status.Listeners[1].Addresses[0])
+			// A kernel tailscaled's host has a port of its own on each tailnet address.
+			seen := []string{regexp.MustCompile(`:\d+"`).ReplaceAllString(indent(status.Listeners[1:]), `:<port>"`)}
+			for _, who := range []string{"owner", "other"} {
+				for _, base := range []string{"http://" + net.JoinHostPort(hostIP, port), "http://" + host + "/" + name} {
+					hc := devices[who].HTTPClient()
+					var answer whoamiOut
+					cl, err := sayHello(ctx, hc, base, cliInfo(), "")
+					if err == nil {
+						err = cl.Call("server.whoami", map[string]any{}, &answer)
+						cl.Close()
+					}
+					res, helpErr := hc.Get(base + "/api/help")
+					if helpErr != nil {
+						t.Fatal(helpErr)
+					}
+					body, _ := io.ReadAll(res.Body)
+					res.Body.Close()
+					p := answer.Principal
+					p.RemoteAddr, _, _ = strings.Cut(p.RemoteAddr, ":")
+					seen = append(seen, fmt.Sprintf("%s via %s: %s, %v; help %d %s", who, strings.TrimPrefix(base, "http://"+host), indent(p), err != nil, res.StatusCode, body[:min(len(body), 160)]))
+				}
+			}
+			got[mode+" "+name] = strings.NewReplacer(dir, "<dir>", port, "<port>", "/"+name, "/<server>", devices["owner"].Hostname, "<owner>", devices["other"].Hostname, "<other>").Replace(strings.Join(seen, "\n"))
+		}
+	}
+
+	// then
+	// ... in each admission, GoRex lists its listeners, names each device and lets each in as Rex does
+	for _, mode := range modes {
+		if got[mode+" gorex"] != got[mode+" rex"] {
+			t.Errorf("%s: GoRex's server:\n%s\nRex's:\n%s", mode, got[mode+" gorex"], got[mode+" rex"])
+		}
 	}
 }
