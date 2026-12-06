@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -181,10 +182,11 @@ func kittyKey(keys [][2]string, name string) string {
 }
 
 // kittyIndirect reports whether a command's image is in a file, a
-// temporary file or shared memory.
+// temporary file or shared memory. Windows has no POSIX shared memory,
+// and Rex's there passes such a command on as it is.
 func kittyIndirect(control string) bool {
 	t := kittyKey(kittyKeys(control), "t")
-	return t == "f" || t == "t" || t == "s"
+	return t == "f" || t == "t" || t == "s" && runtime.GOOS != "windows"
 }
 
 // kittyCommand returns what one whole command whose image is not in it

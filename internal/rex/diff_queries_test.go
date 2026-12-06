@@ -4,7 +4,9 @@ package rex
 
 import (
 	"bytes"
+	"encoding/base64"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -35,24 +37,28 @@ printf '\033_Gi=36,s=2,v=2,a=q,t=d,f=24;AAAA\033\\'
 printf '\033_Ga=q,t=d,f=24;AAAA\033\\'
 printf '\033[5n'; cat -v`
 
-// kittyStream sends, once a line is typed, images of the Kitty graphics
+// kittyStream sends, once Enter is typed, images of the Kitty graphics
 // protocol in a PNG file and a temporary PNG file, which go to clients
 // in the command; directly, which goes as it is; in a file that is not
 // there and in shared memory, which go made quiet; and queries. Rex
-// makes a raw (not PNG) file's command quiet too, but its path, which
-// mktemp draws, would differ. The files go when the block hangs up, as
-// kittyQueries's do.
-const kittyStream = `stty -echo; f=$(mktemp); g=$(mktemp -t tty-graphics-protocol.XXXXXX); trap 'rm -f "$f" "$g"' EXIT HUP; printf '` + kittyPNG + `' | base64 -d > $f; cp $f $g; printf READY; read x
-printf '\033_Ga=T,i=41,t=f,f=100,q=2;%s\033\\' "$(printf %s "$f" | base64)"
-printf '\033_Ga=T,i=42,t=t,f=100,q=2;%s\033\\' "$(printf %s "$g" | base64)"
-printf '\033_Ga=T,i=43,t=d,f=100,q=2;` + kittyPNG + `\033\\'
-printf '\033_Ga=T,i=44,t=d,f=24,s=1,v=1,o=z,m=1;eJz7z8\033\\\033_Gm=0;AAAAMAAQA=\033\\'
-printf '\033_Ga=d,d=I,i=44\033\\'
-printf '\033_Ga=q,i=47,t=d,f=24,s=1,v=1;AAAA\033\\\033_Ga=q,i=48,q=1,t=d,f=24,s=1,v=1;AAAA\033\\'
-printf '\033_Ga=T,i=49,t=f,f=100;%s\033\\' "$(printf %s /nonexistent/x.png | base64)"
-printf '\033_Ga=T,i=50,t=s,f=100;%s\033\\' "$(printf %s /gorexnoshm | base64)"
-printf '\033_Ga=t,i=51,t=f,f=100;%s\033\\\033_Ga=p,i=51,p=2\033\\' "$(printf %s "$f" | base64)"
-printf '\033_Ga=q,i=45,q=1,t=f,f=100;%s\033\\END' "$(printf %s /nonexistent/x.png | base64)"; sleep 600`
+// makes a raw (not PNG) file's command quiet too. Each run writes the
+// files again, as a terminal removes a temporary file once it reads it;
+// they go with sshDir.
+var kittyStream = func() []string {
+	f, g := filepath.Join(sshDir, "kitty.png"), filepath.Join(sshDir, "tty-graphics-protocol.png")
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	return []string{"noecho", "write", f, kittyPNG, "write", g, kittyPNG, "print", "READY", "readline", "print",
+		"\x1b_Ga=T,i=41,t=f,f=100,q=2;" + b64(f) + "\x1b\\" +
+			"\x1b_Ga=T,i=42,t=t,f=100,q=2;" + b64(g) + "\x1b\\" +
+			"\x1b_Ga=T,i=43,t=d,f=100,q=2;" + kittyPNG + "\x1b\\" +
+			"\x1b_Ga=T,i=44,t=d,f=24,s=1,v=1,o=z,m=1;eJz7z8\x1b\\\x1b_Gm=0;AAAAMAAQA=\x1b\\" +
+			"\x1b_Ga=d,d=I,i=44\x1b\\" +
+			"\x1b_Ga=q,i=47,t=d,f=24,s=1,v=1;AAAA\x1b\\\x1b_Ga=q,i=48,q=1,t=d,f=24,s=1,v=1;AAAA\x1b\\" +
+			"\x1b_Ga=T,i=49,t=f,f=100;" + b64("/nonexistent/x.png") + "\x1b\\" +
+			"\x1b_Ga=T,i=50,t=s,f=100;" + b64("/gorexnoshm") + "\x1b\\" +
+			"\x1b_Ga=t,i=51,t=f,f=100;" + b64(f) + "\x1b\\\x1b_Ga=p,i=51,p=2\x1b\\" +
+			"\x1b_Ga=q,i=45,q=1,t=f,f=100;" + b64("/nonexistent/x.png") + "\x1b\\END", "sleep", "600"}
+}()
 
 // queryScenarios check that the server answers the terminal's queries,
 // as Rex's does, so that no client's terminal needs to.
@@ -62,10 +68,11 @@ var queryScenarios = []scenario{
 		{actor, tm("format") + " until [0n", `{"session_id":"session#1","block_id":"block#1"}`},
 	}},
 	{"kitty graphics stream", []call{
-		{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram(kittyStream, "") + `}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", kittyStream...) + `}`},
 		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, "stream.open", `{"session_id":"session#1","block_id":"block#1","until":"resize"}`},
-		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"\n"}}`},
+		// Enter, which a Windows console's line input waits for.
+		{actor, tm("write"), `{"session_id":"session#1","block_id":"block#1","args":{"data":"\r"}}`},
 		{actor, "stream.read", `{"session_id":"session#1","block_id":"block#1","until":"END"}`},
 	}},
 	{"kitty graphics queries", []call{
