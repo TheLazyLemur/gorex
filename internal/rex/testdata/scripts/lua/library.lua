@@ -42,7 +42,8 @@ p("io.read nil", function() io.input(path) local l = io.read(nil) io.input(io.st
 p("io.lines nil", function() io.input(path) local t = {} for l in io.lines(nil) do t[#t+1] = l end io.input(io.stdin) return #t end)
 p("tmpfile", function() local f = io.tmpfile() f:write("x") f:seek("set") local s = f:read("*a") f:close() return s end)
 p("tostring file", function() return (tostring(io.stdout):gsub("0x%x+", "ADDR")) end)
-p("remove", function() return os.remove(path) end)
+-- Windows keeps a file an earlier probe left open, and says why with its path, which tmpname draws.
+p("remove", function() local ok, e = os.remove(path) if e then local i, j = e:find(path, 1, true) e = e:sub(1, i - 1) .. "PATH" .. e:sub(j + 1) end return ok, e end)
 p("rename missing", function() return os.rename("/nonexistent/a", "/nonexistent/b") end)
 p("os.time", function() return type(os.time()), os.time({year = 2000, month = 1, day = 1, hour = 12, min = 0, sec = 0, isdst = false}) ~= nil end)
 p("os.time bad", function() return os.time({year = 2000}) end)
