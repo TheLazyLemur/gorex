@@ -13,14 +13,19 @@ import (
 )
 
 // TestDifferentialResumeWindows checks that a program a rule trusts, run
-// in cmd.exe or PowerShell, comes back after a restart as on a throwaway
-// Rex: from the same command line, as the same program with the same
-// arguments, or not at all where Rex's does not resume it.
+// in cmd.exe, PowerShell, Git Bash or nushell, comes back after a restart
+// as on a throwaway Rex: from the same command line, as the same program
+// with the same arguments, or not at all where Rex's does not resume it.
 func TestDifferentialResumeWindows(t *testing.T) {
 	bin, err := exec.LookPath("rex")
 	if err != nil {
 		t.Skip("no rex on PATH")
 	}
+	// Git Bash and nushell, when installed, are on PATH.
+	gitBash, _ := exec.LookPath("bash.exe")
+	nu, _ := exec.LookPath("nu.exe")
+	// Git's bin holds a launcher of the MSYS bash in its usr\bin.
+	usrBash := filepath.Join(filepath.Dir(gitBash), `..\usr\bin\bash.exe`)
 	resumeShells(t)
 	root := os.Getenv("SystemRoot")
 	t.Setenv("PATH", strings.Join([]string{resumer(t), root + `\System32`, root, root + `\System32\WindowsPowerShell\v1.0`}, ";"))
@@ -34,6 +39,9 @@ func TestDifferentialResumeWindows(t *testing.T) {
 	writeFile(t, filepath.Join(bat, "claude.cmd"), "@set CLAUDE_CONFIG_DIR=batch\r\n@\""+filepath.Join(resumer(t), "claude.exe")+"\" %*\r\n")
 	batch := ps + "$env:PATH='" + bat + ";" + path + "'; & '" + filepath.Join(resumer(t), "claude.exe") + "' --% --resume " + resumeSession
 	kept := "AA BB PATH"
+	keepAB := strings.Replace(keep, ", PATH = \"keep\"", "", 1)
+	sh := `REPORT_ARGV='claude|--resume|` + resumeSession + `' `
+	nuEnv := `$env.REPORT_ARGV = 'claude|--resume|` + resumeSession + `'; `
 	cases := []struct{ name, shell, lua, show, typed string }{
 		{"powershell kept variables", "powershell.exe", keep, kept, ps + `$env:AA='C:\a b&c'; $env:BB='%x%"y'; $env:PATH='` + path + `'; claude --resume ` + resumeSession},
 		{"powershell quoted words", "powershell.exe", "", "", ps + `$env:T="a` + "`t" + `b"; claude --% --resume ` + resumeSession +
@@ -46,9 +54,25 @@ func TestDifferentialResumeWindows(t *testing.T) {
 			` --add-dir a=b a;b a,b a\b a%b% "" "a b" z\"z "a\" b" "a b\\" #$*+-./:?@[]_` + "`" + `{}~`},
 		{"cmd word it reads", "cmd.exe", "", "", cmd + `claude --resume ` + resumeSession + ` --add-dir "z&z"`},
 		{"cmd variable it reads", "cmd.exe", keep, kept, cmd + `set "AA=x!y" & claude --resume ` + resumeSession},
+		{"git bash kept variables", gitBash, keepAB, "AA BB", sh + `AA='C:\a b&c' BB='%x%"y;a:b' claude --resume ` + resumeSession},
+		{"git bash quoted words", gitBash, "", "", sh + `claude --resume ` + resumeSession +
+			` --add-dir 'a b' 'x"y' 'p%q%' 'a^b' 'a&b' '<x>' '!x' '' '(x)' "'s" 'a,b;c' x=y 'z~' $'a\tb' 'a:b' '$x' '*' 'é'`},
+		{"git bash word with a line break", gitBash, "", "", sh + `claude --resume ` + resumeSession + ` --add-dir $'a\nb'`},
+		{"git bash word with a slash", gitBash, "", "", sh + `claude --resume ` + resumeSession + ` --add-dir 'a/b'`},
+		{"git bash word with a backslash", gitBash, "", "", sh + `claude --resume ` + resumeSession + ` --add-dir 'a\b'`},
+		{"git bash variable with a slash", gitBash, keepAB, "AA BB", sh + `AA='a/b' claude --resume ` + resumeSession},
+		{"git bash kept PATH", gitBash, keep, kept, sh + `AA=x claude --resume ` + resumeSession},
+		{"git bash from usr/bin", usrBash, keepAB, "AA BB", sh + `AA='a b' claude --resume ` + resumeSession + ` --add-dir 'a b'`},
+		{"nu kept variables", nu, keepAB, "AA BB", nuEnv + `with-env {AA: 'C:\a b&c', BB: '%x%"y;a:b'} { claude --resume ` + resumeSession + ` }`},
+		{"nu quoted words", nu, "", "", nuEnv + `claude --resume ` + resumeSession +
+			` --add-dir 'a b' 'x"y' 'tr\"q' 'p%q%' 'a^b' 'a&b' '<x>' '!x' 'back\slash\' '' '(x)' "'s" 'a,b;c' x=y 'z~' "a\tb" 'end\\'`},
+		{"nu word with a line break", nu, "", "", nuEnv + `claude --resume ` + resumeSession + ` --add-dir "a\nb"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if _, err := exec.LookPath(tc.shell); err != nil {
+				t.Skip(err)
+			}
 			// given
 			// ... the shell, and a stand-in claude run in it that shows the variables a rule keeps, on Rex and on GoRex
 			t.Setenv("SHOW_VARS", tc.show)
@@ -60,7 +84,7 @@ func TestDifferentialResumeWindows(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					return c, func() { c.Close(); stop() }
+					return c, func() { c.Close(); rexSaved(dir, time.Now()); stop() }
 				},
 				"GoRex": func(dir string) (*Client, func()) {
 					c, done := serveAt(t, dir)
@@ -84,9 +108,22 @@ func TestDifferentialResumeWindows(t *testing.T) {
 	}
 }
 
+// rexSaved waits a while for Rex in dir to save its sessions after since:
+// one stopped mid-save, as is common with a Git Bash block, can lose them.
+func rexSaved(dir string, since time.Time) {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		saved, _ := filepath.Glob(filepath.Join(dir, "state", "servers", "*", "snapshot", "snapshot.db-wal"))
+		for _, f := range saved {
+			if fi, err := os.Stat(f); err == nil && fi.ModTime().After(since) {
+				return
+			}
+		}
+	}
+}
+
 // winResumed is what a restart brought back in a Windows shell: the
-// shell's command line, less an encoded command, which is each server's
-// own script, and what the program said it was started with, if it
+// shell's command line, less the script it was given, which is each
+// server's own, and what the program said it was started with, if it
 // started within a while.
 type winResumed struct {
 	line, argv string
@@ -122,6 +159,6 @@ func resumeInWindows(t *testing.T, shell, lua, work, typed string, start func(di
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(h)
-	line := regexp.MustCompile(`-EncodedCommand \S+`).ReplaceAllString(processCommandLine(h), "-EncodedCommand …")
+	line := regexp.MustCompile(`(?s) (-EncodedCommand|--execute|-c) .*`).ReplaceAllString(processCommandLine(h), " $1 …")
 	return winResumed{line, regexp.MustCompile(`ARGV:.*`).FindString(screen.Content)}
 }
