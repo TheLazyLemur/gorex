@@ -10,10 +10,12 @@ import (
 // at Folder opens a session there that the window shows.
 func TestOpenFolders(t *testing.T) {
 	// given
-	// ... a window with one tab, and a folder
+	// ... a folder, and a window with one tab; the folder made first, so
+	// that it goes after the server, whose shells keep it in use, which
+	// Windows will not remove
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	a, tt := newTestApp(t)
 	first := a.session
-	dir, _ := filepath.EvalSymlinks(t.TempDir())
 
 	// when
 	// ... the folder is opened as a tab, then as a session
