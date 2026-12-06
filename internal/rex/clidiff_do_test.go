@@ -79,6 +79,8 @@ func doCases() []cliCase {
 		// stdin (story 95)
 		e("os.exit()"), e("os.exit(3)"), e("os.exit(true)"), e("os.exit(false)"), e("os.exit(300)"), e("os.exit(-1)"),
 		e("os.exit(2.5)"), e("os.exit('x')"), e("os.exit(math.huge)"), e("os.exit(0/0)"), e("os.exit(3, true)"),
+		e("os.exit(2^31-1)"), e("os.exit(2^31)"), e("os.exit(-2^31)"), e("os.exit(-2^31-1)"), e("rex.stop(2^31)"),
+		e("print(pcall(os.exit, 2.5)) print(pcall(os.exit, 1e15)) print(pcall(rex.stop, true)) print(pcall(rex.stop, 2^63))"),
 		e("print(pcall(os.exit, 4)) print('after')"), e("print('before') io.write('partial') os.exit(5)"),
 		e("rex.after(0.1, function() os.exit(6) end) print('top')"), e("return 1, os.exit(8)"),
 		{args: []string{"do", "-e", "print(io.read()) print(io.read('*n')) for l in io.lines() do print('line', l) end print(io.read())"}, stdin: "first\n42 rest\nl3\n"},

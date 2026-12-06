@@ -137,30 +137,47 @@ func strFind(L *LState) int {
 
 func strFormat(L *LState) int {
 	str := L.CheckString(1)
-	args := make([]interface{}, L.GetTop()-1)
 	top := L.GetTop()
-	for i := 2; i <= top; i++ {
-		args[i-2] = L.Get(i)
-	}
-	// NaN has no integer for an integer conversion to show.
-	for i, arg := 0, 2; i < len(str)-1; i++ {
+	// As Rex: each conversion, left to right, has its argument, a verb
+	// Rex knows and, for a number's verb, a number or a string.
+	arg := 2
+	for i := 0; i < len(str); i++ {
 		if str[i] != '%' {
 			continue
 		}
+		start := i
 		i++
-		if str[i] == '%' {
+		if i < len(str) && str[i] == '%' {
 			continue
 		}
-		for i < len(str)-1 && strings.IndexByte("-+ #0123456789.", str[i]) >= 0 {
+		for i < len(str) && strings.IndexByte("-+ #0123456789.", str[i]) >= 0 {
 			i++
 		}
-		if n, ok := L.Get(arg).(LNumber); ok && n != n && strings.IndexByte("cdiouxX", str[i]) >= 0 {
-			L.ArgError(arg, "number has no integer representation")
+		if arg > top {
+			L.ArgError(arg, "no value")
+		}
+		if i == len(str) || strings.IndexByte("bcdeEfFgGioqstuvxXU", str[i]) < 0 {
+			L.RaiseError("invalid option '%s' to 'format'", str[start:min(i+1, len(str))])
+		}
+		switch v := L.Get(arg).(type) {
+		case LNumber:
+			// NaN has no integer for an integer conversion to show.
+			if v != v && strings.IndexByte("cdiouxX", str[i]) >= 0 {
+				L.ArgError(arg, "number has no integer representation")
+			}
+		case LString:
+		default:
+			if strings.IndexByte("qstv", str[i]) < 0 {
+				L.TypeError(arg, LTNumber)
+			}
 		}
 		arg++
 	}
-	npat := strings.Count(str, "%") - strings.Count(str, "%%")
-	L.Push(LString(fmt.Sprintf(str, args[:intMin(npat, len(args))]...)))
+	args := make([]interface{}, arg-2)
+	for i := range args {
+		args[i] = L.Get(i + 2)
+	}
+	L.Push(LString(fmt.Sprintf(str, args...)))
 	return 1
 }
 

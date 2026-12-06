@@ -25,16 +25,8 @@ func newError(pos int, message string, args ...interface{}) *Error {
 	return &Error{pos, fmt.Sprintf(message, args...)}
 }
 
-func (e *Error) Error() string {
-	switch e.Pos {
-	case EOS:
-		return fmt.Sprintf("%s at EOS", e.Message)
-	case _UNKNOWN:
-		return fmt.Sprintf("%s", e.Message)
-	default:
-		return fmt.Sprintf("%s at %d", e.Message, e.Pos)
-	}
-}
+// Error is the message alone, as Rex's Lua gives it, with no position.
+func (e *Error) Error() string { return e.Message }
 
 /* }}} */
 
@@ -317,7 +309,14 @@ func parseClass(sc *scanner, allowset bool) class {
 	ch := sc.Next()
 	switch ch {
 	case '%':
-		return &singleClass{sc.Next()}
+		c := sc.Next()
+		if c == EOS && allowset {
+			panic(&Error{EOS, "malformed pattern (ends with '%')"})
+		}
+		if c == EOS {
+			panic(newError(EOS, "malformed pattern (missing ']')"))
+		}
+		return &singleClass{c}
 	case '.':
 		if allowset {
 			return &dotClass{}
@@ -350,7 +349,7 @@ func parseClassSet(sc *scanner) class {
 		// case '[':
 		// 	panic(newError(sc.CurrentPos(), "'[' can not be nested"))
 		case EOS:
-			panic(newError(sc.CurrentPos(), "unexpected EOS"))
+			panic(newError(EOS, "malformed pattern (missing ']')"))
 		case ']':
 			if len(set.Classes) > 0 {
 				sc.Next()
@@ -404,7 +403,11 @@ func parsePattern(sc *scanner, toplevel bool) *seqPattern {
 				pat.Patterns = append(pat.Patterns, &numberPattern{sc.Next() - 48})
 			case 'b':
 				sc.Next()
-				pat.Patterns = append(pat.Patterns, &bracePattern{sc.Next(), sc.Next()})
+				b := &bracePattern{sc.Next(), sc.Next()}
+				if b.Begin == EOS || b.End == EOS {
+					panic(newError(EOS, "unbalanced pattern"))
+				}
+				pat.Patterns = append(pat.Patterns, b)
 			case 'f':
 				sc.Next()
 				if sc.Peek() != '[' {
