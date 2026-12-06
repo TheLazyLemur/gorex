@@ -417,6 +417,15 @@ func handleMeta(L *lua.LState, c *command) *lua.LTable {
 		return 0
 	}))
 	L.SetField(methods, "kill", L.NewFunction(func(L *lua.LState) int {
+		// As Rex: Windows has no signals, so any kill, whatever it names,
+		// terminates the program.
+		if runtime.GOOS == "windows" {
+			if err := c.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				return failed(L, "h:kill: "+err.Error())
+			}
+			L.Push(lua.LTrue)
+			return 1
+		}
 		sig := syscall.SIGTERM
 		switch v := L.Get(2).(type) {
 		case lua.LNumber:
