@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -256,6 +257,9 @@ func uncommented(s string) string {
 // TestTerminfoAcrossApps checks that one setup serves both apps: Rex's
 // CLI finds GoRex's ready, and GoRex's finds Rex's guard current.
 func TestTerminfoAcrossApps(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("both apps refuse setup on Windows, which TestTerminfoOnWindows compares")
+	}
 	// given
 	// ... an account GoRex's CLI set up
 	testHome(t)
@@ -283,6 +287,9 @@ func TestTerminfoAcrossApps(t *testing.T) {
 // TestTerminalType checks that a server started where rex terminfo setup
 // made xterm-rex safe gives its terminals that TERM, as Rex's does.
 func TestTerminalType(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("setup is refused on Windows, where a terminal keeps xterm-256color, as TestTerminfoOnWindows checks")
+	}
 	// given
 	// ... an account GoRex's CLI set up, whose ssh reads its home's
 	// configuration, and a server started there with a block that writes
@@ -307,5 +314,51 @@ func TestTerminalType(t *testing.T) {
 	// ... its TERM is xterm-rex
 	if got := envValue(env, "TERM"); got != "xterm-rex" {
 		t.Errorf("the block's TERM is %q", got)
+	}
+}
+
+// TestTerminfoOnWindows checks that GoRex's CLI does on Windows what
+// Rex's does there: setup and remove refuse, and status reports
+// xterm-256color, whatever the account installed, because ConPTY stands
+// between a terminal and its program, and asks ssh nothing.
+func TestTerminfoOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Rex refuses terminfo setup on Windows alone")
+	}
+	// given
+	// ... an account with the entry installed, a host recorded and a
+	// guard of its own
+	home := testHome(t)
+	sock := socketIn(testDir(t))
+	for name, content := range map[string]string{".terminfo/x/xterm-rex": "x", ".config/rex/terminfo-hosts": "fake.test\n", ".config/rex/ssh_config": "x\n"} {
+		p := filepath.Join(home, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// when
+	// ... each CLI runs terminfo's commands
+	// then
+	// ... each ends the same
+	for _, c := range []struct{ env, args []string }{
+		{nil, []string{"terminfo", "status"}},
+		{nil, []string{"terminfo", "status", "--json"}},
+		{[]string{"REX_TERM=xterm-rex"}, []string{"terminfo", "status"}},
+		{[]string{"REX_TERM=xterm-rex"}, []string{"terminfo", "status", "--json"}},
+		{nil, []string{"terminfo", "setup"}},
+		{nil, []string{"terminfo", "setup", "--dry-run", "--json"}},
+		{nil, []string{"terminfo", "setup", "--system"}},
+		{nil, []string{"terminfo", "remove"}},
+		{nil, []string{"terminfo", "remove", "--system", "--json"}},
+	} {
+		rex, rexStderr, rexErr := rexCLIIn(t, sock, c.env, "", c.args...)
+		gorex, gorexStderr, gorexErr := gorexCLI(t, sock, c.env, "", c.args...)
+		if gorex != rex || gorexStderr != rexStderr || fmt.Sprint(gorexErr) != fmt.Sprint(rexErr) {
+			t.Errorf("%v %v: GoRex's (%v)\n%s%s\nRex's (%v)\n%s%s", c.env, c.args, gorexErr, gorex, gorexStderr, rexErr, rex, rexStderr)
+		}
 	}
 }
