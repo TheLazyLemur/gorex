@@ -66,6 +66,7 @@ var terminalMethods = func() map[string]*blockMethod {
 		bdef("upload_begin", "Reserve a place on the terminal's machine for a file to upload, as one dropped on the terminal, and issue a ticket for the rex.data.bytes.v1 data connection that carries its bytes. Once its batch has arrived, the terminal types the files' paths, as if pasted.", (*Server).terminalUpload),
 		bdef("input", "Type text, pastes and key presses into the terminal in one write, so nothing else typed lands between them; a paste then enter submits whether or not the program has bracketed paste on. A part of a kind the server does not know fails the call, and nothing is sent.", (*Server).terminalInput),
 		portsMethod(),
+		bdef("list_dir", "List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it.", (*Server).terminalListDir),
 		bdef("input_mode", "Tell how the terminal takes what is typed, such as whether it shows it; fails with not_found on Windows.", (*Server).terminalInputMode),
 	} {
 		out[m.name] = m
@@ -220,12 +221,7 @@ func (s *Server) terminalProcess(_ *ctrl, b *block, _ struct{}) (processOut, err
 	b.mu.Lock()
 	exited, code, why := b.exited, b.code, b.why
 	b.mu.Unlock()
-	// The home the program inherited: its options' HOME, as in Rex, or the server's.
-	home, _ := os.UserHomeDir()
-	if h := b.opts.Env["HOME"]; h != nil {
-		home = *h
-	}
-	out := processOut{Home: home}
+	out := processOut{Home: b.home()}
 	if exited {
 		out.LastExit = &lastExit{ExitCode: code, Error: why}
 		return out, nil
@@ -233,6 +229,16 @@ func (s *Server) terminalProcess(_ *ctrl, b *block, _ struct{}) (processOut, err
 	child, fg, ancestors, _ := b.processes()
 	out.Child, out.Foreground, out.Ancestors = &child, fg, ancestors
 	return out, nil
+}
+
+// home is the home directory the program inherited: its options' HOME,
+// as in Rex, or the server's.
+func (b *block) home() string {
+	if h := b.opts.Env["HOME"]; h != nil {
+		return *h
+	}
+	home, _ := os.UserHomeDir()
+	return home
 }
 
 // processes describes the terminal's program, the process in its

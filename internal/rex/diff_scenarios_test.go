@@ -71,6 +71,12 @@ for kind in ("share", "leave", "orphan"):
         finally: os._exit(0)
 time.sleep(0.5); print("READY", flush=True); time.sleep(600)`
 
+// listDirScript makes ~/list-dir afresh, with directories, files, links
+// and a directory it may not read, and works in it.
+const listDirScript = `d="$HOME/list-dir"; chmod -R u+rwx "$d" 2>/dev/null; rm -rf "$d"
+mkdir -p "$d/sub1" "$d/Sub2" "$d/.hid" "$d/noperm" && cd "$d" && touch f1 .hf && chmod 000 noperm
+ln -s sub1 lnd; ln -s f1 lnf; ln -s nowhere broken; printf READY; exec sleep 600`
+
 // tm is a terminal method's full name.
 func tm(name string) string { return TerminalCreator + "." + name }
 
@@ -107,6 +113,24 @@ var scenarios = []scenario{
 		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("exit 3", "") + `}`},
 		{actor, tm("process") + " until exit_code", `{"session_id":"session#1","block_id":"block#2"}`},
 		{actor, tm("ports"), `{"session_id":"session#1","block_id":"block#2"}`},
+	}},
+	// A relative path is from the program's working directory, or the
+	// home directory once it has exited.
+	{"list_dir", []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(listDirScript, "") + `}`},
+		{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`},
+		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"files":true}}`},
+		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"path":"~/list-dir","files":true,"prefix":"S"}}`},
+		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"files":true,"limit":2}}`},
+		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"path":"sub1/../lnd"}}`},
+		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"path":"nope"}}`},
+		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"path":"f1/x"}}`},
+		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"path":"noperm"}}`},
+		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#1","args":{"path":"broken"}}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":` + program("exit 3", "") + `}`},
+		{actor, tm("process") + " until exit_code", `{"session_id":"session#1","block_id":"block#2"}`},
+		{actor, tm("list_dir"), `{"session_id":"session#1","block_id":"block#2","args":{"path":"list-dir"}}`},
 	}},
 	{"destroy", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
