@@ -229,7 +229,8 @@ var (
 // compared is how a case ended and what it printed, as compared: IDs,
 // ID suffixes, ages and the CLI's own pid replaced by placeholders m
 // keeps, and of stderr its shape alone: what each line is, but for the
-// indented ones, which list targets or show the command's use.
+// indented ones, which list targets or show the command's use, and a usage
+// error's last line.
 func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cliOutcome {
 	o := cliOutcome{Status: "0"}
 	var exit *exec.ExitError
@@ -293,6 +294,7 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 		switch {
 		case errorLine.MatchString(l):
 			l = errorLine.FindString(l) + "…"
+		case strings.HasPrefix(l, `Run "`):
 		case l != "" && !strings.HasPrefix(l, "  "):
 			l = "…"
 		}
