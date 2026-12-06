@@ -81,10 +81,11 @@ func TestFileURLOfWindowsPath(t *testing.T) {
 func TestLinkClick(t *testing.T) {
 	// given
 	// ... a pane in a folder holding notes.txt and My Notes.txt, and a stand-in for the browser
+	// Made before the app, so that it goes after the shell in it has: Windows removes no folder a program is in.
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	a, tt := newTestApp(t)
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("notes"), 0o644)
 	os.WriteFile(filepath.Join(dir, "My Notes.txt"), []byte("notes"), 0o644)
 	browser := opened(t)
@@ -128,10 +129,11 @@ func TestLinkClick(t *testing.T) {
 func TestLinkQuestions(t *testing.T) {
 	// given
 	// ... a pane in a folder holding an executable script, and a stand-in for the browser
+	// Made before the app, so that it goes after the shell in it has: Windows removes no folder a program is in.
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	a, tt := newTestApp(t)
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	os.WriteFile(filepath.Join(dir, "run.sh"), []byte("#!/bin/sh\n"), 0o755)
 	browser := opened(t)
 	p.term.Send([]byte(testShell.cd + dir + "\r"))
@@ -211,10 +213,11 @@ func TestOpenURLFails(t *testing.T) {
 func TestLinkMenu(t *testing.T) {
 	// given
 	// ... a pane in a folder holding notes.txt, which it prints, and stand-ins for the browser and Finder
+	// Made before the app, so that it goes after the shell in it has: Windows removes no folder a program is in.
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	a, tt := newTestApp(t)
 	p := a.tab().Focus
 	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
-	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("notes"), 0o644)
 	browser := opened(t)
 	var revealed []string
@@ -257,13 +260,14 @@ func TestLinkMenu(t *testing.T) {
 // a folder holding notes.txt, last changed an hour ago, and setup.sh.
 func onHost(t *testing.T) (*App, *ui.Tester, string) {
 	t.Helper()
+	// Made before the app, so that it goes after the shell in it has: Windows removes no folder a program is in.
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	a, tt := newTestApp(t)
 	a.switchHost(putHost(t, "devbox", remoteServer(t)))
 	waitFor(t, tt, "the host's shell", func() bool {
 		p := a.tab()
 		return a.remote != nil && p != nil && p.Focus.term != nil && strings.Contains(p.Focus.term.Text(), testShell.prompt)
 	})
-	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	notes := filepath.Join(dir, "notes.txt")
 	os.WriteFile(notes, []byte("the host's notes"), 0o644)
 	os.Chtimes(notes, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour))
