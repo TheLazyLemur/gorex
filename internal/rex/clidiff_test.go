@@ -379,6 +379,12 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 				pairs = append(pairs, home, "<home>")
 			}
 		}
+		// In JSON, a Windows path's backslashes are doubled.
+		for i, n := 0, len(pairs); i < n; i += 2 {
+			if strings.Contains(pairs[i], `\`) {
+				pairs = append(pairs, strings.ReplaceAll(pairs[i], `\`, `\\`), pairs[i+1])
+			}
+		}
 
 		ours := strings.NewReplacer(pairs...)
 		o := cc.compared(m, ours.Replace(stdout), ours.Replace(stderr), err)
