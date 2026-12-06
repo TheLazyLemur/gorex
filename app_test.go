@@ -216,7 +216,7 @@ func startRex(t *testing.T, sock, dir, config string) {
 	if err != nil {
 		t.Skip("no rex on PATH")
 	}
-	cmd := exec.Command(bin, "server", "run", "--listen", "unix://"+sock, "--state-dir", filepath.Join(dir, "state"),
+	cmd := exec.Command(bin, "server", "run", "--listen", rex.Endpoint(sock), "--state-dir", filepath.Join(dir, "state"),
 		"--restore=false", "--config", config)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "REX_") {
@@ -238,7 +238,10 @@ func startRex(t *testing.T, sock, dir, config string) {
 		close(done)
 	}()
 	t.Cleanup(func() {
-		cmd.Process.Signal(syscall.SIGTERM)
+		// Windows has no SIGTERM to send.
+		if cmd.Process.Signal(syscall.SIGTERM) != nil {
+			cmd.Process.Kill()
+		}
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
