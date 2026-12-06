@@ -16,14 +16,16 @@ import (
 )
 
 // Listen is an endpoint a server takes connections on, as rex server
-// run's --listen and --extra-listen give it: a unix:// socket; a TCP
+// run's --listen and --extra-listen give it: a unix:// socket, or on
+// Windows an npipe:// named pipe; a TCP
 // address, as host:port or http://host:port, whose callers it cannot
 // tell apart and lets in anonymously; or, through the machine's own
 // tailscaled, a tailnet://host:port address or a tailnet-serve:///path
 // socket that Tailscale Serve forwards to.
 type Listen struct {
-	// Endpoint is the endpoint as given, and Network and Address what
-	// it listens on: unix, tcp, tailnet or tailnet-serve.
+	// Endpoint is the endpoint as given, or a named pipe's as Rex names
+	// it, and Network and Address what it listens on: unix, npipe, tcp,
+	// tailnet or tailnet-serve.
 	Endpoint, Network, Address string
 }
 
@@ -40,6 +42,9 @@ func ParseListen(endpoint string) (Listen, error) {
 			}
 		}
 	}
+	if hasScheme && scheme == "npipe" || strings.HasPrefix(strings.ToLower(endpoint), `\\.\pipe\`) {
+		return parsePipe(endpoint)
+	}
 	switch {
 	case hasScheme && scheme == "unix":
 		u, err := url.Parse(endpoint)
@@ -50,7 +55,7 @@ func ParseListen(endpoint string) (Listen, error) {
 			return Listen{}, fmt.Errorf("server endpoint %q must not include a query or fragment", endpoint)
 		case err == nil && u.Host != "":
 			return Listen{}, fmt.Errorf("Unix server endpoint %q must not include a host", endpoint)
-		case err != nil || u.Path == "":
+		case err != nil || !filepath.IsAbs(filepath.FromSlash(u.Path)):
 			return Listen{}, fmt.Errorf("Unix server endpoint %q must contain an absolute path", endpoint)
 		}
 		return Listen{endpoint, "unix", filepath.FromSlash(u.Path)}, nil
@@ -81,6 +86,31 @@ func ParseListen(endpoint string) (Listen, error) {
 		return Listen{}, fmt.Errorf("parsing TCP listen address %q: %v", rest, err)
 	}
 	return Listen{endpoint, "tcp", rest}, nil
+}
+
+// parsePipe checks a named pipe's endpoint as Rex does on Windows, where
+// it is npipe:////./pipe/<name> or \\.\pipe\<name>, and names it in the
+// first form; elsewhere it refuses it.
+func parsePipe(endpoint string) (Listen, error) {
+	if localTransport != "named_pipe" {
+		return Listen{}, fmt.Errorf("named-pipe listeners are Windows-only: %s", endpoint)
+	}
+	path := endpoint
+	if u, err := url.Parse(endpoint); strings.Contains(endpoint, "://") {
+		if err != nil || u.Host != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			return Listen{}, fmt.Errorf("named pipe endpoint %q must not include a host, user information, a query, or a fragment", endpoint)
+		}
+		path = filepath.FromSlash(u.Path)
+	}
+	name, ok := strings.CutPrefix(strings.ToLower(path), `\\.\pipe\`)
+	switch {
+	case !ok:
+		return Listen{}, fmt.Errorf(`named pipe endpoint %q must use npipe:////./pipe/<name> or \\.\pipe\<name>`, endpoint)
+	case name == "" || strings.ContainsAny(name, `/\`):
+		return Listen{}, fmt.Errorf("named pipe endpoint %q requires a non-empty name without separators", endpoint)
+	}
+	name = path[len(path)-len(name):]
+	return Listen{"npipe:////./pipe/" + name, "npipe", `\\.\pipe\` + name}, nil
 }
 
 // parseTailnet checks a tailnet:// or tailnet-serve:// endpoint as Rex
@@ -119,6 +149,9 @@ func listenExtra(l Listen, t *tailscaled) ([]net.Listener, listener, error) {
 	case "unix":
 		ln, err := listenSocket(l)
 		return []net.Listener{ln}, listener{Endpoint: l.Endpoint, Addresses: []string{l.Address}, Transport: "unix", Admission: "peer_credentials"}, err
+	case "npipe":
+		ln, err := listenLocal(l.Address)
+		return []net.Listener{ln}, listener{Endpoint: l.Endpoint, Addresses: []string{l.Address}, Transport: localTransport, Admission: "peer_credentials"}, err
 	}
 	ln, err := net.Listen("tcp", l.Address)
 	if err != nil {

@@ -86,3 +86,46 @@ func fakeTailscaled(t *testing.T, tun bool) string {
 	}))
 	return pipe
 }
+
+// TestParsePipeListen checks the named pipes ParseListen takes and
+// refuses on Windows, in the words Rex 1.0.2's server run used for each
+// as an --extra-listen there: npipe:////./pipe/<name>, its scheme and
+// pipe in any case, or \\.\pipe\<name>, each named back in the first
+// form; and a unix:// socket, whose path Windows never counts absolute.
+func TestParsePipeListen(t *testing.T) {
+	// given
+	// ... endpoints, and what Rex made of each, as the Listen parsed and
+	// the error
+	cases := []struct{ endpoint, want string }{
+		{"npipe:////./pipe/p28", `{npipe:////./pipe/p28 npipe \\.\pipe\p28}<nil>`},
+		{"NPIPE:////./PIPE/p28", `{npipe:////./pipe/p28 npipe \\.\pipe\p28}<nil>`},
+		{`\\.\pipe\p28`, `{npipe:////./pipe/p28 npipe \\.\pipe\p28}<nil>`},
+		{"npipe://", `{  }named pipe endpoint "npipe://" must use npipe:////./pipe/<name> or \\.\pipe\<name>`},
+		{"npipe:////host/pipe/x", `{  }named pipe endpoint "npipe:////host/pipe/x" must use npipe:////./pipe/<name> or \\.\pipe\<name>`},
+		{"npipe:///C:/x", `{  }named pipe endpoint "npipe:///C:/x" must use npipe:////./pipe/<name> or \\.\pipe\<name>`},
+		{"npipe:////./pipe/", `{  }named pipe endpoint "npipe:////./pipe/" requires a non-empty name without separators`},
+		{"npipe:////./pipe/a/b", `{  }named pipe endpoint "npipe:////./pipe/a/b" requires a non-empty name without separators`},
+		{`npipe:////./pipe/a\b`, `{  }named pipe endpoint "npipe:////./pipe/a\\b" requires a non-empty name without separators`},
+		{"npipe://./pipe/x", `{  }named pipe endpoint "npipe://./pipe/x" must not include a host, user information, a query, or a fragment`},
+		{"npipe://u@/x", `{  }named pipe endpoint "npipe://u@/x" must not include a host, user information, a query, or a fragment`},
+		{"npipe:////./pipe/p28?x", `{  }named pipe endpoint "npipe:////./pipe/p28?x" must not include a host, user information, a query, or a fragment`},
+		{"unix:///x.sock", `{  }Unix server endpoint "unix:///x.sock" must contain an absolute path`},
+		{"unix:///C:/x.sock", `{  }Unix server endpoint "unix:///C:/x.sock" must contain an absolute path`},
+	}
+
+	// when
+	// ... each is parsed
+	var got []string
+	for _, c := range cases {
+		l, err := ParseListen(c.endpoint)
+		got = append(got, fmt.Sprint(l)+fmt.Sprint(err))
+	}
+
+	// then
+	// ... each is taken or refused as Rex's was
+	for i, c := range cases {
+		if got[i] != c.want {
+			t.Errorf("%s: got %s, want %s", c.endpoint, got[i], c.want)
+		}
+	}
+}
