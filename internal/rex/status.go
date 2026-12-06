@@ -31,6 +31,9 @@ type statusRecord struct {
 	Msg          string      `json:"msg,omitempty" jsonschema:"One line saying what the record is doing, from the program: show it as plain text, shortened if need be."`
 	UpdatedAt    time.Time   `json:"updated_at" jsonschema:"When the report arrived, by the server's clock."`
 	Owner        *processRef `json:"owner,omitempty" jsonschema:"The terminal's foreground process as the report arrived; left out when the server cannot tell."`
+	// n orders the reports: Windows's clock gives reports at once the
+	// same updated_at.
+	n uint64
 }
 
 type statusChanged struct {
@@ -78,10 +81,11 @@ func (b *block) reportStatus(r libghostty.ProgramStatus) {
 	if b.status == nil {
 		b.status = map[string]*statusRecord{}
 	}
+	b.reports++
 	if _, ok := b.status[r.ID]; !ok && len(b.status) >= maxStatusRecords {
 		oldest := ""
 		for id, rec := range b.status {
-			if o := b.status[oldest]; o == nil || rec.UpdatedAt.Before(o.UpdatedAt) {
+			if o := b.status[oldest]; o == nil || rec.n < o.n {
 				oldest = id
 			}
 		}
@@ -89,7 +93,7 @@ func (b *block) reportStatus(r libghostty.ProgramStatus) {
 		b.send("program_status_removed", statusRemoved{IDs: []string{oldest}, Reason: "evicted"})
 	}
 	rec := &statusRecord{ID: r.ID, State: statusStates[r.State], Kind: statusKinds[r.Kind], App: r.App,
-		Title: r.Title, Msg: r.Message, UpdatedAt: time.Now(), Owner: b.foregroundRef()}
+		Title: r.Title, Msg: r.Message, UpdatedAt: time.Now(), Owner: b.foregroundRef(), n: b.reports}
 	if r.Progress >= 0 {
 		p := uint8(r.Progress)
 		rec.Progress = &p
