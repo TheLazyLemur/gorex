@@ -24,7 +24,9 @@ import (
 
 // tailscaled is the machine's own Tailscale, through which the server's
 // tailnet:// and tailnet-serve:// listeners learn who their callers are:
-// its LocalAPI, and the user it runs as, the owner of its socket.
+// its LocalAPI, and the user it runs as, the owner of its socket, which
+// only a listener that must tell tailscaled's connections apart asks for,
+// as Rex's: Windows names none.
 type tailscaled struct {
 	lc     *local.Client
 	socket string
@@ -58,11 +60,7 @@ func newTailscaled(socket string, allowIdentified bool) (*tailscaled, error) {
 	if err != nil {
 		return nil, err
 	}
-	uid, err := socketOwner(socket)
-	if err != nil {
-		return nil, err
-	}
-	return &tailscaled{lc: lc, socket: socket, uid: uid, allowIdentified: allowIdentified}, nil
+	return &tailscaled{lc: lc, socket: socket, allowIdentified: allowIdentified}, nil
 }
 
 // admission is how server.status lists the listeners' rule.
@@ -83,6 +81,9 @@ func (t *tailscaled) listen(l Listen) ([]net.Listener, listener, error) {
 		return nil, info, err
 	}
 	if l.Network == "tailnet-serve" {
+		if t.uid, err = socketOwner(t.socket); err != nil {
+			return nil, info, err
+		}
 		if err := os.MkdirAll(filepath.Dir(l.Address), 0o700); err != nil {
 			return nil, info, err
 		}
@@ -107,6 +108,9 @@ func (t *tailscaled) listen(l Listen) ([]net.Listener, listener, error) {
 		if runtime.GOOS != "linux" {
 			// Elsewhere loopbackUID cannot tell tailscaled's connections from anyone's.
 			return nil, info, errors.New("tailscaled uses userspace networking, which tailnet:// supports only on Linux; run tailscaled with a TUN device, or use GoRex's own Tailscale node with rex server tailscale on")
+		}
+		if t.uid, err = socketOwner(t.socket); err != nil {
+			return nil, info, err
 		}
 		ln, err := net.Listen("tcp4", "127.0.0.1:"+port)
 		if err != nil {
@@ -137,7 +141,7 @@ func (t *tailscaled) listen(l Listen) ([]net.Listener, listener, error) {
 			}
 			return nil, info, err
 		}
-		log.Printf("rex: tailnet listener bound at %s, tailscaled uid %d", ln.Addr(), t.uid)
+		log.Printf("rex: tailnet listener bound at %s", ln.Addr())
 		lns = append(lns, tailnetdListener{ln, t, l.Network, false})
 		info.Addresses = append(info.Addresses, ln.Addr().String())
 	}

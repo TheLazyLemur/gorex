@@ -62,6 +62,9 @@ var startedCases = []cliCase{
 	{args: []string{"server", "run", "--listen", "tcp://127.0.0.1:0", "--allow-anonymous"}},
 	{args: []string{"server", "run", "--listen", "ssh://x"}},
 	{args: []string{"server", "run", "--listen", "unix://"}},
+	// A tailnet --listen, named as Rex names it, its socket's path cleaned.
+	{args: []string{"server", "run", "--listen", "tailnet://:07297"}},
+	{args: []string{"server", "run", "--listen", "tailnet-serve:///x//y/../z%20.sock"}},
 
 	// A server each CLI starts.
 	{args: []string{"server", "start", "--state-dir", "<dir>/st", "--socket-mode", "0660", "--log-max-size", "1MiB"}},

@@ -93,7 +93,7 @@ func parseTailnet(endpoint, scheme string) (Listen, error) {
 		return Listen{}, fmt.Errorf("parsing listen endpoint %q: %v", endpoint, err)
 	case u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(endpoint, "#"):
 		return Listen{}, fmt.Errorf("listen endpoint %q must not include user information, a query, or a fragment", endpoint)
-	case scheme == "tailnet-serve" && (u.Host != "" || !strings.HasPrefix(u.Path, "/")):
+	case scheme == "tailnet-serve" && (u.Host != "" || !filepath.IsAbs(u.Path)):
 		return Listen{}, fmt.Errorf("tailnet-serve endpoint %q must contain an absolute path and no host", endpoint)
 	case scheme == "tailnet-serve":
 		return Listen{endpoint, scheme, filepath.Clean(u.Path)}, nil
