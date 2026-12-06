@@ -8,9 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // resumer is the directory of the resumer stand-in, testdata/resumer,
@@ -223,4 +225,93 @@ func TestDifferentialResume(t *testing.T) {
 			differ(t, sc, "--restore=true")
 		})
 	}
+}
+
+// TestDifferentialResumeNushell checks that a program a rule trusts, run
+// in nushell, comes back after a restart as on a throwaway Rex: as the
+// shell's first job, from the same job, in a nushell Rex's probe accepts,
+// and not at all in an older one.
+func TestDifferentialResumeNushell(t *testing.T) {
+	nu, err := exec.LookPath("nu")
+	if err != nil {
+		t.Skip("no nu on PATH")
+	}
+	bin, err := exec.LookPath("rex")
+	if err != nil {
+		t.Skip("no rex on PATH")
+	}
+	report := "REPORT_ARGV: 'claude|--resume|" + resumeSession + "'"
+	for name, typed := range map[string]string{
+		"kept variable": "with-env {" + report + ", CLAUDE_CONFIG_DIR: '/tmp/ccd'} { claude --resume " + resumeSession + " --model opus }",
+		"quoted words":  "with-env {" + report + "} { claude --resume " + resumeSession + ` --add-dir 'a b' "it's" "x\ty" '' 1.5 é '$x' }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// given
+			// ... nushell, behind a stand-in that keeps what it is asked to source, and a stand-in claude run in it, on Rex and on GoRex
+			resumeShells(t)
+			servers := map[string]func(dir string) (*Client, func()){
+				"Rex": func(dir string) (*Client, func()) {
+					stop := runRex(t, bin, dir, "--restore=true")
+					c, err := dialSocket(filepath.Join(dir, "server.sock"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					return c, func() { c.Close(); stop() }
+				},
+				"GoRex": func(dir string) (*Client, func()) {
+					c, done := serveAt(t, dir)
+					return c, func() { c.Shutdown(); <-done }
+				},
+			}
+
+			// when
+			// ... each server stops and starts again
+			got := map[string]nuResumed{}
+			for server, start := range servers {
+				got[server] = resumeInNu(t, nu, typed, start)
+			}
+
+			// then
+			// ... GoRex started nushell, ran its job and left the program in the foreground as Rex did
+			if got["GoRex"] != got["Rex"] {
+				t.Errorf("GoRex:\n%+v\nRex:\n%+v", got["GoRex"], got["Rex"])
+			}
+		})
+	}
+}
+
+// nuResumed is what a restart brought back in nushell: how nushell was
+// asked to source a job, the job, its directory left out, and the
+// foreground's name once it has settled.
+type nuResumed struct {
+	execute, job, foreground string
+}
+
+// resumeInNu runs typed in a nushell block, under a stand-in for nu, on
+// a server start starts in a directory of its own, once a rule trusts
+// the program it runs restarts the server, and returns what came back.
+func resumeInNu(t *testing.T, nu, typed string, start func(dir string) (*Client, func())) nuResumed {
+	t.Helper()
+	dir, wrap := testDir(t), testDir(t)
+	shell := filepath.Join(wrap, "nu")
+	writeFile(t, shell, "#!/bin/sh\ncase $2 in \"source '\"*) p=${2#source \\'}; cp \"${p%\\'}\" "+wrap+"/job.nu; printf '%s %s' \"$1\" \"$2\" > "+wrap+"/execute;; esac\nexec "+nu+" \"$@\"\n")
+	os.Chmod(shell, 0o755)
+	c, stop := start(dir)
+	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor,
+		Options: &BlockOptions{Shell: shell, Login: new(bool), Dir: testWork, InitialInput: typed + "\n"}}})
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	resumeRecords(t, c, sid, blocks[0], trustedOne)
+	stop()
+	c, stop = start(dir)
+	defer stop()
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	var p processOut
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && (p.Foreground == nil || p.Foreground.Name != "claude"); time.Sleep(50 * time.Millisecond) {
+		must(t, c, TerminalCreator+".process", map[string]any{"session_id": sid, "block_id": blocks[0]}, &p)
+	}
+	execute, _ := os.ReadFile(filepath.Join(wrap, "execute"))
+	job, _ := os.ReadFile(filepath.Join(wrap, "job.nu"))
+	jobDir := regexp.MustCompile(`'[^']*/resume-job-[0-9]+/`)
+	escapedJobDir := regexp.MustCompile(`"[^"]*resume\\u\{2d\}job\\u\{2d\}[0-9]+"`)
+	return nuResumed{jobDir.ReplaceAllString(string(execute), "'JOB/"), escapedJobDir.ReplaceAllString(string(job), `"JOB"`), p.Foreground.Name}
 }
