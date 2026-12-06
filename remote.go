@@ -698,7 +698,8 @@ func (a *App) forwardOn(h *hostConn, session, arg string, done func(*portForward
 // PortForwardError.addressInUse), and makes the forward's tunnel block.
 func startForward(c *rex.Client, session, arg string, t rex.ForwardTarget) (*portForward, error) {
 	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(t.Port)))
-	if errors.Is(err, syscall.EADDRINUSE) {
+	// 10048 is Windows' WSAEADDRINUSE, which syscall does not name there.
+	if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, syscall.Errno(10048)) {
 		here := thisMachine()
 		return nil, fmt.Errorf("Port %d on %s is already in use.", t.Port, strings.ToLower(here[:1])+here[1:])
 	}
