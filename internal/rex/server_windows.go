@@ -19,13 +19,16 @@ import (
 const localTransport = "named_pipe"
 
 // listenLocal listens on the server's named pipe, which only the server's user
-// may open, and, as go-winio makes pipes, no other machine.
+// may open, and, as go-winio makes pipes, no other machine. Its buffers
+// let a write finish before the other end reads, as a socket's do: without
+// them, a server closing a WebSocket while its client still writes waits
+// on the client, which waits on it.
 func listenLocal(pipe string) (net.Listener, error) {
 	u, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return nil, err
 	}
-	return winio.ListenPipe(pipe, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;" + u.User.Sid.String() + ")"})
+	return winio.ListenPipe(pipe, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;" + u.User.Sid.String() + ")", InputBufferSize: 64 << 10, OutputBufferSize: 64 << 10})
 }
 
 // systemdListener is none: systemd is Linux's.
