@@ -960,8 +960,10 @@ rex.unbind("ctrl+shift+t")
 
 	// then
 	// ... the exclusive mode took X, and each key did what the file says
-	if strings.Contains(p.term.Text(), "x") || tabs != 2 || len(a.tabs) != 2 {
-		t.Errorf("screen %q, %d tabs after the sequence, %d at the end", p.term.Text(), tabs, len(a.tabs))
+	// Only the line typed: cmd.exe's prompt holds the test's directory, named gorex….
+	text := p.term.Text()
+	if typed := text[strings.LastIndex(text, testShell.prompt):]; strings.Contains(typed, "x") || tabs != 2 || len(a.tabs) != 2 {
+		t.Errorf("screen %q, %d tabs after the sequence, %d at the end", text, tabs, len(a.tabs))
 	}
 }
 
@@ -1040,9 +1042,13 @@ rex.bind("ctrl+shift+h", "pane.focus", { direction = "left" })
 	waitFor(t, tt, "the shell and the keymap", func() bool {
 		return first.term != nil && strings.Contains(first.term.Text(), testShell.prompt) && a.bound != nil
 	})
-	first.term.Send([]byte(standinLine(hexStep(clearScreen)) + "\r"))
-	waitFor(t, tt, "the command line", func() bool { return strings.Contains(first.term.Text(), "standin") })
-	waitFor(t, tt, "the terminal focused and cleared", func() bool { return a.focusReq == nil && !strings.Contains(first.term.Text(), "standin") })
+	// Waits for what standin writes after the clear: Windows' console host
+	// may send the command line and the clear as one cleared screen.
+	first.term.Send([]byte(standinLine(hexStep(clearScreen+"cleared")) + "\r"))
+	waitFor(t, tt, "the terminal focused and cleared", func() bool {
+		text := first.term.Text()
+		return a.focusReq == nil && strings.Contains(text, "cleared") && !strings.Contains(text, "standin")
+	})
 
 	// when
 	// ... ⌃S then V split the pane, and ⌃⇧H focuses the first one again
