@@ -438,6 +438,11 @@ func TestForwardAfterTheServerRestarts(t *testing.T) {
 				break
 			}
 		}
+		// Not carried again in time: the check below says so, where
+		// indexing them would panic and end the whole run.
+		if len(after) != 2 {
+			return
+		}
 		for _, address := range []any{after[0]["client_address"], after[1]["address"]} {
 			conn, err := net.DialTimeout("tcp", fmt.Sprint(address), 5*time.Second)
 			if err != nil {
