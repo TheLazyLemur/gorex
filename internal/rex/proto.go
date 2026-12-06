@@ -268,13 +268,18 @@ func newToken() []byte {
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 // Dir is where GoRex keeps its socket, log and state: $GOREX_DIR when
-// set, else GoRex in the user's configuration directory, each as
-// MachineDir places it for this machine.
+// set, else GoRex in the user's configuration directory, or on Windows,
+// as Rex keeps its own, in the home's AppData\Local; each as MachineDir
+// places it for this machine.
 func Dir() string {
 	if d := os.Getenv("GOREX_DIR"); d != "" {
 		return MachineDir(d)
 	}
 	base, err := os.UserConfigDir()
+	if runtime.GOOS == "windows" {
+		base, err = os.UserHomeDir()
+		base = filepath.Join(base, "AppData", "Local")
+	}
 	if err != nil {
 		base = os.TempDir()
 	}

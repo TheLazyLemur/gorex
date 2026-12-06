@@ -90,7 +90,8 @@ func homeCmd(g *globals) *cobra.Command {
 			}
 			json.Unmarshal(who.Principal, &p)
 			you := fmt.Sprintf("%s over %s", p.Display, p.Transport)
-			if p.Remote != "" && p.Transport != "unix" {
+			// As Rex's, which shows no local peer's address.
+			if p.Remote != "" && p.Transport != "unix" && p.Transport != "named_pipe" {
 				you += " from " + p.Remote
 			}
 			fmt.Fprintf(w, "you:       %s, acting as %s\n", you, who.Account)
