@@ -342,14 +342,14 @@ rex server run [flags]
 	--restore (default true)
 	--socket-mode MODE
 	--state-dir DIR
-	--tailnet-allow-identified  # phase 6
+	--tailnet-allow-identified
 	--tailscale
 	--tailscale-advertise-tag TAG
 	--tailscale-allow-tailnet-members
 	--tailscale-auth-key-file FILE
 	--tailscale-control-url URL
 	--tailscale-hostname NAME (default rex)
-	--tailscaled-socket PATH  # phase 6
+	--tailscaled-socket PATH
 	--websocket-origin-pattern PATTERN  # phase 6
 
 rex server start [flags]
@@ -371,14 +371,14 @@ rex server start [flags]
 	--restore (default true)
 	--socket-mode MODE
 	--state-dir DIR
-	--tailnet-allow-identified  # phase 6
+	--tailnet-allow-identified
 	--tailscale
 	--tailscale-advertise-tag TAG
 	--tailscale-allow-tailnet-members
 	--tailscale-auth-key-file FILE
 	--tailscale-control-url URL
 	--tailscale-hostname NAME (default rex)
-	--tailscaled-socket PATH  # phase 6
+	--tailscaled-socket PATH
 	--websocket-origin-pattern PATTERN  # phase 6
 
 rex server status [flags]

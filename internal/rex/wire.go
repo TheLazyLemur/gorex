@@ -72,6 +72,9 @@ func peer(r *http.Request) principal {
 	if tc, ok := c.(*tailnetConn); ok {
 		return tc.principal()
 	}
+	if _, ok := c.(*tailnetdConn); ok {
+		return r.Context().Value(principalKey{}).(principal)
+	}
 	if _, ok := c.(*net.TCPConn); ok {
 		return anonymous(c)
 	}

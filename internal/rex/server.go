@@ -120,6 +120,12 @@ type ServeOptions struct {
 	// NoFS leaves out the fs block, so that no client copies files to or
 	// from this machine, as Rex's --no-fs.
 	NoFS bool
+	// Tailscaled is the LocalAPI socket of the machine's own tailscaled,
+	// which the tailnet endpoints of Extra go through; the platform's
+	// when empty. TailnetAllowIdentified lets in everyone it identifies
+	// there, not only the host's owner.
+	Tailscaled             string
+	TailnetAllowIdentified bool
 }
 
 // DefaultOptions are how the app's server runs: in GoRex's directory,
@@ -249,12 +255,22 @@ func ServeWith(o ServeOptions) error {
 		}
 		listeners = append(listeners, listener{Endpoint: Endpoint(sock), Addresses: []string{sock}, Transport: localTransport, Admission: "peer_credentials"})
 	}
-	for _, l := range extra {
-		ln, info, err := listenExtra(l)
-		if err != nil {
-			return fmt.Errorf("listening on %s: %w", l.Endpoint, err)
+	var td *tailscaled
+	for i, l := range extra {
+		if td == nil && strings.HasPrefix(l.Network, "tailnet") {
+			if td, err = newTailscaled(o.Tailscaled, o.TailnetAllowIdentified); err != nil {
+				return fmt.Errorf("binding extra listener %d: %w", slices.Index(o.Extra, l), err)
+			}
 		}
-		lns, listeners = append(lns, ln), append(listeners, info)
+		ln, info, err := listenExtra(l, td)
+		if err != nil && sock == "" && i == 0 {
+			return err
+		}
+		if err != nil {
+			// As Rex's, which numbers --extra-listen's endpoints from 0.
+			return fmt.Errorf("binding extra listener %d: %w", slices.Index(o.Extra, l), err)
+		}
+		lns, listeners = append(lns, ln...), append(listeners, info)
 	}
 	listeners[0].Primary = true
 
@@ -323,7 +339,7 @@ func ServeWith(o ServeOptions) error {
 		os.Remove(sock)
 	}
 	for _, l := range o.Extra {
-		if l.Network == "unix" {
+		if l.Network == "unix" || l.Network == "tailnet-serve" {
 			os.Remove(l.Address)
 		}
 	}

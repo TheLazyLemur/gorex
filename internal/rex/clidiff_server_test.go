@@ -44,6 +44,15 @@ var startedCases = []cliCase{
 	{args: []string{"server", "run", "--extra-listen", "tcp://127.0.0.1:0", "--allow-anonymous"}},
 	{args: []string{"server", "start", "--extra-listen", "http://127.0.0.1:0"}},
 	{args: []string{"server", "run", "--extra-listen", "http://127.0.0.1:0/x", "--allow-anonymous"}},
+	// User information, a query or a fragment, which Rex refuses.
+	{args: []string{"server", "run", "--extra-listen", "unix://u@/x.sock"}},
+	{args: []string{"server", "run", "--extra-listen", "unix:///x.sock?a"}},
+	{args: []string{"server", "run", "--extra-listen", "unix:///x.sock#f"}},
+	{args: []string{"server", "run", "--extra-listen", "unix://host/x.sock"}},
+	{args: []string{"server", "run", "--extra-listen", "http://u@127.0.0.1:0", "--allow-anonymous"}},
+	{args: []string{"server", "run", "--extra-listen", "http://:@127.0.0.1:0", "--allow-anonymous"}},
+	{args: []string{"server", "run", "--extra-listen", "http://127.0.0.1:0?x", "--allow-anonymous"}},
+	{args: []string{"server", "run", "--listen", "unix://u@/x.sock"}},
 	// A TCP --listen, refused as the extra ones are, but without
 	// --allow-anonymous once the command line is read.
 	{args: []string{"server", "run", "--listen", "127.0.0.1:0"}},

@@ -34,8 +34,12 @@ func serverCmd(g *globals) *cobra.Command {
 
 // runFlags are the flags rex server run and server start share.
 type runFlags struct {
-	listen, stateDir, config                     string
-	restore, exitEmpty, allowAnonymous, noFS     bool
+	listen, stateDir, config                 string
+	restore, exitEmpty, allowAnonymous, noFS bool
+	// tailnetAllowIdentified and tailscaledSocket are how the tailnet
+	// endpoints go through the machine's own tailscaled.
+	tailnetAllowIdentified                       bool
+	tailscaledSocket                             string
 	extra                                        []string
 	format                                       logFormat
 	level                                        logLevel
@@ -51,7 +55,7 @@ type runFlags struct {
 
 // passed are the flags server start passes on to the server run it
 // launches.
-var passed = []string{"allow-anonymous", "tailscale-allow-tailnet-members", "tailscale", "tailscale-hostname", "tailscale-control-url", "tailscale-auth-key-file", "state-dir", "config", "restore", "log-format", "log-level", "log-max-size", "socket-mode", "max-sessions", "max-blocks", "max-windows", "max-panes"}
+var passed = []string{"allow-anonymous", "tailnet-allow-identified", "tailscaled-socket", "tailscale-allow-tailnet-members", "tailscale", "tailscale-hostname", "tailscale-control-url", "tailscale-auth-key-file", "state-dir", "config", "restore", "log-format", "log-level", "log-max-size", "socket-mode", "max-sessions", "max-blocks", "max-windows", "max-panes"}
 
 // register defines the flags, in Rex's order, with server run's own,
 // --listen and --exit-empty, for run.
@@ -59,9 +63,11 @@ func (r *runFlags) register(f *pflag.FlagSet, run bool) {
 	if run {
 		f.StringVar(&r.listen, "listen", "", "listen on `ENDPOINT`, a unix:// socket, or host:port or http://host:port with --allow-anonymous; GoRex's own socket when left out")
 	}
-	f.StringArrayVar(&r.extra, "extra-listen", nil, "listen on `ENDPOINT` too: a unix:// socket, or host:port or http://host:port with --allow-anonymous; give it again for more")
+	f.StringArrayVar(&r.extra, "extra-listen", nil, "listen on `ENDPOINT` too: a unix:// socket; host:port or http://host:port with --allow-anonymous; or through the machine's tailscaled, tailnet://host:port or a tailnet-serve:///path socket for Tailscale Serve; give it again for more")
 	f.Var(&r.mode, "socket-mode", "give the socket the permissions `MODE`, of its owner and group alone; 0600 when left out")
 	f.BoolVar(&r.allowAnonymous, "allow-anonymous", false, "let anyone who reaches a TCP endpoint in, unnamed, with full access")
+	f.BoolVar(&r.tailnetAllowIdentified, "tailnet-allow-identified", false, "let in everyone the machine's tailscaled identifies on a tailnet endpoint, not only the host's owner")
+	f.StringVar(&r.tailscaledSocket, "tailscaled-socket", "", "reach the machine's tailscaled at the LocalAPI socket `PATH`; the platform's when left out")
 	// As Rex's, which lists it after --max-panes for server start.
 	allowMembers := func() {
 		f.BoolVar(&r.tailscaleAllow, "tailscale-allow-tailnet-members", false, "let in anyone the tailnet's rules allow over built-in Tailscale, not only its owner")
@@ -121,6 +127,7 @@ func serverRunCmd() *cobra.Command {
 				ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode), NoFS: r.noFS,
 				MaxSessions: r.maxSessions, MaxBlocks: r.maxBlocks, MaxWindows: r.maxWindows, MaxPanes: r.maxPanes,
 				BinDir: binDir(), Extra: extra, StateDir: cmp.Or(rex.MachineDir(r.stateDir), rex.Dir()), Tailscale: ts,
+				Tailscaled: r.tailscaledSocket, TailnetAllowIdentified: r.tailnetAllowIdentified,
 			})
 			if err != nil {
 				return fail(exitFailed, "%v", err)
@@ -151,6 +158,9 @@ func (r runFlags) primary() (string, rex.Listen, error) {
 	}
 	if l.Network == "unix" {
 		return l.Address, rex.Listen{}, nil
+	}
+	if strings.HasPrefix(l.Network, "tailnet") {
+		return "", l, usageError{fmt.Sprintf("--listen %s requires --extra-listen instead; the primary endpoint is where server status, stop, and autostart find the server", r.listen)}
 	}
 	if err := r.anonymous("listen", l); err != nil {
 		// As Rex's, which refuses it once the command line is read.

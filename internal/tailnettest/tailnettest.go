@@ -46,6 +46,11 @@ var home = os.Getenv("HOME")
 func Key(t testing.TB, user string) string {
 	t.Helper()
 	Reachable(t)
+	// A test host with no podman, such as a container beside Headscale,
+	// is handed its keys.
+	if key := os.Getenv("GOREX_TEST_AUTHKEY_" + strings.ToUpper(strings.ReplaceAll(user, "-", "_"))); key != "" {
+		return key
+	}
 	fields := strings.Fields(string(headscale(t, "preauthkeys", "create", "--user", strconv.FormatUint(userID(t, user), 10), "--reusable", "--ephemeral", "--expiration", "1h")))
 	key := fields[len(fields)-1]
 	if !strings.HasPrefix(key, "hskey-auth-") {
