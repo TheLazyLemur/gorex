@@ -426,13 +426,19 @@ func (s *Server) readRequests(ctx context.Context, c *ctrl, conn *wsConn, reqs c
 // serveRequest runs a request and queues its response.
 func (s *Server) serveRequest(c *ctrl, conn *wsConn, req request) {
 	res := response{Type: "response", ID: req.ID, Seq: conn.lastSeq()}
-	payload, name := req.Payload, req.Method
+	payload, name := req.Payload, s.compatName(req.Method, req.Payload)
 	var err error
 	if conn.rev < apiRevision {
-		name = s.compatName(req.Method, payload)
 		if err = tooLow(req.Method, name, conn.rev); err == nil {
 			payload, err = upgrade(name, payload, conn.rev)
 		}
+	}
+	// shortcut: input came with Rex's revision 35, newer than any GoRex
+	// speaks, so every connection is too old for it; it joins revisions
+	// once GoRex speaks 35.
+	if name == TerminalCreator+".input" {
+		err = apiErr(CodeRevisionTooLow, "method %q needs API revision %d, but this connection uses revision %d (the server supports %d to %d)",
+			req.Method, inputRevision, conn.rev, apiMinRevision, apiRevision)
 	}
 	var data any
 	if err == nil {

@@ -88,6 +88,7 @@ rex block rename [BLOCK] LABEL [flags]
 rex block send [TEXT] [flags]
 	-b, --block BLOCK
 	-s, --session SESSION
+	--submit
 	-w, --window WINDOW
 
 rex block send-key KEY... [flags]
@@ -297,6 +298,7 @@ rex run [flags] -- COMMAND...
 rex send [TEXT] [flags]
 	-b, --block BLOCK
 	-s, --session SESSION
+	--submit
 	-w, --window WINDOW
 
 rex send-key KEY... [flags]

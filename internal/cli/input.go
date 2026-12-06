@@ -23,10 +23,18 @@ func (s *conn) blockMethod(t found, method string, args, out any) error {
 
 func sendCmd(g *globals) *cobra.Command {
 	var w where
+	var submit bool
 	cmd := &cobra.Command{
 		Use:   "send [TEXT]",
 		Short: "Type text into a terminal, as it is, or what is piped in when TEXT is left out",
-		Args:  cobra.MaximumNArgs(1),
+		Long: `Type text into a terminal, as it is, with no newline added, or what is piped in
+when TEXT is left out.
+
+--submit runs a command or submits a prompt: it pastes TEXT, then presses Enter,
+in one piece of input, so nothing else typed lands between them. It works in a
+shell and in a program that takes long input as a paste, as a coding agent. One
+newline that ends TEXT is dropped first, so a line piped in is submitted once.`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var text string
 			if len(args) == 1 {
@@ -50,10 +58,19 @@ func sendCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return s.blockMethod(t[0], "write", map[string]any{"data": text}, nil)
+			if !submit {
+				return s.blockMethod(t[0], "write", map[string]any{"data": text}, nil)
+			}
+			if line, ok := strings.CutSuffix(text, "\n"); ok {
+				text = strings.TrimSuffix(line, "\r")
+			}
+			parts := []map[string]string{{"paste": text}, {"key": "enter"}}
+			return s.blockMethod(t[0], "input", map[string]any{"parts": parts}, nil)
 		},
 	}
-	w.flags(cmd.Flags(), true)
+	w.blockFlag(cmd.Flags())
+	cmd.Flags().BoolVar(&submit, "submit", false, "paste TEXT, then press Enter, in one piece of input")
+	w.flags(cmd.Flags(), false)
 	return cmd
 }
 

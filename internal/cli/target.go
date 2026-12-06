@@ -122,10 +122,16 @@ type where struct{ session, window, block string }
 // flags gives a command -s and -w, and -b when it takes a block by flag.
 func (w *where) flags(f *pflag.FlagSet, block bool) {
 	if block {
-		f.StringVarP(&w.block, "block", "b", "", "the `BLOCK` to act on; REX_BLOCK's when it is live, else the focused one")
+		w.blockFlag(f)
 	}
 	f.StringVarP(&w.session, "session", "s", "", "look in `SESSION`")
 	f.StringVarP(&w.window, "window", "w", "", "look in `WINDOW`")
+}
+
+// blockFlag gives a command -b alone, for one whose own flag comes between
+// it and -s, as send's --submit does in Rex.
+func (w *where) blockFlag(f *pflag.FlagSet) {
+	f.StringVarP(&w.block, "block", "b", "", "the `BLOCK` to act on; REX_BLOCK's when it is live, else the focused one")
 }
 
 // scope is where target.resolve looks: the session and window asked for,
