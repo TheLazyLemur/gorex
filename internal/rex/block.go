@@ -4,6 +4,7 @@ package rex
 
 import (
 	"bytes"
+	"context"
 	"log"
 	"maps"
 	"os"
@@ -392,7 +393,10 @@ var nuTrampolines sync.Map
 func nuCommand(sh string, o BlockOptions) (path string, argv []string, name string, err error) {
 	runs, probed := nuTrampolines.Load(sh)
 	if !probed {
-		out, err := exec.Command(sh, "--no-config-file", "--no-std-lib", "--commands", nuTrampoline, "--", "x/bin/echo", "xrex-nu-probe", "x*").Output()
+		// A nushell that hangs fails the probe rather than holding up the block.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		out, err := exec.CommandContext(ctx, sh, "--no-config-file", "--no-std-lib", "--commands", nuTrampoline, "--", "x/bin/echo", "xrex-nu-probe", "x*").Output()
+		cancel()
 		runs = err == nil && string(out) == "rex-nu-probe *\n"
 		nuTrampolines.Store(sh, runs)
 	}
