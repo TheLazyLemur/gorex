@@ -93,7 +93,8 @@ func TestStartupCommand(t *testing.T) {
 	// given
 	// ... a Startup Command whose argument is quoted
 	keepPrefs(t)
-	prefs.StartupCommand = `/bin/sh -c 'echo "started by" the\ setting; exec /bin/sh'`
+	// Single quotes keep a Windows path's backslashes.
+	prefs.StartupCommand = `'` + standinBin + `' print "started by"' the'\ setting sleep 600`
 	a, tt := newTestApp(t)
 
 	// when
