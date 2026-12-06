@@ -7,8 +7,10 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -295,6 +297,104 @@ func TestTailscaleServes(t *testing.T) {
 		case <-cl.Closed():
 		case <-time.After(10 * time.Second):
 			t.Errorf("a tailnet client still connected once Tailscale is off")
+		}
+	}
+}
+
+// TestDialRoutesLikeRex checks GET /api/tailnet/dial and
+// /api/pairing/dial against a throwaway Rex's, with built-in Tailscale
+// off and a host on the tailnet in each server's list: the requests each
+// refuses, over the socket and over TCP, and why.
+func TestDialRoutesLikeRex(t *testing.T) {
+	// given
+	// ... a throwaway Rex and a GoRex server, each also on a TCP address, and each listing a host on the tailnet
+	testHome(t)
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rexTCP := free.Addr().String()
+	free.Close()
+	rexSock := filepath.Join(startRex(t, "--extra-listen", "http://"+rexTCP, "--allow-anonymous"), "server.sock")
+	rc, err := dialSocket(rexSock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	o := DefaultOptions(testDir(t))
+	extra, err := ParseListen("extra-listen", "127.0.0.1:0", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Extra = append(o.Extra, extra)
+	gc, _ := serveWith(t, o)
+	defer gc.Shutdown()
+	var st statusOut
+	must(t, gc, "server.status", map[string]any{}, &st)
+	host := map[string]any{"host": map[string]any{"label": "studio", "endpoints": []string{"studio.tail1.ts.net", "http://100.64.0.7:7000"}}}
+	must(t, rc, "hosts.put", host, nil)
+	must(t, gc, "hosts.put", host, nil)
+	requests := []struct {
+		path    string
+		upgrade string
+		tcp     bool
+	}{
+		{"/api/tailnet/dial", "", false},
+		{"/api/tailnet/dial?host=studio.tail1.ts.net&port=0", dialProtocol, false},
+		{"/api/tailnet/dial?host=studio.tail1.ts.net&port=+443", dialProtocol, false},
+		{"/api/tailnet/dial?host=studio.tail1.ts.net&port=443", "", false},
+		{"/api/tailnet/dial?host=studio.tail1.ts.net&port=443", "rex.tailnet.tcp.v1", false},
+		{"/api/tailnet/dial?host=studio.tail1.ts.net&port=443", "websocket, rex.bytes.v1", false},
+		{"/api/tailnet/dial?host=studio.tail1.ts.net&port=443", dialProtocol, true},
+		{"/api/tailnet/dial?host=example.com&port=443", dialProtocol, false},
+		{"/api/tailnet/dial?host=100.63.0.1&port=443", dialProtocol, false},
+		{"/api/tailnet/dial?host=studio.tail1.ts.net&port=80", dialProtocol, false},
+		{"/api/tailnet/dial?host=other.tail1.ts.net&port=443", dialProtocol, false},
+		{"/api/tailnet/dial?host=fd7a:115c:a1e0::1&port=443", dialProtocol, false},
+		{"/api/tailnet/dial?host=studio.tail1.ts.net&port=443", dialProtocol, false},
+		{"/api/tailnet/dial?host=STUDIO.tail1.ts.net.&port=0443&tls=1", "REX.BYTES.V1", false},
+		{"/api/tailnet/dial?host=100.64.0.7&port=7000", dialProtocol, false},
+		{"/api/tailnet/dial?host=100.64.0.7&port=80", dialProtocol, false},
+		{"/api/pairing/dial", dialProtocol, false},
+		{"/api/pairing/dial?server=0123456789abcdef0123456789abcdef", "", false},
+		{"/api/pairing/dial?server=0123456789abcdef0123456789abcdef", dialProtocol, true},
+		{"/api/pairing/dial?server=x", dialProtocol, false},
+		{"/api/pairing/dial?server=0123456789ABCDEF0123456789ABCDEF", dialProtocol, false},
+		{"/api/pairing/dial?server=0123456789abcdef0123456789abcdef", dialProtocol, false},
+	}
+
+	// when
+	// ... each request goes to each server
+	ask := func(sock, tcp string) []string {
+		var out []string
+		for _, q := range requests {
+			hc, base := socketClient(sock), "http://rex"
+			if q.tcp {
+				hc, base = http.DefaultClient, "http://"+tcp
+			}
+			req, _ := http.NewRequest(http.MethodGet, base+q.path, nil)
+			if q.upgrade != "" {
+				req.Header.Set("Connection", "Upgrade")
+				req.Header.Set("Upgrade", q.upgrade)
+			}
+			res, err := hc.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			out = append(out, fmt.Sprintf("%s %q tcp=%v: %d %s", q.path, q.upgrade, q.tcp, res.StatusCode, strings.TrimSpace(string(body))))
+		}
+		return out
+	}
+	theirs := ask(rexSock, rexTCP)
+	ours := ask(socketIn(o.Dir), st.Listeners[1].Addresses[0])
+
+	// then
+	// ... each server answers each request alike
+	for i := range theirs {
+		if theirs[i] != ours[i] {
+			t.Errorf("differs:\n  Rex:   %s\n  GoRex: %s", theirs[i], ours[i])
 		}
 	}
 }

@@ -61,7 +61,7 @@ func serverTailscaleCmd(g *globals) *cobra.Command {
 	}
 	var (
 		hostname, keyFile, controlURL string
-		allow                         bool
+		allow, outbound               bool
 		tags                          []string
 	)
 	onFlags := func(f *pflag.FlagSet) {
@@ -70,12 +70,13 @@ func serverTailscaleCmd(g *globals) *cobra.Command {
 		f.StringVar(&keyFile, "auth-key-file", "", "sign a new node in with the one-time auth key in `FILE` ('-' for stdin)")
 		f.StringArrayVar(&tags, "advertise-tag", nil, "sign a new node in with the tag `TAG`, as tag:rex; again for more")
 		f.StringVar(&controlURL, "control-url", "", "sign a node this starts in with the control server at `URL`, such as Headscale's")
+		f.BoolVar(&outbound, "outbound", false, "also let commands and apps on this machine reach the tailnet's hosts through the node")
 	}
 	on := tailscaleCmd(g, "on", "Serve the API on the tailnet", "server.tailscale.enable", false, onFlags, func(*cobra.Command, []string) (any, error) {
 		if len(tags) > 0 && !allow {
 			return nil, usageError{"--advertise-tag requires --allow-tailnet-members"}
 		}
-		in := map[string]any{"allow_tailnet_members": allow}
+		in := map[string]any{"allow_tailnet_members": allow, "outbound": outbound}
 		for k, v := range map[string]string{"hostname": hostname, "control_url": controlURL} {
 			if v != "" {
 				in[k] = v
@@ -94,7 +95,7 @@ func serverTailscaleCmd(g *globals) *cobra.Command {
 		return in, nil
 	})
 	on.Long = "Serve the API on the tailnet, through the server's own Tailscale node.\n\n" +
-		"It may run again: a node that is on only takes --allow-tailnet-members. The node stays on until the server stops; start the server with --tailscale to have it on from the start. A node that has never signed in shows the link to sign in with in the server's log and in 'rex server status', or signs in with --auth-key-file, a file holding a one-time auth key ('-' for stdin; the key is never an argument, which the process list would show). --advertise-tag and the key apply only as the node first signs in.\n\n" +
+		"It may run again: a node that is on only takes --allow-tailnet-members and --outbound. The node stays on until the server stops; start the server with --tailscale to have it on from the start. A node that has never signed in shows the link to sign in with in the server's log and in 'rex server status', or signs in with --auth-key-file, a file holding a one-time auth key ('-' for stdin; the key is never an argument, which the process list would show). --advertise-tag and the key apply only as the node first signs in.\n\n" +
 		"--control-url signs a node this command starts in with another control server, such as Headscale; each control server keeps a sign-in of its own. Turn a node off before moving it. The server's --tailscale-control-url serves when it is left out."
 	off := tailscaleCmd(g, "off", "Stop serving the API on the tailnet", "server.tailscale.disable", false, nil, nil)
 	off.Long = "Stop serving the API on the tailnet. It may run again. The tailnet's clients are dropped and sessions keep running; the node keeps its sign-in for the next 'on', and 'logout' forgets it."

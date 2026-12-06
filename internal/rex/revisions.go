@@ -108,8 +108,19 @@ var revisions = []revision{
 			"session.bootstrap": {"/server_status/pairing"},
 		}},
 	{at: 31, hidden: map[string][]string{"com.superlogical.terminal.program_resume_records": {"/records/-/env"}}},
-	// shortcut: 36 is newer than GoRex speaks, so no connection gets what
-	// it added, as Rex leaves it out below 36; one can once GoRex speaks 36.
+	// shortcut: 32 and 36 are newer than GoRex speaks, so no connection
+	// gets what they added, as Rex leaves it out below them; one can once
+	// GoRex speaks them.
+	{at: 32, hidden: map[string][]string{
+		"server.status":            {"/tailscale/outbound"},
+		"server.tailscale.disable": {"/tailscale/outbound"},
+		"server.tailscale.enable":  {"/outbound", "/tailscale/outbound"},
+		"server.tailscale.login":   {"/tailscale/outbound"},
+		"server.tailscale.logout":  {"/tailscale/outbound"},
+		"server.tailscale.rename":  {"/tailscale/outbound"},
+		"session.bootstrap":        {"/server_status/tailscale/outbound"},
+		"tailscale_status_changed": {"/outbound"},
+	}},
 	{at: 36, hidden: map[string][]string{
 		"block_closed":           {"/creator_name", "/flavor", "/label", "/reason"},
 		"block_created":          {"/creator_name", "/flavor", "/label"},

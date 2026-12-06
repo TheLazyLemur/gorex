@@ -30,6 +30,8 @@ func (s *Server) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/control", s.serveControl)
 	mux.HandleFunc("GET /api/data", s.serveData)
+	mux.HandleFunc("GET /api/tailnet/dial", s.serveTailnetDial)
+	mux.HandleFunc("GET /api/pairing/dial", servePairingDial)
 	mux.HandleFunc("GET /api/help", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(apiHelp{HTTP: endpoints{"/api/help", "/api/control", "/api/data", "/llms.txt", "/llms.html"}, HelpAll: helpAll()})

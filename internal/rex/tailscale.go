@@ -56,6 +56,7 @@ type TailscaleOptions struct {
 type tailscaleEnableIn struct {
 	Hostname            string   `json:"hostname,omitempty" jsonschema:"The device's name if this call starts it, as studio; the server's own, or rex, when left out."`
 	AllowTailnetMembers bool     `json:"allow_tailnet_members" jsonschema:"Whether anyone the tailnet's access rules allow may connect, not only the user who signed the device in. Applies even while the device is on."`
+	Outbound            bool     `json:"outbound,omitempty" jsonschema:"Whether commands and apps on the server's machine may connect to tailnet devices through the device, so that the machine needs no Tailscale of its own. Off when left out. Applies even while the device is on."`
 	AuthKey             string   `json:"auth_key,omitempty" jsonschema:"An auth key that signs the device in with no browser, if this call starts it. Never logged, kept or returned."`
 	AdvertiseTags       []string `json:"advertise_tags,omitempty" jsonschema:"The tags, as tag:rex, the device signs in with if this call starts it; they need allow_tailnet_members."`
 	ControlURL          string   `json:"control_url,omitempty" jsonschema:"The control server the device signs in with if this call starts it, as a Headscale server's URL; the server's own, or Tailscale's, when left out."`
@@ -76,7 +77,8 @@ func tailscaleMethods() []*method {
 		def("server.tailscale.enable", "Turn built-in Tailscale on, so that devices on the tailnet can reach the server.", (*Server).tailscaleEnable).readsOnly().localOnly().
 			example(tailscaleEnableIn{AllowTailnetMembers: false}, tailscaleOut{tailscaleStatus{State: "starting", HTTPS: tailscaleHTTPS{State: "pending"}}}).
 			note("Built-in Tailscale is a tsnet node in the server: the server joins the tailnet as a device of its own, with no Tailscale installed on the machine.",
-				"While it is on, a call only applies allow_tailnet_members, and keeps the device and its connections; hostname, auth_key, advertise_tags and control_url are ignored.",
+				"While it is on, a call only applies allow_tailnet_members and outbound, and keeps the device and its connections; hostname, auth_key, advertise_tags and control_url are ignored.",
+				"outbound lets every program on the machine act on the tailnet as the device: GET /api/tailnet/dial, over the socket, connects to a host of the server's host list through it.",
 				"A device that has never signed in signs in with auth_key, or else its state becomes needs_login, and the link to sign in with shows in auth_url and the server's log.",
 				"The device keeps its sign-in in the state directory, one for each control server, so later calls need no key. The key is never logged, kept or returned.",
 				"Tags make a device with no owner, so advertise_tags needs allow_tailnet_members; a tag that is not a valid Tailscale tag fails with bad_request, as tags without allow_tailnet_members do.",
@@ -119,6 +121,9 @@ type tailnetNode struct {
 	// user who signed the device in, the only one let in otherwise.
 	allow atomic.Bool
 	owner atomic.Int64
+	// outbound lets the machine's clients connect to the tailnet through
+	// the node.
+	outbound atomic.Bool
 	// suffix is the tailnet's MagicDNS suffix, once known.
 	suffix atomic.Pointer[string]
 	// https is the listener, once it serves, and url its address.
@@ -215,8 +220,9 @@ func (s *Server) tailscaleEnable(_ *ctrl, in tailscaleEnableIn) (tailscaleOut, e
 	}
 	if n := s.tsNode; n != nil {
 		n.allow.Store(in.AllowTailnetMembers)
+		n.outbound.Store(in.Outbound)
 		st := s.tsStatus
-		st.AllowTailnetMembers = in.AllowTailnetMembers
+		st.AllowTailnetMembers, st.Outbound = in.AllowTailnetMembers, in.Outbound
 		s.setTailscale(st)
 		defer s.mu.Unlock()
 		return tailscaleOut{s.tsStatus}, nil
@@ -258,6 +264,7 @@ func (s *Server) tailscaleEnable(_ *ctrl, in tailscaleEnableIn) (tailscaleOut, e
 	ctx, cancel := context.WithCancel(context.Background())
 	n := &tailnetNode{ts: ts, lc: lc, controlURL: control, cancel: cancel, conns: map[*tailnetConn]struct{}{}}
 	n.allow.Store(in.AllowTailnetMembers)
+	n.outbound.Store(in.Outbound)
 	s.mu.Lock()
 	s.tsNode = n
 	s.setTailscale(n.status(nil))
@@ -436,7 +443,7 @@ func (s *Server) serveTailnet(n *tailnetNode, st *ipnstate.Status) {
 // status is built-in Tailscale's status as st, the node's own, says:
 // starting until the node has one.
 func (n *tailnetNode) status(st *ipnstate.Status) tailscaleStatus {
-	out := tailscaleStatus{State: "starting", AllowTailnetMembers: n.allow.Load(), HTTPS: tailscaleHTTPS{State: "pending"}}
+	out := tailscaleStatus{State: "starting", AllowTailnetMembers: n.allow.Load(), Outbound: n.outbound.Load(), HTTPS: tailscaleHTTPS{State: "pending"}}
 	if n.controlURL != ipn.DefaultControlURL {
 		out.ControlURL = n.controlURL
 	}

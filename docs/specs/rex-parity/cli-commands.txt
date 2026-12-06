@@ -407,6 +407,7 @@ rex server tailscale on [flags]
 	--control-url URL
 	--hostname NAME
 	--json
+	--outbound
 
 rex server tailscale pair [flags]
 	--json
