@@ -1,16 +1,16 @@
 package rex
 
 import (
+	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -93,44 +93,38 @@ func fakeTailscaled(t *testing.T, tun bool) string {
 
 // TestElevatedPipeAdmitsElevatedAlone checks that a server with
 // administrator rights, as one started from a terminal opened with Run as
-// administrator is, refuses its user's programs without them: a client
-// of the same account at Medium integrity cannot open its pipe.
+// administrator is, refuses its user's programs without them: GoRex's
+// CLI, run as the same account at Medium integrity, cannot connect and
+// says why, as Rex's does, where with the rights it connects.
 func TestElevatedPipeAdmitsElevatedAlone(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("the test runs without administrator rights, so its server has none to guard")
 	}
 	// given
-	// ... a server with the test's administrator rights, and this thread acting as the test's account at Medium integrity
+	// ... a server with the test's administrator rights, and GoRex's CLI to run at Medium integrity
 	dir := testDir(t)
 	c, _ := serveAt(t, dir)
 	defer c.Shutdown()
-	medium := mediumToken(t)
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
+	sock := socketIn(dir)
+	lowered := guardedCmd(t, gorexCLIBin(t), sock, nil, "ls")
+	lowered.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(mediumToken(t))}
+	var said bytes.Buffer
+	lowered.Stderr = &said
 
 	// when
-	// ... the pipe is opened as the account at Medium integrity, then with the rights again
-	if err := windows.SetThreadToken(nil, medium); err != nil {
-		t.Fatal(err)
-	}
-	_, lowered := winio.DialPipe(socketIn(dir), nil)
-	if err := windows.RevertToSelf(); err != nil {
-		t.Fatal(err)
-	}
-	conn, err := winio.DialPipe(socketIn(dir), nil)
+	// ... the CLI lists the sessions at Medium integrity, then with the rights
+	err := lowered.Run()
+	_, _, elevatedErr := gorexCLI(t, sock, nil, "", "ls")
 
 	// then
-	// ... only the open with the rights succeeds
-	if !errors.Is(lowered, windows.ERROR_ACCESS_DENIED) || err != nil {
-		t.Errorf("at Medium integrity: %v; with the rights: %v", lowered, err)
-	}
-	if conn != nil {
-		conn.Close()
+	// ... only the CLI with the rights connects
+	if err == nil || !strings.Contains(said.String(), "permission denied connecting to the Rex server at "+sock+". It most likely runs with administrator rights") || elevatedErr != nil {
+		t.Errorf("at Medium integrity: %v, %q; with the rights: %v", err, said.String(), elevatedErr)
 	}
 }
 
-// mediumToken is an impersonation token of the test's own account at
-// Medium integrity, as a program started without administrator rights has.
+// mediumToken is a primary token of the test's own account at Medium
+// integrity, as a program started without administrator rights has.
 func mediumToken(t *testing.T) windows.Token {
 	t.Helper()
 	var self, tok windows.Token
@@ -138,7 +132,7 @@ func mediumToken(t *testing.T) windows.Token {
 		t.Fatal(err)
 	}
 	defer self.Close()
-	if err := windows.DuplicateTokenEx(self, windows.MAXIMUM_ALLOWED, nil, windows.SecurityImpersonation, windows.TokenImpersonation, &tok); err != nil {
+	if err := windows.DuplicateTokenEx(self, windows.MAXIMUM_ALLOWED, nil, windows.SecurityImpersonation, windows.TokenPrimary, &tok); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { tok.Close() })
