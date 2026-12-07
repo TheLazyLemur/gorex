@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gorex/internal/keys"
@@ -110,27 +111,35 @@ func keymapArgs() map[string]any {
 // keys pressed so far, then, unless a mode is exclusive, those outside
 // every mode but what a mode blocks; and the keys the modes block.
 func (a *App) candidates() (out []keyBinding, blocked [][]string, exclusive bool) {
+	blocked, exclusive = a.eachCandidate(func(b keyBinding) { out = append(out, b) })
+	return out, blocked, exclusive
+}
+
+// eachCandidate calls fn with each of candidates' bindings, in their
+// order, and returns the rest of what candidates does. It copies nothing:
+// the window's shortcuts ask on every frame.
+func (a *App) eachCandidate(fn func(keyBinding)) (blocked [][]string, exclusive bool) {
 	goesOn := func(b keyBinding) bool {
 		return len(b.Keys) > len(a.pending) && slices.Equal(b.Keys[:len(a.pending)], a.pending)
 	}
 	for _, m := range slices.Backward(a.entered) {
 		for _, b := range a.bound {
 			if b.Mode == m.name && goesOn(b) {
-				out = append(out, b)
+				fn(b)
 			}
 		}
 		blocked = append(blocked, a.keyModes[m.name].Blocked...)
 		// Copy mode's keys never reach the terminal, its mode being the app's.
 		if a.keyModes[m.name].Exclusive || m.name == copyModeName {
-			return out, blocked, true
+			return blocked, true
 		}
 	}
 	for _, b := range a.bound {
 		if b.Mode == "" && goesOn(b) && !slices.ContainsFunc(blocked, func(k []string) bool { return len(k) <= len(b.Keys) && slices.Equal(b.Keys[:len(k)], k) }) {
-			out = append(out, b)
+			fn(b)
 		}
 	}
-	return out, blocked, false
+	return blocked, false
 }
 
 // combo is a key as the window's shortcuts take it.
@@ -150,21 +159,23 @@ func (a *App) shortcuts(c *ui.Context) {
 	if a.find != nil && a.find.typing {
 		return // the find bar's field has the keyboard
 	}
-	cands, blocked, _ := a.candidates()
-	taken := map[combo]bool{}
+	if a.taken == nil {
+		a.taken = map[combo]bool{}
+	}
+	clear(a.taken)
 	take := func(k combo) {
-		if !taken[k] && c.Shortcut(k.mods, k.key) {
+		if !a.taken[k] && c.Shortcut(k.mods, k.key) {
 			a.held = a.caught
 			a.later(c, func() { a.press(k) })
 		}
-		taken[k] = true
+		a.taken[k] = true
 	}
-	for _, b := range cands {
+	blocked, _ := a.eachCandidate(func(b keyBinding) {
 		next := b.Keys[len(a.pending)]
 		if mods, key, ok := uiKeyOf(next); ok && (len(a.pending) > 0 || len(a.entered) > 0 || !a.menuKeys[next]) {
 			take(combo{mods, key})
 		}
-	}
+	})
 	for _, k := range blocked {
 		if mods, key, ok := uiKeyOf(k[0]); ok && len(a.pending) == 0 {
 			take(combo{mods, key})
@@ -538,6 +549,27 @@ func (a *App) firstKey(name string) string {
 // other keys do not, and a key named by its place is read as the key a US
 // layout has there; read places apart when mygo reports them.
 func uiKeyOf(spelt string) (ui.Modifiers, ui.Key, bool) {
+	if v, ok := uiKeysOf.Load(spelt); ok {
+		k := v.(uiKey)
+		return k.mods, k.key, k.ok
+	}
+	mods, key, ok := parseUIKey(spelt)
+	uiKeysOf.Store(spelt, uiKey{combo{mods, key}, ok})
+	return mods, key, ok
+}
+
+// uiKeysOf keeps what uiKeyOf read of each key: the window asks for every
+// binding's on every frame.
+var uiKeysOf sync.Map
+
+// uiKey is a key uiKeyOf read, and whether the window can tell it apart.
+type uiKey struct {
+	combo
+	ok bool
+}
+
+// parseUIKey reads a key for uiKeyOf.
+func parseUIKey(spelt string) (ui.Modifiers, ui.Key, bool) {
 	s, err := keys.Parse(spelt)
 	if err != nil {
 		return 0, 0, false

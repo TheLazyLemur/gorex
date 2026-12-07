@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // benchApp is an app whose keymap is the default one, as the server gives
 // it: every default binding that has a key here.
@@ -23,5 +26,20 @@ func BenchmarkFirstKey(b *testing.B) {
 	for b.Loop() {
 		a.firstKey(actions[i%len(actions)].name)
 		i++
+	}
+}
+
+// BenchmarkFrame measures a frame of an idle window with two panes: what
+// the app builds, and the garbage it leaves, each time the window redraws.
+func BenchmarkFrame(b *testing.B) {
+	a, tt := newTestApp(b)
+	a.split(false)
+	p := a.tab().Focus
+	waitFor(b, tt, "the shell and the keymap", func() bool {
+		return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) && a.bound != nil
+	})
+	b.ReportAllocs()
+	for b.Loop() {
+		tt.Frame()
 	}
 }
