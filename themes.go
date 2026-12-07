@@ -295,7 +295,8 @@ func themeByID(id string) (theme, bool) {
 	if id == "" {
 		return theme{}, false
 	}
-	for _, list := range [][]theme{prefs.CustomThemes, builtIns()} {
+	// Not builtIns, which copies every theme: each pane asks on every frame.
+	for _, list := range [...][]theme{prefs.CustomThemes, rexBuiltIns(), ghosttyBuiltIns()} {
 		if i := slices.IndexFunc(list, func(t theme) bool { return t.ID == id }); i >= 0 {
 			return list[i], true
 		}

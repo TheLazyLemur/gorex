@@ -429,3 +429,35 @@ func TestToolbarLayouts(t *testing.T) {
 			sidebarFirst, barFirst, sidebarOnTop, barOnTop, saved, err, sidebarHidden, barHidden)
 	}
 }
+
+// TestTabIndicatorsBuildNoFrames checks that the dots of a working tab and
+// the pulse of a blocked one move without the view being built again at
+// once: built anew on every refresh of the display, such a tab kept the
+// window drawing some 120 frames a second.
+func TestTabIndicatorsBuildNoFrames(t *testing.T) {
+	for name, indicator := range map[string]func(c *ui.Context){
+		"working": func(c *ui.Context) { workingDots(c, colorsOf(c)) },
+		"blocked": func(c *ui.Context) { ui.Box(c).Size(13, 13).Opacity(blockedPulse(c)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			// given
+			// ... a view showing the indicator, counting how often it is built
+			builds := 0
+			tt := ui.NewTester(func(c *ui.Context) {
+				builds++
+				indicator(c)
+			}, 100, 40)
+			builds = 0
+
+			// when
+			// ... a frame is asked for
+			tt.Frame()
+
+			// then
+			// ... the view is built once, the indicator asking for no frame at once
+			if builds != 1 {
+				t.Errorf("the view was built %d times for one frame, want once", builds)
+			}
+		})
+	}
+}
