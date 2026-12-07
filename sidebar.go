@@ -811,7 +811,7 @@ func (a *App) tabIndicator(c *ui.Context, k *colors, t *Tab) {
 		e := statusIcon(c, k, r, 13).Margin(0, 3, 0, 0)
 		// Animate Blocked Tabs: a blocked tab's hand pulses.
 		if r.State == "blocked" && !prefs.StillBlockedTabs {
-			e.Opacity(0.4 + 0.6*e.Loop("blocked", 1200*time.Millisecond, ui.Bounce(ui.EaseInOut)))
+			e.Opacity(blockedPulse(c))
 		}
 	case t.attention() || t.unread():
 		ui.Box(c).Size(7, 7).Radius(4).Background(k.attention).Margin(0, 5, 0, 0).Tooltip(map[bool]string{true: "Unread", false: "Needs attention"}[t.unread()])
@@ -822,15 +822,27 @@ func (a *App) tabIndicator(c *ui.Context, k *colors, t *Tab) {
 	}
 }
 
+// blockedPulse is the opacity of a blocked tab's hand now, which fades out
+// and back, and asks for the frame of its next step: a dozen a second, as
+// a frame on every refresh of the display kept a core busy.
+func blockedPulse(c *ui.Context) float32 {
+	const period, step = 1200, 80 * time.Millisecond
+	c.After(step)
+	return 0.4 + 0.6*ui.Bounce(ui.EaseInOut)(float32(c.Now().UnixMilli()%period)/period)
+}
+
 // workingDots are Rex's three dots at the end of a tab whose program is
 // working, a brighter one travelling along them (TabStatusIndicatorView;
 // seen in the user's Rex, the middle dot lit). Which states show them is
 // inferred: working without a progress, which keeps its ring.
 func workingDots(c *ui.Context, k *colors) {
 	const d, pitch = 4, 5.5
-	e := ui.Box(c).Size(2*pitch+d, d).Shrink(0).Label("Working").Tooltip("Working")
-	at := e.Loop("working", 1200*time.Millisecond, ui.Linear) * 3
-	e.Draw(func(p *ui.Painter, r ui.Rect) {
+	const period, step = 1200, 80 * time.Millisecond
+	ui.Box(c).Size(2*pitch+d, d).Shrink(0).Label("Working").Tooltip("Working").Draw(func(p *ui.Painter, r ui.Rect) {
+		// Painted again a dozen times a second, the view not built: a
+		// frame built anew on every refresh kept a core busy.
+		p.After(step)
+		at := float32(p.Now().UnixMilli()%period) / period * 3
 		for i := range 3 {
 			lit := max(0, 1-abs(at-float32(i)-0.5))
 			p.Fill(ui.Rect{X: r.X + float32(i)*pitch, Y: r.Y, W: d, H: d}, k.textMuted.Alpha(0.4+0.6*lit), d/2)

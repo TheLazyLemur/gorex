@@ -43,3 +43,20 @@ func BenchmarkFrame(b *testing.B) {
 		tt.Frame()
 	}
 }
+
+// BenchmarkThemeOf measures finding the chosen theme, the last of the
+// built-in ones, as each pane and tile asks on every frame.
+func BenchmarkThemeOf(b *testing.B) {
+	all := builtIns()
+	if len(all) == 0 {
+		b.Skip("no built-in themes here")
+	}
+	id := themeIDOf(true)
+	was := *id
+	b.Cleanup(func() { *id = was })
+	*id = all[len(all)-1].ID
+	b.ReportAllocs()
+	for b.Loop() {
+		themeOf(true)
+	}
+}
