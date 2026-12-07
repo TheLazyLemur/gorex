@@ -165,6 +165,9 @@ type App struct {
 	sidebarState
 	// gesture follows a trackpad pinch (gestures.go).
 	gesture gesture
+	// taken are the keys shortcuts took this frame, kept between frames
+	// to make no map on each.
+	taken map[combo]bool
 	win     *mygo.Window
 	// places is Navigate Back and Forward's history.
 	places places

@@ -74,7 +74,7 @@ func hexStep(text string) string { return "hex " + hex.EncodeToString([]byte(tex
 // testDir makes a new directory for a test, which the test removes. It is
 // in /tmp but on Windows: macOS's own temporary directory is too deep for a
 // Unix socket's path inside it.
-func testDir(t *testing.T) string {
+func testDir(t testing.TB) string {
 	t.Helper()
 	parent := "/tmp"
 	if runtime.GOOS == "windows" {
@@ -89,7 +89,7 @@ func testDir(t *testing.T) string {
 
 // newTestApp starts a session server of the test's own and opens an app on
 // it, with no window on the screen, and a tester on its view.
-func newTestApp(t *testing.T) (*App, *ui.Tester) {
+func newTestApp(t testing.TB) (*App, *ui.Tester) {
 	t.Helper()
 	if onRex {
 		return newRexTestApp(t)
@@ -111,7 +111,7 @@ var remoteRex = os.Getenv("GOREX_TEST_REMOTE_REX") != ""
 
 // rexShells makes the app's own shell blocks run the test's shell, not
 // the account's login shell, which Rex starts for a block naming none.
-func rexShells(t *testing.T) {
+func rexShells(t testing.TB) {
 	login := false
 	blockDefaults = rex.BlockOptions{Shell: "none", Command: []string{testShell.path}, Login: &login}
 	t.Cleanup(func() { blockDefaults = rex.BlockOptions{} })
@@ -159,7 +159,7 @@ func serveWith(o rex.ServeOptions) error {
 // that names none, and the test must not run the user's. Not a login
 // program either: Rex starts one through /usr/bin/login, which gives it
 // the account's home, whose startup files it reads.
-func newRexTestApp(t *testing.T) (*App, *ui.Tester) {
+func newRexTestApp(t testing.TB) (*App, *ui.Tester) {
 	t.Helper()
 	dir := serverDir(t)
 	return rexTestApp(t, dir, os.Getenv("REX_CONFIG"))
@@ -167,7 +167,7 @@ func newRexTestApp(t *testing.T) (*App, *ui.Tester) {
 
 // rexTestApp is newRexTestApp in dir with the configuration file config.
 // The app's own shell blocks run the test's shell too.
-func rexTestApp(t *testing.T, dir, config string) (*App, *ui.Tester) {
+func rexTestApp(t testing.TB, dir, config string) (*App, *ui.Tester) {
 	t.Helper()
 	rexShells(t)
 	startRex(t, rex.SocketPath(), dir, config)
@@ -184,7 +184,7 @@ func rexTestApp(t *testing.T, dir, config string) (*App, *ui.Tester) {
 // the home of the server and its shells, with no startup files yet, but
 // for Windows, which keeps them under LOCALAPPDATA, the user's caches,
 // where MyGo keeps libghostty.
-func serverDir(t *testing.T) string {
+func serverDir(t testing.TB) string {
 	t.Helper()
 	dir := testDir(t)
 	t.Setenv("GOREX_DIR", dir)
@@ -214,7 +214,7 @@ func serverDir(t *testing.T) string {
 
 // dial connects to the test's server, waiting a few seconds for it to
 // listen.
-func dial(t *testing.T) *rex.Client {
+func dial(t testing.TB) *rex.Client {
 	t.Helper()
 	c, err := rex.Dial()
 	for i := 0; err != nil && i < 250; i++ {
@@ -231,7 +231,7 @@ func dial(t *testing.T) *rex.Client {
 // server in dir, and a tester on its view. As the test ends, the ssh
 // helpers end, and so their port forwards, before the server stops and dir
 // goes.
-func openApp(t *testing.T, dir string, client *rex.Client) (*App, *ui.Tester) {
+func openApp(t testing.TB, dir string, client *rex.Client) (*App, *ui.Tester) {
 	t.Helper()
 	t.Cleanup(func() {
 		// A test that dropped or closed the app's connection leaves the
@@ -271,7 +271,7 @@ func newShared(c *rex.Client) *shared { return &shared{conns: []*hostConn{{clien
 // dir, with its state there, no configuration file, none of this
 // terminal's Rex variables and the test's home, and stops it as the test
 // ends. The test is skipped when no rex is installed.
-func startRex(t *testing.T, sock, dir, config string) {
+func startRex(t testing.TB, sock, dir, config string) {
 	t.Helper()
 	bin, err := exec.LookPath("rex")
 	if err != nil {
@@ -314,7 +314,7 @@ func startRex(t *testing.T, sock, dir, config string) {
 
 // waitFor runs frames until cond holds, failing the test after five
 // seconds.
-func waitFor(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
+func waitFor(t testing.TB, tt *ui.Tester, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for !cond() {
@@ -1093,7 +1093,7 @@ rex.bind("ctrl+shift+h", "pane.focus", { direction = "left" })
 // through the Terminal Font Size setting, reset returning it to its
 // default, with no error.
 func TestFontSizeWholeClient(t *testing.T) {
-	for name, open := range map[string]func(*testing.T) (*App, *ui.Tester){"GoRex": newTestApp, "Rex": newRexTestApp} {
+	for name, open := range map[string]func(testing.TB) (*App, *ui.Tester){"GoRex": newTestApp, "Rex": newRexTestApp} {
 		t.Run(name, func(t *testing.T) {
 			// given
 			// ... the app with two panes, each showing its shell, the second focused
@@ -1344,7 +1344,7 @@ func TestAppOnRexOtherOwner(t *testing.T) {
 // terminal has, and a click on that notice takes the block, which then
 // has this app's size, while the other app says so in turn.
 func TestTakeover(t *testing.T) {
-	for name, start := range map[string]func(*testing.T) (*App, *ui.Tester){"rex": newRexTestApp, "gorex": newTestApp} {
+	for name, start := range map[string]func(testing.TB) (*App, *ui.Tester){"rex": newRexTestApp, "gorex": newTestApp} {
 		t.Run(name, func(t *testing.T) {
 			// given
 			// ... an app showing its shell, whose block it owns, and a second app with a smaller window on the same session
