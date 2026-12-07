@@ -635,6 +635,8 @@ type Stream struct {
 	restored bool   // the snapshot was decoded
 	raw      []byte // received, not yet parsed
 	out      []byte // parsed, not yet read
+	outBase  []byte // out's buffer from its start, empty
+	msg      []byte // the connection's last message, read by recv
 	sizes    []sizeAt
 
 	// OnResize is called, on the reading goroutine, before Read returns
@@ -754,6 +756,9 @@ func (s *Stream) Read(p []byte) (int, error) {
 			}
 			n := copy(p, s.out[:end])
 			s.out = s.out[n:]
+			if len(s.out) == 0 {
+				s.out = s.outBase
+			}
 			for i := range s.sizes {
 				s.sizes[i].at -= n
 			}
@@ -833,7 +838,14 @@ func (s *Stream) recv() ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		typ, b, err := ws.Read(context.Background())
+		// Into the stream's own buffer, which only Read's caller reads
+		// messages into: Conn.Read makes a new one for each.
+		typ, r, err := ws.Reader(context.Background())
+		var b []byte
+		if err == nil {
+			b, err = readInto(s.msg[:0], r)
+			s.msg = b
+		}
 		if err != nil {
 			// A connection that dropped resumes; one the server closed
 			// ends the stream.
@@ -849,6 +861,23 @@ func (s *Stream) recv() ([]byte, error) {
 		s.count += uint64(len(b))
 		s.mu.Unlock()
 		return b, nil
+	}
+}
+
+// readInto reads r to its end into buf, growing it as io.ReadAll does.
+func readInto(buf []byte, r io.Reader) ([]byte, error) {
+	for {
+		if len(buf) == cap(buf) {
+			buf = append(buf, 0)[:len(buf)]
+		}
+		n, err := r.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if err == io.EOF {
+			return buf, nil
+		}
+		if err != nil {
+			return buf, err
+		}
 	}
 }
 
@@ -878,43 +907,58 @@ var rexPrefix = []byte("\x1b_rex1;")
 // parse takes Rex's messages of the stream's nonce out of what was
 // received, holding back a message not received whole.
 func (s *Stream) parse(b []byte) {
-	s.raw = append(s.raw, b...)
+	// What came is read where it is, and only a message not received
+	// whole is kept, copied: b is the connection's buffer.
+	raw := b
+	if len(s.raw) > 0 {
+		raw = append(s.raw, b...)
+	}
+	s.raw = append(s.raw[:0], s.parseRaw(raw)...)
+	// Read hands out the front of out; outBase is its buffer from the
+	// start, which Read goes back to once all of it is read.
+	if cap(s.out) > cap(s.outBase) {
+		s.outBase = s.out[:0]
+	}
+}
+
+// parseRaw is parse on what is to be read, returning what it leaves for
+// the next piece to complete.
+func (s *Stream) parseRaw(raw []byte) []byte {
 	for {
-		i := bytes.Index(s.raw, rexPrefix)
+		i := bytes.Index(raw, rexPrefix)
 		if i < 0 {
 			// The start of a message may end what came.
 			keep := 0
-			for k := min(len(rexPrefix)-1, len(s.raw)); k > 0; k-- {
-				if bytes.HasSuffix(s.raw, rexPrefix[:k]) {
+			for k := min(len(rexPrefix)-1, len(raw)); k > 0; k-- {
+				if bytes.HasSuffix(raw, rexPrefix[:k]) {
 					keep = k
 					break
 				}
 			}
-			s.out = append(s.out, s.raw[:len(s.raw)-keep]...)
-			s.raw = s.raw[len(s.raw)-keep:]
-			return
+			s.out = append(s.out, raw[:len(raw)-keep]...)
+			return raw[len(raw)-keep:]
 		}
-		s.out = append(s.out, s.raw[:i]...)
-		s.raw = s.raw[i:]
-		j := bytes.Index(s.raw, []byte("\x1b\\"))
+		s.out = append(s.out, raw[:i]...)
+		raw = raw[i:]
+		j := bytes.Index(raw, []byte("\x1b\\"))
 		if j < 0 {
-			if len(s.raw) > maxDataMessage {
+			if len(raw) > maxDataMessage {
 				// No message of Rex's is that long: a program printed it.
-				s.out, s.raw = append(s.out, s.raw...), nil
+				s.out, raw = append(s.out, raw...), nil
 			}
-			return
+			return raw
 		}
-		nonce, msg, _ := bytes.Cut(s.raw[len(rexPrefix):j], []byte(";"))
+		nonce, msg, _ := bytes.Cut(raw[len(rexPrefix):j], []byte(";"))
 		var m struct {
 			Type       string
 			Cols, Rows int
 		}
 		if n, err := strconv.ParseUint(string(nonce), 10, 64); err != nil || n != s.nonce {
-			s.out = append(s.out, s.raw[:j+2]...) // a look-alike a program printed
+			s.out = append(s.out, raw[:j+2]...) // a look-alike a program printed
 		} else if json.Unmarshal(msg, &m) == nil && m.Type == "resize" {
 			s.sizes = append(s.sizes, sizeAt{len(s.out), m.Cols, m.Rows})
 		}
-		s.raw = s.raw[j+2:]
+		raw = raw[j+2:]
 	}
 }
 

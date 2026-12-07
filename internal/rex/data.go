@@ -139,9 +139,13 @@ func (st *stream) push(p []byte) {
 		return
 	}
 	st.buf = append(st.buf, p...)
-	if behind := st.sent - st.start; behind > keepBehind {
-		st.buf = st.buf[behind-keepBehind:]
-		st.start += behind - keepBehind
+	// What is behind is dropped once it is twice keepBehind, by moving the
+	// rest down: slicing it off the front on every push left the buffer
+	// no room, and each few megabytes of output made a new one.
+	if behind := st.sent - st.start; behind > 2*keepBehind {
+		cut := behind - keepBehind
+		st.buf = st.buf[:copy(st.buf, st.buf[cut:])]
+		st.start += cut
 	}
 	if st.end()-st.sent > maxAhead {
 		st.finish(websocket.StatusTryAgainLater, "data reconnect required", false)
@@ -425,6 +429,12 @@ func (s *Server) resume(token string, count uint64, who string, ws *websocket.Co
 // another takes it over.
 func (st *stream) write(ctx context.Context, ws *websocket.Conn, wake chan struct{}) {
 	b := st.b
+	var chunk []byte // kept between messages
+	// The connection closes when ctx ends, which is what a write given ctx
+	// arranges anew for each of its frames: once here, the writes take a
+	// context that never ends.
+	stop := context.AfterFunc(ctx, func() { ws.CloseNow() })
+	defer stop()
 	for {
 		b.mu.Lock()
 		if st.conn != ws {
@@ -435,6 +445,7 @@ func (st *stream) write(ctx context.Context, ws *websocket.Conn, wake chan struc
 		if st.ended && (!st.drain || st.sent == end) {
 			code, reason := st.code, st.reason
 			b.mu.Unlock()
+			stop() // the close is said in full, as before
 			ws.Close(code, reason)
 			return
 		}
@@ -448,9 +459,9 @@ func (st *stream) write(ctx context.Context, ws *websocket.Conn, wake chan struc
 			}
 		}
 		i := st.sent - st.start
-		chunk := append([]byte(nil), st.buf[i:min(uint64(len(st.buf)), i+maxDataMessage)]...)
+		chunk = append(chunk[:0], st.buf[i:min(uint64(len(st.buf)), i+maxDataMessage)]...)
 		b.mu.Unlock()
-		if ws.Write(ctx, websocket.MessageBinary, chunk) != nil {
+		if ws.Write(context.Background(), websocket.MessageBinary, chunk) != nil {
 			return
 		}
 		b.mu.Lock()

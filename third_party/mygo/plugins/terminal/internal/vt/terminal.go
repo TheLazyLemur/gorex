@@ -16,6 +16,7 @@ type Terminal struct {
 	// Effects are called during Write, on its goroutine; they must not
 	// call Write.
 	effects Effects
+	args    [3]uintptr // Write's, for callWith
 }
 
 // Effects are what a terminal asks of its embedder while it processes
@@ -171,7 +172,7 @@ func (t *Terminal) Free() {
 // Write processes output of the program.
 func (t *Terminal) Write(p []byte) {
 	if len(p) > 0 {
-		call(fnTerminalVTWrite, t.h, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)))
+		callWith(&t.args, 3, fnTerminalVTWrite, t.h, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)))
 	}
 }
 

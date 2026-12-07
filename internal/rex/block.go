@@ -553,7 +553,9 @@ func (s *block) read() {
 		n, err := s.p.read(buf)
 		if n > 0 {
 			s.active.Store(time.Now().UnixNano())
-			p := bytes.Clone(buf[:n])
+			// Neither scanResume, the rewriter nor the streams keep p:
+			// each copies what it holds past the next read.
+			p := buf[:n]
 			s.mu.Lock()
 			s.scanResume(p)
 			for _, seg := range s.kitty.rewrite(p) {

@@ -78,12 +78,21 @@ type kittySegment struct{ vt, out []byte }
 type kittyRewriter struct {
 	held []byte // the start of a command, or of its introducer, still to be known
 	pass bool   // inside a command that goes through as it is
+	one  [1]kittySegment
 }
 
 const kittyIntro = "\x1b_G"
 
 // rewrite returns what p, after what came before it, becomes.
 func (k *kittyRewriter) rewrite(p []byte) []kittySegment {
+	// Most output has no command, and none of one's start at its end: it
+	// goes through as it is, not copied, in a segment valid until the next
+	// call.
+	if len(k.held) == 0 && !k.pass && len(p) > 0 && !bytes.Contains(p, []byte(kittyIntro)) &&
+		!bytes.HasSuffix(p, []byte(kittyIntro[:1])) && !bytes.HasSuffix(p, []byte(kittyIntro[:2])) {
+		k.one[0] = kittySegment{vt: p}
+		return k.one[:]
+	}
 	buf := p
 	if len(k.held) > 0 {
 		buf = append(k.held, p...)

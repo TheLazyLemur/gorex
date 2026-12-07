@@ -11,7 +11,7 @@ import (
 )
 
 // must calls a method, failing the test when it fails.
-func must(t *testing.T, c *Client, method string, params map[string]any, out any) {
+func must(t testing.TB, c *Client, method string, params map[string]any, out any) {
 	t.Helper()
 	if err := c.Call(method, params, out); err != nil {
 		t.Fatalf("%s %v: %v", method, params, err)
@@ -67,7 +67,7 @@ func (l *eventLog) next(t *testing.T, typ string, out any) SessionEvent {
 
 // newSession creates a session with a window of a layout, returning it
 // and the window's blocks.
-func newSession(t *testing.T, c *Client, layout *LayoutNode) (string, []string) {
+func newSession(t testing.TB, c *Client, layout *LayoutNode) (string, []string) {
 	t.Helper()
 	var created struct {
 		ID      string `json:"session_id"`
