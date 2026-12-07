@@ -47,6 +47,17 @@ func TestMain(m *testing.M) {
 	for _, fn := range afterTests {
 		fn()
 	}
+	stopped := make(chan struct{})
+	go func() {
+		servers.Wait()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(30 * time.Second):
+		fmt.Fprintln(os.Stderr, "FAIL: the tests left servers running")
+		code = 1
+	}
 	if left := fakessh.Leaked(); len(left) > 0 {
 		fmt.Fprintf(os.Stderr, "FAIL: the tests left ssh forwards running:\n%s\n", strings.Join(left, "\n"))
 		code = 1
