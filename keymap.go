@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"iter"
 	"log"
 	"reflect"
 	"slices"
@@ -277,19 +278,23 @@ func (a *App) performs(name string) bool {
 }
 
 // byWhen puts first the bindings of the actions that run only at times
-// and run now, and leaves out those that do not run now (action.when).
-func (a *App) byWhen(bs []keyBinding) []keyBinding {
-	var now, rest []keyBinding
-	for _, b := range bs {
-		act := actionNamed(b.Action)
-		switch {
-		case act == nil || act.when == nil:
-			rest = append(rest, b)
-		case act.when(a):
-			now = append(now, b)
+// and run now, and leaves out those that do not run now (action.when). It
+// copies nothing: a key label asks on every frame.
+func (a *App) byWhen(bs []keyBinding) iter.Seq2[int, keyBinding] {
+	return func(yield func(int, keyBinding) bool) {
+		for _, now := range [2]bool{true, false} {
+			for i, b := range bs {
+				act := actionNamed(b.Action)
+				timed := act != nil && act.when != nil
+				if timed != now || timed && !act.when(a) {
+					continue
+				}
+				if !yield(i, b) {
+					return
+				}
+			}
 		}
 	}
-	return append(now, rest...)
 }
 
 // serverAction is one of the server's actions, as client.keymap lists
@@ -480,17 +485,24 @@ func (a *App) keysOf(name string, args map[string]any) []string {
 		}
 		return out
 	}
-	seen := map[string]bool{}
-	for _, b := range a.byWhen(a.bound) {
-		if b.Mode != "" || len(b.Keys) == 0 || seen[b.Keys[0]] || !a.performs(b.Action) {
-			continue
-		}
-		seen[b.Keys[0]] = true
-		if len(b.Keys) == 1 && b.Action == name && (args == nil || sameArgs(b.Args, args)) {
+	for i, b := range a.byWhen(a.bound) {
+		if b.Mode == "" && len(b.Keys) == 1 && b.Action == name && a.firstOn(b.Keys[0]) == i && (args == nil || sameArgs(b.Args, args)) {
 			out = append(out, b.Keys[0])
 		}
 	}
 	return out
+}
+
+// firstOn is which of the keymap's bindings a key outside every mode
+// runs, or starts a sequence of: the first the app can perform, -1 when
+// none.
+func (a *App) firstOn(key string) int {
+	for i, b := range a.byWhen(a.bound) {
+		if b.Mode == "" && len(b.Keys) > 0 && b.Keys[0] == key && a.performs(b.Action) {
+			return i
+		}
+	}
+	return -1
 }
 
 // sameArgs reports whether a binding's arguments, as JSON gave them, are

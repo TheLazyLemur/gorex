@@ -1,0 +1,27 @@
+package main
+
+import "testing"
+
+// benchApp is an app whose keymap is the default one, as the server gives
+// it: every default binding that has a key here.
+func benchApp() *App {
+	a := &App{shared: &shared{}, hostConn: &hostConn{}}
+	for _, b := range bindings {
+		if b.key() != "" {
+			a.bound = append(a.bound, keyBinding{Keys: []string{b.key()}, Action: b.action, Args: b.args, Mode: b.mode})
+		}
+	}
+	return a
+}
+
+// BenchmarkFirstKey measures one key label, as a tooltip or a header asks
+// for on every frame: the cost the window pays some thirty times a frame.
+func BenchmarkFirstKey(b *testing.B) {
+	a := benchApp()
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		a.firstKey(actions[i%len(actions)].name)
+		i++
+	}
+}

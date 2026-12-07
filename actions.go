@@ -69,7 +69,18 @@ var (
 // open windows, which load the keymap, which lists them.
 var actions []*action
 
-func init() { actions = actionList() }
+// actionsByName finds an action by its name, the first of that name: a
+// key label asks once a binding, on every frame.
+var actionsByName = map[string]*action{}
+
+func init() {
+	actions = actionList()
+	for _, act := range actions {
+		if actionsByName[act.name] == nil {
+			actionsByName[act.name] = act
+		}
+	}
+}
 
 func actionList() []*action {
 	return append([]*action{
@@ -226,13 +237,7 @@ func actionList() []*action {
 }
 
 // actionNamed is the action of that name, nil when GoRex lacks it.
-func actionNamed(name string) *action {
-	i := slices.IndexFunc(actions, func(act *action) bool { return act.name == name })
-	if i < 0 {
-		return nil
-	}
-	return actions[i]
-}
+func actionNamed(name string) *action { return actionsByName[name] }
 
 // binding is a default key of an action: Rex's on macOS, and GoRex's
 // elsewhere, both spelt as Rex spells keys. Elsewhere Control and a letter
