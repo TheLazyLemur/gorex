@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -136,6 +137,19 @@ func newConfiguredApp(t *testing.T, lua func(dir string) string) (*App, *ui.Test
 func serve() error {
 	o := rex.DefaultOptions(rex.Dir())
 	o.Shell = testShell.path
+	return serveWith(o)
+}
+
+// servers counts the servers of this process still running or stopping.
+// TestMain waits for them: a server ends its terminals as it stops, and
+// one the process's exit cuts short can leave a Windows console host, and
+// the shell in it, running.
+var servers sync.WaitGroup
+
+// serveWith runs a server in this process until it has stopped.
+func serveWith(o rex.ServeOptions) error {
+	servers.Add(1)
+	defer servers.Done()
 	return rex.ServeWith(o)
 }
 
@@ -220,7 +234,13 @@ func dial(t *testing.T) *rex.Client {
 func openApp(t *testing.T, dir string, client *rex.Client) (*App, *ui.Tester) {
 	t.Helper()
 	t.Cleanup(func() {
-		client.Shutdown()
+		// A test that dropped or closed the app's connection leaves the
+		// server to another.
+		if client.Shutdown() != nil {
+			if c, err := rex.Dial(); err == nil {
+				c.Shutdown()
+			}
+		}
 		time.Sleep(100 * time.Millisecond)
 		os.RemoveAll(dir)
 	})

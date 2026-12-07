@@ -32,7 +32,7 @@ func remoteServer(t *testing.T) string {
 		rexShells(t)
 		startRex(t, o.Socket, dir, o.Config)
 	} else {
-		go rex.ServeWith(o)
+		go serveWith(o)
 	}
 	endpoint := rex.Endpoint(o.Socket)
 	dialed := func() (*rex.Client, error) {

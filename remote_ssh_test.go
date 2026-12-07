@@ -90,7 +90,7 @@ func sshHosts(t *testing.T) string {
 	}
 	o := rex.DefaultOptions(dir)
 	o.Shell, o.ExitEmpty = testShell.path, false
-	go rex.ServeWith(o)
+	go serveWith(o)
 	var c *rex.Client
 	for i := 0; i < 250 && c == nil; i++ {
 		time.Sleep(20 * time.Millisecond)
