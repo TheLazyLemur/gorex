@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/plugins/terminal/internal/vt"
 	"github.com/egoist/mygo/ui"
@@ -237,10 +238,10 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cols int) {
 	for range cols {
 		line.fgs, line.bgcs = append(line.fgs, def.fg), append(line.bgcs, def.bg)
 	}
-	var styles []struct {
-		id uint16
-		r  resolved
-	}
+	// The buffers a row is built in are the view's, kept between rows: a
+	// screen that scrolls builds every row on every frame.
+	sc := &v.scratch
+	styles := sc.styles[:0]
 	styleOf := func(c vt.Cell, x int) resolved {
 		if c.Style == 0 {
 			return def
@@ -251,10 +252,7 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cols int) {
 			}
 		}
 		r := v.resolve(rs.CellStyle(x))
-		styles = append(styles, struct {
-			id uint16
-			r  resolved
-		}{c.Style, r})
+		styles = append(styles, rowStyle{c.Style, r})
 		return r
 	}
 	var run struct {
@@ -264,11 +262,12 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cols int) {
 		fg      ui.Color
 		variant int
 	}
+	run.text, run.cols, run.widths = sc.text[:0], sc.cols[:0], sc.widths[:0]
 	flush := func() {
 		v.shapeRun(line, run.text, run.cols, run.widths, run.fg, run.variant)
 		run.text, run.cols, run.widths = run.text[:0], run.cols[:0], run.widths[:0]
 	}
-	var buf []rune
+	buf := sc.buf[:0]
 	var holes []placeholder
 	for x := 0; x < len(cells) && x < cols; x++ {
 		c := cells[x]
@@ -351,7 +350,24 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cols int) {
 		}
 	}
 	flush()
+	sc.styles, sc.text, sc.cols, sc.widths, sc.buf = styles, run.text, run.cols, run.widths, buf
 	line.holes = placeholderRuns(holes)
+}
+
+// rowStyle is a style of a row's cells, resolved once a row.
+type rowStyle struct {
+	id uint16
+	r  resolved
+}
+
+// rowScratch are the buffers buildRow builds a row in.
+type rowScratch struct {
+	styles []rowStyle
+	text   []rune
+	cols   []int16
+	widths []int8
+	buf    []rune
+	key    []byte // a run's text, as the shape cache's key
 }
 
 func (r resolved) ulColor() ui.Color {
@@ -381,9 +397,18 @@ func (v *view) shapeRun(line *rowCache, text []rune, cols []int16, widths []int8
 	if len(text) == 0 {
 		return
 	}
-	shaped := v.shape(string(text), variant, 1)
+	shaped := v.shapeRunes(text, variant, 1)
 	cw := float32(v.cellW) / v.scale
-	out := glyphRun{glyphs: make([]ui.Glyph, 0, len(shaped)), cols: make([]int16, 0, len(shaped)), c: fg}
+	// The run takes the glyphs' and columns' buffers of the run the row
+	// had there before, which buildRow kept.
+	n := len(line.runs)
+	if n < cap(line.runs) {
+		line.runs = line.runs[:n+1]
+	} else {
+		line.runs = append(line.runs, glyphRun{})
+	}
+	out := &line.runs[n]
+	out.glyphs, out.cols, out.c = out.glyphs[:0], out.cols[:0], fg
 	// The glyphs of a cell, or of the cells a ligature spans, keep their
 	// places relative to each other and are centered in the cells, as the
 	// glyphs of fallback fonts, wider or narrower than a cell, are. Those
@@ -414,7 +439,7 @@ func (v *view) shapeRun(line *rowCache, text []rune, cols []int16, widths []int8
 		fit := max(room, float32(max(span, 1)*v.natW)/v.scale)
 		if f := fit / (x1 - x0); f < 0.95 && x1 > x0 {
 			// Too wide: the same text, smaller.
-			small := v.shape(string(text[first:last+1]), variant, max(f, 0.5))
+			small := v.shapeRunes(text[first:last+1], variant, max(f, 0.5))
 			if len(small) > 0 {
 				group = small
 				x0, x1 = small[0].X, small[0].X+small[0].Advance
@@ -435,7 +460,23 @@ func (v *view) shapeRun(line *rowCache, text []rune, cols []int16, widths []int8
 		}
 		i = j + 1
 	}
-	line.runs = append(line.runs, out)
+}
+
+// shapeRunes is shape for a run's runes, making their string only when
+// the cache lacks it.
+func (v *view) shapeRunes(text []rune, variant int, scale float32) []ui.Glyph {
+	key := v.scratch.key[:0]
+	for _, r := range text {
+		key = utf8.AppendRune(key, r)
+	}
+	v.scratch.key = key
+	// The lookup of a key made from bytes in place copies none of them.
+	if e := v.shaped.m[shapeKey{string(key), variant, scale}]; e != nil {
+		v.shaped.unlink(e)
+		v.shaped.front(e)
+		return e.g
+	}
+	return v.shape(string(key), variant, scale)
 }
 
 // shape shapes text in a variant of the font, at a fraction of its size,

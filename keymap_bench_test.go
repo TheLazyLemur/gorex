@@ -1,8 +1,11 @@
 package main
 
 import (
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // benchApp is an app whose keymap is the default one, as the server gives
@@ -29,19 +32,59 @@ func BenchmarkFirstKey(b *testing.B) {
 	}
 }
 
-// BenchmarkFrame measures a frame of an idle window with two panes: what
-// the app builds, and the garbage it leaves, each time the window redraws.
+// BenchmarkFrame measures a frame of the window, what the app builds and
+// the garbage it leaves each time the window redraws: idle with two panes;
+// with four tabs, one working and one blocked, under a built-in theme; and
+// with a pane's program printing without end.
 func BenchmarkFrame(b *testing.B) {
-	a, tt := newTestApp(b)
-	a.split(false)
-	p := a.tab().Focus
-	waitFor(b, tt, "the shell and the keymap", func() bool {
-		return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) && a.bound != nil
-	})
-	b.ReportAllocs()
-	for b.Loop() {
-		tt.Frame()
+	ready := func(b *testing.B) (*App, *ui.Tester, *Pane) {
+		a, tt := newTestApp(b)
+		a.split(false)
+		p := a.tab().Focus
+		waitFor(b, tt, "the shell and the keymap", func() bool {
+			return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) && a.bound != nil
+		})
+		return a, tt, p
 	}
+	frames := func(b *testing.B, tt *ui.Tester) {
+		b.ReportAllocs()
+		for b.Loop() {
+			tt.Frame()
+		}
+	}
+	b.Run("idle", func(b *testing.B) {
+		_, tt, _ := ready(b)
+		frames(b, tt)
+	})
+	b.Run("tabs", func(b *testing.B) {
+		a, tt, _ := ready(b)
+		if all := builtIns(); len(all) > 0 {
+			id := themeIDOf(true)
+			was := *id
+			b.Cleanup(func() { *id = was })
+			*id = all[len(all)-1].ID
+		}
+		namedTabs(b, a, tt, "one", "two", "three", "four")
+		for i, state := range []string{"state=working", "state=blocked"} {
+			p := a.tabs[i+1].Focus
+			waitFor(b, tt, "a tab's shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+			report(p, state)
+		}
+		waitFor(b, tt, "the working and the blocked tab", func() bool {
+			_, w := tt.Find("Working")
+			return w && a.wantsAttention()
+		})
+		frames(b, tt)
+	})
+	b.Run("printing", func(b *testing.B) {
+		if runtime.GOOS == "windows" {
+			b.Skip("needs sh")
+		}
+		_, tt, p := ready(b)
+		p.stream.Write([]byte("while :; do echo 'the quick brown fox jumps over the lazy dog 0123456789'; done\r"))
+		waitFor(b, tt, "the output", func() bool { return strings.Count(p.term.Text(), "lazy dog") > 5 })
+		frames(b, tt)
+	})
 }
 
 // BenchmarkThemeOf measures finding the chosen theme, the last of the

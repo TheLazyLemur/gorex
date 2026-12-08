@@ -32,7 +32,7 @@ var localPeer = map[bool]string{false: "peer", true: "windows_peer"}[runtime.GOO
 // serve starts a server in dir and connects to it; the channel gets what
 // ServeWith returns. The test must stop the server, which cleanup waits
 // for before dir is removed.
-func serve(t *testing.T, dir string) (*Client, chan error) {
+func serve(t testing.TB, dir string) (*Client, chan error) {
 	t.Helper()
 	testHome(t)
 	t.Setenv("GOREX_DIR", dir)
@@ -41,13 +41,13 @@ func serve(t *testing.T, dir string) (*Client, chan error) {
 
 // serveAt is serve without GOREX_DIR, for a parallel test: the server's
 // directory is dir, and its socket is the one its clients reach.
-func serveAt(t *testing.T, dir string) (*Client, chan error) {
+func serveAt(t testing.TB, dir string) (*Client, chan error) {
 	t.Helper()
 	return serveWith(t, DefaultOptions(dir))
 }
 
 // serveWith starts a server with o and connects to it, as serve does.
-func serveWith(t *testing.T, o ServeOptions) (*Client, chan error) {
+func serveWith(t testing.TB, o ServeOptions) (*Client, chan error) {
 	t.Helper()
 	// Its terminals' SSH agents are in its home's GoRex directory.
 	testHome(t)
@@ -102,7 +102,7 @@ func systemOr(path string) string {
 // testDir makes a directory for the test, removed as it ends. It is in
 // /tmp but on Windows, so that a socket's path in it is short enough for
 // macOS's sun_path.
-func testDir(t *testing.T) string {
+func testDir(t testing.TB) string {
 	base := "/tmp"
 	if runtime.GOOS == "windows" {
 		base = ""
@@ -153,7 +153,7 @@ func TestServeLeavesNoDirectory(t *testing.T) {
 // the servers and Rex CLI it runs keep their runtime files there and not
 // in the user's, and read no configuration file of the user's; a test
 // already given one keeps it.
-func testHome(t *testing.T) string {
+func testHome(t testing.TB) string {
 	t.Helper()
 	if home := os.Getenv("HOME"); home != "" {
 		if _, ok := testDirs.Load(home); ok {

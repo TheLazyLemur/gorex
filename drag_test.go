@@ -33,7 +33,7 @@ func centre(t *testing.T, tt *ui.Tester, s string) (float32, float32) {
 }
 
 // namedTabs opens tabs after the first and names them all, in order.
-func namedTabs(t *testing.T, a *App, tt *ui.Tester, names ...string) {
+func namedTabs(t testing.TB, a *App, tt *ui.Tester, names ...string) {
 	t.Helper()
 	for range names[1:] {
 		a.newTab(os.TempDir())

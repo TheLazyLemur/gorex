@@ -3,9 +3,11 @@
 package rex
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -182,5 +184,58 @@ func TestUndoLapses(t *testing.T) {
 	var ae *APIError
 	if err := c.Call("client.undo_close", map[string]any{}, nil); !errors.As(err, &ae) || ae.Code != CodeNotFound {
 		t.Errorf("client.undo_close gave %v, want not_found", err)
+	}
+}
+
+// TestStreamReadsOnPastReconnect checks that a client's stream the server
+// closed with 1013, its reader more than 16 MiB behind, starts over and
+// reads on from the screen as it is, rather than ending: a program that
+// prints faster than a window draws must not end its pane.
+func TestStreamReadsOnPastReconnect(t *testing.T) {
+	// given
+	// ... a block that prints ready, waits, prints 24 MiB and then caught-up,
+	// and a stream that read as far as ready
+	dir := testDir(t)
+	c, _ := serve(t, dir)
+	defer c.Shutdown()
+	printed := filepath.Join(dir, "printed")
+	session := attachedTo(t, c, "print", "ready", "sleep", "2", "repeat", "25165824", "x", "print", "caught-up", "touch", printed, "sleep", "600")
+	blocks, err := c.Blocks(session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := c.Stream(session, blocks[0].ID, 80, 24)
+	defer s.Close()
+	readTo := func(text string) error {
+		var out []byte
+		buf := make([]byte, 64<<10)
+		// A read waits for output, so the limit closes the stream under it.
+		limit := time.AfterFunc(20*time.Second, func() { s.Close() })
+		defer limit.Stop()
+		for !bytes.Contains(out, []byte(text)) {
+			n, err := s.Read(buf)
+			if err != nil {
+				return fmt.Errorf("reading for %q, the last of the output %q: %w", text, out, err)
+			}
+			// The end of what came is enough to find text in.
+			out = append(out, buf[:n]...)
+			out = out[max(0, len(out)-4096):]
+		}
+		return nil
+	}
+	if err := readTo("ready"); err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... the block prints it all while the stream reads nothing, then the
+	// stream reads again
+	waitFile(printed)
+	err = readTo("caught-up")
+
+	// then
+	// ... it reads the screen as it is now, with no error
+	if err != nil {
+		t.Error(err)
 	}
 }

@@ -18,6 +18,18 @@ func call(fn uintptr, args ...uintptr) uintptr {
 	return r
 }
 
+// callWith is call with up to three arguments, for the calls made for
+// every row and cell of a frame: it passes them in buf, which the caller
+// keeps on the heap, where call's own arguments are a slice made there on
+// every call.
+//
+//go:uintptrescapes
+func callWith(buf *[3]uintptr, n int, fn, a, b, c uintptr) uintptr {
+	*buf = [3]uintptr{a, b, c}
+	r, _, _ := purego.SyscallN(fn, buf[:n]...)
+	return r
+}
+
 func registerFunc(fptr any, addr uintptr) { purego.RegisterFunc(fptr, addr) }
 
 func newCallback(fn any) uintptr { return purego.NewCallback(fn) }

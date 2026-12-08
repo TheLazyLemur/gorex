@@ -11,6 +11,19 @@ type RenderState struct {
 	cells uintptr // the cells of the iterator's row
 	// raw holds the cells of the row read last.
 	raw []Cell
+	// tmp is what the library writes its answers into: in the render
+	// state, already on the heap, where a variable of the method asking
+	// would be moved there on every call (call's go:uintptrescapes).
+	args [3]uintptr // callWith's
+	tmp  struct {
+		b      bool
+		n      uint32
+		sel    rowSelection
+		view   cellsView
+		colors renderColors
+		style  style
+		cps    []uint32
+	}
 }
 
 // Render state data (GhosttyRenderStateData and its row and cell kinds).
@@ -86,7 +99,7 @@ func (r *RenderState) Update(t *Terminal) error {
 func (r *RenderState) Clean() { call(fnRenderStateClean, r.h) }
 
 func (r *RenderState) get(data int, out unsafe.Pointer) error {
-	return result(call(fnRenderStateGet, r.h, uintptr(data), uintptr(out)))
+	return result(callWith(&r.args, 3, fnRenderStateGet, r.h, uintptr(data), uintptr(out)))
 }
 
 // Dirty is how much of a frame changed.
@@ -125,8 +138,9 @@ type Colors struct {
 
 // Colors returns the colors of the frame.
 func (r *RenderState) Colors() Colors {
-	c := renderColors{size: unsafe.Sizeof(renderColors{})}
-	r.get(rsDataColors, unsafe.Pointer(&c))
+	c := &r.tmp.colors
+	*c = renderColors{size: unsafe.Sizeof(renderColors{})}
+	r.get(rsDataColors, unsafe.Pointer(c))
 	return Colors{Background: c.background, Foreground: c.foreground, Cursor: c.cursor, HasCursor: c.cursorHasValue, Palette: c.palette}
 }
 
@@ -158,16 +172,18 @@ func (r *RenderState) Cursor() Cursor {
 func (r *RenderState) Rows() { r.get(rsDataRowIterator, unsafe.Pointer(&r.rows)) }
 
 // NextRow moves to the next row, and reports whether there is one.
-func (r *RenderState) NextRow() bool { return cbool(call(fnRowIteratorNext, r.rows)) }
+func (r *RenderState) NextRow() bool {
+	return cbool(callWith(&r.args, 1, fnRowIteratorNext, r.rows, 0, 0))
+}
 
 func (r *RenderState) rowGet(data int, out unsafe.Pointer) bool {
-	return ok(call(fnRowGet, r.rows, uintptr(data), uintptr(out)))
+	return ok(callWith(&r.args, 3, fnRowGet, r.rows, uintptr(data), uintptr(out)))
 }
 
 // RowDirty reports whether the row changed since the last Clean.
 func (r *RenderState) RowDirty() bool {
-	var v bool
-	return r.rowGet(rowDataDirty, unsafe.Pointer(&v)) && v
+	r.tmp.b = false
+	return r.rowGet(rowDataDirty, unsafe.Pointer(&r.tmp.b)) && r.tmp.b
 }
 
 // RowID returns the identity of the row, which it keeps as it scrolls.
@@ -180,8 +196,9 @@ func (r *RenderState) RowID() RowID {
 // RowSelection returns the selected columns of the row, from start to end
 // inclusive.
 func (r *RenderState) RowSelection() (start, end int, ok bool) {
-	s := rowSelection{size: unsafe.Sizeof(rowSelection{})}
-	if !r.rowGet(rowDataSelection, unsafe.Pointer(&s)) {
+	s := &r.tmp.sel
+	*s = rowSelection{size: unsafe.Sizeof(rowSelection{})}
+	if !r.rowGet(rowDataSelection, unsafe.Pointer(s)) {
 		return 0, 0, false
 	}
 	return int(s.startX), int(s.endX), true
@@ -221,8 +238,9 @@ type Cell struct {
 
 // RowCells returns the cells of the row, valid until the next update.
 func (r *RenderState) RowCells() []Cell {
-	var v cellsView
-	if !r.rowGet(rowDataCellsRaw, unsafe.Pointer(&v)) || v.ptr == 0 {
+	v := &r.tmp.view
+	*v = cellsView{}
+	if !r.rowGet(rowDataCellsRaw, unsafe.Pointer(v)) || v.ptr == 0 {
 		return nil
 	}
 	raw := unsafe.Slice((*uint64)(mem(v.ptr)), v.len)
@@ -287,9 +305,10 @@ type Style struct {
 
 // CellStyle returns the style of cell x of the row RowCells read.
 func (r *RenderState) CellStyle(x int) Style {
-	s := style{size: unsafe.Sizeof(style{})}
-	if ok(call(fnRowCellsSelect, r.cells, uintptr(x))) {
-		call(fnRowCellsGet, r.cells, cellDataStyle, uintptr(unsafe.Pointer(&s)))
+	s := &r.tmp.style
+	*s = style{size: unsafe.Sizeof(style{})}
+	if ok(callWith(&r.args, 2, fnRowCellsSelect, r.cells, uintptr(x), 0)) {
+		callWith(&r.args, 3, fnRowCellsGet, r.cells, cellDataStyle, uintptr(unsafe.Pointer(s)))
 	}
 	return Style{
 		FG: s.fg.color(), BG: s.bg.color(), UnderlineColor: s.underlineColor.color(),
@@ -301,16 +320,18 @@ func (r *RenderState) CellStyle(x int) Style {
 // CellGraphemes appends the codepoints of cell x of the row RowCells read
 // to buf.
 func (r *RenderState) CellGraphemes(x int, buf []rune) []rune {
-	if !ok(call(fnRowCellsSelect, r.cells, uintptr(x))) {
+	if !ok(callWith(&r.args, 2, fnRowCellsSelect, r.cells, uintptr(x), 0)) {
 		return buf
 	}
-	var n uint32
-	call(fnRowCellsGet, r.cells, cellDataGraphemesLen, uintptr(unsafe.Pointer(&n)))
+	r.tmp.n = 0
+	callWith(&r.args, 3, fnRowCellsGet, r.cells, cellDataGraphemesLen, uintptr(unsafe.Pointer(&r.tmp.n)))
+	n := r.tmp.n
 	if n == 0 {
 		return buf
 	}
-	cps := make([]uint32, n)
-	call(fnRowCellsGet, r.cells, cellDataGraphemesBuf, uintptr(unsafe.Pointer(&cps[0])))
+	r.tmp.cps = append(r.tmp.cps[:0], make([]uint32, n)...)
+	cps := r.tmp.cps
+	callWith(&r.args, 3, fnRowCellsGet, r.cells, cellDataGraphemesBuf, uintptr(unsafe.Pointer(&cps[0])))
 	for _, c := range cps {
 		buf = append(buf, rune(c))
 	}

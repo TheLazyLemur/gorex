@@ -13,6 +13,8 @@ func sym(uintptr, string) (uintptr, error) { return 0, errors.ErrUnsupported }
 
 func call(uintptr, ...uintptr) uintptr { panic("vt: libghostty-vt is not supported on this platform") }
 
+func callWith(buf *[3]uintptr, n int, fn, a, b, c uintptr) uintptr { return call(fn, a, b, c) }
+
 func registerFunc(any, uintptr) {}
 
 func newCallback(any) uintptr { return 0 }
