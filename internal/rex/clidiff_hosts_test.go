@@ -46,6 +46,19 @@ func hostsCases() []cliCase {
 		return cc
 	}
 	session := func(t *testing.T, c *Client) { catSession(t, c, "w") }
+	// anyOrder sorts the attempts at each of a host's endpoints, which
+	// Rex's CLI tries at once and tells as each ends.
+	anyOrder := func(out string) string {
+		lines := strings.Split(out, "\n")
+		for i, l := range lines {
+			if e, attempts, ok := strings.Cut(l, ": "); ok && strings.HasPrefix(e, "  ") {
+				each := strings.Split(attempts, "; ")
+				slices.Sort(each)
+				lines[i] = e + ": " + strings.Join(each, "; ")
+			}
+		}
+		return strings.Join(lines, "\n")
+	}
 	return []cliCase{
 		c("hosts"),
 		c("hosts", "list", "--json"),
@@ -80,7 +93,7 @@ func hostsCases() []cliCase {
 		c("-S", "ws://<tcp>", "ls"),
 		// A URL with no port is tried at Rex's port too.
 		c("hosts", "add", "noport", "https://gorex-test.invalid"),
-		c("-S", "noport", "ls"),
+		{args: []string{"-S", "noport", "ls"}, env: home, prose: anyOrder},
 		c("hosts", "remove", "noport"),
 		// A server or proxy that answers the upgrade with an error is
 		// told by its status and the reason it gives.

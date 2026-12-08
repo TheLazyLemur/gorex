@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -89,6 +90,12 @@ func Main(args []string) int {
 			fmt.Fprintln(os.Stderr, l)
 		}
 		return e.code
+	}
+	// A read or write that failed, as to a pipe whose reader has gone on
+	// Windows, where no SIGPIPE ends the command first, is a failure.
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return exitFailed
 	}
 	// Anything else came from parsing the command line.
 	fmt.Fprintf(os.Stderr, "\nUsage:\n  %s\n\nRun \"%s --help\" for more information.\n", usageLine(cmd), cmd.CommandPath())
