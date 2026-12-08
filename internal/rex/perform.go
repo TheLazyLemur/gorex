@@ -30,10 +30,10 @@ type performIn struct {
 	ClientID  string          `json:"client_id" jsonschema:"The client to ask; target.resolve finds one by its label."`
 	Action    string          `json:"action" jsonschema:"An action the client declared, such as pane.split, of at most 256 bytes."`
 	Args      json.RawMessage `json:"args,omitempty" jsonschema:"The action's arguments, as an object; left out when there are none."`
-	Origin    string          `json:"origin,omitempty" jsonschema:"What caused the request, such as key or cli, passed on as it is; empty means api."`
+	Origin    string          `json:"origin,omitempty" jsonschema:"What caused the request, such as key or cli, passed on as it is; empty means api." rex:"apitypes.ActionOrigin"`
 	SessionID string          `json:"session_id,omitempty" jsonschema:"The session the action is for, passed on unchecked."`
 	BlockID   string          `json:"block_id,omitempty" jsonschema:"The block to act on in place of the client's focused one, passed on unchecked."`
-	TimeoutMS int64           `json:"timeout_ms,omitempty" jsonschema:"How long to wait for the answer once the client is asked, in milliseconds: 10000 by default, at most 30000."`
+	TimeoutMS int64           `json:"timeout_ms,omitempty" jsonschema:"How long to wait for the answer once the client is asked, in milliseconds: 10000 by default, at most 30000." rex:"int"`
 }
 
 type performOut struct {
@@ -44,7 +44,7 @@ type performOut struct {
 type replyIn struct {
 	CallID string          `json:"call_id" jsonschema:"The call_id of the event answered."`
 	Result json.RawMessage `json:"result,omitempty" jsonschema:"The call's result or what the action returned; null for none. Set this or error."`
-	Error  *replyError     `json:"error,omitempty" jsonschema:"Why the call failed or the action was not performed. Set this or result."`
+	Error  *replyError     `json:"error,omitempty" jsonschema:"Why the call failed or the action was not performed. Set this or result." rex:"apitypes.ClientCallError"`
 	// raw is the request as sent, which tells a null result from none.
 	raw json.RawMessage
 }
@@ -148,7 +148,7 @@ func performMethods() []*method {
 				"An action not performed answers error with not_supported, refused or internal; the client that asked gets that code and message. An empty code counts as internal, and a message of more than 4096 bytes is cut, ending with an ellipsis.",
 				"A reply runs at once, never waiting behind the connection's other requests.",
 				"A call_id nothing waits for, as one answered already or timed out, fails with not_found; a reply with both result and error, or neither, with bad_request."),
-		def("client.inspect", "Describe one connected client, with the actions it offers.", (*Server).clientInspect).readsOnly().
+		def("client.inspect", "Describe one connected client, with the actions it offers.", (*Server).clientInspect).readsOnly().optional("client_id").
 			example(inspectIn{ClientID: "client:<uuid>"}, inspectOut{Client: listedClient{ClientID: "client:<uuid>", Principal: examplePrincipal(), ConnectionState: "connected"},
 				Actions: []clientAction{{Name: "pane.split", Kind: "client", Title: "Split Pane"}}}).
 			note("A missing client_id, or one that is not a client's ID, fails with bad_request; a client that is not connected, or has left, with not_found.",
@@ -186,6 +186,9 @@ func (s *Server) ctrlByID(id string) (*ctrl, error) {
 }
 
 func (s *Server) clientInspect(_ *ctrl, in inspectIn) (inspectOut, error) {
+	if in.ClientID == "" {
+		return inspectOut{}, apiErr(CodeBadRequest, "decoding client.inspect input: client_id is required")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, err := s.ctrlByID(in.ClientID)

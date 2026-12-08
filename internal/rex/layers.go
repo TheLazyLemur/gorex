@@ -3,7 +3,10 @@
 package rex
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"slices"
 )
@@ -22,21 +25,60 @@ type floatModel struct {
 // of the window: an array, or the object earlier clients send.
 type rect [4]float64
 
+// UnmarshalJSON decodes bounds in Rex's words. An object it decodes as
+// far as it goes, and null not at all, for a request's schema to refuse
+// them as Rex's does. Its errors are its own, not a field's, so that
+// Go's JSON neither names the field nor goes on past it.
 func (r *rect) UnmarshalJSON(b []byte) error {
-	var a []float64
-	if err := json.Unmarshal(b, &a); err == nil {
-		if len(a) != 4 {
-			return apiErr(CodeBadRequest, "bounds has four numbers: x, y, w and h")
+	const want = "rectangle must be [x, y, w, h]"
+	switch b = bytes.TrimSpace(b); {
+	case bytes.Equal(b, []byte("null")):
+		return nil
+	case b[0] == '{':
+		var o struct {
+			X float64 `json:"x"`
+			Y float64 `json:"y"`
+			W float64 `json:"w"`
+			H float64 `json:"h"`
 		}
-		copy(r[:], a)
+		if err := json.Unmarshal(b, &o); err != nil {
+			return errors.New(err.Error())
+		}
+		*r = rect{o.X, o.Y, o.W, o.H}
 		return nil
 	}
-	var o struct{ X, Y, W, H *float64 }
-	if err := json.Unmarshal(b, &o); err != nil || o.X == nil || o.Y == nil || o.W == nil || o.H == nil {
-		return apiErr(CodeBadRequest, "bounds is [x, y, w, h] or an object of x, y, w and h")
+	var a []json.RawMessage
+	if err := json.Unmarshal(b, &a); err != nil {
+		return fmt.Errorf("%s: json: cannot unmarshal %s into Go value of type []float64", want, jsonKind(b))
 	}
-	*r = rect{*o.X, *o.Y, *o.W, *o.H}
+	for i, raw := range a {
+		if err := json.Unmarshal(raw, &r[i%4]); err != nil {
+			return fmt.Errorf("%s: json: cannot unmarshal %s into .%d of type float64", want, jsonKind(raw), i)
+		}
+	}
+	if len(a) != 4 {
+		return fmt.Errorf("%s, got %d numbers", want, len(a))
+	}
 	return nil
+}
+
+// jsonKind is how Go's JSON names the kind of a JSON value in its errors.
+func jsonKind(b []byte) string {
+	switch b = bytes.TrimSpace(b); {
+	case len(b) == 0:
+		return "value"
+	case b[0] == '"':
+		return "string"
+	case b[0] == '{':
+		return "object"
+	case b[0] == '[':
+		return "array"
+	case b[0] == 't' || b[0] == 'f':
+		return "bool"
+	case b[0] == 'n':
+		return "null"
+	}
+	return "number"
 }
 
 // check fails with bad_request unless the rect has a size and fits in
@@ -58,7 +100,7 @@ type newLayerIn struct {
 	inSession
 	WindowID       ID          `json:"window_id,omitempty" jsonschema:"The window to add the layer to. Left out, the active window."`
 	Bounds         rect        `json:"bounds" jsonschema:"Where the layer sits: x, y, width and height, as fractions of the window, inside it."`
-	Layout         *LayoutNode `json:"layout" jsonschema:"The new blocks: a block node with a flavor, or a split node with a direction, a ratio, and a node before and after."`
+	Layout         *LayoutNode `json:"layout" jsonschema:"The new blocks: a block node with a flavor, or a split node with a direction, a ratio, and a node before and after." rex:"session.LayoutReq"`
 	Focus          bool        `json:"focus,omitempty" jsonschema:"Whether the window becomes the active one, its focus on the first new block; false when left out."`
 	IdempotencyKey string      `json:"idempotency_key,omitempty" jsonschema:"A key of the caller's choosing that makes a repeated call create the layer once."`
 }
@@ -100,7 +142,7 @@ type stackLayerIn struct {
 type layerStateIn struct {
 	inSession
 	LayerID ID     `json:"layer_id" jsonschema:"The layer."`
-	State   string `json:"state" jsonschema:"normal or minimized."`
+	State   string `json:"state" jsonschema:"normal or minimized." rex:"apitypes.LayerState"`
 	Focus   bool   `json:"focus,omitempty" jsonschema:"Whether to raise the layer too, focus the block it had last, and make its window active; it needs state normal and a layer with blocks. false when left out."`
 }
 
@@ -276,7 +318,7 @@ func (s *Server) sessionNewLayer(c *ctrl, in newLayerIn) (newLayerOut, error) {
 	if err := in.Bounds.check(); err != nil {
 		return newLayerOut{}, err
 	}
-	if err := checkLayout(in.Layout); err != nil {
+	if err := validating(checkLayout(in.Layout)); err != nil {
 		return newLayerOut{}, err
 	}
 	n := len(in.Layout.Blocks())
@@ -426,7 +468,7 @@ func (s *Server) stackLayer(in stackLayerIn, up bool) (outRevision, error) {
 
 func (s *Server) sessionSetLayerState(_ *ctrl, in layerStateIn) (outRevision, error) {
 	if in.State != "normal" && in.State != "minimized" {
-		return outRevision{}, apiErr(CodeBadRequest, "state must be normal or minimized")
+		return outRevision{}, apiErr(CodeBadRequest, "input: validating: state must be 'normal' or 'minimized'")
 	}
 	minimize := in.State == "minimized"
 	if minimize && in.Focus {

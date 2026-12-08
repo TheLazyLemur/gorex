@@ -118,6 +118,7 @@ var scenarios = []scenario{
 	{"no session_id", noSessionSteps()},
 	{"malformed IDs and unknown methods", malformedSteps()},
 	{"null, unknown and other-client IDs", idErrorSteps()},
+	{"wrong-typed and missing fields, and each method's checks", inputErrorSteps()},
 	{"a zombie in the foreground", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + zombieLayout + `}`},
 		{observer, "events.block until generation:2", `{"names":["process_changed"]}`},
@@ -863,6 +864,121 @@ func idErrorSteps() []call {
 		{actor, "data.connect", `{"session_id":"x","block_id":"block#1","data_ref_id":"terminal","subprotocol":"x"}`},
 		{actor, "block.event", `{"session_id":"session#1","block_id":"x","event":{"type":"paste","payload":{"text":""}}}`},
 		{actor, "client.set_script", `{"scripts":[{"name":"a.lua","source":"pcall(rex.call, 'bogus', {}) rex.call('', {})"}]}`},
+	} {
+		s.method += " message"
+		steps = append(steps, s)
+	}
+	return steps
+}
+
+// inputErrorSteps give fields of the wrong type, fields missing or null,
+// and values each method's own checks refuse, for each layer of Rex that
+// words them: its API layer ("netapi: decoding args"), a session
+// method's decoding and schema ("decoding input", "validating input")
+// and checks ("input: validating"), a method that acts as its caller
+// ("client ... request"), a block method's, and handlers of their own.
+func inputErrorSteps() []call {
+	long := strings.Repeat("x", 129)
+	layer := `"layer:01a23af2-0000-7000-8000-00000000000a"`
+	steps := []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.create", `{"label":"other"}`},
+	}
+	for _, s := range []call{
+		// Go's JSON errors, naming Rex's types, in each layer.
+		{actor, "session.create", `{"label":7}`},
+		{actor, "session.create", `{"initial_windows":7}`},
+		{actor, "block.close", `{"session_id":"session#1","keep_last":"x"}`},
+		{actor, "block.close", `{"session_id":"session#1","window_id":7}`},
+		{actor, "focus_history.reverse", `{"session_id":"session#1","cursor":"x"}`},
+		{actor, "target.complete", `{"kinds":["session"],"scope":7}`},
+		{actor, "client.list", `{"kinds":7}`},
+		{actor, "server.stop", `{"if_idle":"x"}`},
+		{actor, "hosts.remove", `{"id":7}`},
+		{actor, "session.bootstrap", `{"event_scope":"all","attach_session_ids":7}`},
+		{actor, "session.view", `{"session_id":7}`},
+		{actor, "session.close_window", `{"session_id":"session#1","undoable_for_secs":"x"}`},
+		{actor, "session.focus_block", `{"session_id":"session#1","block_id":7}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":7}`},
+		{actor, "session.new_split", `{"session_id":"session#1","focus":"y","ratio":"x"}`},
+		{actor, "session.own_block", `{"session_id":"session#1","block_ids":[7]}`},
+		{actor, "client.action", `{"session_id":"session#1","action":7}`},
+		{actor, "client.key", `{"session_id":"session#1","key":7}`},
+		{actor, "client.set_script", `{"scripts":7}`},
+		{actor, "client.keymap", `{"server_actions":7}`},
+		{actor, "client.set_label", `{"client_id":7}`},
+		{actor, "data.connect", `{"session_id":"session#1","data_ref_id":7}`},
+		{actor, "session.new_window", `{"session_id":"session#1","idempotency_key":7}`},
+		// Fields missing or null.
+		{actor, "session.close_layer", `{"session_id":"session#1"}`},
+		{actor, "session.move_block", `{"session_id":"session#1"}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":null}`},
+		{actor, "session.resize_pane", `{"session_id":"session#1","direction":"horizontal","before_block_id":"block#1","after_block_id":"block#1","ratio":null}`},
+		{actor, "session.focus_block", `{"session_id":"session#1","block_id":null}`},
+		{actor, "session.describe_block", `{"session_id":"session#1","block_id":null}`},
+		{actor, "session.set_block_label", `{"session_id":"session#1"}`},
+		{actor, "session.new_window", `{"session_id":"session#1"}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","layout":null}`},
+		{actor, "session.detach", `{}`},
+		{actor, "client.inspect", `{}`},
+		{actor, "client.reply", `{"call_id":null}`},
+		{actor, "client.set_script", `{"scripts":null}`},
+		{actor, "client.set_script", `{"scripts":[{}]}`},
+		{actor, "block.method", `{}`},
+		{actor, "block.method", `{"block_id":"block#1"}`},
+		{actor, tm("pwd"), `{}`},
+		{actor, "block.event", `{"session_id":"session#1"}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":7}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"block#1","event":{}}`},
+		{actor, "data.connect", `{"session_id":"session#1"}`},
+		{actor, "session.attach_all", `{}`},
+		{actor, "target.resolve", `{}`},
+		{actor, "target.resolve", `{"kinds":["session"]}`},
+		{actor, "hosts.put", `{}`},
+		{actor, "hosts.put", `{"host":null}`},
+		// Rex's types that decode themselves.
+		{actor, "session.float_block", `{"session_id":"session#1","block_id":"block#1","bounds":true}`},
+		{actor, "session.float_block", `{"session_id":"session#1","block_id":"block#1","bounds":[1,2]}`},
+		{actor, "session.float_block", `{"session_id":"session#1","block_id":"block#1","bounds":["a",1,2,3]}`},
+		{actor, "session.float_block", `{"session_id":"session#1","block_id":"block#1","bounds":{"x":"a","y":1,"w":1,"h":1}}`},
+		{actor, "session.float_block", `{"session_id":"session#1","block_id":"block#1","bounds":{"x":1}}`},
+		{actor, "session.focus_direction", `{"session_id":"session#1","direction":"x"}`},
+		{actor, "session.focus_direction", `{"session_id":"session#1","direction":null}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"x","layout":{}}`},
+		{actor, "session.move_block", `{"session_id":"session#1","block_id":"block#1","anchor_block_id":"block#1","direction":"x"}`},
+		// Each method's own checks.
+		{actor, "session.move_window", `{"session_id":"session#1","window_id":"window#1","before_window_id":"window#1"}`},
+		{actor, "session.transfer_window", `{"session_id":"session#1","window_id":"window#1","to_session_id":"session#1"}`},
+		{actor, "session.move", `{"session_id":"session#1","before_session_id":"session#1"}`},
+		{actor, "session.resize_pane", `{"session_id":"session#1","direction":"horizontal","before_block_id":"block#1","after_block_id":"block#1","ratio":0}`},
+		{actor, "session.swap_blocks", `{"session_id":"session#1","block_id":"block#1","other_block_id":"block#1"}`},
+		{actor, "session.move_block", `{"session_id":"session#1","block_id":"block#1","anchor_block_id":"block#1"}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","ratio":2,"layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","direction":"horizontal","side":"after","anchor_id":"block#1","window_id":"window#1","layout":` + sh + `}`},
+		{actor, "session.own_block", `{"session_id":"session#1","mode":"x"}`},
+		{actor, "session.set_layer_state", `{"session_id":"session#1","layer_id":` + layer + `,"state":"x"}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"x"}`},
+		{actor, "session.new_block", `{"session_id":"session#1","flavor":"a.b"}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{"split":{"direction":"horizontal","ratio":0.5,"before":{},"after":` + sh + `}}}`},
+		{actor, "session.new_window", `{"session_id":"session#1","layout":{"split":{"direction":"horizontal","ratio":0.5,"before":` + sh + `}}}`},
+		{actor, "session.set_label", `{"session_id":"session#1","label":"` + long + `"}`},
+		{actor, "session.set_window_label", `{"session_id":"session#1","window_id":"window#1","label":"a\tb"}`},
+		{actor, "session.create", `{"label":"` + long + `"}`},
+		{actor, "session.create", `{"initial_windows":[{"layout":{}}]}`},
+		{actor, "session.create", `{"initial_windows":[{"window_label":"` + long + `","layout":` + sh + `}]}`},
+		{actor, "session.attach_all", `{"event_scope":"x"}`},
+		{actor, "target.resolve", `{"kinds":["x"],"queries":["a"]}`},
+		{actor, "target.resolve", `{"kinds":["session","session"],"queries":["a"]}`},
+		{actor, "target.resolve", `{"kinds":["client","session"],"queries":["a"]}`},
+		{actor, "client.action", `{"session_id":"session#1","action":"com.superlogical.terminal.copy"}`},
+		{actor, "client.action", `{"session_id":"session#1","action":"block.copy"}`},
+		{actor, "hosts.remove", `{"id":"x"}`},
+		// A block method's.
+		{actor, tm("resize"), `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("format"), `{"session_id":"session#1","block_id":"block#1","args":{"format":7}}`},
+		{actor, tm("blob_read"), `{"session_id":"session#1","block_id":"block#1","args":7}`},
+		{actor, tm("set_theme"), `{"session_id":"session#1","block_id":"block#1","args":{"palette":7}}`},
 	} {
 		s.method += " message"
 		steps = append(steps, s)

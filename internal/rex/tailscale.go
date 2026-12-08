@@ -102,7 +102,7 @@ func tailscaleMethods() []*method {
 			note("The next server.tailscale.enable signs in again.",
 				"While built-in Tailscale is off, the call changes nothing, and the kept sign-in stays.",
 				"When signing out fails, or takes more than 10 seconds, the call fails and built-in Tailscale stays on.", localNote),
-		def("server.tailscale.rename", "Rename the server's Tailscale device, keeping its sign-in.", (*Server).tailscaleRename).readsOnly().localOnly().
+		def("server.tailscale.rename", "Rename the server's Tailscale device, keeping its sign-in.", (*Server).tailscaleRename).readsOnly().localOnly().optional("hostname").
 			example(tailscaleRenameIn{Hostname: "studio"}, tailscaleOut{tailscaleStatus{State: "running", DNSName: "rex.tail1234.ts.net", HTTPS: tailscaleHTTPS{State: "available", URL: "https://rex.tail1234.ts.net"}}}).
 			note("Until the server stops, an enable with no hostname uses the new name too.",
 				"dns_name may still be the old name in the result; tailscale_status_changed brings the new one.",

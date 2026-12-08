@@ -30,17 +30,17 @@ type targetScope struct {
 }
 
 type resolveIn struct {
-	Kinds   []string       `json:"kinds" jsonschema:"What a query may name: session, window, block or client, each once, client only alone."`
+	Kinds   []string       `json:"kinds" jsonschema:"What a query may name: session, window, block or client, each once, client only alone." rex:"[]apitypes.TargetKind"`
 	Queries []string       `json:"queries" jsonschema:"The names to look up: a full ID, a label, a window's position, the end of an ID, or empty for the default."`
-	Context *targetContext `json:"context,omitempty" jsonschema:"Where the caller is; IDs of things gone are ignored."`
-	Scope   *targetScope   `json:"scope,omitempty" jsonschema:"One session to search, or one window for blocks; not with kind session."`
+	Context *targetContext `json:"context,omitempty" jsonschema:"Where the caller is; IDs of things gone are ignored." rex:"apitypes.TargetContext"`
+	Scope   *targetScope   `json:"scope,omitempty" jsonschema:"One session to search, or one window for blocks; not with kind session." rex:"apitypes.TargetScope"`
 }
 
 type completeIn struct {
-	Kinds   []string       `json:"kinds" jsonschema:"What to complete, as target.resolve takes them; the completions come in this order."`
+	Kinds   []string       `json:"kinds" jsonschema:"What to complete, as target.resolve takes them; the completions come in this order." rex:"[]apitypes.TargetKind"`
 	Prefix  string         `json:"prefix" jsonschema:"What was typed so far; empty matches everything."`
-	Context *targetContext `json:"context,omitempty" jsonschema:"Where the caller is; only its session is used."`
-	Scope   *targetScope   `json:"scope,omitempty" jsonschema:"One session to complete in, or one window for blocks, as target.resolve takes it."`
+	Context *targetContext `json:"context,omitempty" jsonschema:"Where the caller is; only its session is used." rex:"apitypes.TargetContext"`
+	Scope   *targetScope   `json:"scope,omitempty" jsonschema:"One session to complete in, or one window for blocks, as target.resolve takes it." rex:"apitypes.TargetScope"`
 }
 
 // target is a session, window, block or client a query names.
@@ -80,7 +80,7 @@ type completeOut struct {
 
 func targetMethods() []*method {
 	return []*method{
-		def("target.resolve", "Find sessions, windows, blocks or clients by ID, label, position or the end of an ID.", (*Server).targetResolve).readsOnly().
+		def("target.resolve", "Find sessions, windows, blocks or clients by ID, label, position or the end of an ID.", (*Server).targetResolve).readsOnly().optional("kinds", "queries").
 			example(resolveIn{Kinds: []string{"block"}, Queries: []string{"logs"}, Scope: &targetScope{Session: "work"}},
 				resolveOut{Results: []resolved{{Query: "logs", Status: "resolved", Target: &target{Kind: "block", SessionID: string(exSession), WindowID: string(exWindow), BlockID: string(exBlock), Label: "logs", Where: "window 1"}}}}).
 			note("Each query is tried as a full ID, then a label ignoring case, then a window's position, then the end of an ID of 4 to 32 hex digits; the first step that matches anything decides, so a window labelled 2 wins over the second window.",
@@ -89,7 +89,7 @@ func targetMethods() []*method {
 				"An empty query asks for the default of the most specific kind: the caller's block, or the focused block of the window an empty window query gives; the window holding the caller's block, or the active window; the caller's session, or the only one; the caller's client, or the only app client.",
 				"A query that matches nothing or several things does not fail the call; a scope that does gives every result its status, and a reason naming the scope.",
 				"kinds must list each kind once, client only alone, and queries at least one; scope is refused with kind session, scope.window unless kinds is just block, and control characters anywhere: each fails with bad_request."),
-		def("target.complete", "List the labels, window positions and short IDs that start with what was typed.", (*Server).targetComplete).readsOnly().optional("prefix").
+		def("target.complete", "List the labels, window positions and short IDs that start with what was typed.", (*Server).targetComplete).readsOnly().optional("prefix", "kinds").
 			example(completeIn{Kinds: []string{"window"}, Prefix: "e"},
 				completeOut{Completions: []completion{{Value: "editor", Form: "label", Target: target{Kind: "window", SessionID: string(exSession), WindowID: string(exWindow), Label: "editor", Ordinal: 1}}}}).
 			note("kinds, scope and context choose what to search as in target.resolve, and fail in the same cases; only the caller's session is taken from context.",
@@ -104,7 +104,7 @@ func (s *Server) targetResolve(_ *ctrl, in resolveIn) (resolveOut, error) {
 		return resolveOut{}, err
 	}
 	if len(in.Queries) == 0 {
-		return resolveOut{}, apiErr(CodeBadRequest, "send at least one query")
+		return resolveOut{}, apiErr(CodeBadRequest, "target resolution requires at least one query")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -129,18 +129,18 @@ func (s *Server) targetComplete(_ *ctrl, in completeIn) (completeOut, error) {
 // share, and the texts they search with.
 func checkTarget(kinds []string, ctx *targetContext, scope *targetScope, texts ...string) error {
 	if len(kinds) == 0 {
-		return apiErr(CodeBadRequest, "kinds needs at least one of session, window, block or client")
+		return apiErr(CodeBadRequest, "target requests require at least one kind")
 	}
 	for i, k := range kinds {
 		switch {
 		case !slices.Contains(targetKinds, k):
-			return apiErr(CodeBadRequest, "unknown kind %q", k)
+			return apiErr(CodeBadRequest, "target requests support sessions, windows, blocks, and clients only")
 		case slices.Contains(kinds[:i], k):
-			return apiErr(CodeBadRequest, "kind %q is listed twice", k)
+			return apiErr(CodeBadRequest, "kinds[%d] duplicates %q", i, k)
 		}
 	}
 	if len(kinds) > 1 && slices.Contains(kinds, "client") {
-		return apiErr(CodeBadRequest, "client is listed only on its own")
+		return apiErr(CodeBadRequest, "client targets cannot be resolved together with sessions, windows, or blocks")
 	}
 	if scope != nil {
 		if slices.Contains(kinds, "session") {

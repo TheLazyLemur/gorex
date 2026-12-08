@@ -18,8 +18,8 @@ import (
 // copies kept for reading in parts.
 
 type formatIn struct {
-	Area                 *formatArea `json:"area,omitempty" jsonschema:"Only this part of the terminal, both ends included, given in either order; the whole scrollback and live screen when left out. Servers before API revision 37 ignore it."`
-	Format               string      `json:"format,omitempty" jsonschema:"text for plain text, html for HTML with inline styles, or vt for escape sequences that draw the screen with its colours and styles; text when left out."`
+	Area                 *formatArea `json:"area,omitempty" jsonschema:"Only this part of the terminal, both ends included, given in either order; the whole scrollback and live screen when left out. Servers before API revision 37 ignore it." rex:"terminal.Area"`
+	Format               string      `json:"format,omitempty" jsonschema:"text for plain text, html for HTML with inline styles, or vt for escape sequences that draw the screen with its colours and styles; text when left out." rex:"terminal.FormatKind"`
 	Trim                 bool        `json:"trim,omitempty" jsonschema:"Remove the spaces that end each line."`
 	Unwrap               bool        `json:"unwrap,omitempty" jsonschema:"Join the lines the terminal wrapped, so that each line is one the program wrote."`
 	ExtraCharsets        bool        `json:"extra_charsets,omitempty" jsonschema:"With vt, include the character sets chosen."`

@@ -23,10 +23,10 @@ import (
 type actionIn struct {
 	Action    string          `json:"action" jsonschema:"The action's full name: one the configuration file defines, as dev_layout, or a block's action or method, as com.superlogical.terminal.reset."`
 	Args      json.RawMessage `json:"args,omitempty" jsonschema:"The action's arguments, as an object; left out when there are none, and always for a block action."`
-	Origin    string          `json:"origin,omitempty" jsonschema:"What caused the request: key, palette or api, the default."`
+	Origin    string          `json:"origin,omitempty" jsonschema:"What caused the request: key, palette or api, the default." rex:"apitypes.ActionOrigin"`
 	SessionID string          `json:"session_id,omitempty" jsonschema:"The session the action is for; a block's action needs it."`
 	BlockID   string          `json:"block_id,omitempty" jsonschema:"The block the action is for, the session's focused one when left out."`
-	Servers   []actionServer  `json:"servers,omitempty" jsonschema:"The other servers this client is connected to, which a configuration file action may call."`
+	Servers   []actionServer  `json:"servers,omitempty" jsonschema:"The other servers this client is connected to, which a configuration file action may call." rex:"[]apitypes.ActionServer"`
 	Server    string          `json:"server,omitempty" jsonschema:"The server of servers that holds session_id and block_id; left out for this one."`
 }
 
@@ -48,7 +48,7 @@ type queuedAction struct {
 
 type clientKeyIn struct {
 	SessionID string   `json:"session_id" jsonschema:"The session the key is typed in."`
-	Key       keyEvent `json:"key" jsonschema:"The key, as the keyboard gave it."`
+	Key       keyEvent `json:"key" jsonschema:"The key, as the keyboard gave it." rex:"input.KeyEvent"`
 	BlockID   string   `json:"block_id,omitempty" jsonschema:"The block the key goes to, the session's focused one when left out."`
 	Prefix    []string `json:"prefix,omitempty" jsonschema:"The keys pressed before key, in order, when key ends a sequence."`
 }
@@ -152,11 +152,11 @@ func (s *Server) clientAction(c *ctrl, in actionIn) (actionOut, error) {
 		}
 	}
 	if cr == nil {
-		return actionOut{}, apiErr(CodeNotFound, "no block type is named %q, so the server cannot perform %q; a client performs its own actions", crName, in.Action)
+		return actionOut{}, apiErr(CodeNotFound, "the server cannot perform %q because no block type is named %q (client actions are performed by the client)", in.Action, crName)
 	}
 	_, isAction := cr.action(short)
 	if cr.methods[short] == nil {
-		return actionOut{}, apiErr(CodeNotFound, "block type %q has no action or method %q", crName, short)
+		return actionOut{}, apiErr(CodeNotFound, "block type %q has no action or method named %q", crName, short)
 	}
 	if in.SessionID == "" {
 		return actionOut{}, apiErr(CodeBadRequest, "session_id is required for block action %q", in.Action)
@@ -182,7 +182,7 @@ func (s *Server) clientAction(c *ctrl, in actionIn) (actionOut, error) {
 	s.mu.Unlock()
 	switch {
 	case block == "":
-		return actionOut{}, apiErr(CodeConflict, "the session has no focused block")
+		return actionOut{}, apiErr(CodeConflict, "action %q needs a block, but session %s has no focused block", in.Action, in.SessionID)
 	case b == nil || !has:
 		return actionOut{}, apiErr(CodeNotFound, "block not found: %s", block)
 	case b.creator != cr:

@@ -93,7 +93,7 @@ func (s *Server) bytesTicket(c *ctrl, b *block, ref string, p pipe) dataConnectO
 }
 
 type downloadIn struct {
-	Ref         string `json:"ref" jsonschema:"The reference of the file's stream: download: and a new UUID, in lower case, of the client's choosing."`
+	Ref         string `json:"ref" jsonschema:"The reference of the file's stream: download: and a new UUID, in lower case, of the client's choosing." rex:"data.Ref"`
 	Path        string `json:"path" jsonschema:"The file: a relative path is from the working directory of the terminal's foreground process, and ~ at the start is the home directory. Percent escapes are left as they are."`
 	IfNoneMatch string `json:"if_none_match,omitempty" jsonschema:"The version of the copy the client has, from an earlier result for the path: when the file still has it, the result says not_modified and has no ticket."`
 }
@@ -190,7 +190,7 @@ func (b *block) pathOf(path string) (string, error) {
 }
 
 type uploadIn struct {
-	Ref   string `json:"ref" jsonschema:"The reference of the file's stream: upload: and a new UUID, in lower case, of the client's choosing."`
+	Ref   string `json:"ref" jsonschema:"The reference of the file's stream: upload: and a new UUID, in lower case, of the client's choosing." rex:"data.Ref"`
 	Name  string `json:"name" jsonschema:"The file's name: its last path element is used, without control characters."`
 	Size  int64  `json:"size" jsonschema:"The file's exact size in bytes."`
 	Batch string `json:"batch,omitempty" jsonschema:"An ID of the client's choosing for files whose paths are typed together; left out, the file goes on its own."`

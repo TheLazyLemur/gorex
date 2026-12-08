@@ -46,7 +46,7 @@ type attachOut struct {
 }
 
 type attachAllIn struct {
-	EventScope string `json:"event_scope" jsonschema:"session to hear every session's events but block events, all to hear block and client events too."`
+	EventScope string `json:"event_scope" jsonschema:"session to hear every session's events but block events, all to hear block and client events too." rex:"apitypes.SessionAttachAllEventScope"`
 }
 
 type attachAllOut struct {
@@ -54,10 +54,10 @@ type attachAllOut struct {
 }
 
 type bootstrapIn struct {
-	EventScope         string        `json:"event_scope" jsonschema:"The events to hear, as session.attach_all takes it."`
+	EventScope         string        `json:"event_scope" jsonschema:"The events to hear, as session.attach_all takes it." rex:"apitypes.SessionAttachAllEventScope"`
 	PreferredSessionID string        `json:"preferred_session_id,omitempty" jsonschema:"The session to attach to when it exists; otherwise the first one. Ignored with attach_session_ids."`
-	AttachSessionIDs   []string      `json:"attach_session_ids,omitempty" jsonschema:"The sessions to attach to, in order, skipping those that do not exist and repeats; empty attaches none."`
-	DataTickets        []ticketAsked `json:"data_tickets,omitempty" jsonschema:"The kinds of block to issue data tickets for, at most 8."`
+	AttachSessionIDs   []string      `json:"attach_session_ids,omitempty" jsonschema:"The sessions to attach to, in order, skipping those that do not exist and repeats; empty attaches none." rex:"[]apitypes.SessionID"`
+	DataTickets        []ticketAsked `json:"data_tickets,omitempty" jsonschema:"The kinds of block to issue data tickets for, at most 8." rex:"[]apitypes.SessionBootstrapDataTicketKind"`
 }
 
 type ticketAsked struct {
@@ -121,19 +121,19 @@ func attachMethods() []*method {
 				"The client joins the session: client_connected goes out and session.list_clients lists it. Only this attachment, or session.bootstrap's, lets it call data.connect, session.own_block and session.disown_block.",
 				"Calling it again is safe: it names the same client and returns a fresh view.",
 				"If the session does not exist, the call fails with session_not_found."),
-		def("session.attach_all", "Hear the events of the whole server, and list the sessions.", (*Server).sessionAttachAll).readsOnly().
+		def("session.attach_all", "Hear the events of the whole server, and list the sessions.", (*Server).sessionAttachAll).readsOnly().optional("event_scope").
 			example(attachAllIn{EventScope: "session"}, attachAllOut{Sessions: []listedSession{{SessionID: exSession, Label: "work"}}}).
 			note("event_scope session hears every session's events but block_event; all hears block_event and the client events too. Any other value fails with bad_request.",
 				"The connection may then call methods on every session, but joins none: session.list_clients leaves it out, and data.connect and session.own_block refuse it.",
 				"Calling it again replaces the scope. The sessions are read after the events start: apply the events whose seq is above the response's on top."),
-		def("session.bootstrap", "Set a new connection up in one call: hear events, list the sessions, and attach.", (*Server).sessionBootstrap).readsOnly().
+		def("session.bootstrap", "Set a new connection up in one call: hear events, list the sessions, and attach.", (*Server).sessionBootstrap).readsOnly().optional("event_scope").
 			example(bootstrapIn{EventScope: "session", PreferredSessionID: exSession}, bootstrapOut{ClientID: "client:<uuid>", AttachAll: attachAllOut{Sessions: []listedSession{{SessionID: exSession, Label: "work"}}},
 				SelectedSession: &attachedSession{Session: listedSession{SessionID: exSession, Label: "work"}, View: SessionView{SessionID: exSession, Label: "work"}}}).
 			note("Send it first on a new connection. event_scope works as session.attach_all's; a value other than session or all fails with bad_request.",
 				"Without attach_session_ids, the server attaches preferred_session_id when it exists, or else the first session, and returns it in selected_session, null when there is none.",
 				"With attach_session_ids, even empty, the server attaches those that exist and returns them in attached_sessions, selected_session null.",
 				"More than 8 data_tickets fail with bad_request. If the call fails, part of it may have taken effect: open a new connection to try again."),
-		def("session.detach", "Detach the connection from a session; the session runs on.", (*Server).sessionDetach).
+		def("session.detach", "Detach the connection from a session; the session runs on.", (*Server).sessionDetach).optional("session_id").
 			example(inSession{SessionID: exSession}, struct{}{}).
 			note("The client leaves the session: client_disconnected goes out, and each block it owned passes to the next client in line for it.",
 				"Detaching from a session the connection is not attached to, or that does not exist, succeeds and changes nothing.",
@@ -244,9 +244,11 @@ func (s *Server) connectionBack(c *ctrl) {
 	}
 }
 
+// checkScope refuses an event_scope Rex does not know, missing too, as
+// session.attach_all's handler, which session.bootstrap's calls.
 func checkScope(scope string) error {
 	if scope != "session" && scope != "all" {
-		return apiErr(CodeBadRequest, "event_scope must be session or all")
+		return apiErr(CodeBadRequest, "session.attach_all request: event_scope must be \"all\" or \"session\"")
 	}
 	return nil
 }
@@ -326,6 +328,9 @@ func (s *Server) sessionBootstrap(c *ctrl, in bootstrapIn) (bootstrapOut, error)
 }
 
 func (s *Server) sessionDetach(c *ctrl, in inSession) (struct{}, error) {
+	if in.SessionID == "" {
+		return struct{}{}, apiErr(CodeBadRequest, "decoding session.detach input: session_id is required")
+	}
 	s.mu.Lock()
 	var closed []*block
 	if rs, err := s.rsession(in.SessionID); err == nil {

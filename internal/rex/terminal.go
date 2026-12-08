@@ -26,22 +26,37 @@ import (
 type blockMethod struct {
 	name, description string
 	args, output      *jsonschema.Schema
-	run               func(s *Server, c *ctrl, b *block, args json.RawMessage) (any, error)
+	// rexIn is the type, package and all, that Rex decodes the arguments
+	// into, when it is known; then they are decoded as Rex does.
+	rexIn    string
+	resolved func() (*jsonschema.Resolved, error)
+	run      func(s *Server, c *ctrl, b *block, args json.RawMessage) (any, error)
 }
 
 // bdef makes a block method whose arguments decode into In and whose
 // result is an Out.
 func bdef[In, Out any](name, description string, fn func(*Server, *ctrl, *block, In) (Out, error)) *blockMethod {
 	m := &blockMethod{name: name, description: description, args: schemaOf[In](), output: schemaOf[Out]()}
+	m.resolved = sync.OnceValues(func() (*jsonschema.Resolved, error) { return lenient(m.args).Resolve(nil) })
 	m.run = func(s *Server, c *ctrl, b *block, args json.RawMessage) (any, error) {
 		var in In
-		if err := decode(m.args, args, &in); err != nil {
+		var err error
+		if m.rexIn != "" {
+			err = decodeInput(args, &in, m.rexIn, m.resolved)
+		} else {
+			err = decode(m.args, args, &in)
+		}
+		if err != nil {
 			return nil, err
 		}
 		return fn(s, c, b, in)
 	}
 	return m
 }
+
+// terminalInputs are the types Rex decodes terminal methods' arguments
+// into that are not the method's name in Go's case with Req after it.
+var terminalInputs = map[string]string{"set_theme": "term.DefaultColors"}
 
 // terminalMethods are the terminal blocks' methods, by short name.
 var terminalMethods = func() map[string]*blockMethod {
@@ -69,6 +84,10 @@ var terminalMethods = func() map[string]*blockMethod {
 		bdef("list_dir", "List the subdirectories of a directory, and optionally its files. A relative path or ~ is resolved the way a program in the terminal would resolve it.", (*Server).terminalListDir),
 		bdef("input_mode", "Tell how the terminal takes what is typed, such as whether it shows it; fails with not_found on Windows.", (*Server).terminalInputMode),
 	} {
+		m.rexIn = terminalInputs[m.name]
+		if m.rexIn == "" {
+			m.rexIn = "terminal." + goCase(m.name) + "Req"
+		}
 		out[m.name] = m
 	}
 	return out
@@ -93,7 +112,7 @@ type writeOut struct {
 }
 
 type inputIn struct {
-	Parts []inputPart `json:"parts" jsonschema:"What to send, in order, each part one of text, paste or key, all in one write."`
+	Parts []inputPart `json:"parts" jsonschema:"What to send, in order, each part one of text, paste or key, all in one write." rex:"[]terminal.InputPart"`
 }
 
 type inputPart struct {
@@ -368,8 +387,10 @@ func blockMethods() []*method {
 	// its own for it, as in Rex.
 	m.output, m.respond = nil, ""
 	m.readOnly = true
-	// As Rex, a missing method is one of no name, which the block lacks.
-	return []*method{m.optional("method")}
+	// As Rex, a missing method is one of no name, which the block lacks,
+	// and a missing session_id names no session, which it looks for once
+	// it has a block_id.
+	return []*method{m.optional("method", "session_id")}
 }
 
 func (s *Server) blockMethod(c *ctrl, in blockMethodIn) (json.RawMessage, error) {
@@ -379,7 +400,7 @@ func (s *Server) blockMethod(c *ctrl, in blockMethodIn) (json.RawMessage, error)
 // callBlockByName calls a block method by its full name.
 func (s *Server) callBlockByName(c *ctrl, name string, params json.RawMessage) (any, error) {
 	var in blockCallIn
-	if err := decode(&jsonschema.Schema{Required: []string{"session_id", "block_id"}}, params, &in); err != nil {
+	if err := decode(&jsonschema.Schema{Required: []string{"block_id"}}, params, &in); err != nil {
 		return nil, err
 	}
 	cr, short := creatorCalled(name)

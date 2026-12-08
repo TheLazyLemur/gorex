@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -34,6 +35,15 @@ type method struct {
 	// mayOmit are required fields a request may leave out, as Rex lets
 	// it.
 	mayOmit []string
+	// rexIn is the name of the type Rex decodes the arguments into,
+	// which its JSON errors name.
+	rexIn string
+	// resolved is input resolved, which a session method that reads its
+	// session_id first checks its arguments against.
+	resolved func() (*jsonschema.Resolved, error)
+	// nullIDs are required IDs that may be null, which the method looks
+	// up as the zero ID, where Rex refuses the rest.
+	nullIDs []string
 	inType  reflect.Type
 	outType reflect.Type
 	run     func(s *Server, c *ctrl, params json.RawMessage) (any, error)
@@ -42,21 +52,231 @@ type method struct {
 // def makes a method whose arguments decode into In and whose result is
 // an Out, their schemas made from the types.
 func def[In, Out any](name, description string, fn func(*Server, *ctrl, In) (Out, error)) *method {
-	m := &method{name: name, description: description, inType: reflect.TypeFor[In](), outType: reflect.TypeFor[Out]()}
+	m := &method{name: name, description: description, rexIn: rexInput(name), inType: reflect.TypeFor[In](), outType: reflect.TypeFor[Out]()}
 	m.input = schemaOf[In]()
 	m.output = schemaOf[Out]()
+	m.resolved = sync.OnceValues(func() (*jsonschema.Resolved, error) { return lenient(m.input).Resolve(nil) })
 	m.run = func(s *Server, c *ctrl, params json.RawMessage) (any, error) {
 		var in In
-		if err := decode(m.input, params, &in, m.mayOmit...); err != nil {
-			if m.caller {
-				// As Rex, which decodes the request in the client's handler.
-				return nil, apiErr(CodeBadRequest, "%s: %s", callerRequest(m.name), err.(*APIError).Msg)
-			}
+		if err := m.decode(params, &in); err != nil {
 			return nil, err
 		}
 		return fn(s, c, in)
 	}
 	return m
+}
+
+// rexInputs are the types Rex decodes arguments into that rexInput does
+// not name from the method: "" is an anonymous struct.
+var rexInputs = map[string]string{
+	"session.create": "CreateSessionInput", "session.destroy": "DestroySessionInput", "session.move": "MoveSessionInput",
+	"session.transfer_window": "TransferWindowInput", "client.key": "", "client.set_script": "",
+}
+
+// rexInput is the name of the type Rex decodes a method's arguments
+// into: the method's name in Go's case with Input after it, as
+// ClientInspectInput, without the session of a session method that reads
+// its session_id first, as CloseWindowInput.
+func rexInput(name string) string {
+	if in, ok := rexInputs[name]; ok {
+		return in
+	}
+	if scopedSession(name) {
+		name = strings.TrimPrefix(name, "session.")
+	}
+	return goCase(name) + "Input"
+}
+
+// goCase is a method's name as Go names a type, as ClientInspect.
+func goCase(name string) string {
+	var b strings.Builder
+	for _, w := range strings.FieldsFunc(name, func(r rune) bool { return r == '.' || r == '_' }) {
+		b.WriteString(strings.ToUpper(w[:1]) + w[1:])
+	}
+	return b.String()
+}
+
+// decode decodes the method's arguments into v as Rex does, then refuses
+// those it lacks, each in the words of the layer of Rex that does it for
+// the method:
+//   - a method that acts as its caller decodes them in the client's
+//     handler, "client ... request: decoding m input", and refuses a
+//     required field missing or null, "client ... request: f is required";
+//   - a session method that reads its session_id first decodes the rest
+//     as its "decoding input", then checks them against its JSON schema,
+//     "validating input", where a null ID is there, and then refuses a
+//     required ID that is null, "input: validating: f is required";
+//   - the rest decode them in Rex's API layer, "netapi: decoding args",
+//     and refuse a required field missing, "f is required".
+//
+// As Rex, it ignores the fields it does not know, so that a newer client
+// can call an older server.
+func (m *method) decode(params json.RawMessage, v any) error {
+	fields, err := argFields(params)
+	if err != nil {
+		return err
+	}
+	if scopedSession(m.name) {
+		return m.validate(params, v, fields)
+	}
+	prefix := fmt.Sprintf("netapi: decoding args for %q: ", m.name)
+	if m.caller {
+		prefix = fmt.Sprintf("%s: decoding %s input: ", callerRequest(m.name), m.name)
+	}
+	if msg := unmarshal(params, v, m.rexIn); msg != "" {
+		return apiErr(CodeBadRequest, "%s%s", prefix, msg)
+	}
+	for _, name := range m.input.Required {
+		raw, ok := fields[name]
+		if slices.Contains(m.mayOmit, name) || ok && !(m.caller && string(raw) == "null") {
+			continue
+		}
+		if m.caller {
+			return apiErr(CodeBadRequest, "%s: %s is required", callerRequest(m.name), name)
+		}
+		return apiErr(CodeBadRequest, "%s is required", name)
+	}
+	return nil
+}
+
+// validate decodes a session method's arguments as decodeInput does,
+// then refuses a required ID that is null.
+func (m *method) validate(params json.RawMessage, v any, fields map[string]json.RawMessage) error {
+	if err := decodeInput(params, v, m.rexIn, m.resolved); err != nil {
+		return err
+	}
+	for _, name := range m.input.Required {
+		if idKinds[name] != "" && string(fields[name]) == "null" && !slices.Contains(m.nullIDs, name) {
+			return apiErr(CodeBadRequest, "input: validating: %s is required", name)
+		}
+	}
+	return nil
+}
+
+// decodeInput decodes a request's input into v as Rex's session layer
+// and block methods do, "decoding input", into Rex's type in, package
+// and all, then checks it against its schema, "validating input", where
+// a null field is there.
+func decodeInput(params json.RawMessage, v any, in string, resolved func() (*jsonschema.Resolved, error)) error {
+	fields, err := argFields(params)
+	if err != nil {
+		return apiErr(CodeBadRequest, "decoding input: json: cannot unmarshal %s into Go value of type %s", jsonKind(params), in)
+	}
+	if msg := unmarshal(params, v, in[strings.LastIndexByte(in, '.')+1:]); msg != "" {
+		return apiErr(CodeBadRequest, "decoding input: %s", msg)
+	}
+	rs, err := resolved()
+	if err != nil {
+		panic(fmt.Sprintf("rex: the schema of %s does not resolve: %v", in, err))
+	}
+	instance := map[string]any{}
+	for name, raw := range fields {
+		var v any
+		json.Unmarshal(raw, &v)
+		instance[name] = v
+	}
+	if err := rs.Validate(instance); err != nil {
+		return apiErr(CodeBadRequest, "validating input: %v", err)
+	}
+	return nil
+}
+
+// lenient is s without its additionalProperties false, which Rex's
+// checks of a request leave out: a field it does not know is ignored.
+func lenient(s *jsonschema.Schema) *jsonschema.Schema {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	var v any
+	json.Unmarshal(b, &v)
+	var strip func(v any)
+	strip = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			if v["additionalProperties"] == false {
+				delete(v, "additionalProperties")
+			}
+			for _, e := range v {
+				strip(e)
+			}
+		case []any:
+			for _, e := range v {
+				strip(e)
+			}
+		}
+	}
+	strip(v)
+	b, _ = json.Marshal(v)
+	out := new(jsonschema.Schema)
+	if err := json.Unmarshal(b, out); err != nil {
+		panic(err)
+	}
+	return out
+}
+
+// argFields are the top-level fields of a request's arguments, none
+// when it has none.
+func argFields(params json.RawMessage) (map[string]json.RawMessage, error) {
+	fields := map[string]json.RawMessage{}
+	if p := bytes.TrimSpace(params); len(p) == 0 || bytes.Equal(p, []byte("null")) {
+		return fields, nil
+	}
+	if err := json.Unmarshal(params, &fields); err != nil {
+		return nil, apiErr(CodeBadRequest, "the arguments must be a JSON object")
+	}
+	return fields, nil
+}
+
+// unmarshal decodes params into v, and words a failure as Go's JSON
+// words Rex's, "" when there is none: a field of the wrong type is a
+// field of the type in, Rex's, of its rex tag's type, Rex's name for it,
+// or else of its Go type, and an element of a list tagged so of the
+// tag's element type. The error of a type that decodes itself, as some
+// of Rex's do, is its own message.
+func unmarshal(params json.RawMessage, v any, in string) string {
+	if p := bytes.TrimSpace(params); len(p) == 0 || bytes.Equal(p, []byte("null")) {
+		params = []byte("{}")
+	}
+	err := json.Unmarshal(params, v)
+	var te *json.UnmarshalTypeError
+	if err == nil {
+		return ""
+	} else if !errors.As(err, &te) || te.Field == "" {
+		return err.Error()
+	}
+	typ := te.Type.String()
+	name, rest, _ := strings.Cut(te.Field, ".")
+	if f, ok := jsonField(reflect.TypeOf(v).Elem(), name); ok && f.Tag.Get("rex") != "" {
+		switch tag := f.Tag.Get("rex"); {
+		case rest == "":
+			typ = tag
+		case index(rest):
+			typ = strings.TrimPrefix(tag, "[]")
+		}
+	}
+	// Rex's JSON is Go's v1 on v2, which leaves "Go struct field" out of
+	// a path that ends at an element of a list.
+	into := "Go struct field "
+	if index(te.Field[strings.LastIndexByte(te.Field, '.')+1:]) {
+		into = ""
+	}
+	return fmt.Sprintf("json: cannot unmarshal %s into %s%s.%s of type %s", te.Value, into, in, te.Field, typ)
+}
+
+// index reports whether a step of a JSON path is an index into a list.
+func index(step string) bool { return step != "" && strings.Trim(step, "0123456789") == "" }
+
+// jsonField is the field of struct t, or of a struct it embeds, that JSON
+// names name.
+func jsonField(t reflect.Type, name string) (reflect.StructField, bool) {
+	for _, f := range reflect.VisibleFields(t) {
+		tag, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if f.IsExported() && !f.Anonymous && tag == name {
+			return f, true
+		}
+	}
+	return reflect.StructField{}, false
 }
 
 // readsOnly marks a method that changes nothing to save.
@@ -85,6 +305,13 @@ func (m *method) gatedBy(gate func(*Server) error) *method {
 	return m
 }
 
+// looksUpNull lets a request give the required IDs ids as null, which
+// the method looks up as the zero ID, as Rex's does.
+func (m *method) looksUpNull(ids ...string) *method {
+	m.nullIDs = ids
+	return m
+}
+
 // asCaller marks a method that always acts as the calling client: a
 // client_id is accepted only when it is the caller's own, as Lua's
 // rex.client calls fill it in.
@@ -96,8 +323,12 @@ func (m *method) asCaller() *method {
 		json.Unmarshal(params, &fields)
 		raw, ok := fields["client_id"]
 		var id string
-		if !ok || json.Unmarshal(raw, &id) == nil && id == c.id {
+		isString := json.Unmarshal(raw, &id) == nil
+		switch {
+		case !ok || isString && id == c.id:
 			return run(s, c, params)
+		case !isString:
+			return nil, apiErr(CodeBadRequest, "%s: decoding %s input: \"client_id\" is not accepted: the request always acts as the calling client, %s", callerRequest(m.name), m.name, c.id)
 		}
 		return nil, apiErr(CodeBadRequest, "%s: decoding %s input: \"client_id\" is not accepted: the request always acts as the calling client, %s, and cannot act as %s", callerRequest(m.name), m.name, c.id, id)
 	}
@@ -166,6 +397,34 @@ type (
 	compass   string
 )
 
+func (d *direction) UnmarshalJSON(b []byte) error {
+	return nameJSON(b, (*string)(d), "split direction", "horizontal", "vertical")
+}
+
+func (s *side) UnmarshalJSON(b []byte) error {
+	return nameJSON(b, (*string)(s), "side", "before", "after")
+}
+
+func (c *compass) UnmarshalJSON(b []byte) error {
+	return nameJSON(b, (*string)(c), "direction", "left", "right", "up", "down")
+}
+
+// nameJSON decodes into v one of the names of a kind, as Rex's types that
+// decode themselves do: null is "", which is no name, and the errors are
+// their own, not a field's, so that Go's JSON neither names the field
+// nor goes on past it.
+func nameJSON(b []byte, v *string, kind string, names ...string) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return errors.New(err.Error())
+	}
+	if !slices.Contains(names, s) {
+		return fmt.Errorf("unknown %s %q", kind, s)
+	}
+	*v = s
+	return nil
+}
+
 // rectSchema is a floating layer's bounds: an array, or an object.
 func rectSchema() *jsonschema.Schema {
 	n := func(d string) *jsonschema.Schema { return &jsonschema.Schema{Type: "number", Description: d} }
@@ -215,21 +474,21 @@ func schemaOf[T any]() *jsonschema.Schema {
 	return s
 }
 
-// decode decodes a method's arguments. As Rex, it ignores the fields it
-// does not know, so that a newer client can call an older server, but
-// refuses a required field missing or a field of the wrong type.
-func decode(schema *jsonschema.Schema, params json.RawMessage, v any, mayOmit ...string) error {
-	if len(bytes.TrimSpace(params)) == 0 || bytes.Equal(bytes.TrimSpace(params), []byte("null")) {
-		params = []byte("{}")
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(params, &fields); err != nil {
-		return apiErr(CodeBadRequest, "the arguments must be a JSON object")
+// decode decodes a block method's arguments. As Rex, it ignores the
+// fields it does not know, but refuses a required field missing or a
+// field of the wrong type.
+func decode(schema *jsonschema.Schema, params json.RawMessage, v any) error {
+	fields, err := argFields(params)
+	if err != nil {
+		return err
 	}
 	for _, name := range schema.Required {
-		if _, ok := fields[name]; !ok && !slices.Contains(mayOmit, name) {
+		if _, ok := fields[name]; !ok {
 			return apiErr(CodeBadRequest, "%s is required", name)
 		}
+	}
+	if len(fields) == 0 {
+		params = []byte("{}")
 	}
 	if err := json.Unmarshal(params, v); err != nil {
 		var te *json.UnmarshalTypeError
@@ -334,6 +593,9 @@ func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *metho
 		if err := m.gate(s); err != nil {
 			return nil, m, err
 		}
+	}
+	if err := checkKey(name, params); err != nil {
+		return nil, m, err
 	}
 	params = canonicalIDs(m, params)
 	if err := s.checkAttached(c, name, params); err != nil {

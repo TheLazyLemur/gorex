@@ -13,7 +13,7 @@ type newBlockIn struct {
 	inSession
 	Flavor         string          `json:"flavor" jsonschema:"The block's flavor, as block_creator.list lists it."`
 	Options        json.RawMessage `json:"options,omitempty" jsonschema:"The flavor's options, as its options_schema says."`
-	Label          string          `json:"label,omitempty" jsonschema:"The block's label, at most 128 characters; the flavor's short name when left out."`
+	Label          string          `json:"label,omitempty" jsonschema:"The block's label, at most 128 characters; the flavor's short name when left out." rex:"apitypes.Label"`
 	IdempotencyKey string          `json:"idempotency_key,omitempty" jsonschema:"A key of the caller's choosing that makes a repeated call create the block once."`
 }
 
@@ -166,7 +166,7 @@ func blockPlaceMethods() []*method {
 				"A block focused in the active window takes the focus with it, its new window becoming the active one; in another window the focus stays where it was.",
 				"A zoom stays with its block while the block stays in its window, and ends otherwise.",
 				"The same block twice fails with bad_request; a block in no window, with not_found."),
-		def("session.describe_block", "Describe a block, and the methods and events it has.", (*Server).sessionDescribeBlock).readsOnly().
+		def("session.describe_block", "Describe a block, and the methods and events it has.", (*Server).sessionDescribeBlock).readsOnly().looksUpNull("block_id").
 			example(blockIn{inSession: ex, BlockID: exBlock}, describeOut{Block: listedBlock{BlockID: exBlock, Label: "shell", CreatorName: TerminalCreator, Flavor: ShellFlavor, Placement: "placed", WindowID: exWindow}}).
 			note("api is as block_creator.list gives its creator's. Call a method as <creator>.<method> with session_id, block_id and its arguments under args.",
 				"A block not in the session, detached ones aside, fails with not_found."),
@@ -219,7 +219,10 @@ func (s *Server) sessionHelp(*ctrl, inSession) (any, error) {
 
 func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	label := strings.TrimSpace(in.Label)
-	if err := checkLabel(label); err != nil {
+	if err := validating(checkLabel(label)); err != nil {
+		return newBlockOut{}, err
+	}
+	if err := validating(checkFlavor(in.Flavor)); err != nil {
 		return newBlockOut{}, err
 	}
 	cr, err := s.creatorOf(in.Flavor)
@@ -301,8 +304,11 @@ func (s *Server) sessionMoveBlock(_ *ctrl, in moveBlockIn) (moveBlockOut, error)
 	if in.Side != nil {
 		sd = *in.Side
 	}
-	if id == anchor || in.Ratio < 0 || in.Ratio >= 1 || !validDirection(string(dir)) || sd != "before" && sd != "after" {
-		return moveBlockOut{}, apiErr(CodeBadRequest, "move_block needs two blocks, a direction, a side, and a ratio between 0 and 1")
+	switch {
+	case id == anchor:
+		return moveBlockOut{}, apiErr(CodeBadRequest, "input: validating: block_id and anchor_block_id must differ")
+	case in.Ratio < 0 || in.Ratio >= 1:
+		return moveBlockOut{}, apiErr(CodeBadRequest, "input: validating: split ratio must be greater than 0 and less than 1")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -355,7 +361,7 @@ func (s *Server) sessionMoveBlock(_ *ctrl, in moveBlockIn) (moveBlockOut, error)
 func (s *Server) sessionSwapBlocks(_ *ctrl, in swapIn) (outRevision, error) {
 	a, b := string(in.BlockID), string(in.OtherBlockID)
 	if a == b {
-		return outRevision{}, apiErr(CodeBadRequest, "swap_blocks needs two blocks")
+		return outRevision{}, apiErr(CodeBadRequest, "input: validating: block_id and other_block_id must differ")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -415,7 +421,7 @@ func (s *Server) sessionDescribeBlock(_ *ctrl, in blockIn) (describeOut, error) 
 		return describeOut{}, err
 	}
 	if s.blocks[string(in.BlockID)] == nil || !rs.hasBlock(string(in.BlockID)) {
-		return describeOut{}, apiErr(CodeNotFound, "block not found: %s", in.BlockID)
+		return describeOut{}, apiErr(CodeNotFound, "block not found: %s", quotedID("block", string(in.BlockID)))
 	}
 	blocks := s.listBlocks(rs)
 	i := slices.IndexFunc(blocks, func(b listedBlock) bool { return b.BlockID == in.BlockID })
@@ -496,7 +502,7 @@ func (s *Server) sessionDestroy(c *ctrl, in destroyIn) (struct{}, error) {
 
 func (s *Server) sessionMove(_ *ctrl, in moveSessionIn) (struct{}, error) {
 	if in.BeforeSessionID != nil && *in.BeforeSessionID == in.SessionID {
-		return struct{}{}, apiErr(CodeBadRequest, "a session cannot move before itself")
+		return struct{}{}, apiErr(CodeBadRequest, "before_session_id must identify a different session")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
