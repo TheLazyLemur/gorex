@@ -21,6 +21,9 @@ type registryStore struct {
 
 const registryValue = "RexDevicePolicy"
 
+// registryWrites are the rights that let an account change a key.
+const registryWrites = windows.KEY_SET_VALUE | windows.KEY_CREATE_SUB_KEY | windows.KEY_CREATE_LINK | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER | windows.GENERIC_WRITE | windows.GENERIC_ALL
+
 func (r registryStore) kind() string     { return "registry" }
 func (r registryStore) key() string      { return r.name + `\` + r.path }
 func (r registryStore) location() string { return r.key() + `\` + registryValue }
@@ -49,7 +52,13 @@ func (r registryStore) read() ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the security of the registry key %s: %w", r.key(), err)
 	}
-	if err := r.checkSecurity(sd); err != nil {
+	reg := map[string]string{"HKLM": "HKEY_LOCAL_MACHINE", "HKCU": "HKEY_CURRENT_USER"}[r.name] + `\` + r.path
+	const ps = "run in an elevated PowerShell: $p = 'Registry::%s'; $a = Get-Acl $p; "
+	if err := checkSecurity(sd, "registry key", r.key(), registryWrites,
+		fmt.Sprintf(ps+"$a.SetOwner([Security.Principal.NTAccount]'Administrators'); Set-Acl $p $a", reg),
+		func(sid string) string {
+			return fmt.Sprintf(ps+"$a.PurgeAccessRules([Security.Principal.SecurityIdentifier]'%s'); Set-Acl $p $a", reg, sid)
+		}); err != nil {
 		return nil, err
 	}
 	if typ != registry.SZ && typ != registry.MULTI_SZ {
@@ -78,38 +87,42 @@ func (r registryStore) read() ([]byte, error) {
 	return []byte(text), nil
 }
 
-// checkSecurity is why a key whose owner, or an account its access
-// list lets write it, is not an administrator's cannot be trusted.
-func (r registryStore) checkSecurity(sd *windows.SECURITY_DESCRIPTOR) error {
-	reg := map[string]string{"HKLM": "HKEY_LOCAL_MACHINE", "HKCU": "HKEY_CURRENT_USER"}[r.name] + `\` + r.path
+// checkSecurity is why what ("file", "directory" or "registry key")
+// name, with the security sd, cannot be trusted: its owner, or an
+// account its access list gives any of writes, is not an
+// administrator's. setOwner and remove are the fixes Rex gives.
+func checkSecurity(sd *windows.SECURITY_DESCRIPTOR, what, name string, writes windows.ACCESS_MASK, setOwner string, remove func(sid string) string) error {
 	owner, _, err := sd.Owner()
-	if err != nil || owner == nil {
-		return fmt.Errorf("reading the security of the registry key %s: no owner", r.key())
+	if err == nil && owner == nil {
+		err = errors.New("it has none")
+	}
+	if err != nil {
+		return fmt.Errorf("reading the owner of the %s %s: %w", what, name, err)
 	}
 	if !administrative(owner) {
-		return fmt.Errorf("the registry key %s is owned by %s, but must be owned by Administrators, SYSTEM or TrustedInstaller (to fix, run in an elevated PowerShell: $p = 'Registry::%s'; $a = Get-Acl $p; $a.SetOwner([Security.Principal.NTAccount]'Administrators'); Set-Acl $p $a)", r.key(), accountName(owner), reg)
+		return fmt.Errorf("the %s %s is owned by %s, but must be owned by Administrators, SYSTEM or TrustedInstaller (to fix, %s)", what, name, accountName(owner), setOwner)
 	}
 	dacl, _, err := sd.DACL()
+	// DACL reports a descriptor without one as ERROR_OBJECT_NOT_FOUND; a
+	// NULL one has no error. Either lets everyone in.
+	if errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) || err == nil && dacl == nil {
+		return fmt.Errorf("the %s %s has no access list, which lets everyone write it", what, name)
+	}
 	if err != nil {
-		return fmt.Errorf("reading the security of the registry key %s: %w", r.key(), err)
+		return fmt.Errorf("reading the access list of the %s %s: %w", what, name, err)
 	}
-	if dacl == nil {
-		// No access list lets everyone in.
-		return fmt.Errorf("the registry key %s lets Everyone write it, but only Administrators, SYSTEM and TrustedInstaller may (to fix, give it an access list)", r.key())
-	}
-	const writes = windows.KEY_SET_VALUE | windows.KEY_CREATE_SUB_KEY | windows.KEY_CREATE_LINK | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER | windows.GENERIC_WRITE | windows.GENERIC_ALL
 	for i := range uint32(dacl.AceCount) {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(dacl, i, &ace); err != nil {
-			return fmt.Errorf("reading the security of the registry key %s: %w", r.key(), err)
+			return fmt.Errorf("reading the access list of the %s %s: %w", what, name, err)
 		}
-		// An entry only the key's children inherit does not reach it.
+		// An entry only its children inherit does not reach it.
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 || ace.Mask&writes == 0 {
 			continue
 		}
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
 		if !administrative(sid) {
-			return fmt.Errorf("the registry key %s lets %s write it, but only Administrators, SYSTEM and TrustedInstaller may (to fix, run in an elevated PowerShell: $p = 'Registry::%s'; $a = Get-Acl $p; $a.PurgeAccessRules([Security.Principal.SecurityIdentifier]'%s'); Set-Acl $p $a)", r.key(), accountName(sid), reg, sid)
+			return fmt.Errorf("the %s %s lets %s write it, but only Administrators, SYSTEM and TrustedInstaller may (to fix, %s)", what, name, accountName(sid), remove(sid.String()))
 		}
 	}
 	return nil
