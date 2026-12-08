@@ -3,6 +3,7 @@ package rex
 import (
 	"runtime"
 	"testing"
+	"time"
 )
 
 // benchServer starts a server for a benchmark, stopped as it ends.
@@ -38,7 +39,8 @@ func BenchmarkBlocks(b *testing.B) {
 }
 
 // BenchmarkTerminalOutput measures a terminal's output on its way from the
-// program printing it to a client's stream, 64 KiB an iteration.
+// program printing it to a client's stream, 64 KiB an iteration, from yes,
+// which prints faster than the server carries: the MB/s is the server's.
 func BenchmarkTerminalOutput(b *testing.B) {
 	if runtime.GOOS == "windows" {
 		b.Skip("needs sh")
@@ -46,7 +48,7 @@ func BenchmarkTerminalOutput(b *testing.B) {
 	c := benchServer(b)
 	line := "the quick brown fox jumps over the lazy dog 0123456789 \033[32mgreen\033[0m"
 	loud := &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool),
-		Command: []string{"/bin/sh", "-c", "while :; do echo '" + line + "'; done"}, Dir: testWork}}}
+		Command: []string{"/usr/bin/yes", line}, Dir: testWork}}}
 	sid, blocks := newSession(b, c, loud)
 	must(b, c, "session.attach", map[string]any{"session_id": sid}, nil)
 	s := c.Stream(sid, blocks[0], 120, 40)
@@ -63,5 +65,35 @@ func BenchmarkTerminalOutput(b *testing.B) {
 			}
 			got += n
 		}
+	}
+}
+
+// TestHoldFor checks when a stream's writer waits for more output before
+// sending: only for a small message that follows another closely.
+func TestHoldFor(t *testing.T) {
+	for name, c := range map[string]struct {
+		pending uint64
+		since   time.Duration
+		want    time.Duration
+	}{
+		"the echo of a key after a pause goes at once": {pending: 1, since: time.Second, want: 0},
+		"a small message just after another waits":     {pending: 1 << 10, since: 200 * time.Microsecond, want: 800 * time.Microsecond},
+		"a large message just after another goes":      {pending: gatherUnder, since: 0, want: 0},
+		"a small message a millisecond after one goes": {pending: 1 << 10, since: gatherFor, want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// given
+			// ... bytes pending, and how long ago the last message went
+
+			// when
+			// ... the writer asks how long to hold them
+			got := holdFor(c.pending, c.since)
+
+			// then
+			// ... it waits only for a small message that follows another closely
+			if got != c.want {
+				t.Errorf("holdFor(%d, %v) = %v, want %v", c.pending, c.since, got, c.want)
+			}
+		})
 	}
 }

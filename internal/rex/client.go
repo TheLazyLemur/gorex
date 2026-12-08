@@ -633,6 +633,7 @@ type Stream struct {
 	nonce    uint64
 	count    uint64 // bytes received, to resume from
 	restored bool   // the snapshot was decoded
+	again    bool   // the stream started over: its snapshot draws on a screen in use
 	raw      []byte // received, not yet parsed
 	out      []byte // parsed, not yet read
 	outBase  []byte // out's buffer from its start, empty
@@ -771,12 +772,15 @@ func (s *Stream) Read(p []byte) (int, error) {
 		restored := s.restored
 		s.mu.Unlock()
 		if !restored {
-			if err := s.restore(); err != nil {
+			if err := s.restore(); err != nil && err != errStartedOver {
 				return 0, err
 			}
 			continue
 		}
 		b, err := s.recv()
+		if err == errStartedOver {
+			continue
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -791,6 +795,9 @@ func (s *Stream) Read(p []byte) (int, error) {
 func (s *Stream) restore() error {
 	r := &snapshotReader{s: s}
 	n, screen, size, err := restoreScreen(r)
+	if r.over {
+		return errStartedOver // whatever the decoder made of half a snapshot
+	}
 	if err != nil {
 		return err
 	}
@@ -800,6 +807,11 @@ func (s *Stream) restore() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.again {
+		// The snapshot draws on a new terminal: CAN ends the escape
+		// sequence this one may be in, and RIS makes it new.
+		s.out = append(s.out, startOver...)
+	}
 	s.sizes = append(s.sizes, sizeAt{len(s.out), size[0], size[1]})
 	s.out = append(s.out, screen...)
 	s.parse(r.rest)
@@ -814,12 +826,14 @@ type snapshotReader struct {
 	s     *Stream
 	rest  []byte
 	given uint
+	over  bool // the stream started over before the snapshot ended
 }
 
 func (r *snapshotReader) Read(p []byte) (int, error) {
 	for len(r.rest) == 0 {
 		b, err := r.s.recv()
 		if err != nil {
+			r.over = err == errStartedOver
 			return 0, err
 		}
 		r.rest = b
@@ -847,8 +861,16 @@ func (s *Stream) recv() ([]byte, error) {
 			s.msg = b
 		}
 		if err != nil {
-			// A connection that dropped resumes; one the server closed
+			// A connection that dropped resumes; one the server closed for
+			// being too far behind starts over; one it closed otherwise
 			// ends the stream.
+			var ce websocket.CloseError
+			if errors.As(err, &ce) && ce.Code == websocket.StatusTryAgainLater && ce.Reason == reconnectRequired {
+				if s.startOver(ws) != nil {
+					return nil, io.EOF
+				}
+				return nil, errStartedOver
+			}
 			if websocket.CloseStatus(err) != -1 || s.resume(ws) != nil {
 				return nil, io.EOF
 			}
@@ -879,6 +901,30 @@ func readInto(buf []byte, r io.Reader) ([]byte, error) {
 			return buf, err
 		}
 	}
+}
+
+// errStartedOver is recv's when the stream started over: what follows is
+// a new snapshot, not more of what came.
+var errStartedOver = errors.New("rex: the terminal stream started over")
+
+// startOver is what a stream that started over writes before its
+// snapshot.
+const startOver = "\x18\x1bc"
+
+// startOver opens the stream anew after the server closed old with 1013
+// data reconnect required, the reader more than maxAhead behind: with a
+// new snapshot, as the server asks, what it had not sent being lost.
+func (s *Stream) startOver(old *websocket.Conn) error {
+	s.mu.Lock()
+	if s.closed || s.ws != old {
+		s.mu.Unlock()
+		return io.EOF
+	}
+	s.ws, s.restored, s.again, s.count, s.raw = nil, false, true, 0, s.raw[:0]
+	s.mu.Unlock()
+	s.attach()
+	_, err := s.wait()
+	return err
 }
 
 // resume continues the stream on a new connection after old dropped.
