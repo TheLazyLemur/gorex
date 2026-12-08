@@ -28,10 +28,10 @@ func (r *run) block(L *lua.LState) int { return r.blockOn(L, r.scope.Server) }
 // a handle of the block named by ID, label or handle, or of the current
 // block. The work's session and block are current on its own server
 // alone. A label is looked up in the current session, or in options'
-// session; a full ID in every session, or in options' session. One that
-// names no single block gives nil and why. While the configuration file
-// loads, a good argument gives nil and why too, as nothing can be called
-// then.
+// session; a full ID in every session of this server, or in options'
+// session. One that names no single block gives nil and why. While the
+// configuration file loads, a good argument gives nil and why too, as
+// nothing can be called then.
 func (r *run) blockOn(L *lua.LState, server string) int {
 	h := &blockHandle{r: r, server: server}
 	var current string
@@ -76,8 +76,10 @@ func (r *run) blockOn(L *lua.LState, server string) int {
 		return r.cannotCall(L, "rex.block")
 	}
 	session, block := h.session, current
-	if rest, ok := strings.CutPrefix(query, "block:"); ok && isUUID(rest) {
-		// A full ID is found in any session, as Rex 1.0.2's.
+	if rest, ok := strings.CutPrefix(query, "block:"); ok && isUUID(rest) && server == "" {
+		// A full ID is found in any session of this server, as Rex
+		// 1.0.2-preview.2's; on a server the client calls for the work,
+		// it is still looked for in the work's session there.
 		session, block = "", ""
 	}
 	var err error
