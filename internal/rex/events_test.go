@@ -15,7 +15,7 @@ import (
 
 // attachedTo makes a session with a block running standin with steps, its
 // client attached first, and returns the session.
-func attachedTo(t *testing.T, c *Client, steps ...string) string {
+func attachedTo(t testing.TB, c *Client, steps ...string) string {
 	t.Helper()
 	var s struct {
 		ID string `json:"session_id"`

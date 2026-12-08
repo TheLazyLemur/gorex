@@ -1,7 +1,12 @@
+//go:build darwin || freebsd || linux || windows
+
 package rex
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -59,7 +64,7 @@ func BenchmarkTerminalOutput(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		for got := 0; got < chunk; {
-			n, err := s.Read(buf)
+			n, err := s.Read(buf[:min(len(buf), chunk-got)])
 			if err != nil {
 				b.Fatal(err)
 			}
@@ -96,4 +101,50 @@ func TestHoldFor(t *testing.T) {
 			}
 		})
 	}
+}
+
+// BenchmarkTerminalIntake measures how fast the server takes in what a
+// program prints, 32 MiB a run, while a client's stream reads it: the rate
+// a program that draws as fast as it can, as a full-screen animation, is
+// held to. The program marks when it starts and ends printing, so the
+// time is its own.
+func BenchmarkTerminalIntake(b *testing.B) {
+	if runtime.GOOS == "windows" {
+		b.Skip("needs sh's sleep in the stand-in's steps")
+	}
+	dir := testDir(b)
+	c, _ := serve(b, dir)
+	b.Cleanup(func() { c.Shutdown() })
+	const size = 32 << 20
+	var took time.Duration
+	n := 0
+	for b.Loop() {
+		n++
+		started, printed := filepath.Join(dir, "started"+strconv.Itoa(n)), filepath.Join(dir, "printed"+strconv.Itoa(n))
+		// The program sleeps first, so the stream is open before it prints.
+		session := attachedTo(b, c, "sleep", "0.8", "touch", started, "repeat", strconv.Itoa(size), "x", "touch", printed, "sleep", "600")
+		blocks, err := c.Blocks(session)
+		if err != nil {
+			b.Fatal(err)
+		}
+		s := c.Stream(session, blocks[0].ID, 120, 40)
+		go func() {
+			buf := make([]byte, 64<<10)
+			for {
+				if _, err := s.Read(buf); err != nil {
+					return
+				}
+			}
+		}()
+		waitFile(printed)
+		from, _ := os.Stat(started)
+		to, err := os.Stat(printed)
+		if err != nil {
+			b.Fatal(err)
+		}
+		took += to.ModTime().Sub(from.ModTime())
+		s.Close()
+		must(b, c, "session.destroy", map[string]any{"session_id": session}, nil)
+	}
+	b.ReportMetric(float64(size)*float64(n)/took.Seconds()/1e6, "intake-MB/s")
 }

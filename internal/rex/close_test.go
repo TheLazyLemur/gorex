@@ -209,13 +209,13 @@ func TestStreamReadsOnPastReconnect(t *testing.T) {
 	readTo := func(text string) error {
 		var out []byte
 		buf := make([]byte, 64<<10)
-		for deadline := time.Now().Add(20 * time.Second); !bytes.Contains(out, []byte(text)); {
-			if time.Now().After(deadline) {
-				return fmt.Errorf("no %q in the last of the output, %q", text, out)
-			}
+		// A read waits for output, so the limit closes the stream under it.
+		limit := time.AfterFunc(20*time.Second, func() { s.Close() })
+		defer limit.Stop()
+		for !bytes.Contains(out, []byte(text)) {
 			n, err := s.Read(buf)
 			if err != nil {
-				return fmt.Errorf("reading for %q: %w", text, err)
+				return fmt.Errorf("reading for %q, the last of the output %q: %w", text, out, err)
 			}
 			// The end of what came is enough to find text in.
 			out = append(out, buf[:n]...)

@@ -72,7 +72,7 @@ func BenchmarkFrame(b *testing.B) {
 		}
 		waitFor(b, tt, "the working and the blocked tab", func() bool {
 			_, w := tt.Find("Working")
-			return w
+			return w && a.wantsAttention()
 		})
 		frames(b, tt)
 	})
