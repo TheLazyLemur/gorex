@@ -415,7 +415,7 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	}
 	added := len(in.Layout.Blocks())
 	if err == nil && rs.windowOf(anchor) == nil {
-		err = apiErr(CodeNotFound, "%s is not in a window", anchor)
+		err = apiErr(CodeNotFound, "block %s not found in any window", anchor)
 	}
 	if err == nil {
 		err = s.roomForBlocks(added)
@@ -434,7 +434,7 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	var w *windowModel
 	if err == nil {
 		if w = rs.windowOf(anchor); w == nil {
-			err = apiErr(CodeNotFound, "%s is not in a window", anchor)
+			err = apiErr(CodeNotFound, "block %s not found in any window", anchor)
 		} else {
 			err = s.roomForBlocks(added)
 		}
@@ -493,8 +493,11 @@ func (s *Server) sessionCloseWindow(c *ctrl, in closeWindowIn) (outRevision, err
 }
 
 func (s *Server) blockClose(c *ctrl, in blockCloseIn) (blockCloseOut, error) {
-	if (in.BlockID == "") == (in.WindowID == "") {
-		return blockCloseOut{}, apiErr(CodeBadRequest, "send exactly one of block_id and window_id")
+	switch {
+	case in.BlockID == "" && in.WindowID == "":
+		return blockCloseOut{}, apiErr(CodeBadRequest, "block_id or window_id is required")
+	case in.BlockID != "" && in.WindowID != "":
+		return blockCloseOut{}, apiErr(CodeBadRequest, "block_id and window_id are mutually exclusive")
 	}
 	s.mu.Lock()
 	rs, err := s.rsession(in.SessionID)
@@ -517,12 +520,16 @@ func (s *Server) blockClose(c *ctrl, in blockCloseIn) (blockCloseOut, error) {
 	if id != "" {
 		if w = rs.placedIn(id); w == nil {
 			s.mu.Unlock()
-			return blockCloseOut{}, apiErr(CodeNotFound, "block %s is not in the session", id)
+			return blockCloseOut{}, apiErr(CodeNotFound, "block not found: %s", id)
 		}
 	} else {
-		if w = rs.window(in.WindowID); w == nil || w.Focus == "" {
+		if w = rs.window(in.WindowID); w == nil {
 			s.mu.Unlock()
-			return blockCloseOut{}, apiErr(CodeNotFound, "window %s is not in the session, or has no focused block", in.WindowID)
+			return blockCloseOut{}, apiErr(CodeNotFound, "window %s not found", in.WindowID)
+		}
+		if w.Focus == "" {
+			s.mu.Unlock()
+			return blockCloseOut{}, apiErr(CodeNotFound, "window %s has no focused block", in.WindowID)
 		}
 		id = w.Focus
 	}
@@ -562,7 +569,7 @@ func (s *Server) sessionFocusBlock(_ *ctrl, in focusBlockIn) (outRevision, error
 	}
 	w := rs.windowOf(string(in.BlockID))
 	if w == nil {
-		return outRevision{}, apiErr(CodeNotFound, "block %s is not in a window", in.BlockID)
+		return outRevision{}, apiErr(CodeNotFound, "block %s not found in any window", in.BlockID)
 	}
 	activated := s.activate(rs, w)
 	if rs.focus(w, string(in.BlockID)) || activated {
@@ -580,7 +587,7 @@ func (s *Server) sessionFocusWindow(_ *ctrl, in focusWindowIn) (outRevision, err
 	}
 	w := rs.window(string(in.WindowID))
 	if w == nil {
-		return outRevision{}, apiErr(CodeNotFound, "window %s is not in the session", in.WindowID)
+		return outRevision{}, apiErr(CodeNotFound, "window %s not found", in.WindowID)
 	}
 	if s.activate(rs, w) {
 		s.bump(rs)
@@ -590,7 +597,7 @@ func (s *Server) sessionFocusWindow(_ *ctrl, in focusWindowIn) (outRevision, err
 
 func (s *Server) sessionZoomBlock(_ *ctrl, in zoomBlockIn) (zoomBlockOut, error) {
 	if in.BlockID != "" && in.WindowID != "" {
-		return zoomBlockOut{}, apiErr(CodeBadRequest, "send block_id or window_id, not both")
+		return zoomBlockOut{}, apiErr(CodeBadRequest, "block_id and window_id are mutually exclusive")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -709,7 +716,7 @@ func (s *Server) sessionSetBlockLabel(_ *ctrl, in setBlockLabelIn) (outRevision,
 		}
 	}
 	if b == nil {
-		return outRevision{}, apiErr(CodeNotFound, "block %s is not in the session", in.BlockID)
+		return outRevision{}, apiErr(CodeNotFound, "block not found")
 	}
 	if label == "" {
 		label = DefaultBlockLabel(b.ID)
@@ -734,7 +741,7 @@ func (s *Server) sessionSetWindowLabel(_ *ctrl, in setWindowLabelIn) (outRevisio
 	}
 	w := rs.window(string(in.WindowID))
 	if w == nil {
-		return outRevision{}, apiErr(CodeNotFound, "window %s is not in the session", in.WindowID)
+		return outRevision{}, apiErr(CodeNotFound, "window %s not found", in.WindowID)
 	}
 	if label == DefaultWindowLabel(w.ID) {
 		label = ""

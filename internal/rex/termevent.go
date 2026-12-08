@@ -121,7 +121,7 @@ func (s *Server) blockEvent(c *ctrl, in blockEventIn) (struct{}, error) {
 	b := s.blocks[in.BlockID]
 	if !rs.hasBlock(in.BlockID) || b == nil {
 		s.mu.Unlock()
-		return struct{}{}, apiErr(CodeNotFound, "block not found: %s", in.BlockID)
+		return struct{}{}, apiErr(CodeNotFound, "block not found: %s", quotedID("block", in.BlockID))
 	}
 	s.mu.Unlock()
 	data, err := b.encode(e.Type, payload)

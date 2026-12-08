@@ -114,7 +114,7 @@ type clientEvent struct {
 
 func attachMethods() []*method {
 	return []*method{
-		def("session.attach", "Attach the connection to a session, to hear its events, and return its view.", (*Server).sessionAttach).readsOnly().
+		def("session.attach", "Attach the connection to a session, to hear its events, and return its view.", (*Server).sessionAttach).readsOnly().optional("session_id").
 			example(inSession{SessionID: exSession}, attachOut{ClientID: "client:<uuid>", View: SessionView{SessionID: exSession, Label: "work"}}).
 			note("The connection hears every event of the session from then on, and the view is read after that: apply it, then the events whose seq is above the response's.",
 				"Most methods that name a session need the connection attached to it, with this method, session.bootstrap or session.attach_all, and fail with conflict otherwise.",

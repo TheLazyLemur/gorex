@@ -174,11 +174,11 @@ func blockPlaceMethods() []*method {
 			example(struct{}{}, creatorsOut{Creators: []creator{{Name: TerminalCreator, Title: "Terminal", Flavors: []flavor{}}}}).
 			note("The creators are sorted by name. Give a flavor's flavor to session.new_block or a layout's block, with options its options_schema allows.",
 				"api.methods are the methods every block of the creator has: call one as <creator>.<method> with session_id, block_id and its arguments under args."),
-		def("session.destroy", "Destroy a session, closing every block in it.", (*Server).sessionDestroy).
+		def("session.destroy", "Destroy a session, closing every block in it.", (*Server).sessionDestroy).optional("session_id").
 			example(destroyIn{inSession: ex}, struct{}{}).
 			note("Every block of the session closes, its program hung up; every client is detached from it.",
 				"The connection must be attached to the session, or the call fails with conflict; a session that does not exist fails with session_not_found."),
-		def("session.move", "Move a session to another place in session.list's order.", (*Server).sessionMove).
+		def("session.move", "Move a session to another place in session.list's order.", (*Server).sessionMove).optional("session_id").
 			example(moveSessionIn{inSession: ex}, struct{}{}).
 			note("The order is every client's. Moving a session where it is changes nothing.",
 				"The connection must be attached to the session it moves, or the call fails with conflict.",
@@ -282,7 +282,7 @@ func (s *Server) sessionDetachBlock(_ *ctrl, in blockIn) (outRevision, error) {
 	id := string(in.BlockID)
 	w := rs.placedIn(id)
 	if w == nil && rs.detached(id) == nil {
-		return outRevision{}, apiErr(CodeNotFound, "block %s is not in the session", id)
+		return outRevision{}, apiErr(CodeNotFound, "block not found: %s", id)
 	}
 	if w != nil {
 		b, _ := s.unplace(rs, w, id)
@@ -364,8 +364,11 @@ func (s *Server) sessionSwapBlocks(_ *ctrl, in swapIn) (outRevision, error) {
 		return outRevision{}, err
 	}
 	wa, wb := rs.placedIn(a), rs.placedIn(b)
-	if wa == nil || wb == nil {
-		return outRevision{}, apiErr(CodeNotFound, "both blocks must be in a window")
+	if wa == nil {
+		return outRevision{}, apiErr(CodeNotFound, "block %s not found in any window", a)
+	}
+	if wb == nil {
+		return outRevision{}, apiErr(CodeNotFound, "block %s not found in any window", b)
 	}
 	// The block focused in the active window takes the focus with it.
 	follow := ""
@@ -412,7 +415,7 @@ func (s *Server) sessionDescribeBlock(_ *ctrl, in blockIn) (describeOut, error) 
 		return describeOut{}, err
 	}
 	if s.blocks[string(in.BlockID)] == nil || !rs.hasBlock(string(in.BlockID)) {
-		return describeOut{}, apiErr(CodeNotFound, "block %s is not in the session", in.BlockID)
+		return describeOut{}, apiErr(CodeNotFound, "block not found: %s", in.BlockID)
 	}
 	blocks := s.listBlocks(rs)
 	i := slices.IndexFunc(blocks, func(b listedBlock) bool { return b.BlockID == in.BlockID })
