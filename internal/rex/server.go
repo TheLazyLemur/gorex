@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"gorex/internal/devicepolicy"
 	"gorex/internal/rexlua"
 	"gorex/internal/terminfo"
 )
@@ -129,6 +130,9 @@ type ServeOptions struct {
 	// there, not only the host's owner.
 	Tailscaled             string
 	TailnetAllowIdentified bool
+	// DevicePolicy reads the machine's device policy, as each use of a
+	// feature it covers does; devicepolicy.Read's when nil.
+	DevicePolicy func() *devicepolicy.Policy
 }
 
 // DefaultOptions are how the app's server runs: in GoRex's directory,
@@ -224,6 +228,14 @@ func ServeWith(o ServeOptions) error {
 		return errors.New("rex: a server already runs")
 	}
 
+	if o.DevicePolicy == nil {
+		o.DevicePolicy = func() *devicepolicy.Policy { return devicepolicy.Read(Version) }
+	}
+	extra, err := allowedListens(&o)
+	if err != nil {
+		return err
+	}
+
 	sock := o.Socket
 	var lns []net.Listener
 	var listeners []listener
@@ -235,7 +247,6 @@ func ServeWith(o ServeOptions) error {
 			ln.Close()
 		}
 	}()
-	extra := o.Extra
 	if sock == "" {
 		if o.Primary.Network != "tcp" {
 			panic("rex: a server with no socket needs a TCP endpoint")

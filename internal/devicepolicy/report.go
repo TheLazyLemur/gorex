@@ -1,0 +1,94 @@
+package devicepolicy
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// WriteText writes the policy as rex server device-policy shows it.
+func (p *Policy) WriteText(w io.Writer) {
+	fmt.Fprintf(w, "policy: %s\n", map[bool]string{true: "managed", false: "none"}[p.Managed()])
+	if m := p.MinimumVersion(); m != "" {
+		fmt.Fprintf(w, "minimum version: %s (this is %s)\n", m, p.Version)
+	}
+	for _, f := range []struct {
+		name string
+		f    Feature
+	}{{"remote access", RemoteAccess}, {"tailscale", Tailscale}, {"anonymous listeners", Anonymous}, {"pairing", Pairing}} {
+		if r := p.Rule(f.f); r.Allowed {
+			fmt.Fprintf(w, "%s: allowed\n", f.name)
+		} else {
+			fmt.Fprintf(w, "%s: locked: %s\n", f.name, r.Reason)
+		}
+	}
+	switch o := p.Origins(); {
+	case o.Any:
+		fmt.Fprintln(w, "websocket origins: any")
+	case len(o.Patterns) == 0:
+		fmt.Fprintf(w, "websocket origins: none: %s\n", o.Reason)
+	default:
+		fmt.Fprintf(w, "websocket origins: only %s: %s\n", strings.Join(o.Patterns, ", "), o.Reason)
+	}
+	for _, r := range p.Stores {
+		where := r.Location
+		if r.Scope != "" {
+			where += " (" + r.Scope + ")"
+		}
+		if r.Err != nil {
+			fmt.Fprintf(w, "store: %s %s: %s: %v\n", r.Kind, where, r.State, r.Err)
+		} else {
+			fmt.Fprintf(w, "store: %s %s: %s\n", r.Kind, where, r.State)
+		}
+	}
+	for _, m := range p.Warnings {
+		fmt.Fprintf(w, "warning: %s\n", m)
+	}
+}
+
+type storeJSON struct {
+	Kind     string    `json:"kind"`
+	Location string    `json:"location"`
+	State    State     `json:"state"`
+	Error    string    `json:"error,omitempty"`
+	Policy   *Document `json:"policy,omitempty"`
+}
+
+// originsJSON is Origins as Rex reports it: patterns only when limited.
+type originsJSON struct {
+	Any      bool      `json:"any"`
+	Patterns *[]string `json:"patterns,omitempty"`
+	Cause    string    `json:"cause,omitempty"`
+	Store    string    `json:"store,omitempty"`
+	Reason   string    `json:"reason,omitempty"`
+}
+
+// MarshalJSON is the policy as rex server device-policy --json prints it.
+func (p *Policy) MarshalJSON() ([]byte, error) {
+	o := p.Origins()
+	oj := originsJSON{Any: o.Any, Cause: o.Cause, Store: o.Store, Reason: o.Reason}
+	if !o.Any {
+		oj.Patterns = &o.Patterns
+	}
+	stores := []storeJSON{}
+	for _, r := range p.Stores {
+		s := storeJSON{Kind: r.Kind, Location: r.Location, State: r.State, Policy: r.Doc}
+		if r.Err != nil {
+			s.Error = r.Err.Error()
+		}
+		stores = append(stores, s)
+	}
+	return json.Marshal(struct {
+		Managed          bool        `json:"managed"`
+		MinimumVersion   string      `json:"minimum_version,omitempty"`
+		RexVersion       string      `json:"rex_version"`
+		RemoteAccess     Rule        `json:"remote_access"`
+		Tailscale        Rule        `json:"tailscale"`
+		Anonymous        Rule        `json:"anonymous"`
+		Pairing          Rule        `json:"pairing"`
+		WebsocketOrigins originsJSON `json:"websocket_origins"`
+		Stores           []storeJSON `json:"stores"`
+		Warnings         []string    `json:"warnings"`
+	}{p.Managed(), p.MinimumVersion(), p.Version, p.Rule(RemoteAccess), p.Rule(Tailscale), p.Rule(Anonymous), p.Rule(Pairing), oj, stores, append([]string{}, p.Warnings...)})
+}

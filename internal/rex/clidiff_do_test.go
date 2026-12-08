@@ -305,6 +305,20 @@ func doCases() []cliCase {
 		// dropped: here they fail, as no client is targeted
 		{args: []string{"--timeout=1s", "do", "-e", "rex.action{name='q', title='Q', run=function() rex.client.queue('pane.zoom') print('after queue') return 5 end} print(rex.invoke('q'))"}},
 		{args: []string{"--timeout=1s", "do", "-e", "print(rex.invoke('queue'))"}},
+		// rex.block's options, from Rex 1.0.2 (#245): a label in a named
+		// session, a full ID in any session, whose handle's session calls
+		// take, a type's methods, and what it refuses; last, as a second
+		// session changes where the cases above run
+		{args: []string{"ls"}, setup: func(t *testing.T, c *Client) {
+			s, b := catSession(t, c, "build")
+			must(t, c, "session.attach", map[string]any{"session_id": s}, nil)
+			must(t, c, "session.set_block_label", map[string]any{"session_id": s, "block_id": b, "label": "tests"}, nil)
+		}},
+		at(e("local h = rex.block('tests', {session='build'}) return {h, rex.block(h.id) == h, rex.block(h.id, {session='build'}) == h, rex.block('tests', {session=h}) == h, rex.block(nil, {session='build'}) == h, rex.block(nil, {session=rex.block()}) == rex.block(), {rex.block('tests')}, {rex.block(h.id, {session=rex.session_id})}}"), inBlock),
+		at(e("local h = rex.block(rex.block('tests', {session='build'}).id) return {select(2, rex.session.describe_block{block_id=h}), select(2, rex.block.call('com.superlogical.terminal', 'title', {block_id=h})), select(2, rex.session.describe_block{block_id=h.id})}"), inBlock),
+		at(e("local h = rex.block(nil, 'x.y') return {select(2, h:title{}), select(2, rex.block(h):title{}), rex.block(h, 'com.superlogical.terminal'):title{}, rex.block(nil, ''):title{}, rex.block(nil, {type='com.superlogical.terminal'}):title{}}"), inBlock),
+		at(e("local out = {} for _, o in ipairs{5, true, {bogus=1}, {[1]='x'}, {session=5}, {session=true}, {session={}}, {session=''}, {session=io.stdout}, {type=5}, {type=''}} do out[#out+1] = select(2, pcall(rex.block, 'tests', o)) end return {out, select(2, pcall(rex.block, rex.block(), {session='build'})), {rex.block('tests', {session='nosuch'})}, {rex.block('tests', {session='block:00000000-0000-0000-0000-000000000000'})}}"), inBlock),
+		e("return {rex.block('tests', {session='build'}), rex.block(nil, {session='build'}), {rex.block('tests', {session='nosuch'})}}"),
 	}
 }
 

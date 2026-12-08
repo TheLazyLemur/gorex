@@ -170,6 +170,11 @@ func (s *conn) streamCall(method string, in, out any) error {
 	defer cancel()
 	err := s.CallContext(ctx, method, in, out)
 	var api *rex.APIError
+	if errors.As(err, &api) && api.Code == rex.CodeBlockedByDevicePolicy {
+		e := fail(exitFailed, "%s.", api.Msg)
+		e.lines = []string{"Only an administrator of this machine can change its device policy, so ask whoever manages it. To see the policy, run 'rex server device-policy' on this machine."}
+		return e
+	}
 	if errors.As(err, &api) {
 		return fail(exitFailed, "stream response \"control-1\" failed: %s (status=%d code=%s)", api.Msg, api.Status, api.Code)
 	}

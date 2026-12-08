@@ -309,6 +309,9 @@ rex send-key KEY... [flags]
 
 rex server [command] [flags]
 
+rex server device-policy [flags]
+	--json
+
 rex server install [flags] [ssh://[USER@]HOST[:PORT]] [-- SERVER-FLAG...]
 	--channel NAME
 	--json

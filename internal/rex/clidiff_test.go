@@ -205,8 +205,9 @@ var (
 	// Windows, in the home's AppData\Local.
 	windowsAppDir = regexp.MustCompile(`Local(\\\\|\\)(rex|GoRex)\b`)
 	// cliVersion is the version a CLI says it is, as a client of the
-	// server, with a preview's suffix; each CLI's is its own.
-	cliVersion = regexp.MustCompile(`("name": "rex",\s*"version": "|\brex )\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?`)
+	// server or in its device policy's report, with a preview's suffix;
+	// each CLI's is its own.
+	cliVersion = regexp.MustCompile(`("name": "rex",\s*"version": "|\brex |"rex_version": ")\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?`)
 	// columnGap is the space between two columns of a table.
 	columnGap = regexp.MustCompile(` {2,}`)
 	// bareUUID is a bare UUID: the ID of the host a server runs on, its
