@@ -15,8 +15,9 @@ import (
 )
 
 // TestRexVariables checks that a terminal's Rex variables name GoRex's own
-// server and CLI, not those of the Rex the server was started from, the
-// CLI's directory first on PATH, and that TERM_PROGRAM is Rex's.
+// server and CLI, not those of the Rex the server was started from, as
+// Rex's do, with the CLI's directory first on PATH, and that TERM_PROGRAM
+// is Rex's.
 func TestRexVariables(t *testing.T) {
 	// given
 	// ... a GoRex server started from inside a Rex terminal in another terminal app, with GoRex's CLI in bin, and a block that prints its Rex variables, TERM_PROGRAM and the first directory on its PATH
@@ -40,10 +41,12 @@ func TestRexVariables(t *testing.T) {
 	env := envWritten(out)
 
 	// then
-	// ... only REX_BIN_DIR, REX_BLOCK and REX_SERVER are set, REX_BIN_DIR naming GoRex's CLI's directory, first on PATH, REX_SERVER GoRex's socket's URL, and TERM_PROGRAM is rex
-	got := slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return !strings.HasPrefix(kv, "REX_") && !strings.HasPrefix(kv, "TERM_PROGRAM=") })
+	// ... REX_BIN_DIR names GoRex's CLI's directory, first on PATH, REX_SERVER GoRex's socket's URL, REX_SESSION is gone, REX_CLIENT is passed on, and TERM_PROGRAM is rex
+	named := []string{"REX_BIN_DIR", "REX_BLOCK", "REX_CLIENT", "REX_SERVER", "REX_SESSION", "TERM_PROGRAM"}
+	got := slices.DeleteFunc(slices.Clone(env), func(kv string) bool { k, _, _ := strings.Cut(kv, "="); return !slices.Contains(named, k) })
+	slices.Sort(got)
 	bin := filepath.Join(dir, "bin")
-	want := []string{"REX_BIN_DIR=" + bin, "REX_BLOCK=" + blocks[0], "REX_SERVER=" + Endpoint(socketIn(dir)), "TERM_PROGRAM=rex"}
+	want := []string{"REX_BIN_DIR=" + bin, "REX_BLOCK=" + blocks[0], "REX_CLIENT=client:rex", "REX_SERVER=" + Endpoint(socketIn(dir)), "TERM_PROGRAM=rex"}
 	if first, _, _ := strings.Cut(envValue(env, "PATH"), string(os.PathListSeparator)); !slices.Equal(got, want) || first != bin {
 		t.Errorf("variables %q and PATH %s, want %q and %s first", got, envValue(env, "PATH"), want, bin)
 	}
@@ -51,10 +54,10 @@ func TestRexVariables(t *testing.T) {
 
 // TestDifferentialStartEnv checks that a server rex server start starts
 // gives its terminals the variables of the starting shell Rex's does,
-// and not the rest of that shell's.
+// Rex's own among them, and not the rest of that shell's.
 func TestDifferentialStartEnv(t *testing.T) {
 	// given
-	// ... a starting shell with variables Rex's server keeps, on some systems or all, and others it drops, the outer terminal's among them, and for each CLI a socket no server listens on yet
+	// ... a starting shell with variables Rex's server keeps, on some systems or all, and others it drops, the outer terminal's and Rex's own among them, and for each CLI a socket no server listens on yet
 	testHome(t)
 	probe := map[string]string{"ODD_VAR": "odd", "EDITOR": "ed", "MAIL": "/nowhere", "LC_MESSAGES": "C", "TZ": "UTC", "all_proxy": "socks5://127.0.0.1:9",
 		"DISPLAY": ":9", "WAYLAND_DISPLAY": "w", "XAUTHORITY": "/nowhere", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nowhere",
@@ -63,9 +66,15 @@ func TestDifferentialStartEnv(t *testing.T) {
 	for k, v := range probe {
 		t.Setenv(k, v)
 	}
-	// The terminfo variables, which no CLI the tests run is given, go as the terminal's options.
-	options := []string{"--env", "TERMINFO=/nowhere/terminfo", "--env", "TERMINFO_DIRS=/nowhere/dirs"}
-	probe["TERMINFO"], probe["TERMINFO_DIRS"] = "/nowhere/terminfo", "/nowhere/dirs"
+	// The terminfo variables, which no CLI the tests run is given, go as the terminal's options, as does a REX_SERVER, which an option sets in Rex.
+	options := []string{"--env", "TERMINFO=/nowhere/terminfo", "--env", "TERMINFO_DIRS=/nowhere/dirs", "--env", "REX_SERVER=unix:///nowhere/rex.sock"}
+	probe["TERMINFO"], probe["TERMINFO_DIRS"], probe["REX_SERVER"] = "/nowhere/terminfo", "/nowhere/dirs", "unix:///nowhere/rex.sock"
+	// Rex's variables, which the tests' CLIs are given none of, go to rex server start alone: one the terminal's own replaces, ones Rex drops, one it reads and one it does not.
+	rexVars := []string{"REX_BLOCK=block:nowhere", "REX_SESSION=session:nowhere", "REX_TEST_RECONNECT_GRACE=1h", "REX_CLIENT=client:nowhere", "REX_ODD_VAR=odd"}
+	for _, kv := range rexVars {
+		k, v, _ := strings.Cut(kv, "=")
+		probe[k] = v
+	}
 	rexBin, err := exec.LookPath("rex")
 	if err != nil {
 		t.Skip("no rex on PATH")
@@ -79,10 +88,12 @@ func TestDifferentialStartEnv(t *testing.T) {
 		dir := testDir(t)
 		sock, env := socketIn(dir), filepath.Join(dir, "env")
 		t.Cleanup(func() { stopAt(sock) })
-		for _, args := range [][]string{{"server", "start", "--restore=false"}, slices.Concat([]string{"new", "env", "--shell=none"}, options, []string{"--"}, standin("env", env, "sleep", "600"))} {
-			if _, stderr, err := guardedCLI(t, bin, sock, nil, "", args...); err != nil {
-				t.Fatalf("%s's rex %q: %v: %s", name, args, err, stderr)
-			}
+		if _, stderr, err := guardedCLI(t, bin, sock, rexVars, "", "server", "start", "--restore=false"); err != nil {
+			t.Fatalf("%s's rex server start: %v: %s", name, err, stderr)
+		}
+		args := slices.Concat([]string{"new", "env", "--shell=none"}, options, []string{"--"}, standin("env", env, "sleep", "600"))
+		if _, stderr, err := guardedCLI(t, bin, sock, nil, "", args...); err != nil {
+			t.Fatalf("%s's rex %q: %v: %s", name, args, err, stderr)
 		}
 		for _, line := range envWritten(env) {
 			if k, v, _ := strings.Cut(line, "="); probe[k] == v {
@@ -96,6 +107,52 @@ func TestDifferentialStartEnv(t *testing.T) {
 	// ... the terminals of both have the same of them, and some
 	if !slices.Equal(got["GoRex"], got["Rex"]) || len(got["Rex"]) == 0 {
 		t.Errorf("GoRex's terminal has %q of the starting shell's variables, Rex's %q", got["GoRex"], got["Rex"])
+	}
+}
+
+// TestDifferentialSearchPath checks that a terminal gets one search path,
+// in the spelling Rex's gets, from a server whose environment spells it
+// Path, as Windows's does: Windows's names are the same in any case, so
+// a PATH set beside it is the same variable.
+func TestDifferentialSearchPath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only Windows's names are the same in any case")
+	}
+	// given
+	// ... an environment that spells the search path Path, and in it a throwaway Rex and a GoRex server with GoRex's CLI in bin, each putting its CLI's directory on it
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", path)
+	os.Unsetenv("PATH")
+	os.Setenv("Path", path)
+	testHome(t)
+	rexDir, ourDir := startRex(t), testDir(t)
+	o := DefaultOptions(ourDir)
+	o.BinDir = filepath.Join(ourDir, "bin")
+	c, _ := serveWith(t, o)
+	defer c.Shutdown()
+	rex, err := dialSocket(socketIn(rexDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rex.Close()
+
+	// when
+	// ... a terminal on each that runs no shell writes its environment
+	got := map[string][]string{}
+	for name, srv := range map[string]*Client{"Rex": rex, "GoRex": c} {
+		out := filepath.Join(testDir(t), "env")
+		newSession(t, srv, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin("env", out, "sleep", "600"), Dir: testWork}}})
+		for _, kv := range envWritten(out) {
+			if k, _, _ := strings.Cut(kv, "="); strings.EqualFold(k, "PATH") {
+				got[name] = append(got[name], k)
+			}
+		}
+	}
+
+	// then
+	// ... GoRex's terminal has one search path, spelt as Rex's is
+	if len(got["GoRex"]) != 1 || !slices.Equal(got["GoRex"], got["Rex"]) {
+		t.Errorf("GoRex's terminal has search paths %q, Rex's %q", got["GoRex"], got["Rex"])
 	}
 }
 

@@ -126,10 +126,14 @@ phase's spec.
   Rex can be installed side by side. Its terminals get the variables a Rex
   terminal gets (`REX_SERVER` and `REX_BLOCK`; `REX_BIN_DIR` once GoRex has
   its own CLI), with `REX_SERVER` naming GoRex's socket as a `unix://` URL,
-  and drop any `REX_*` they would inherit, so Rex's own `rex` talks to GoRex
-  inside GoRex and to Rex elsewhere, even when GoRex's server was started
-  from a Rex terminal. `REX_SESSION` and `REX_CLIENT` are the user's to set,
-  as in Rex. `TERM_PROGRAM` is `rex`, as in Rex, so that a script that
+  so Rex's own `rex` talks to GoRex inside GoRex and to Rex elsewhere, even
+  when GoRex's server was started from a Rex terminal; an env option still
+  sets `REX_SERVER`, as in Rex. The server's other `REX_*` variables are
+  passed on, `REX_CLIENT` among them, as Rex's are, but for `REX_SESSION` and
+  what starts a server (`REX_SERVER_*`'s start handoff, `REX_TEST_*` timers,
+  `REX_CGROUP_DELEGATED`), which Rex's terminals never get either; a server
+  listening on TCP alone passes on the `REX_SERVER` it was started with, as
+  Rex's does. `TERM_PROGRAM` is `rex`, as in Rex, so that a script that
   looks for Rex finds it, and `TERM_PROGRAM_VERSION` GoRex's version.
   The configuration file is Rex's:
   `$XDG_CONFIG_HOME/rex/init.lua`, else `~/.config/rex/init.lua`, so one file
