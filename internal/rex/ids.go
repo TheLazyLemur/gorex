@@ -186,32 +186,34 @@ func idError(kind, id string) string {
 	return ""
 }
 
-// uuidError is why google/uuid's Parse, which Rex's IDs use, refuses u,
-// or "" when it takes it: hex digits in groups of 8, 4, 4, 4 and 12,
-// braced or after urn:uuid: or not, or 32 hex digits alone.
+// uuidError is why Rex 1.0.2-preview.2 refuses u as an ID's UUID, or ""
+// when it takes it: hex digits in groups of 8, 4, 4, 4 and 12, braced
+// (it looks at neither brace) or after urn:uuid: or not, or 32 hex digits
+// alone. It names only a missing urn:uuid: prefix; preview.1 said more.
 func uuidError(u string) string {
+	const invalid = "invalid uuid"
 	switch len(u) {
 	case 32:
 		if _, err := hex.DecodeString(u); err != nil {
-			return "invalid UUID format"
+			return invalid
 		}
 		return ""
 	case 36:
 	case 36 + 2:
-		u = u[1:] // as Parse, which looks at neither brace
+		u = u[1:]
 	case 36 + 9:
 		if !strings.EqualFold(u[:9], "urn:uuid:") {
-			return fmt.Sprintf("invalid urn prefix: %q", u[:9])
+			return "invalid UUID: missing urn:uuid: prefix"
 		}
 		u = u[9:]
 	default:
-		return fmt.Sprintf("invalid UUID length: %d", len(u))
+		return invalid
 	}
 	if u[8] != '-' || u[13] != '-' || u[18] != '-' || u[23] != '-' {
-		return "invalid UUID format"
+		return invalid
 	}
 	if _, err := hex.DecodeString(u[:8] + u[9:13] + u[14:18] + u[19:23] + u[24:36]); err != nil {
-		return "invalid UUID format"
+		return invalid
 	}
 	return ""
 }
