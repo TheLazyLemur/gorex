@@ -3,6 +3,7 @@ package rex
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -121,6 +122,81 @@ func TestElevatedPipeAdmitsElevatedAlone(t *testing.T) {
 	if err == nil || !strings.Contains(said.String(), "permission denied connecting to the Rex server at "+sock+". It most likely runs with administrator rights") || elevatedErr != nil {
 		t.Errorf("at Medium integrity: %v, %q; with the rights: %v", err, said.String(), elevatedErr)
 	}
+}
+
+// TestServerStartDropsAdminRights checks that server start, from a
+// terminal opened with Run as administrator, starts a server without
+// those rights, as Rex's does: its process is not elevated and runs at
+// Medium integrity, the CLI at Medium integrity reaches it, and server
+// start --elevated then refuses, as a server without them runs.
+func TestServerStartDropsAdminRights(t *testing.T) {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		t.Skip("the test runs without administrator rights, so it has none to drop")
+	}
+	// given
+	// ... GoRex's CLI, and Rex's when there is one, each with a pipe and state directory of its own
+	bins := map[string]string{"GoRex": gorexCLIBin(t)}
+	if rexBin, err := exec.LookPath("rex"); err == nil {
+		bins["Rex"] = rexBin
+	}
+	want := "elevated false, integrity 0x2000, ls at Medium <nil>, --elevated refused true"
+
+	// when
+	// ... each starts a server, its process's token is read, it lists the sessions at Medium integrity, and asks to start one --elevated
+	got := map[string]string{}
+	for name, bin := range bins {
+		dir := testDir(t)
+		sock := socketIn(dir)
+		start := guardedCmd(t, bin, sock, nil, "server", "start", "--json", "--state-dir", filepath.Join(dir, "st"))
+		out, err := start.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s's server start: %v\n%s", name, err, out)
+		}
+		t.Cleanup(func() { guardedCmd(t, bin, sock, nil, "server", "stop").Run() })
+		var st struct {
+			PID int `json:"pid"`
+		}
+		json.Unmarshal(out, &st)
+		elevated, integrity := processRights(t, st.PID)
+		lowered := guardedCmd(t, bin, sock, nil, "ls")
+		lowered.SysProcAttr = &syscall.SysProcAttr{Token: syscall.Token(mediumToken(t))}
+		lsErr := lowered.Run()
+		var said bytes.Buffer
+		again := guardedCmd(t, bin, sock, nil, "server", "start", "--elevated")
+		again.Stderr = &said
+		refused := again.Run() != nil && strings.Contains(said.String(), "a Rex server without administrator rights already runs at "+sock+". Stop it with rex server stop, then try again")
+		got[name] = fmt.Sprintf("elevated %t, integrity %#x, ls at Medium %v, --elevated refused %t", elevated, integrity, lsErr, refused)
+	}
+
+	// then
+	// ... each server runs without the rights, reachable at Medium integrity
+	for name, g := range got {
+		if g != want {
+			t.Errorf("%s: %s\nwant %s", name, g, want)
+		}
+	}
+}
+
+// processRights reports whether process pid is elevated, and the
+// relative ID of its integrity level: 0x2000 for Medium, 0x3000 High.
+func processRights(t *testing.T, pid int) (elevated bool, integrity uint32) {
+	t.Helper()
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		t.Fatalf("opening process %d: %v", pid, err)
+	}
+	defer windows.CloseHandle(h)
+	var tok windows.Token
+	if err := windows.OpenProcessToken(h, windows.TOKEN_QUERY, &tok); err != nil {
+		t.Fatal(err)
+	}
+	defer tok.Close()
+	b, err := tokenInfo(tok, windows.TokenIntegrityLevel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := (*windows.Tokenmandatorylabel)(unsafe.Pointer(&b[0])).Label.Sid
+	return tok.IsElevated(), sid.SubAuthority(uint32(sid.SubAuthorityCount()) - 1)
 }
 
 // mediumToken is a primary token of the test's own account at Medium

@@ -373,7 +373,7 @@ func serverStartCmd(g *globals) *cobra.Command {
 					vars = append(vars, kv+"="+v)
 				}
 			}
-			if err := rex.SpawnLogged(logPath, vars, args...); err != nil {
+			if err := rex.SpawnLogged(logPath, vars, elevated, args...); err != nil {
 				return fail(exitFailed, "starting the server: %v", err)
 			}
 			var s *conn

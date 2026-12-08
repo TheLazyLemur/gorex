@@ -2,11 +2,14 @@ package rex
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/user"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -68,6 +71,137 @@ func detached() *syscall.SysProcAttr {
 		flags |= windows.CREATE_BREAKAWAY_FROM_JOB
 	}
 	return &syscall.SysProcAttr{CreationFlags: flags}
+}
+
+// dropAdminRights has attr start a process without this one's
+// administrator rights, when it has them, as Rex starts a server from a
+// terminal opened with Run as administrator: neither the server nor its
+// shells then have them, and the account's programs without them reach it.
+func dropAdminRights(attr *syscall.SysProcAttr) error {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		return nil
+	}
+	tok, err := reducedToken()
+	if err != nil {
+		return fmt.Errorf("starting the server with reduced rights: %w", err)
+	}
+	attr.Token = syscall.Token(tok)
+	return nil
+}
+
+// standardPrivileges are those a standard user's token holds, the only
+// ones a reduced token keeps.
+var standardPrivileges = []string{"SeShutdownPrivilege", "SeChangeNotifyPrivilege", "SeUndockPrivilege", "SeIncreaseWorkingSetPrivilege", "SeTimeZonePrivilege"}
+
+// reducedToken is this process's token made a standard user's:
+// Administrators for deny only, a standard user's privileges, Medium
+// integrity, and the account as the owner and in the DACL of what it
+// makes, as Administrators no longer is. It is made, not taken from the
+// linked token, which an administrator without UAC's split token (as on
+// CI) has none of, and which comes only for identification without
+// SeTcbPrivilege. Made once and kept, for each server started.
+var reducedToken = sync.OnceValues(func() (windows.Token, error) {
+	var self windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY|windows.TOKEN_ASSIGN_PRIMARY|windows.TOKEN_ADJUST_DEFAULT, &self); err != nil {
+		return 0, err
+	}
+	defer self.Close()
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return 0, err
+	}
+	var keep []windows.LUID
+	for _, name := range standardPrivileges {
+		var luid windows.LUID
+		if err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr(name), &luid); err != nil {
+			return 0, fmt.Errorf("looking up %s: %w", name, err)
+		}
+		keep = append(keep, luid)
+	}
+	privs, err := tokenInfo(self, windows.TokenPrivileges)
+	if err != nil {
+		return 0, err
+	}
+	var drop []windows.LUIDAndAttributes
+	for _, p := range (*windows.Tokenprivileges)(unsafe.Pointer(&privs[0])).AllPrivileges() {
+		if !slices.Contains(keep, p.Luid) {
+			drop = append(drop, p)
+		}
+	}
+	var dropped *windows.LUIDAndAttributes
+	if len(drop) > 0 {
+		dropped = &drop[0]
+	}
+	disable := windows.SIDAndAttributes{Sid: admins}
+	var tok windows.Token
+	if r, _, err := procCreateRestrictedToken.Call(uintptr(self), luaToken, 1, uintptr(unsafe.Pointer(&disable)),
+		uintptr(len(drop)), uintptr(unsafe.Pointer(dropped)), 0, 0, uintptr(unsafe.Pointer(&tok))); r == 0 {
+		return 0, fmt.Errorf("CreateRestrictedToken: %w", err)
+	}
+	medium, err := windows.CreateWellKnownSid(windows.WinMediumLabelSid)
+	if err != nil {
+		tok.Close()
+		return 0, err
+	}
+	label := windows.Tokenmandatorylabel{Label: windows.SIDAndAttributes{Sid: medium, Attributes: windows.SE_GROUP_INTEGRITY}}
+	user, err := self.GetTokenUser()
+	if err != nil {
+		tok.Close()
+		return 0, err
+	}
+	sd, err := windows.SecurityDescriptorFromString("D:(A;;GA;;;" + user.User.Sid.String() + ")(A;;GA;;;SY)")
+	if err != nil {
+		tok.Close()
+		return 0, err
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		tok.Close()
+		return 0, err
+	}
+	owner := struct{ Owner *windows.SID }{user.User.Sid}
+	defaultDACL := struct{ DefaultDacl *windows.ACL }{dacl}
+	for _, set := range []struct {
+		class uint32
+		info  unsafe.Pointer
+		size  uint32
+	}{
+		{windows.TokenIntegrityLevel, unsafe.Pointer(&label), label.Size()},
+		{windows.TokenOwner, unsafe.Pointer(&owner), uint32(unsafe.Sizeof(owner))},
+		{windows.TokenDefaultDacl, unsafe.Pointer(&defaultDACL), uint32(unsafe.Sizeof(defaultDACL))},
+	} {
+		if err := windows.SetTokenInformation(tok, set.class, (*byte)(set.info), set.size); err != nil {
+			tok.Close()
+			return 0, fmt.Errorf("SetTokenInformation(%d): %w", set.class, err)
+		}
+	}
+	// A token Windows still counts elevated would start the server with
+	// the rights it is meant to drop.
+	if tok.IsElevated() {
+		tok.Close()
+		return 0, errors.New("token is elevated")
+	}
+	return tok, nil
+})
+
+// luaToken is CreateRestrictedToken's LUA_TOKEN: a token as UAC filters
+// an administrator's.
+const luaToken = 0x4
+
+var procCreateRestrictedToken = windows.NewLazySystemDLL("advapi32.dll").NewProc("CreateRestrictedToken")
+
+// tokenInfo is tok's information of class, in the layout Windows gives it.
+func tokenInfo(tok windows.Token, class uint32) ([]byte, error) {
+	var n uint32
+	windows.GetTokenInformation(tok, class, nil, 0, &n)
+	if n == 0 {
+		return nil, fmt.Errorf("GetTokenInformation(%d) gave no size", class)
+	}
+	b := make([]byte, n)
+	if err := windows.GetTokenInformation(tok, class, &b[0], n, &n); err != nil {
+		return nil, fmt.Errorf("GetTokenInformation(%d): %w", class, err)
+	}
+	return b, nil
 }
 
 var (

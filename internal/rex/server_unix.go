@@ -97,6 +97,9 @@ func LockFile(f *os.File) error { return unix.Flock(int(f.Fd()), unix.LOCK_EX|un
 // app's.
 func detached() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: true} }
 
+// dropAdminRights does nothing: administrator rights are Windows's.
+func dropAdminRights(*syscall.SysProcAttr) error { return nil }
+
 // hostInfo describes this machine, which may take a second; what cannot
 // be read stays empty.
 func hostInfo() HostInfo {

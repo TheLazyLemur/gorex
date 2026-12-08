@@ -61,7 +61,8 @@ go run . -server     # the server alone, in the foreground
 On macOS `mygo build` makes a signed `GoRex.app` and a disk image; on Linux
 an executable, a Debian package and a tarball; on Windows an executable and
 an installer. It first runs `go run ./tools/mkrex`, which builds the `rex`
-command into the app's resources.
+command into the app's resources, and on Windows puts `OpenConsole.exe`
+there too, which hosts each terminal's console as Rex's does.
 
 The app icon, `resources/icon.png`, is drawn by `go run ./tools/mkicon`.
 
@@ -86,6 +87,7 @@ is none.
 | [Lucide](https://lucide.dev) icons | `assets/icons` | ISC |
 | Brand icons | `assets/brands` | CC0 1.0 |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | `assets/fonts` | SIL Open Font Licence 1.1 |
+| OpenConsole.exe, [Windows Terminal](https://github.com/microsoft/terminal)'s console host, from Microsoft's ConPTY package, which `tools/mkrex` downloads | beside the Windows build's executables, with `LICENSE-OpenConsole.txt` | MIT |
 
 Each directory holds its licence. Go modules GoRex depends on are listed
 in `go.mod`, under their own licences.
