@@ -323,16 +323,23 @@ func (r *run) queue(L *lua.LState) int {
 // didYouMean is what a misspelt name is told of: the nearest of names,
 // as Rex's suggests one, else nothing.
 func didYouMean(name string, names []string) string {
+	best := nearest(name, names)
+	if best == "" {
+		return ""
+	}
+	return ". Did you mean " + best + "?"
+}
+
+// nearest is the one of names that name is likely a misspelling of, as
+// Rex finds one, or "".
+func nearest(name string, names []string) string {
 	best, near := "", 3
 	for _, n := range names {
 		if d := distance(name, n); d <= min(2, len(n)/3) && d < near {
 			best, near = n, d
 		}
 	}
-	if best == "" {
-		return ""
-	}
-	return ". Did you mean " + best + "?"
+	return best
 }
 
 // distance is the edits between a and b, a swap of two neighbours one.

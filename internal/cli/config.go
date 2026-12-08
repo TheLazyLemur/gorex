@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -97,6 +98,7 @@ func printReport(w io.Writer, r checkReport) error {
 			Flags   map[string]json.RawMessage `json:"flags"`
 			Dir     json.RawMessage            `json:"dir"`
 			Detect  bool                       `json:"detect"`
+			Run     []string                   `json:"run"`
 		}
 		if err := json.Unmarshal(rule.Rule, &body); err != nil {
 			return err
@@ -119,25 +121,6 @@ func printReport(w io.Writer, r checkReport) error {
 			return s
 		}
 		fmt.Fprintf(w, "  %s (%s)\n    command: %s%s\n", rule.Name, from, commandWords(body.Command), told("command"))
-		if len(body.Except) > 0 {
-			fmt.Fprintf(w, "    except: %s%s\n", strings.Join(body.Except, ", "), told("except"))
-		}
-		if len(body.Flags) > 0 {
-			kept := 0
-			for _, f := range body.Flags {
-				if flagKept(f) {
-					kept++
-				}
-			}
-			var parts []string
-			if kept > 0 {
-				parts = append(parts, fmt.Sprintf("%d kept", kept))
-			}
-			if dropped := len(body.Flags) - kept; dropped > 0 {
-				parts = append(parts, fmt.Sprintf("%d dropped", dropped))
-			}
-			fmt.Fprintf(w, "    flags: %s%s\n", strings.Join(parts, ", "), told("flags"))
-		}
 		if len(body.Dir) > 0 {
 			var dirs []string
 			var one string
@@ -151,11 +134,50 @@ func printReport(w io.Writer, r checkReport) error {
 			}
 			fmt.Fprintf(w, "    dir: %s%s\n", strings.Join(dirs, ", "), told("dir"))
 		}
-		if body.Detect {
-			fmt.Fprintf(w, "    detect: resumes without a report%s\n", told("detect"))
+		if len(body.Except) > 0 {
+			fmt.Fprintf(w, "    except: %s%s\n", strings.Join(body.Except, ", "), told("except"))
 		}
-		if len(rule.KeptEnv) > 0 {
-			fmt.Fprintf(w, "    env: keeps %s%s\n", strings.Join(rule.KeptEnv, ", "), told("env"))
+		if body.Flags != nil {
+			kept := 0
+			for _, f := range body.Flags {
+				if flagKept(f) {
+					kept++
+				}
+			}
+			var parts []string
+			if kept > 0 {
+				parts = append(parts, fmt.Sprintf("%d kept", kept))
+			}
+			if dropped := len(body.Flags) - kept; dropped > 0 {
+				parts = append(parts, fmt.Sprintf("%d dropped", dropped))
+			}
+			if len(parts) == 0 {
+				parts = []string{"none may be given"}
+			}
+			fmt.Fprintf(w, "    flags: %s%s\n", strings.Join(parts, ", "), told("flags"))
+		}
+		// env is told when it keeps a variable, or was set on its own line.
+		if envAt := told("env"); len(rule.KeptEnv) > 0 || envAt != "" {
+			kept := strings.Join(rule.KeptEnv, ", ")
+			if kept == "" {
+				kept = "none"
+			}
+			fmt.Fprintf(w, "    env: keeps %s%s\n", kept, envAt)
+		}
+		if detectAt := told("detect"); body.Detect {
+			if len(body.Flags) == 0 {
+				detectAt = ", if started with no flags" + detectAt
+			}
+			fmt.Fprintf(w, "    detect: resumes without a report%s\n", detectAt)
+		} else if detectAt != "" {
+			fmt.Fprintf(w, "    detect: off%s\n", detectAt)
+		}
+		if len(body.Run) > 0 {
+			var words []string
+			for _, word := range body.Run {
+				words = append(words, ruleWord(word))
+			}
+			fmt.Fprintf(w, "    run: %s%s\n", strings.Join(words, " "), told("run"))
 		}
 		// shortcut: a change to part of a member is told in Rex's words for a flag alone; others are named by their key.
 		for _, ch := range rule.Changes {
@@ -164,32 +186,62 @@ func printReport(w io.Writer, r checkReport) error {
 				continue
 			}
 			if flag, ok := strings.CutPrefix(what, "flags."); ok {
-				what = flag + " " + map[bool]string{true: "kept", false: "dropped"}[flagKept(body.Flags[flag])]
+				f, listed := body.Flags[flag]
+				// A refused flag is one the rule does not list.
+				what = flag + " " + map[bool]string{true: "kept", false: "dropped"}[flagKept(f)]
+				if !listed {
+					what = flag + " refused"
+				}
+			}
+			if name, ok := strings.CutPrefix(what, "env."); ok {
+				what = name + " " + map[bool]string{true: "kept", false: "dropped"}[slices.Contains(rule.KeptEnv, name)]
 			}
 			fmt.Fprintf(w, "      %s (%s)\n", what, ch.Source)
 		}
 	}
 	if len(r.ResumeRulesOmitted) > 0 {
 		fmt.Fprintln(w, "  not in force:")
+		// The rules resume.defaults turns off are told last, together.
+		var off []string
+		var offAt string
 		for _, o := range r.ResumeRulesOmitted {
-			if o.Reason == "removed" {
+			switch o.Reason {
+			case "removed":
 				fmt.Fprintf(w, "    %s removed at %s\n", o.Name, o.Source)
-			} else {
+			case "defaults_off":
+				off, offAt = append(off, o.Name), o.Source
+			default:
 				fmt.Fprintf(w, "    %s left out for a mistake, see the warning for %s\n", o.Name, o.Source)
 			}
+		}
+		if n := len(off); n > 0 {
+			names := off[n-1]
+			if n > 1 {
+				names = strings.Join(off[:n-1], ", ") + " and " + names
+			}
+			fmt.Fprintf(w, "    %s off because resume.defaults is false at %s\n", names, offAt)
 		}
 	}
 	printDiagnostics(w, r.Diagnostics)
 	return nil
 }
 
-// commandWords is a rule's command as words, a matcher as <its name>.
+// commandWords is a rule's command as words, a matcher as <its name>
+// and a list of alternatives as <one of them>.
 func commandWords(command []json.RawMessage) string {
 	var words []string
 	for _, raw := range command {
 		var word string
 		var matcher struct {
 			Match string `json:"match"`
+		}
+		var anyOf []string
+		if json.Unmarshal(raw, &anyOf) == nil {
+			for i, a := range anyOf {
+				anyOf[i] = ruleWord(a)
+			}
+			words = append(words, "<one of "+strings.Join(anyOf, ", ")+">")
+			continue
 		}
 		if json.Unmarshal(raw, &word) != nil {
 			json.Unmarshal(raw, &matcher)
