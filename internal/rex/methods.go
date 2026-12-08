@@ -26,6 +26,8 @@ type method struct {
 	// readOnly tells a method that changes nothing to save, and local
 	// one that only a client of the local socket or pipe may call.
 	readOnly, local bool
+	// caller marks a method that always acts as the calling client.
+	caller bool
 	// mayOmit are required fields a request may leave out, as Rex lets
 	// it.
 	mayOmit []string
@@ -43,6 +45,10 @@ func def[In, Out any](name, description string, fn func(*Server, *ctrl, In) (Out
 	m.run = func(s *Server, c *ctrl, params json.RawMessage) (any, error) {
 		var in In
 		if err := decode(m.input, params, &in, m.mayOmit...); err != nil {
+			if m.caller {
+				// As Rex, which decodes the request in the client's handler.
+				return nil, apiErr(CodeBadRequest, "%s: %s", callerRequest(m.name), err.(*APIError).Msg)
+			}
 			return nil, err
 		}
 		return fn(s, c, in)
@@ -74,6 +80,7 @@ func (m *method) localOnly() *method {
 // client_id is accepted only when it is the caller's own, as Lua's
 // rex.client calls fill it in.
 func (m *method) asCaller() *method {
+	m.caller = true
 	run := m.run
 	m.run = func(s *Server, c *ctrl, params json.RawMessage) (any, error) {
 		var fields map[string]json.RawMessage
@@ -83,13 +90,7 @@ func (m *method) asCaller() *method {
 		if !ok || json.Unmarshal(raw, &id) == nil && id == c.id {
 			return run(s, c, params)
 		}
-		msg := fmt.Sprintf("decoding %s input: \"client_id\" is not accepted: the request always acts as the calling client, %s", m.name, c.id)
-		s.mu.Lock()
-		if _, err := s.ctrlByID(id); err == nil {
-			msg += ", and cannot act as " + id
-		}
-		s.mu.Unlock()
-		return nil, apiErr(CodeBadRequest, "%s", msg)
+		return nil, apiErr(CodeBadRequest, "%s: decoding %s input: \"client_id\" is not accepted: the request always acts as the calling client, %s, and cannot act as %s", callerRequest(m.name), m.name, c.id, id)
 	}
 	return m
 }
@@ -320,6 +321,7 @@ func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *metho
 		// Rex's code and message, with a status of its own.
 		return nil, m, &APIError{Code: CodeInternal, Msg: fmt.Sprintf("method %q requires the local Unix socket", name), Status: 403}
 	}
+	params = canonicalIDs(m, params)
 	if err := s.checkAttached(c, name, params); err != nil {
 		return nil, m, err
 	}
@@ -327,7 +329,7 @@ func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *metho
 	if byName {
 		asked = "block.method"
 	}
-	if err := checkIDs(asked, params); err != nil {
+	if err := checkIDs(m, asked, params); err != nil {
 		return nil, m, err
 	}
 	if byName {

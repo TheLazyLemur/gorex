@@ -61,7 +61,7 @@ type principal struct {
 
 func clientMethods() []*method {
 	return []*method{
-		def("client.set_label", "Set the label of the connection's client.", (*Server).clientSetLabel).readsOnly().asCaller().
+		def("client.set_label", "Set the label of the connection's client.", (*Server).clientSetLabel).readsOnly().asCaller().optional("label").
 			example(setClientLabelIn{Label: "studio"}, struct{}{}).
 			note("The label is the caller's own: a request with another client's client_id fails with bad_request.",
 				"It is trimmed of spaces; one of only spaces removes the label. Labels need not be unique.",

@@ -368,7 +368,8 @@ func blockMethods() []*method {
 	// its own for it, as in Rex.
 	m.output, m.respond = nil, ""
 	m.readOnly = true
-	return []*method{m}
+	// As Rex, a missing method is one of no name, which the block lacks.
+	return []*method{m.optional("method")}
 }
 
 func (s *Server) blockMethod(c *ctrl, in blockMethodIn) (json.RawMessage, error) {
@@ -397,7 +398,7 @@ func (s *Server) callBlock(c *ctrl, sessionID, blockID string, cr *blockCreator,
 	b := s.blocks[blockID]
 	if !rs.hasBlock(blockID) || b == nil {
 		s.mu.Unlock()
-		return nil, apiErr(CodeNotFound, "no block %q in the session", blockID)
+		return nil, apiErr(CodeNotFound, "block not found: %s", quotedID("block", blockID))
 	}
 	s.mu.Unlock()
 	if cr != nil && cr != b.creator {

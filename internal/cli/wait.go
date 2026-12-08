@@ -34,19 +34,19 @@ func (s *conn) watchEndings() <-chan ending {
 		var p struct {
 			SessionID string `json:"session_id"`
 			Event     struct {
-				Type    string `json:"type"`
-				Payload struct {
-					BlockID  string          `json:"block_id"`
-					WindowID string          `json:"window_id"`
-					Name     string          `json:"name"`
-					Payload  json.RawMessage `json:"payload"`
-				} `json:"payload"`
+				Type    string          `json:"type"`
+				Payload json.RawMessage `json:"payload"`
 			} `json:"event"`
 		}
-		if json.Unmarshal(e.Payload, &p) != nil {
+		var inner struct {
+			BlockID  string          `json:"block_id"`
+			WindowID string          `json:"window_id"`
+			Name     string          `json:"name"`
+			Payload  json.RawMessage `json:"payload"`
+		}
+		if json.Unmarshal(e.Payload, &p) != nil || e.Type == "session_event" && json.Unmarshal(p.Event.Payload, &inner) != nil {
 			return
 		}
-		inner := p.Event.Payload
 		var raw []byte
 		switch {
 		case e.Type == "session_destroyed":
@@ -55,8 +55,8 @@ func (s *conn) watchEndings() <-chan ending {
 		case p.Event.Type == "block_event" && inner.Name == "child_exited":
 			send(ending{"child", inner.BlockID, inner.Payload})
 		case p.Event.Type == "block_closed":
-			raw, _ = json.Marshal(map[string]string{"block_id": inner.BlockID})
-			send(ending{"block", inner.BlockID, raw})
+			// As Rex's, the whole event: the block's creator, flavor and label, and why it closed.
+			send(ending{"block", inner.BlockID, p.Event.Payload})
 		case p.Event.Type == "window_closed":
 			raw, _ = json.Marshal(map[string]string{"window_id": inner.WindowID})
 			send(ending{"window", inner.WindowID, raw})

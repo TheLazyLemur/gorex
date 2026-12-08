@@ -1,6 +1,7 @@
 package rex
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -29,15 +30,107 @@ var wholeDecoded = map[string]bool{
 	"session.move": true, "session.transfer_window": true, "session.bootstrap": true,
 }
 
-// checkIDs refuses a request to method name that names a malformed ID,
-// as Rex does in decoding it: the first in the order of the fields'
-// names, a session method's session_id before the rest.
-func checkIDs(name string, params json.RawMessage) error {
+// canonicalIDs is a request's arguments with their IDs as Rex decodes
+// them: each well-formed one spelled as Rex spells it, which it looks up
+// and quotes; a null one left out, as Go leaves a field that JSON gives
+// as null, but a null client_id of a method that acts as its caller,
+// which Rex refuses as it refuses any other; and a null in a list the
+// zero ID. Malformed IDs are kept, for checkIDs to refuse.
+func canonicalIDs(m *method, params json.RawMessage) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(params, &fields) != nil {
+		return params
+	}
+	changed := false
+	for f, raw := range fields {
+		kind := idKinds[f]
+		if kind == "" {
+			continue
+		}
+		var id *string
+		var ids []*string
+		err := json.Unmarshal(raw, &id)
+		switch {
+		case err == nil && id == nil:
+			if f == "client_id" && m != nil && m.caller {
+				continue
+			}
+			delete(fields, f)
+			changed = true
+		case err == nil:
+			if c := canonicalID(kind, *id); c != *id {
+				fields[f], _ = json.Marshal(c)
+				changed = true
+			}
+		case json.Unmarshal(raw, &ids) == nil:
+			out := make([]string, len(ids))
+			for i, id := range ids {
+				if id == nil {
+					out[i] = zeroID(kind)
+				} else {
+					out[i] = canonicalID(kind, *id)
+				}
+			}
+			if b, _ := json.Marshal(out); !bytes.Equal(b, raw) {
+				fields[f] = b
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return params
+	}
+	b, _ := json.Marshal(fields)
+	return b
+}
+
+// canonicalID is id as Rex spells an ID of a kind it decodes, or id
+// itself when it is not one.
+func canonicalID(kind, id string) string {
+	k, u, _ := strings.Cut(id, ":")
+	if kind == "anchor" {
+		kind = k
+	}
+	if idError(kind, id) != "" {
+		return id
+	}
+	switch len(u) {
+	case 36 + 2:
+		u = u[1:37]
+	case 36 + 9:
+		u = u[9:]
+	}
+	u = strings.ToLower(strings.ReplaceAll(u, "-", ""))
+	return k + ":" + u[:8] + "-" + u[8:12] + "-" + u[12:16] + "-" + u[16:20] + "-" + u[20:]
+}
+
+// zeroID is the ID of a kind Rex decodes an absent or null one as, and
+// quotes when it looks one up: "" here.
+func zeroID(kind string) string {
+	return kind + ":00000000-0000-0000-0000-000000000000"
+}
+
+// quotedID is an ID as Rex quotes it in saying it is not found.
+func quotedID(kind, id string) string {
+	if id == "" {
+		return zeroID(kind)
+	}
+	return id
+}
+
+// checkIDs refuses a request to method name, of m when it is one, that
+// names a malformed ID, as Rex does in decoding it: the first in the
+// order of the fields' names, a session method's session_id before the
+// rest, which it reads first and requires.
+func checkIDs(m *method, name string, params json.RawMessage) error {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(params, &fields) != nil {
 		return nil // the method's decoding refuses it
 	}
 	scoped := strings.HasPrefix(name, "session.") && !wholeDecoded[name]
+	if _, ok := fields["session_id"]; scoped && !ok && m != nil && slices.Contains(m.input.Required, "session_id") {
+		return apiErr(CodeBadRequest, "netapi: decoding args for %q: session_id is required", name)
+	}
 	order := slices.Sorted(maps.Keys(fields))
 	if scoped {
 		order = append([]string{"session_id"}, order...)
@@ -60,7 +153,7 @@ func checkIDs(name string, params json.RawMessage) error {
 			}
 			switch {
 			case name == "client.action" || name == "client.key":
-				msg = fmt.Sprintf("client %s request: decoding %s input: %s", strings.TrimPrefix(name, "client."), name, msg)
+				msg = fmt.Sprintf("%s: decoding %s input: %s", callerRequest(name), name, msg)
 			case !scoped:
 				msg = fmt.Sprintf("netapi: decoding args for %q: %s", name, msg)
 			case f == "session_id":
@@ -93,32 +186,45 @@ func idError(kind, id string) string {
 	return ""
 }
 
-// uuidError is why google/uuid's Parse, which Rex's IDs use, refuses u,
-// or "" when it takes it: hex digits in groups of 8, 4, 4, 4 and 12,
-// braced or after urn:uuid: or not, or 32 hex digits alone.
+// uuidError is why Rex 1.0.2-preview.2 refuses u as an ID's UUID, or ""
+// when it takes it: hex digits in groups of 8, 4, 4, 4 and 12, braced
+// (it looks at neither brace) or after urn:uuid: or not, or 32 hex digits
+// alone. It names only a missing urn:uuid: prefix; preview.1 said more.
 func uuidError(u string) string {
+	const invalid = "invalid uuid"
 	switch len(u) {
 	case 32:
 		if _, err := hex.DecodeString(u); err != nil {
-			return "invalid UUID format"
+			return invalid
 		}
 		return ""
 	case 36:
 	case 36 + 2:
-		u = u[1:] // as Parse, which looks at neither brace
+		u = u[1:]
 	case 36 + 9:
 		if !strings.EqualFold(u[:9], "urn:uuid:") {
-			return fmt.Sprintf("invalid urn prefix: %q", u[:9])
+			return "invalid UUID: missing urn:uuid: prefix"
 		}
 		u = u[9:]
 	default:
-		return fmt.Sprintf("invalid UUID length: %d", len(u))
+		return invalid
 	}
 	if u[8] != '-' || u[13] != '-' || u[18] != '-' || u[23] != '-' {
-		return "invalid UUID format"
+		return invalid
 	}
 	if _, err := hex.DecodeString(u[:8] + u[9:13] + u[14:18] + u[19:23] + u[24:36]); err != nil {
-		return "invalid UUID format"
+		return invalid
 	}
 	return ""
+}
+
+// callerRequest is how Rex names the request of a method that acts as
+// the calling client, which its errors start with: "client set label
+// request" for client.set_label, and "client script request" for
+// client.set_script.
+func callerRequest(name string) string {
+	if name == "client.set_script" {
+		return "client script request"
+	}
+	return strings.ReplaceAll(strings.Replace(name, ".", " ", 1), "_", " ") + " request"
 }

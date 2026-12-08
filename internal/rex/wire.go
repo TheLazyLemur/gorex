@@ -408,7 +408,8 @@ func (s *Server) readRequests(ctx context.Context, c *ctrl, conn *wsConn, reqs c
 			continue // a newer client's message
 		}
 		var req request
-		ok := json.Unmarshal(msg["id"], &req.ID) == nil && req.ID != "" && json.Unmarshal(msg["method"], &req.Method) == nil
+		// As Rex's, a request must name its method.
+		ok := json.Unmarshal(msg["id"], &req.ID) == nil && req.ID != "" && json.Unmarshal(msg["method"], &req.Method) == nil && req.Method != ""
 		conn.mu.Lock()
 		dup := conn.pending[req.ID]
 		if ok && !dup {

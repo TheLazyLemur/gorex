@@ -124,6 +124,30 @@ func TestHandshake(t *testing.T) {
 	}
 }
 
+// TestRequestWithNoMethod checks that the server closes a connection
+// whose request names no method, as Rex does, where it answered
+// method_not_found.
+func TestRequestWithNoMethod(t *testing.T) {
+	// given
+	// ... a server and a connection it welcomed
+	c, _ := serve(t, testDir(t))
+	defer c.Shutdown()
+	ws := rawControl(t)
+	send(t, ws, `{"type":"hello","api_revision":31}`)
+	readMsg(t, ws)
+
+	// when
+	// ... a request with an empty method is sent
+	send(t, ws, `{"type":"request","id":"1","method":"","payload":{}}`)
+	_, _, err := ws.Read(context.Background())
+
+	// then
+	// ... the connection closed with Rex's status and reason
+	if ce := (websocket.CloseError{}); !errors.As(err, &ce) || ce.Code != websocket.StatusProtocolError || ce.Reason != "protocol error" {
+		t.Errorf("the connection ended with %v", err)
+	}
+}
+
 // TestSeq checks that events are numbered from 1 without gaps, that a
 // response's seq is the last event queued before its request ran, and
 // that a message of a type the server does not know is skipped. An event

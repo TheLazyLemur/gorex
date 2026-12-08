@@ -79,7 +79,7 @@ func (s *Server) dataConnect(c *ctrl, in dataConnectIn) (dataConnectOut, error) 
 		return dataConnectOut{}, apiErr(CodeConflict, "attach to session %s with session.attach first", in.SessionID)
 	}
 	if !rs.hasBlock(in.BlockID) || s.blocks[in.BlockID] == nil {
-		return dataConnectOut{}, apiErr(CodeNotFound, "no block %q in the session", in.BlockID)
+		return dataConnectOut{}, apiErr(CodeNotFound, "block not found: %s", quotedID("block", in.BlockID))
 	}
 	return s.issueTicket(c, in.SessionID, in.BlockID, in.DataRefID, in.Subprotocol), nil
 }

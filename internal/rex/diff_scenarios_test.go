@@ -117,6 +117,7 @@ func tm(name string) string { return TerminalCreator + "." + name }
 var scenarios = []scenario{
 	{"no session_id", noSessionSteps()},
 	{"malformed IDs and unknown methods", malformedSteps()},
+	{"null, unknown and other-client IDs", idErrorSteps()},
 	{"a zombie in the foreground", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + zombieLayout + `}`},
 		{observer, "events.block until generation:2", `{"names":["process_changed"]}`},
@@ -790,6 +791,78 @@ func malformedSteps() []call {
 		{actor, "session.bogus", `{"session_id":"session#1"}`},
 		{actor, tm("bogus"), `{"session_id":"session#1","block_id":"block#1"}`},
 		{actor, "block.method", `{"session_id":"session#1","block_id":"block#1","method":"bogus","args":{}}`},
+	} {
+		s.method += " message"
+		steps = append(steps, s)
+	}
+	return steps
+}
+
+// idErrorSteps name IDs that are null, which Rex decodes as left out,
+// or the zero ID in a list; IDs that name nothing, which Rex quotes as
+// it spells them, lower case and hyphenated; another client's ID where
+// the caller's own is the only one accepted; and malformed IDs on the
+// way to a block's stream and its events. Each compares its message.
+func idErrorSteps() []call {
+	key := `{"key":"a","mods":"","utf8":"a","code":97,"action":"press"}`
+	const (
+		upper   = "01A23AF2-0000-7000-8000-00000000000A"
+		unknown = "01a23af2-0000-7000-8000-00000000000a"
+	)
+	steps := []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+		{actor, "session.create", `{"label":"to"}`},
+	}
+	for _, s := range []call{
+		{actor, "session.view", `{"session_id":null}`},
+		{actor, "session.new_window", `{}`},
+		{actor, "session.list_clients", `{"session_id":null}`},
+		{actor, "session.attach", `{"session_id":null}`},
+		{actor, "session.destroy", `{}`},
+		{actor, "session.transfer_window", `{"session_id":"session#1","window_id":"window#1","to_session_id":null}`},
+		{actor, "session.own_block", `{"session_id":"session#1","block_ids":[null]}`},
+		{actor, "block.close", `{"session_id":"session#1","block_id":null}`},
+		{actor, "block.method", `{"session_id":"session#1","block_id":null,"method":"process","args":{}}`},
+		{actor, "block.method", `{"session_id":"session#1","block_id":"block#1","args":{}}`},
+		{actor, tm("pwd"), `{"session_id":"session#1","block_id":null}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":null,"event":{"type":"paste","payload":{"text":""}}}`},
+		{actor, "data.connect", `{"session_id":"session#1","block_id":null,"data_ref_id":"terminal","subprotocol":"x"}`},
+		{actor, "data.connect", `{"session_id":"session#1","data_ref_id":"terminal","subprotocol":"x"}`},
+		{actor, "session.view", `{"session_id":"session:` + upper + `"}`},
+		{actor, "session.view", `{"session_id":"session:{` + upper + `}"}`},
+		{actor, "session.view", `{"session_id":"session:urn:uuid:` + upper + `"}`},
+		{actor, "session.view", `{"session_id":"session:01a23af200007000800000000000000a"}`},
+		{actor, "session.focus_window", `{"session_id":"session#1","window_id":"window:` + upper + `"}`},
+		{actor, "session.close_window", `{"session_id":"session#1","window_id":"window:` + unknown + `"}`},
+		{actor, "session.set_window_label", `{"session_id":"session#1","window_id":"window:` + unknown + `","label":"x"}`},
+		{actor, "block.close", `{"session_id":"session#1","window_id":"window:` + unknown + `"}`},
+		{actor, "block.close", `{"session_id":"session#1","block_id":"block:` + upper + `"}`},
+		{actor, "block.close", `{"session_id":"session#1","block_id":"block#1","window_id":"window#1"}`},
+		{actor, "session.zoom_block", `{"session_id":"session#1","block_id":"block#1","window_id":"window#1"}`},
+		{actor, "block.method", `{"session_id":"session#1","block_id":"block:` + upper + `","method":"process","args":{}}`},
+		{actor, "data.connect", `{"session_id":"session#1","block_id":"block:` + unknown + `","data_ref_id":"terminal","subprotocol":"x"}`},
+		{actor, "session.describe_block", `{"session_id":"session#1","block_id":"block:` + unknown + `"}`},
+		{actor, "session.detach_block", `{"session_id":"session#1","block_id":"block:` + unknown + `"}`},
+		{actor, "session.set_block_label", `{"session_id":"session#1","block_id":"block:` + unknown + `","label":"x"}`},
+		{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block:` + unknown + `"}`},
+		{actor, "session.swap_blocks", `{"session_id":"session#1","block_id":"block:` + unknown + `","other_block_id":"block#1"}`},
+		{actor, "session.new_split", `{"session_id":"session#1","anchor_id":"block:` + unknown + `","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "session.new_split", `{"session_id":"session#1","window_id":"window:` + unknown + `","direction":"horizontal","side":"after","layout":` + sh + `}`},
+		{actor, "client.inspect", `{"client_id":"client:` + upper + `"}`},
+		{actor, "client.set_label", `{"client_id":"client#observer","label":"x"}`},
+		{actor, "client.set_label", `{"client_id":"client:` + unknown + `","label":"x"}`},
+		{actor, "client.set_label", `{"client_id":"client#actor"}`},
+		{actor, "client.keymap", `{"client_id":"client#observer"}`},
+		{actor, "client.set_script", `{"client_id":"client#observer","scripts":[]}`},
+		{actor, "client.undo_close", `{"client_id":"client#observer"}`},
+		{actor, "client.reply", `{"client_id":"client#observer","call_id":"x","result":null}`},
+		{actor, "client.action", `{"client_id":"client#observer","session_id":"session#1","action":"x"}`},
+		{actor, "client.key", `{"client_id":"client#observer","session_id":"session#1","key":` + key + `}`},
+		{actor, "client.key", `{}`},
+		{actor, "client.action", `{}`},
+		{actor, "data.connect", `{"session_id":"x","block_id":"block#1","data_ref_id":"terminal","subprotocol":"x"}`},
+		{actor, "block.event", `{"session_id":"session#1","block_id":"x","event":{"type":"paste","payload":{"text":""}}}`},
+		{actor, "client.set_script", `{"scripts":[{"name":"a.lua","source":"pcall(rex.call, 'bogus', {}) rex.call('', {})"}]}`},
 	} {
 		s.method += " message"
 		steps = append(steps, s)

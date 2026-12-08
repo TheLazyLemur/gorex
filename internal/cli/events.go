@@ -143,8 +143,10 @@ func sessionEventLine(session string, e rex.Event, short func(string) string) [3
 		return [3]string{e.Type, short(session), fmt.Sprintf("revision %d", p.Revision)}
 	case "active_window_changed":
 		return [3]string{e.Type, short(session), "window " + short(p.WindowID)}
-	case "block_created", "block_closed":
+	case "block_created":
 		return [3]string{e.Type, short(p.BlockID), in}
+	case "block_closed":
+		return [3]string{e.Type, short(p.BlockID), in + " reason " + p.Reason}
 	case "window_created":
 		return [3]string{e.Type, short(p.WindowID), "label " + p.Label + " " + in}
 	case "window_closed":

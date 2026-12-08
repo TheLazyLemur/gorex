@@ -505,7 +505,7 @@ func (s *Server) rsession(id string) (*rsession, error) {
 			return rs, nil
 		}
 	}
-	return nil, apiErr(CodeSessionNotFound, "no session %q", id)
+	return nil, apiErr(CodeSessionNotFound, "session %s not found", quotedID("session", id))
 }
 
 func (rs *rsession) window(id string) *windowModel {
@@ -529,7 +529,7 @@ func (rs *rsession) windowOrActive(id string) (*windowModel, error) {
 	if w := rs.window(id); w != nil {
 		return w, nil
 	}
-	return nil, apiErr(CodeNotFound, "window %s is not in the session", id)
+	return nil, apiErr(CodeNotFound, "window %s not found", id)
 }
 
 // placedIn returns the window whose layout holds a block; nil for a
