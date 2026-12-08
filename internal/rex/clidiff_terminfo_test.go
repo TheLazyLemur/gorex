@@ -90,6 +90,13 @@ func terminfoCases() []cliCase {
 		}
 	}
 	bothLeft := func(*testing.T, *Client) string { return terminfoFiles(home) + remoteEntries(remote) }
+	// externalGuard starts a home afresh, whose ssh configuration includes
+	// a guard of its own, as home-manager's module writes one.
+	externalGuard := func(t *testing.T, c *Client) {
+		fresh(t, c)
+		write("hm/ssh_config", "Match exec \"/bin/sh -c '[ x$TERM = xxterm-rex ]'\"\n    SetEnv TERM=xterm-256color\n")(t, c)
+		write(".ssh/config", fmt.Sprintf("Include %q\n", filepath.Join(home, "hm", "ssh_config")))(t, c)
+	}
 	cases := []cliCase{
 		{args: []string{"terminfo", "status"}, setup: fresh, env: in()},
 		{args: []string{"terminfo", "status", "--json"}, env: in()},
@@ -163,6 +170,35 @@ func terminfoCases() []cliCase {
 		return cases
 	}
 	return append(cases, []cliCase{
+		// A guard of the account's ssh configuration's own, which setup
+		// leaves to do the guard's work, with hosts recorded and with a
+		// guard of Rex's that is out of date. Its exec is sh's, which
+		// Windows has none of.
+		{args: []string{"terminfo", "status"}, setup: externalGuard, env: in()},
+		{args: []string{"terminfo", "status", "--json"}, env: in()},
+		{args: []string{"terminfo", "setup", "--dry-run"}, env: in()},
+		{args: []string{"terminfo", "setup", "--dry-run", "--json"}, env: in()},
+		{args: []string{"terminfo", "setup"}, env: in(), check: left},
+		{args: []string{"terminfo", "setup", "--json"}, env: in()},
+		{args: []string{"terminfo", "status"}, env: in()},
+		{args: []string{"terminfo", "status", "--json"}, env: in()},
+		{args: []string{"terminfo", "status"}, before: write(".config/rex/terminfo-hosts", "fake.test\n"), env: in()},
+		{args: []string{"terminfo", "status", "--json"}, env: in()},
+		{args: []string{"terminfo", "status"}, before: write(".config/rex/ssh_config", "junk\n"), env: in()},
+		{args: []string{"terminfo", "remove"}, env: in(), check: left},
+		// Rex's configuration directory a file, where the hosts cannot be
+		// read.
+		{args: []string{"terminfo", "status"}, setup: fresh, before: write(".config/rex", "x\n"), env: in()},
+		{args: []string{"terminfo", "status", "--json"}, env: in()},
+		{args: []string{"terminfo", "setup"}, env: in(), check: left},
+		{args: []string{"terminfo", "status"}, env: in()},
+		{args: []string{"terminfo", "status", "--json"}, env: in()},
+		{args: []string{"terminfo", "setup", "--dry-run", "--json"}, env: in()},
+		{args: []string{"terminfo", "host", "ls"}, env: in()},
+		{args: []string{"terminfo", "host", "forget", "fake.test"}, env: in()},
+		{args: []string{"terminfo", "remove", "--dry-run"}, env: in()},
+		{args: []string{"terminfo", "remove"}, env: in(), check: left},
+		{args: []string{"terminfo", "remove", "--json"}, env: in()},
 		// rex terminfo host, in a home afresh, reaching a remote one.
 		{args: []string{"terminfo", "host", "ls"}, setup: remoteHost, env: viaSSH},
 		{args: []string{"terminfo", "host", "ls", "--json"}, env: viaSSH},

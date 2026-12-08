@@ -54,6 +54,9 @@ func terminfoHostCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := a.HostsError(); err != nil {
+				return fail(exitFailed, "%v", err)
+			}
 			hosts, w := a.Hosts(), cmd.OutOrStdout()
 			if asJSON {
 				return printJSON(w, struct {
@@ -271,13 +274,25 @@ func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 	} else {
 		fmt.Fprintf(w, "ssh: %s (%s)\n", s.SSHClient, s.SSHVersion)
 	}
-	fmt.Fprintf(w, "guard: %s is %s\n", s.GuardFile, stateWords(s.GuardFileState))
-	if s.IncludeLine == "already first" {
-		fmt.Fprintf(w, "include: first in %s\n", a.SSHConfig())
+	// A guard of Rex's that is missing is not needed where another guard
+	// is in effect.
+	notNeeded := "not needed, because the guard is already in effect"
+	if s.ExternalGuardInEffect && s.GuardFileState == "missing" {
+		fmt.Fprintf(w, "guard: %s is %s\n", s.GuardFile, notNeeded)
 	} else {
+		fmt.Fprintf(w, "guard: %s is %s\n", s.GuardFile, stateWords(s.GuardFileState))
+	}
+	switch {
+	case s.IncludeLine == "already first":
+		fmt.Fprintf(w, "include: first in %s\n", a.SSHConfig())
+	case s.ExternalGuardInEffect:
+		fmt.Fprintf(w, "include: not needed, because %s already includes a guard\n", a.SSHConfig())
+	default:
 		fmt.Fprintf(w, "include: missing from %s\n", a.SSHConfig())
 	}
 	switch {
+	case s.ExternalGuardInEffect && s.SystemGuardState == "missing":
+		fmt.Fprintf(w, "system guard: %s is %s\n", s.SystemGuardFile, notNeeded)
 	case s.SystemGuardState == "current" && s.SystemIncludeLine == "added":
 		fmt.Fprintf(w, "system guard: %s is current, but %s has no Include line for it, so ssh never reads it\n", s.SystemGuardFile, terminfo.SystemSSHConfig)
 	case s.SystemGuardState == "current" && s.SystemIncludeLine == "not first":
@@ -297,12 +312,21 @@ func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 	switch {
 	case s.SSHClient == "":
 		fmt.Fprint(w, "downgrade: not checked, because there is no ssh client to ask\n")
-	case s.DowngradeInEffect && s.HostLetThrough != "":
-		fmt.Fprintf(w, "downgrade: in effect, from Rex's guard, and %s is let through as recorded\n", s.HostLetThrough)
-	case s.DowngradeInEffect && len(s.Hosts) > 0:
-		fmt.Fprintf(w, "downgrade: in effect, from Rex's guard, but %s is downgraded although it is recorded\n", s.Hosts[0])
 	case s.DowngradeInEffect:
-		fmt.Fprint(w, "downgrade: in effect, from Rex's guard\n")
+		from := "Rex's guard"
+		if s.ExternalGuardInEffect {
+			from = "a guard your ssh configuration includes on its own"
+			if s.ExternalGuardInclude != "" {
+				from += " (" + s.ExternalGuardInclude + ")"
+			}
+		}
+		switch {
+		case s.HostLetThrough != "":
+			from += fmt.Sprintf(", and %s is let through as recorded", s.HostLetThrough)
+		case len(s.Hosts) > 0:
+			from += fmt.Sprintf(", but %s is downgraded although it is recorded", s.Hosts[0])
+		}
+		fmt.Fprintf(w, "downgrade: in effect, from %s\n", from)
 	case s.DefersUnread:
 		fmt.Fprint(w, "downgrade: not in effect, because the machine-wide guard defers to this account's guard, which ssh does not read\n")
 	case s.GuardWorksAlone && guardRead:
@@ -315,8 +339,13 @@ func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 		fmt.Fprintf(w, "REX_TERM: %s (given to every terminal started here, whatever the other lines say)\n", s.Mode)
 	}
 	switch {
+	case s.ExternalGuardInEffect && len(s.Hosts) > 0:
+		fmt.Fprintf(w, "warning: the guard that %s includes downgrades every host, recorded or not. Include %s ahead of it, then run \"rex terminfo setup\", to let recorded hosts through\n", a.SSHConfig(), s.GuardFile)
 	case s.DefersUnread:
 		fmt.Fprintf(w, "warning: the machine-wide guard defers to %s, but %s does not include it, so neither guard applies. Run \"rex terminfo setup\", or add its Include line yourself\n", s.SystemGuardDefersTo, a.SSHConfig())
+	// shortcut: whether Rex's asks the guard's Include line to be there too is unchecked.
+	case len(s.Hosts) > 0 && s.SystemGuardState == "current" && s.GuardFileState == "current" && s.GuardFile != s.SystemGuardDefersTo:
+		fmt.Fprintf(w, "warning: the machine-wide guard defers only to %s, but this account's guard is %s, so recorded hosts are downgraded anyway. Unset XDG_CONFIG_HOME or remove the machine-wide guard\n", s.SystemGuardDefersTo, s.GuardFile)
 	case len(s.Hosts) > 0 && (s.Error != "" || s.SSHClient != "" && !(s.DowngradeInEffect && s.HostLetThrough != "")):
 		fmt.Fprint(w, "warning: only this account's own guard lets recorded hosts through, and it is not in effect. Run \"rex terminfo setup\" to give this account a current guard of its own\n")
 	}
@@ -400,11 +429,13 @@ func terminfoSetupCmd() *cobra.Command {
 				return err
 			}
 			out := struct {
-				DryRun       bool          `json:"dry_run"`
-				Entry        fileStep      `json:"entry"`
-				Guard        *fileStep     `json:"guard,omitempty"`
-				Include      *fileStep     `json:"include,omitempty"`
-				Verification *verification `json:"verification,omitempty"`
+				DryRun                bool          `json:"dry_run"`
+				Entry                 fileStep      `json:"entry"`
+				Guard                 *fileStep     `json:"guard,omitempty"`
+				Include               *fileStep     `json:"include,omitempty"`
+				ExternalGuardInEffect bool          `json:"external_guard_in_effect,omitempty"`
+				ExternalGuardInclude  string        `json:"external_guard_include,omitempty"`
+				Verification          *verification `json:"verification,omitempty"`
 			}{DryRun: dryRun}
 			// step does change, unless this is a dry run, then says line,
 			// as Rex's does, so that a failure leaves what was done said.
@@ -431,6 +462,20 @@ func terminfoSetupCmd() *cobra.Command {
 				return err
 			}
 			if !entryOnly {
+				if err := a.HostsError(); err != nil {
+					return fail(exitFailed, "%v", err)
+				}
+				out.ExternalGuardInEffect, out.ExternalGuardInclude = a.ExternalGuard(terminfo.FindSSH())
+			}
+			if out.ExternalGuardInEffect {
+				// As Rex's, a guard of the account's ssh configuration, such
+				// as home-manager's, is left to do the guard's work.
+				line := "the ssh guard is already in effect from your ssh configuration"
+				if out.ExternalGuardInclude != "" {
+					line += ", which includes " + out.ExternalGuardInclude
+				}
+				step(nil, line+", so nothing was added")
+			} else if !entryOnly {
 				out.Guard = &fileStep{Path: a.Guard(), Status: "already current"}
 				if a.GuardState() == "current" {
 					err = step(nil, "the ssh guard is already current: "+a.Guard())
@@ -655,14 +700,19 @@ func terminfoRemoveCmd() *cobra.Command {
 			} else {
 				lines = append(lines, "there is no Include line in "+a.SSHConfig())
 			}
-			if _, err := os.Stat(a.Guard()); err == nil {
+			// As Rex's, a guard that cannot be looked at is there to remove.
+			if _, err := os.Stat(a.Guard()); !errors.Is(err, os.ErrNotExist) {
 				out.Guard.Status = "removed"
-				lines = append(lines, "removed the ssh guard "+a.Guard())
 				if !dryRun {
 					if err := os.Remove(a.Guard()); err != nil && !errors.Is(err, os.ErrNotExist) {
-						return fail(exitFailed, "%v", err)
+						// Rex's says what it did before it fails.
+						if !asJSON {
+							fmt.Fprintln(w, strings.Join(append(lines, "left the terminfo entry alone, so running shells keep working"), "\n"))
+						}
+						return fail(exitFailed, "removing %s: %v", a.Guard(), err)
 					}
 				}
+				lines = append(lines, "removed the ssh guard "+a.Guard())
 			} else {
 				lines = append(lines, "there is no ssh guard at "+a.Guard())
 			}

@@ -167,9 +167,11 @@ func writeFile(path string, b []byte, perm os.FileMode) error {
 	return err
 }
 
-// Hosts are the hosts recorded as having the entry, a line each.
+// Hosts are the hosts recorded as having the entry, a line each, and
+// HostsError why their file cannot be read where it is there, in Rex's
+// words.
 func (a Account) Hosts() []string {
-	b, err := os.ReadFile(a.HostsFile())
+	b, err := a.readHosts()
 	if err != nil {
 		return nil
 	}
@@ -180,6 +182,22 @@ func (a Account) Hosts() []string {
 		}
 	}
 	return hosts
+}
+
+func (a Account) HostsError() error {
+	_, err := a.readHosts()
+	return err
+}
+
+// readHosts is the hosts file, or nothing where there is none.
+func (a Account) readHosts() ([]byte, error) {
+	b, err := os.ReadFile(a.HostsFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", a.HostsFile(), err)
+	}
+	return b, nil
 }
 
 // RecordHost records host as having the entry, unless it is recorded
@@ -194,8 +212,8 @@ func (a Account) RecordHost(host string) (bool, error) {
 			return false, fmt.Errorf("invalid host: %q contains %q, and a host may use only letters, digits, '.', '-', '_' and ':'", host, r)
 		}
 	}
-	b, err := os.ReadFile(a.HostsFile())
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	b, err := a.readHosts()
+	if err != nil {
 		return false, err
 	}
 	if slices.ContainsFunc(a.Hosts(), func(h string) bool { return strings.EqualFold(h, host) }) {
@@ -208,10 +226,8 @@ func (a Account) RecordHost(host string) (bool, error) {
 }
 
 func (a Account) ForgetHost(host string) (bool, error) {
-	b, err := os.ReadFile(a.HostsFile())
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	} else if err != nil {
+	b, err := a.readHosts()
+	if err != nil {
 		return false, err
 	}
 	var kept []string
@@ -553,6 +569,44 @@ func (a Account) GuardWorksAlone(s SSH) bool {
 	return err == nil && s.Downgrades(Name, probeHost, f.Name())
 }
 
+// ExternalGuard tells whether a guard not Rex's own, such as the one
+// home-manager's module includes, keeps the name from hosts: the
+// account's ssh configuration, read alone, has no Include line of Rex's,
+// and downgrades a terminal of the entry, though not every terminal.
+// include is the first file it includes of the guards packaged beside
+// this program, as Rex's names one.
+func (a Account) ExternalGuard(s SSH) (external bool, include string) {
+	config := a.SSHConfig()
+	if a.IncludePresent() || !s.Downgrades(Name, probeHost, config) || s.Downgrades(Fallback, probeHost, config) {
+		return false, ""
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return true, ""
+	}
+	packaged := filepath.Join(filepath.Dir(exe), "..", "share", "rex", "ssh_config.d") + string(filepath.Separator)
+	// shortcut: a path starting with ~, or relative to ~/.ssh, is not taken as packaged; check Rex's with one where a package lies in the home.
+	for _, l := range a.sshConfigLines() {
+		m := includeArgs.FindStringSubmatch(l)
+		if m == nil {
+			continue
+		}
+		for _, w := range configWord.FindAllString(m[1], -1) {
+			if w = strings.Trim(w, `"`); strings.HasPrefix(filepath.Clean(w), packaged) {
+				return true, w
+			}
+		}
+	}
+	return true, ""
+}
+
+// includeArgs are the arguments of an Include line, which ssh reads in any
+// case and with an = as well, and configWord one of them, quoted or not.
+var (
+	includeArgs = regexp.MustCompile(`(?i)^\s*include(?:\s*=\s*|\s+)(.*)$`)
+	configWord  = regexp.MustCompile(`"[^"]*"|[^\s"]+`)
+)
+
 // Status is what rex terminfo status reports, in Rex's order: the TERM a
 // server started with this account's environment would give, and why.
 type Status struct {
@@ -578,6 +632,7 @@ type Status struct {
 	DowngradeUnconditional bool     `json:"downgrade_unconditional"`
 	GuardWorksAlone        bool     `json:"guard_works_alone"`
 	ExternalGuardInEffect  bool     `json:"external_guard_in_effect"`
+	ExternalGuardInclude   string   `json:"external_guard_include,omitempty"`
 	EntryHomeOnly          bool     `json:"entry_home_only"`
 	AutoTerm               string   `json:"auto_term"`
 	AutoReason             string   `json:"auto_reason"`
@@ -600,9 +655,9 @@ const (
 	reasonReady   = "the entry is installed and the ssh guard is "
 	reasonMode    = "REX_TERM names this entry"
 	reasonConPTY  = "a Windows child talks to ConPTY, whose capabilities are not the emulator's"
+	// incomplete is the conclusion of a report something was not read for.
+	incomplete = "This report is incomplete, because something could not be read."
 )
-
-// shortcut: external_guard_in_effect stays false: what makes Rex set it (a guard of home-manager's) is not made here; check it against Rex where one is.
 
 // Check reports what a server started with the account's environment
 // would give its terminals.
@@ -632,11 +687,15 @@ func (a Account) Check() Status {
 			})
 		})
 	}
+	if err := a.HostsError(); err != nil {
+		return a.given(a.checkUnread(s, err))
+	}
 	ssh := FindSSH()
 	s.SSHClient, s.SSHVersion, s.SSHSupportsSetenv = ssh.Client, ssh.Version, ssh.SupportsSetenv
 	s.DowngradeInEffect = ssh.Downgrades(Name, probeHost, "")
 	s.DowngradeUnconditional = ssh.Downgrades(Fallback, probeHost, "")
 	s.GuardWorksAlone = a.GuardWorksAlone(ssh)
+	s.ExternalGuardInEffect, s.ExternalGuardInclude = a.ExternalGuard(ssh)
 	if ssh.Client != "" && len(s.Hosts) > 0 && !ssh.Downgrades(Name, s.Hosts[0], "") {
 		s.HostLetThrough = s.Hosts[0]
 	}
@@ -675,9 +734,25 @@ func (a Account) checkWindows() Status {
 	return Status{
 		SSHSupportsSetenv: true, GuardFile: a.Guard(), IncludeLine: "unknown", SystemGuardFile: SystemGuard,
 		HostsFile: a.HostsFile(), Hosts: a.Hosts(), SystemGuardDefersTo: a.systemGuardDefersTo(), Mode: a.Getenv("REX_TERM"),
-		AutoTerm: Fallback, AutoReason: reasonConPTY, Conclusion: "This report is incomplete, because something could not be read.",
+		AutoTerm: Fallback, AutoReason: reasonConPTY, Conclusion: incomplete,
 		Error: fmt.Sprintf("ssh guard: cannot use %q in ssh configuration, because it contains %q (set XDG_CONFIG_HOME to use a configuration directory without it)", a.HostsFile(), `\`),
 	}
+}
+
+// checkUnread is Check where the recorded hosts cannot be read, as Rex's
+// reports there: the entry s found, and neither the guards nor ssh asked,
+// as though there were no ssh.
+func (a Account) checkUnread(s Status, err error) Status {
+	u := Status{
+		Entry: s.Entry, Searched: s.Searched, EntryHomeOnly: s.EntryHomeOnly, SSHSupportsSetenv: true,
+		GuardFile: a.Guard(), IncludeLine: "unknown", SystemGuardFile: SystemGuard, HostsFile: a.HostsFile(),
+		SystemGuardDefersTo: a.systemGuardDefersTo(), Mode: s.Mode,
+		AutoTerm: Fallback, AutoReason: reasonNoEntry, Conclusion: incomplete, Error: err.Error(),
+	}
+	if s.Entry != "" {
+		u.AutoReason, u.Guard, u.GuardDetail = reasonNoGuard, "absent", "ssh -G would forward TERM unchanged"
+	}
+	return u
 }
 
 // given is s with the TERM a terminal is given, and the one this shell

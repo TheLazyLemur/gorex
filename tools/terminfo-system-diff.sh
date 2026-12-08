@@ -124,6 +124,30 @@ asu terminfo setup
 asu terminfo status
 su u -c "cd && rm -r .ssh .config/rex/ssh_config && mkdir .ssh && echo SetEnv TERM=xterm-kitty >.ssh/config"
 asu terminfo status
+# An account whose XDG_CONFIG_HOME moves its guard from where the system
+# guard looks, with a host recorded: without the guard looked at there,
+# with it, and with its own included in other words than Rex's Include
+# line.
+xdg() { echo "# [u, XDG_CONFIG_HOME=~/xdg] $*"; su u -c "cd && XDG_CONFIG_HOME=\$HOME/xdg $R $* >/tmp/u.o 2>/tmp/u.e"; show $? /tmp/u; }
+su u -c "cd && rm -r .ssh && mkdir -p xdg/rex && echo a.test >xdg/rex/terminfo-hosts"
+xdg terminfo setup
+xdg terminfo status
+xdg terminfo status --json
+su u -c "touch ~/.config/rex/ssh_config"
+xdg terminfo status
+su u -c "cd && rm .config/rex/ssh_config && echo 'Include ~/xdg/rex/ssh_config' >.ssh/config"
+xdg terminfo status
+xdg terminfo status --json
+xdg terminfo setup
+# A guard of the account's ssh configuration's own, as home-manager's
+# module includes one, where the system guard is current.
+mkdir /home/u/hm
+printf '%s\n' 'Match exec "/bin/sh -c '\''[ x$TERM = xxterm-rex ]'\''"' '    SetEnv TERM=xterm-256color' >/home/u/hm/ssh_config
+echo 'Include ~/hm/ssh_config' >/home/u/.ssh/config
+chown -R u /home/u/hm /home/u/.ssh
+asu terminfo status
+asu terminfo status --json
+asu terminfo setup --json
 EOF
 
 # Pulled first, so that no run's output holds the pull's progress.
