@@ -94,7 +94,12 @@ func (r *run) callOn(L *lua.LState, server string) int {
 // filled in when args leaves it out and the server holds it.
 func (r *run) sessionCall(L *lua.LState, server, method string) int {
 	return r.request(L, server, "rex.session."+method, "session."+method, L.Get(1), func(t map[string]any) error {
-		if _, ok := t["session_id"]; !ok && r.scope.SessionID != "" && server == r.scope.Server {
+		if _, ok := t["session_id"]; ok {
+			return nil
+		}
+		if s := handleSession(L.Get(1), server); s != "" {
+			t["session_id"] = s
+		} else if r.scope.SessionID != "" && server == r.scope.Server {
 			t["session_id"] = r.scope.SessionID
 		}
 		return nil
@@ -170,8 +175,12 @@ func (r *run) blockCallOn(L *lua.LState, server string) int {
 			}
 		}
 	}
-	if _, ok := in["session_id"]; !ok && r.scope.SessionID != "" && server == r.scope.Server {
-		in["session_id"] = r.scope.SessionID
+	if _, ok := in["session_id"]; !ok {
+		if s := handleSession(L.Get(3), server); s != "" {
+			in["session_id"] = s
+		} else if r.scope.SessionID != "" && server == r.scope.Server {
+			in["session_id"] = r.scope.SessionID
+		}
 	}
 	if _, ok := in["block_id"]; !ok && r.scope.BlockID != "" && server == r.scope.Server {
 		in["block_id"] = r.scope.BlockID

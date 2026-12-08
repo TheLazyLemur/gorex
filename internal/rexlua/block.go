@@ -9,75 +9,165 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// blockHandle is what rex.block([block]) gives: a block, on a server, ""
-// for this one, whose methods h:<method>(args) calls, as Rex's handles.
+// blockHandle is what rex.block([block[, options]]) gives: a block, on
+// a server, "" for this one, whose methods h:<method>(args) calls, as
+// Rex's handles; with a type, its methods are that block type's.
 type blockHandle struct {
-	r                      *run
-	server, session, block string
+	r                            *run
+	server, session, block, kind string
 }
 
 func init() {
 	bodies["rex.block"] = (*run).block
 }
 
-// block is rex.block([block]) on this server.
+// block is rex.block([block[, options]]) on this server.
 func (r *run) block(L *lua.LState) int { return r.blockOn(L, r.scope.Server) }
 
-// blockOn is rex.block([block]) on a server, "" for this one: a handle
-// of the block named by ID, label or handle, or of the current block.
-// The work's session and block are current on its own server alone. A
-// full ID in a session is taken as it is; anything else is looked up,
-// and one that names no single block gives nil and why. While the
-// configuration file loads, a good argument gives nil and why too, as
-// nothing can be called then.
+// blockOn is rex.block([block[, options]]) on a server, "" for this one:
+// a handle of the block named by ID, label or handle, or of the current
+// block. The work's session and block are current on its own server
+// alone. A label is looked up in the current session, or in options'
+// session; a full ID in every session, or in options' session. One that
+// names no single block gives nil and why. While the configuration file
+// loads, a good argument gives nil and why too, as nothing can be called
+// then.
 func (r *run) blockOn(L *lua.LState, server string) int {
 	h := &blockHandle{r: r, server: server}
 	var current string
 	if server == r.scope.Server {
 		h.session, current = r.scope.SessionID, r.scope.BlockID
 	}
+	scope, kind, kindSet := blockOptions(L)
+	query := ""
 	switch v := L.Get(1).(type) {
 	case *lua.LNilType:
-		if current == "" {
-			L.RaiseError(`rex.block: there is no current block, so pass a block ID or label, such as rex.block("tests")`)
+		if scope == "" {
+			if current == "" {
+				L.RaiseError(`rex.block: there is no current block, so pass a block ID or label, such as rex.block("tests")`)
+			}
+			h.block, h.kind = current, kind
+			L.Push(h.value(L))
+			return 1
 		}
-		h.block = current
 	case *lua.LUserData:
 		other, ok := v.Value.(*blockHandle)
 		if !ok {
 			L.ArgError(1, "block ID, label or block handle expected, got userdata")
 		}
+		if scope != "" {
+			L.ArgError(2, "a block handle already has its session, so leave session out")
+		}
 		if r.ctx == configLoad {
 			return r.cannotCall(L, "rex.block")
 		}
-		h.server, h.session, h.block = other.server, other.session, other.block
+		*h = *other
+		if kindSet {
+			h.kind = kind
+		}
+		L.Push(h.value(L))
+		return 1
 	case lua.LString:
-		if r.ctx == configLoad {
-			return r.cannotCall(L, "rex.block")
-		}
-		if rest, ok := strings.CutPrefix(string(v), "block:"); ok && isUUID(rest) && h.session != "" {
-			h.block = string(v)
-			break
-		}
-		var err error
-		if h.session, h.block, err = r.findBlock(server, h.session, current, string(v)); err != nil {
-			if r.ctx == clientLoad {
-				r.warn(r.where(L), "rex.block: "+err.Error())
-			}
-			return failed(L, err.Error())
-		}
+		query = string(v)
 	default:
 		L.ArgError(1, "block ID, label or block handle expected, got "+v.Type().String())
 	}
+	if r.ctx == configLoad {
+		return r.cannotCall(L, "rex.block")
+	}
+	session, block := h.session, current
+	if rest, ok := strings.CutPrefix(query, "block:"); ok && isUUID(rest) {
+		// A full ID is found in any session, as Rex 1.0.2's.
+		session, block = "", ""
+	}
+	var err error
+	if h.session, h.block, err = r.findBlock(server, session, block, scope, query); err != nil {
+		if r.ctx == clientLoad {
+			r.warn(r.where(L), "rex.block: "+err.Error())
+		}
+		return failed(L, err.Error())
+	}
+	h.kind = kind
 	L.Push(h.value(L))
 	return 1
 }
 
+// blockOptions is rex.block's second argument: a block type name, or a
+// table of a session to search, by ID, label or block handle, and a
+// type, raising as Rex's for anything else. kindSet says a type was
+// given.
+func blockOptions(L *lua.LState) (scope, kind string, kindSet bool) {
+	switch v := L.Get(2).(type) {
+	case *lua.LNilType:
+		return "", "", false
+	case lua.LString:
+		return "", string(v), true
+	case *lua.LTable:
+		v.ForEach(func(k, e lua.LValue) {
+			name, ok := k.(lua.LString)
+			switch {
+			case !ok:
+				L.ArgError(2, `options must be named, as in { session = "build" }`)
+			case name == "session":
+				switch s := e.(type) {
+				case lua.LString:
+					if s == "" {
+						L.ArgError(2, "session must not be empty")
+					}
+					scope = string(s)
+				case *lua.LUserData:
+					h, ok := s.Value.(*blockHandle)
+					if !ok {
+						L.ArgError(2, "session must be a session ID, label or block handle")
+					}
+					// A block's full ID names the session that holds it.
+					scope = h.block
+				default:
+					L.ArgError(2, "session must be a session ID, label or block handle, got "+e.Type().String())
+				}
+			case name == "type":
+				s, ok := e.(lua.LString)
+				if !ok || s == "" {
+					L.ArgError(2, `type must be a block type name, such as "com.superlogical.terminal"`)
+				}
+				kind, kindSet = string(s), true
+			default:
+				L.ArgError(2, fmt.Sprintf("unknown option %q, expected session or type", string(name)))
+			}
+		})
+		return scope, kind, kindSet
+	}
+	L.ArgError(2, `block type name or options table expected, such as "com.superlogical.terminal" or { session = "build" }`)
+	return "", "", false
+}
+
+// handleSession is the session of the block handle that args' block_id
+// holds on server, which Rex's calls take when session_id is left out,
+// or "" when it holds none.
+func handleSession(args lua.LValue, server string) string {
+	t, _ := args.(*lua.LTable)
+	if t == nil {
+		return ""
+	}
+	ud, _ := t.RawGetString("block_id").(*lua.LUserData)
+	if ud == nil {
+		return ""
+	}
+	h, _ := ud.Value.(*blockHandle)
+	if h == nil || h.server != server {
+		return ""
+	}
+	return h.session
+}
+
 // findBlock asks target.resolve on a server for the session and ID of
 // the one block query names, where the work runs: in session and block
-// when set.
-func (r *run) findBlock(server, session, block, query string) (string, string, error) {
+// when set, or in the session scope names when set.
+func (r *run) findBlock(server, session, block, scope, query string) (string, string, error) {
 	in := map[string]any{"kinds": []string{"block"}, "queries": []string{query}}
+	if scope != "" {
+		in["scope"] = map[string]string{"session": scope}
+	}
 	context := map[string]string{}
 	for k, v := range map[string]string{"session_id": session, "block_id": block} {
 		if v != "" {
@@ -163,8 +253,8 @@ func (h *blockHandle) value(L *lua.LState) *lua.LUserData {
 }
 
 // blockMethod is h:<name>(args): close closes the block, event sends it
-// an input event, and any other name calls its block method, giving the
-// result, or nil and why it failed.
+// an input event, and any other name calls its block method, or its
+// type's, giving the result, or nil and why it failed.
 func blockMethod(L *lua.LState, name string) int {
 	ud, _ := L.Get(1).(*lua.LUserData)
 	var h *blockHandle
@@ -229,9 +319,14 @@ func blockMethod(L *lua.LState, name string) int {
 	if err != nil {
 		return failed(L, err.Error())
 	}
-	in["method"] = name
 	if args != nil {
 		in["args"] = args
 	}
+	if h.kind != "" {
+		// A type's method is called by its full name, as rex.block.call
+		// calls it.
+		return h.r.send(L, h.server, "rex.block", h.kind+"."+name, in)
+	}
+	in["method"] = name
 	return h.r.send(L, h.server, "rex.block", "block.method", in)
 }
