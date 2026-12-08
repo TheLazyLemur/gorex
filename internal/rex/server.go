@@ -381,12 +381,14 @@ func (s *Server) shutdown() { s.quitOnce.Do(func() { close(s.quit) }) }
 // outlives the caller: this executable run with args (-server for the
 // app's, server run for the CLI's), logging to server.log in Dir.
 func Spawn(args ...string) error {
-	return SpawnLogged(filepath.Join(Dir(), "server.log"), nil, args...)
+	return SpawnLogged(filepath.Join(Dir(), "server.log"), nil, false, args...)
 }
 
 // SpawnLogged is Spawn logging to logPath, with env added to the
-// environment.
-func SpawnLogged(logPath string, env []string, args ...string) error {
+// environment. As Rex's, a server started from a terminal opened with
+// Run as administrator has none of its rights unless elevated asks to
+// keep them (rex server start --elevated).
+func SpawnLogged(logPath string, env []string, elevated bool, args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -408,6 +410,11 @@ func SpawnLogged(logPath string, env []string, args ...string) error {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, logf, logf
 	cmd.Env = append(startEnv(os.Environ()), env...)
 	cmd.SysProcAttr = detached()
+	if !elevated {
+		if err := dropAdminRights(cmd.SysProcAttr); err != nil {
+			return err
+		}
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
