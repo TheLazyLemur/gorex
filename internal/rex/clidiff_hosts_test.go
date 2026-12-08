@@ -3,10 +3,15 @@
 package rex
 
 import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -73,6 +78,20 @@ func hostsCases() []cliCase {
 		c("-S", "<tcp>", "whoami"),
 		c("-S", "http://<tcp>", "ls"),
 		c("-S", "ws://<tcp>", "ls"),
+		// A URL with no port is tried at Rex's port too.
+		c("hosts", "add", "noport", "https://gorex-test.invalid"),
+		c("-S", "noport", "ls"),
+		c("hosts", "remove", "noport"),
+		// A server or proxy that answers the upgrade with an error is
+		// told by its status and the reason it gives.
+		c("-S", "http://"+refusing(), "ls"),
+		c("-S", refusing(), "ls"),
+		c("-S", "http://"+proxy(), "ls"),
+		c("-S", "http://"+teapot(), "ls"),
+		c("hosts", "add", "refuser", "http://"+teapot(), "http://"+proxy(), "http://"+refusing()),
+		c("-S", "refuser", "ls"),
+		c("hosts", "check", "refuser", "--json"),
+		c("hosts", "remove", "refuser"),
 		c("hosts", "remove", "s2"),
 		c("hosts", "remove", "nope"),
 		c("hosts", "remove"),
@@ -115,6 +134,42 @@ func hostsCases() []cliCase {
 		c("cp", "<dir>/f", "nohost:<dir>/h"),
 	}
 }
+
+// httpAnswering is the loopback address of a server that answers every
+// request with status and body, one for each, kept until the tests end.
+var httpAnswering = func() func(status int, body string) string {
+	var mu sync.Mutex
+	servers := map[string]string{}
+	return func(status int, body string) string {
+		mu.Lock()
+		defer mu.Unlock()
+		key := fmt.Sprint(status, body)
+		if addr, ok := servers[key]; ok {
+			return addr
+		}
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			io.WriteString(w, body)
+		}))
+		addr := strings.TrimPrefix(s.URL, "http://")
+		testAddrs.Store(addr, true)
+		servers[key] = addr
+		return addr
+	}
+}()
+
+// refusing is the address of a server that refuses every connection as
+// a tailnet listener refuses a caller who is not the host's owner.
+func refusing() string {
+	return httpAnswering(http.StatusForbidden, `{"error":"alice@example.com may not use this server: only its Tailscale owner may, unless it lets in tailnet members"}`+"\n")
+}
+
+// proxy is the address of a proxy whose server does not answer it.
+func proxy() string { return httpAnswering(http.StatusBadGateway, "") }
+
+// teapot is the address of a server that is no Rex server.
+func teapot() string { return httpAnswering(http.StatusTeapot, "short and stout\n") }
 
 // TestCLIDifferentialHosts runs hostsCases through Rex's CLI and GoRex's
 // against a throwaway Rex and a GoRex server, each listening on a

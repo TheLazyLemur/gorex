@@ -138,13 +138,45 @@ func cliInfo() clientInfo {
 	return clientInfo{Kind: "cli", Platform: platform(), Name: "rex", Version: Version, Label: CLILabel}
 }
 
+// A StatusError is a server's answer, other than switching protocols, to
+// a connection's upgrade: its status, as "403 Forbidden", and its reason,
+// the error its JSON body gives, else the body.
+type StatusError struct {
+	Code           int
+	Status, Reason string
+}
+
+func (e *StatusError) Error() string {
+	if e.Reason == "" {
+		return "server returned " + e.Status
+	}
+	return "server returned " + e.Status + ": " + e.Reason
+}
+
+// statusError is res's StatusError, read from the start of its body,
+// which is all the dial keeps.
+func statusError(res *http.Response) *StatusError {
+	body, _ := io.ReadAll(res.Body)
+	var b struct {
+		Error string `json:"error"`
+	}
+	reason := strings.TrimSpace(string(body))
+	if json.Unmarshal(body, &b) == nil && b.Error != "" {
+		reason = b.Error
+	}
+	return &StatusError{Code: res.StatusCode, Status: res.Status, Reason: reason}
+}
+
 // sayHello opens a control connection to the server at base through hc,
 // says hello as info, with token to reconnect when it is not empty, and
 // reads the welcome.
 func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo, token string) (*Client, error) {
-	ws, _, err := websocket.Dial(ctx, base+"/api/control", &websocket.DialOptions{
+	ws, res, err := websocket.Dial(ctx, base+"/api/control", &websocket.DialOptions{
 		HTTPClient: hc, Subprotocols: []string{controlProtocol}, CompressionMode: websocket.CompressionDisabled,
 	})
+	if res != nil && res.StatusCode != http.StatusSwitchingProtocols {
+		return nil, statusError(res)
+	}
 	if err != nil {
 		return nil, err
 	}

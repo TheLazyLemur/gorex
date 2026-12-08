@@ -62,6 +62,9 @@ type cliCase struct {
 	interrupted bool
 	during      func(t *testing.T, c *Client)
 	until       string
+	// closedStdout has the command write to a pipe no one reads, as rex
+	// ls | head does once head has gone.
+	closedStdout bool
 }
 
 // cliRuns are the cases in runs, each run in order against a server with
@@ -84,6 +87,7 @@ var cliRuns = []struct {
 	{"do", doCases},
 	{"skill", skillCases},
 	{"cp", cpCases},
+	{"pipes", func() []cliCase { return slices.Concat(keptSessions(), pipeCases()) }},
 }
 
 // keptSessions is a case listing the sessions cliBaseCases keep, made
@@ -362,9 +366,12 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 		for i := range args {
 			args[i] = placed.Replace(args[i])
 		}
-		if cc.interrupted || cc.during != nil {
+		switch {
+		case cc.interrupted || cc.during != nil:
 			stdout, stderr, err = whileCLI(t, bin, sock, env, c, cc.during, cc.interrupted, cc.until, args...)
-		} else {
+		case cc.closedStdout:
+			stderr, err = closedStdoutCLI(t, bin, sock, env, args...)
+		default:
 			stdout, stderr, err = guardedCLI(t, bin, sock, env, cc.stdin, args...)
 		}
 		// Each CLI's server has a socket of its own, in a directory of

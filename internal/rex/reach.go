@@ -41,12 +41,18 @@ func IsName(endpoint string) bool {
 }
 
 // ProbeURLs are the URLs a TCP endpoint may be at, in the order Rex
-// tries them: an http:// or https:// one as it is, an address with a
-// port over HTTPS then plain HTTP, and a name at HTTPS's port and Rex's.
+// tries them: an http:// or https:// one as it is, and at Rex's port too
+// when it gives neither a port nor a path; an address with a port over
+// HTTPS then plain HTTP; and a name at HTTPS's port and Rex's.
 func ProbeURLs(endpoint string) []string {
 	switch {
 	case strings.HasPrefix(endpoint, "http://"), strings.HasPrefix(endpoint, "https://"):
-		return []string{strings.TrimSuffix(endpoint, "/")}
+		u := strings.TrimSuffix(endpoint, "/")
+		if p, err := url.Parse(u); err == nil && p.Port() == "" && p.Path == "" {
+			p.Host = net.JoinHostPort(p.Hostname(), rexPort)
+			return []string{u, p.String()}
+		}
+		return []string{u}
 	case !IsName(endpoint):
 		return []string{"https://" + endpoint, "http://" + endpoint}
 	}

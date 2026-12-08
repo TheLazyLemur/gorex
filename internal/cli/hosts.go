@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -79,24 +80,17 @@ func (g *globals) dial(endpoint string, thisMachine bool) (dialed, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), g.timeout)
 	defer cancel()
-	d, failed := dialEndpoint(ctx, endpoint)
+	d, failed, err := dialEndpoint(ctx, endpoint)
 	switch {
 	case d.Client != nil:
 		return d, nil
+	case err != nil:
+		return dialed{}, err
 	case isSocket(endpoint) && noSocket(endpoint):
 		sock, _ := socketPath(endpoint)
 		return dialed{}, fail(exitUnreachable, "no Rex server is running at %s, and autostart is disabled", sock)
 	}
-	var lines []string
-	for _, f := range failed {
-		if u, err, ok := strings.Cut(f, ": connecting to API control: "); ok && !isSocket(endpoint) {
-			f = "probing " + u + ": connecting to API control: " + err
-		}
-		lines = append(lines, f)
-	}
-	e := fail(exitUnreachable, "connecting to Rex server: %s", lines[0])
-	e.lines = lines[1:]
-	return dialed{}, e
+	return dialed{}, unreachable(endpoint, failed)
 }
 
 // listedHost is a host as rex hosts lists it: the JSON its server keeps,
@@ -696,6 +690,10 @@ type attempt struct {
 	Error    string `json:"error,omitempty"`
 }
 
+// notRex finds the status of a machine that answered, but not as a Rex
+// server does.
+var notRex = regexp.MustCompile(`: server returned (\d{3}) `)
+
 // check tries each of a host's endpoints in turn until one answers.
 func (g *globals) check(h listedHost) checked {
 	c := checked{Label: h.Label, ID: h.ID, Status: "unreachable_from_here", Attempts: []attempt{}}
@@ -712,7 +710,9 @@ func (g *globals) check(h listedHost) checked {
 				errors.As(err, &se)
 			}
 		} else {
-			d, failed = dialEndpoint(ctx, e)
+			// A refusal ends the trying, as for -S, but is told as any
+			// other failed attempt.
+			d, failed, _ = dialEndpoint(ctx, e)
 		}
 		if d.Client != nil {
 			c.Status, c.Endpoint, c.Detail = "reachable", e, ""
@@ -727,7 +727,7 @@ func (g *globals) check(h listedHost) checked {
 			remember(h.ID, e)
 			return c
 		}
-		msg := strings.Join(failed, "; ")
+		msg := attempts(e, failed)
 		c.Attempts = append(c.Attempts, attempt{Endpoint: e, Error: msg})
 		status, detail := "unreachable_from_here", msg
 		switch {
@@ -737,11 +737,16 @@ func (g *globals) check(h listedHost) checked {
 			detail = se.detail
 		case isSocket(e) && noSocket(e):
 			detail = "no socket at this path"
+		case notRex.MatchString(msg):
+			status, detail = "down", "not a Rex server (HTTP "+notRex.FindStringSubmatch(msg)[1]+")"
+		case strings.Contains(msg, "no such host"):
+			detail = "name does not resolve"
 		// Windows says a refusal in words of its own.
 		case strings.Contains(msg, "connection refused") || strings.Contains(msg, "actively refused"):
 			status, detail = "down", "connection refused"
 		}
-		if len(c.Attempts) == 1 || status == "down" {
+		// The first endpoint that answered as no Rex server does is told.
+		if len(c.Attempts) == 1 || status == "down" && c.Status != "down" {
 			c.Status, c.Detail = status, detail
 		}
 	}

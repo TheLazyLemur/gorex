@@ -8,9 +8,11 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -130,7 +132,7 @@ func sshTunnelCmd() *cobra.Command {
 			// The app going closes both its pipes: the helper then ends as
 			// its input ends, closing its routes, and a write to its output
 			// or to a dial-stdio ssh that ended only fails.
-			keepOnBrokenPipe.Store(true)
+			signal.Ignore(syscall.SIGPIPE)
 			h := &helper{out: cmd.OutOrStdout(), pending: map[string]chan helperIn{}, stopped: make(chan string, 1)}
 			var ask *askServer
 			if !noPrompt {

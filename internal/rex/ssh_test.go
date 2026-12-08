@@ -4,6 +4,7 @@ package rex
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -130,6 +131,29 @@ func TestSSHReachesHostServer(t *testing.T) {
 	forward := "-N -T -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -o StreamLocalBindMask=0177 -o ServerAliveInterval=15 -o ServerAliveCountMax=5 -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -L "
 	if err != nil || !strings.Contains(stdout, `"`+remoteSocket(remote)+`"`) || !strings.Contains(string(calls), forward) || !strings.Contains(string(calls), "-o ControlPersist=10 -o ClearAllForwardings=yes -o ForwardAgent=no") {
 		t.Errorf("rex -S ssh://devbox server status: %v %q %q; ssh ran:\n%s", err, stdout, stderr, calls)
+	}
+}
+
+// TestSSHWithoutTerminal checks that a command whose stdin and stderr are
+// /dev/null, a character device but no terminal, reaches the host with an
+// ssh that asks nothing, as Rex's does.
+func TestSSHWithoutTerminal(t *testing.T) {
+	// given
+	// ... a host with GoRex's rex, and rex for it with stdin and stderr at /dev/null
+	env, _, log := fakeSSH(t, true)
+	cmd := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "-S", "ssh://devbox", "ls")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+
+	// when
+	// ... it lists the host's sessions
+	err := finish(t, cmd, []string{"ls"}, nil)
+	calls, _ := os.ReadFile(log)
+
+	// then
+	// ... its forward runs in batch mode, as with no terminal to ask at
+	if err != nil || !strings.Contains(string(calls), "-o ServerAliveCountMax=5 -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -L ") {
+		t.Errorf("rex -S ssh://devbox ls: %v %q; ssh ran:\n%s", err, out.String(), calls)
 	}
 }
 

@@ -16,12 +16,12 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"golang.org/x/term"
 
 	"gorex/internal/rex"
 )
@@ -38,10 +38,6 @@ const (
 
 // interrupted is set once the command is interrupted.
 var interrupted atomic.Bool
-
-// keepOnBrokenPipe is set by a command that carries on when a pipe it
-// writes to breaks, as the app's ssh helper does.
-var keepOnBrokenPipe atomic.Bool
 
 // Main runs the command line args, without the program's name, and
 // returns the exit status.
@@ -68,19 +64,10 @@ func Main(args []string) int {
 		closeRoutes()
 		os.Exit(exitInterrupted)
 	}()
-	// A command whose output is gone ends with SIGPIPE's status, as Go's
-	// default would end it, but closes its routes first: their ssh
-	// forwards would else outlive it.
-	pipes := make(chan os.Signal, 1)
-	signal.Notify(pipes, syscall.SIGPIPE)
-	go func() {
-		for range pipes {
-			if !keepOnBrokenPipe.Load() {
-				closeRoutes()
-				os.Exit(128 + int(syscall.SIGPIPE))
-			}
-		}
-	}()
+	// A command whose output is gone dies of SIGPIPE at its next write, as
+	// Rex's does, Go's default; watch ends its ssh forwards then. Any other
+	// SIGPIPE, as a write to a server's socket that closed under it on
+	// Linux, is ignored, and the write fails with an error of its own.
 	root := newRoot(g)
 	root.SetArgs(args)
 	cmd, err := root.ExecuteC()
@@ -436,8 +423,6 @@ func field(name string, v any) json.RawMessage {
 // orDash is s, or - when it is empty.
 func orDash(s string) string { return cmp.Or(s, "-") }
 
-// isTerminal tells whether f is a terminal.
-func isTerminal(f *os.File) bool {
-	fi, err := f.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
-}
+// isTerminal tells whether f is a terminal: not any character device, as
+// /dev/null is one.
+func isTerminal(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
