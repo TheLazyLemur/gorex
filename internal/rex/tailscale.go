@@ -73,8 +73,9 @@ type tailscaleOut struct {
 func tailscaleMethods() []*method {
 	localNote := "Only a client on the server's own machine, over its Unix socket or named pipe, may call it; any other fails with status 403."
 	off := tailscaleStatus{State: "disabled"}
+	policyNote := "When the machine's device policy turns Tailscale off, or cannot be trusted, the call fails with blocked_by_device_policy (status 403); rex server device-policy shows why."
 	return []*method{
-		def("server.tailscale.enable", "Turn built-in Tailscale on, so that devices on the tailnet can reach the server.", (*Server).tailscaleEnable).readsOnly().localOnly().
+		def("server.tailscale.enable", "Turn built-in Tailscale on, so that devices on the tailnet can reach the server.", (*Server).tailscaleEnable).readsOnly().localOnly().gatedBy((*Server).tailscaleBlocked).
 			example(tailscaleEnableIn{AllowTailnetMembers: false}, tailscaleOut{tailscaleStatus{State: "starting", HTTPS: tailscaleHTTPS{State: "pending"}}}).
 			note("Built-in Tailscale is a tsnet node in the server: the server joins the tailnet as a device of its own, with no Tailscale installed on the machine.",
 				"While it is on, a call only applies allow_tailnet_members and outbound, and keeps the device and its connections; hostname, auth_key, advertise_tags and control_url are ignored.",
@@ -84,18 +85,18 @@ func tailscaleMethods() []*method {
 				"Tags make a device with no owner, so advertise_tags needs allow_tailnet_members; a tag that is not a valid Tailscale tag fails with bad_request, as tags without allow_tailnet_members do.",
 				"The call returns once the device has started. The server is reachable over the tailnet once https.state is available; tailscale_status_changed reports each step to the connections that called session.attach_all or session.bootstrap.",
 				"The HTTPS listener needs a certificate from the control server. When it cannot have one, or the listener fails, built-in Tailscale turns off, its state disabled and error saying why.",
-				"While the server stops, the call fails with conflict.", localNote),
+				"While the server stops, the call fails with conflict.", policyNote, localNote),
 		def("server.tailscale.disable", "Turn built-in Tailscale off, keeping its sign-in for the next enable.", (*Server).tailscaleDisable).readsOnly().localOnly().
 			example(struct{}{}, tailscaleOut{off}).
 			note("Every connection that came over the tailnet closes; sessions keep running.",
 				"The next server.tailscale.enable signs in with the kept sign-in; server.tailscale.logout forgets it.",
 				"While built-in Tailscale is off, the call changes nothing.", localNote),
-		def("server.tailscale.login", "Ask Tailscale for a link that signs the server's device in.", (*Server).tailscaleLogin).readsOnly().localOnly().
+		def("server.tailscale.login", "Ask Tailscale for a link that signs the server's device in.", (*Server).tailscaleLogin).readsOnly().localOnly().gatedBy((*Server).tailscaleBlocked).
 			example(struct{}{}, tailscaleOut{tailscaleStatus{State: "needs_login", AuthURL: "https://login.tailscale.com/a/1a2b3c4d5e6f", HTTPS: tailscaleHTTPS{State: "pending"}}}).
 			note("The call starts the sign-in, and returns without waiting for the link: an empty auth_url arrives later in tailscale_status_changed, and in server.status.",
 				"A device that is signed in, or signing in, is left as it is, so calling it again is safe.",
 				"While built-in Tailscale is off, the call fails with conflict.",
-				"When Tailscale fails the request, or takes more than 10 seconds, the call fails.", localNote),
+				"When Tailscale fails the request, or takes more than 10 seconds, the call fails.", policyNote, localNote),
 		def("server.tailscale.logout", "Sign the server's device out of Tailscale, and turn built-in Tailscale off.", (*Server).tailscaleLogout).readsOnly().localOnly().
 			example(struct{}{}, tailscaleOut{off}).
 			note("The next server.tailscale.enable signs in again.",

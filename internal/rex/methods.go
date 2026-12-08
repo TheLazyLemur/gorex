@@ -28,6 +28,9 @@ type method struct {
 	readOnly, local bool
 	// caller marks a method that always acts as the calling client.
 	caller bool
+	// gate is why the method may not run now, before its arguments are
+	// read, as Rex's device policy refuses Tailscale's; nil when it may.
+	gate func(*Server) error
 	// mayOmit are required fields a request may leave out, as Rex lets
 	// it.
 	mayOmit []string
@@ -73,6 +76,12 @@ func (m *method) optional(fields ...string) *method {
 // machine, over its socket or pipe, may call.
 func (m *method) localOnly() *method {
 	m.local = true
+	return m
+}
+
+// gatedBy refuses the method while gate gives an error.
+func (m *method) gatedBy(gate func(*Server) error) *method {
+	m.gate = gate
 	return m
 }
 
@@ -320,6 +329,11 @@ func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *metho
 	if m != nil && m.local && !c.principal.local() {
 		// Rex's code and message, with a status of its own.
 		return nil, m, &APIError{Code: CodeInternal, Msg: fmt.Sprintf("method %q requires the local Unix socket", name), Status: 403}
+	}
+	if m != nil && m.gate != nil {
+		if err := m.gate(s); err != nil {
+			return nil, m, err
+		}
 	}
 	params = canonicalIDs(m, params)
 	if err := s.checkAttached(c, name, params); err != nil {

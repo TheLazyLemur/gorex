@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"gorex/internal/devicepolicy"
 	"gorex/internal/rex"
 )
 
@@ -30,7 +31,7 @@ func serverCmd(g *globals) *cobra.Command {
 		Use:   "server",
 		Short: "Run and look after GoRex's server",
 	}
-	cmd.AddCommand(serverRunCmd(), serverStartCmd(g), serverStatusCmd(g), serverLogsCmd(g), serverStopCmd(g), serverInstallCmd(g), serverUninstallCmd(), serverTailscaleCmd(g))
+	cmd.AddCommand(serverRunCmd(), serverStartCmd(g), serverStatusCmd(g), serverDevicePolicyCmd(), serverLogsCmd(g), serverStopCmd(g), serverInstallCmd(g), serverUninstallCmd(), serverTailscaleCmd(g))
 	return cmd
 }
 
@@ -53,6 +54,17 @@ type runFlags struct {
 	tailscaleHostname, tailscaleControlURL string
 	tailscaleKeyFile                       string
 	tailscaleTags                          []string
+	// policy is the device policy the endpoints are checked against;
+	// the machine's when nil.
+	policy *devicepolicy.Policy
+}
+
+// devicePolicy is the device policy the endpoints are checked against.
+func (r runFlags) devicePolicy() *devicepolicy.Policy {
+	if r.policy != nil {
+		return r.policy
+	}
+	return devicepolicy.Read(rex.Version)
 }
 
 // passed are the flags server start passes on to the server run it
@@ -127,6 +139,9 @@ func serverRunCmd() *cobra.Command {
 				return err
 			}
 			r.logTo(os.Stderr)
+			if err := r.devicePolicy().Check(devicepolicy.Anonymous); r.allowAnonymous && err != nil {
+				log.Printf("rex: the device policy turned off something this server was asked for: --allow-anonymous (from --allow-anonymous, setting %s): %v", devicepolicy.Key(devicepolicy.Anonymous), err)
+			}
 			err = rex.ServeWith(rex.ServeOptions{
 				Dir: rex.ServerDir(r.stateDir, cmp.Or(primary.Endpoint, rex.Endpoint(sock))), Socket: sock, Primary: primary, Restore: r.restore, Config: r.config,
 				ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode), NoFS: r.noFS,
@@ -202,6 +217,9 @@ func (r runFlags) primary() (string, rex.Listen, error) {
 		}
 		return "", l, usageError{fmt.Sprintf("--listen %s requires --extra-listen instead; the primary endpoint is where server status, stop, and autostart find the server", e)}
 	}
+	if err := r.devicePolicy().Check(devicepolicy.Anonymous); err != nil {
+		return "", l, fail(exitFailed, "refusing to serve: --listen %s is a TCP endpoint, and the device policy turns off TCP listeners (%v). Listen on a Unix socket or named pipe instead, or leave out --listen to use the default local endpoint", r.listen, err)
+	}
 	if err := r.anonymous("listen", l); err != nil {
 		// As Rex's, which refuses it once the command line is read.
 		return "", l, fail(exitFailed, "%v", err)
@@ -213,8 +231,19 @@ func (r runFlags) primary() (string, rex.Listen, error) {
 // one is a mistake in the command line, as in Rex.
 func (r runFlags) extraListens() ([]rex.Listen, error) {
 	var out []rex.Listen
+	var p *devicepolicy.Policy
 	for _, e := range r.extra {
 		l, err := rex.ParseListen(e)
+		if err == nil && l.Network == "tcp" && !r.allowAnonymous {
+			if p == nil {
+				p = r.devicePolicy()
+			}
+			// As Rex's: with --allow-anonymous the server leaves it out
+			// instead, saying so.
+			if blocked := p.Check(devicepolicy.Anonymous); blocked != nil {
+				err = fmt.Errorf("rex server run: --extra-listen %s is a TCP endpoint whose callers GoRex cannot identify. The device policy turns off TCP listeners (%v). For identified remote access: --tailscale (built-in Tailscale)", l.Endpoint, blocked)
+			}
+		}
 		if err == nil {
 			err = r.anonymous("extra-listen", l)
 		}

@@ -135,22 +135,26 @@ const (
 	CodeRevisionTooLow    = "revision_too_low"
 	CodeTimeout           = "timeout"
 	CodeInternal          = "internal"
+	// CodeBlockedByDevicePolicy is a feature the machine's device policy
+	// turns off, as Rex 1.0.2-preview.2's.
+	CodeBlockedByDevicePolicy = "blocked_by_device_policy"
 )
 
 // statusOf is the HTTP status of each of Rex's error codes.
 var statusOf = map[string]int{
-	CodeBadRequest:        400,
-	CodeNotFound:          404,
-	CodeMethodNotFound:    404,
-	CodeSessionNotFound:   404,
-	CodeConflict:          409,
-	CodeNotSupported:      400,
-	CodeRefused:           403,
-	CodeClientUnavailable: 409,
-	CodeTooLarge:          413,
-	CodeRevisionTooLow:    400,
-	CodeTimeout:           504,
-	CodeInternal:          500,
+	CodeBadRequest:            400,
+	CodeNotFound:              404,
+	CodeMethodNotFound:        404,
+	CodeSessionNotFound:       404,
+	CodeConflict:              409,
+	CodeNotSupported:          400,
+	CodeRefused:               403,
+	CodeClientUnavailable:     409,
+	CodeTooLarge:              413,
+	CodeRevisionTooLow:        400,
+	CodeTimeout:               504,
+	CodeInternal:              500,
+	CodeBlockedByDevicePolicy: 403,
 }
 
 // APIError is a method's failure, as Rex sends it: its code, a message,
