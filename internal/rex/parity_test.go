@@ -78,6 +78,44 @@ func TestParity(t *testing.T) {
 	}
 }
 
+// TestInputsNameRexTypes checks that a field of a method's arguments
+// given the wrong type fails naming one of Rex's types, never GoRex's:
+// a field of a type of GoRex's own has a rex tag naming Rex's, decodes
+// itself, or is an ID, which checkIDs refuses.
+func TestInputsNameRexTypes(t *testing.T) {
+	// given
+	// ... every method's arguments, and GoRex's package
+	ours := reflect.TypeFor[method]().PkgPath()
+	unmarshaler := reflect.TypeFor[json.Unmarshaler]()
+
+	// when
+	// ... the fields of a type of GoRex's own are looked at
+	var leaks []string
+	for name, m := range methods {
+		if m.inType == nil || m.inType.Kind() != reflect.Struct {
+			continue
+		}
+		for _, f := range reflect.VisibleFields(m.inType) {
+			tag, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			ft := f.Type
+			for ft.Kind() == reflect.Pointer || ft.Kind() == reflect.Slice {
+				ft = ft.Elem()
+			}
+			if !f.IsExported() || f.Anonymous || tag == "-" || idKinds[tag] != "" || f.Tag.Get("rex") != "" ||
+				ft.PkgPath() != ours || reflect.PointerTo(ft).Implements(unmarshaler) {
+				continue
+			}
+			leaks = append(leaks, fmt.Sprintf("%s's %s, a %s", name, tag, f.Type))
+		}
+	}
+
+	// then
+	// ... none would name GoRex's type
+	if len(leaks) > 0 {
+		t.Errorf("fields with no rex tag naming Rex's type:\n%s", strings.Join(leaks, "\n"))
+	}
+}
+
 // TestParityEvents checks the terminal's events, as block_creator.list
 // lists them, against those of a throwaway Rex: the same events, each
 // with Rex's schema, descriptions aside.

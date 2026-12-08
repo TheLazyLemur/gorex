@@ -43,7 +43,7 @@ func (p principal) key() string { return p.Kind + "/" + p.Display }
 type dataConnectIn struct {
 	SessionID   string `json:"session_id" jsonschema:"The session of the block, which the connection attached to with session.attach."`
 	BlockID     string `json:"block_id" jsonschema:"The block whose data to stream."`
-	DataRefID   string `json:"data_ref_id" jsonschema:"The block's data source, terminal for a terminal's output."`
+	DataRefID   string `json:"data_ref_id" jsonschema:"The block's data source, terminal for a terminal's output." rex:"data.Ref"`
 	Subprotocol string `json:"subprotocol,omitempty" jsonschema:"The subprotocol the data connection will ask for; the ticket then works with that one only."`
 }
 
@@ -73,7 +73,7 @@ func (s *Server) dataConnect(c *ctrl, in dataConnectIn) (dataConnectOut, error) 
 		return dataConnectOut{}, err
 	}
 	if in.DataRefID == "" {
-		return dataConnectOut{}, apiErr(CodeBadRequest, "data_ref_id is empty")
+		return dataConnectOut{}, apiErr(CodeBadRequest, "invalid data reference: reference is empty")
 	}
 	if _, ok := c.sessions[in.SessionID]; !ok {
 		return dataConnectOut{}, apiErr(CodeConflict, "attach to session %s with session.attach first", in.SessionID)

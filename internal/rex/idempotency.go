@@ -37,6 +37,21 @@ type keyedCall struct {
 	at   time.Time
 }
 
+// checkKey refuses a call of the method name whose idempotency_key is
+// not a string, as Rex does before it reads the rest.
+func checkKey(name string, params json.RawMessage) error {
+	var in struct {
+		Key any `json:"idempotency_key"`
+	}
+	if !idempotent[name] || json.Unmarshal(params, &in) != nil {
+		return nil
+	}
+	if _, ok := in.Key.(string); in.Key != nil && !ok {
+		return apiErr(CodeBadRequest, "netapi: decoding args for %q: idempotency_key must be a string", name)
+	}
+	return nil
+}
+
 // once runs run for c's call of m, unless the call carries a key an
 // earlier one made, in which case it answers as that one did.
 func (s *Server) once(c *ctrl, m *method, params json.RawMessage, run func() (any, error)) (any, error) {

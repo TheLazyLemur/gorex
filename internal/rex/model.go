@@ -4,11 +4,14 @@ package rex
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"gorex/internal/rexlua"
 	"log"
 	mrand "math/rand/v2"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -524,7 +527,7 @@ func (rs *rsession) windowOrActive(id string) (*windowModel, error) {
 		if w := rs.window(rs.model.Active); w != nil {
 			return w, nil
 		}
-		return nil, apiErr(CodeConflict, "the session has no windows")
+		return nil, apiErr(CodeConflict, "session has no windows")
 	}
 	if w := rs.window(id); w != nil {
 		return w, nil
@@ -740,30 +743,84 @@ func labelOf(w *windowModel) string {
 	return w.Label
 }
 
+// checkLabel refuses a label in Rex's words, which the caller starts
+// with the layer that checks it, as validating does.
 func checkLabel(label string) error {
-	if len([]rune(label)) > 128 || strings.IndexFunc(label, unicode.IsControl) >= 0 {
-		return apiErr(CodeBadRequest, "a label has at most 128 characters and no control characters")
+	if len([]rune(label)) > 128 {
+		return errors.New("label must be at most 128 characters")
+	}
+	if i := strings.IndexFunc(label, unicode.IsControl); i >= 0 {
+		return fmt.Errorf("label contains control character %U", []rune(label[i:])[0])
 	}
 	return nil
 }
 
-// checkLayout checks a layout a request gives before any block starts.
+// validating is err as Rex's session layer words a check of a request's
+// input, and an *APIError as it is.
+func validating(err error) error {
+	var ae *APIError
+	if err == nil || errors.As(err, &ae) {
+		return err
+	}
+	return apiErr(CodeBadRequest, "input: validating: %v", err)
+}
+
+// flavorName is the shape of a flavor Rex looks for at all.
+//
+// shortcut: fitted to 19 names probed on Rex 1.0.2-preview.2; read Rex's
+// rule from its source or binary if a flavor it takes is refused here.
+var flavorName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*(\.[a-z][a-z0-9-]*)+$`)
+
+// checkFlavor refuses a flavor not of the shape Rex looks for, in its
+// words, as checkLabel does.
+func checkFlavor(name string) error {
+	switch {
+	case name == "":
+		return errors.New("invalid block flavor: flavor is required")
+	case !flavorName.MatchString(name):
+		return fmt.Errorf("invalid block flavor: %q", name)
+	}
+	return nil
+}
+
+// checkLayout checks a layout a request gives before any block starts,
+// in Rex's words, as checkLabel does; a flavor no creator offers is an
+// *APIError, not_found.
 func checkLayout(n *LayoutNode) error {
 	switch {
-	case n == nil || (n.Block == nil) == (n.Split == nil):
-		return apiErr(CodeBadRequest, "a layout node holds either block or split")
+	case n == nil:
+		return errors.New("layout is required")
+	case (n.Block == nil) == (n.Split == nil):
+		return errors.New("layout must contain exactly one of block or split")
 	case n.Block != nil:
+		if err := checkFlavor(n.Block.Flavor); err != nil {
+			return err
+		}
 		_, err := creatorOf(n.Block.Flavor)
 		return err
 	}
 	sp := n.Split
-	if !validDirection(sp.Direction) || sp.Ratio < 0 || sp.Ratio >= 1 {
+	switch {
+	case !validDirection(sp.Direction):
 		return apiErr(CodeBadRequest, "a split needs a direction and a ratio between 0 and 1")
+	case sp.Ratio < 0 || sp.Ratio >= 1:
+		return errors.New("split ratio must be greater than 0 and less than 1")
 	}
-	if err := checkLayout(sp.Before); err != nil {
-		return err
+	for _, c := range []struct {
+		side string
+		n    *LayoutNode
+	}{{"before", sp.Before}, {"after", sp.After}} {
+		var ae *APIError
+		switch err := checkLayout(c.n); {
+		case c.n == nil:
+			return fmt.Errorf("layout split %s child is required", c.side)
+		case errors.As(err, &ae):
+			return err
+		case err != nil:
+			return fmt.Errorf("layout split %s: %w", c.side, err)
+		}
 	}
-	return checkLayout(sp.After)
+	return nil
 }
 
 func validDirection(d string) bool { return d == "horizontal" || d == "vertical" }

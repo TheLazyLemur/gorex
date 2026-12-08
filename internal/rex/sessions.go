@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -19,8 +20,8 @@ type outRevision struct {
 }
 
 type createIn struct {
-	Label          string          `json:"label,omitempty" jsonschema:"The session's label. Left out or empty, the server picks one no other session has."`
-	InitialWindows []initialWindow `json:"initial_windows,omitempty" jsonschema:"Windows to create with the session, in order."`
+	Label          string          `json:"label,omitempty" jsonschema:"The session's label. Left out or empty, the server picks one no other session has." rex:"apitypes.Label"`
+	InitialWindows []initialWindow `json:"initial_windows,omitempty" jsonschema:"Windows to create with the session, in order." rex:"[]server.SessionInitialWindowInput"`
 	IdempotencyKey string          `json:"idempotency_key,omitempty" jsonschema:"A key of the caller's choosing that makes a repeated call create the session once."`
 }
 
@@ -51,8 +52,8 @@ type listedSession struct {
 
 type newWindowIn struct {
 	inSession
-	WindowLabel    string      `json:"window_label,omitempty" jsonschema:"The window's label."`
-	Layout         *LayoutNode `json:"layout,omitempty" jsonschema:"The new blocks: a block node with a flavor, or a split node with a direction, a ratio, and a node before and after."`
+	WindowLabel    string      `json:"window_label,omitempty" jsonschema:"The window's label." rex:"apitypes.Label"`
+	Layout         *LayoutNode `json:"layout,omitempty" jsonschema:"The new blocks: a block node with a flavor, or a split node with a direction, a ratio, and a node before and after." rex:"session.LayoutReq"`
 	Focus          *bool       `json:"focus,omitempty" jsonschema:"Whether the new window becomes the active one; it does when left out."`
 	IdempotencyKey string      `json:"idempotency_key,omitempty" jsonschema:"A key of the caller's choosing that makes a repeated call create the window once."`
 }
@@ -70,7 +71,7 @@ type newSplitIn struct {
 	Direction      direction   `json:"direction" jsonschema:"horizontal to put the sides left and right, vertical to put them top and bottom."`
 	Side           side        `json:"side" jsonschema:"The side of the split the new layout goes on."`
 	Ratio          float64     `json:"ratio,omitempty" jsonschema:"The share of the space the before side has, above 0 and below 1; 0.5 when left out."`
-	Layout         *LayoutNode `json:"layout" jsonschema:"The new blocks, as session.new_window takes them."`
+	Layout         *LayoutNode `json:"layout" jsonschema:"The new blocks, as session.new_window takes them." rex:"session.LayoutReq"`
 	Focus          bool        `json:"focus,omitempty" jsonschema:"Whether the first new block takes the focus."`
 	IdempotencyKey string      `json:"idempotency_key,omitempty" jsonschema:"A key of the caller's choosing that makes a repeated call split once."`
 }
@@ -134,19 +135,19 @@ type resizePaneIn struct {
 
 type setLabelIn struct {
 	inSession
-	Label string `json:"label,omitempty" jsonschema:"The new label. Empty or left out, the label the server picked."`
+	Label string `json:"label,omitempty" jsonschema:"The new label. Empty or left out, the label the server picked." rex:"apitypes.Label"`
 }
 
 type setBlockLabelIn struct {
 	inSession
 	BlockID ID     `json:"block_id,omitempty" jsonschema:"The block to label."`
-	Label   string `json:"label,omitempty" jsonschema:"The new label. Empty or left out, the block's label made from its ID."`
+	Label   string `json:"label,omitempty" jsonschema:"The new label. Empty or left out, the block's label made from its ID." rex:"apitypes.Label"`
 }
 
 type setWindowLabelIn struct {
 	inSession
 	WindowID ID     `json:"window_id" jsonschema:"The window to label."`
-	Label    string `json:"label,omitempty" jsonschema:"The new label. Empty or left out, the window's label made from its ID."`
+	Label    string `json:"label,omitempty" jsonschema:"The new label. Empty or left out, the window's label made from its ID." rex:"apitypes.Label"`
 }
 
 type moveWindowIn struct {
@@ -247,12 +248,19 @@ func sessionMethods() []*method {
 }
 
 func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
-	for _, w := range in.InitialWindows {
+	if err := checkLabel(strings.TrimSpace(in.Label)); err != nil {
+		return createOut{}, apiErr(CodeBadRequest, "session setup: %v", err)
+	}
+	for i, w := range in.InitialWindows {
+		// Rex's code for a window's label, internal, is its own.
 		if err := checkLabel(strings.TrimSpace(w.WindowLabel)); err != nil {
-			return createOut{}, err
+			return createOut{}, apiErr(CodeInternal, "initial_windows[%d]: %v", i, err)
 		}
-		if err := checkLayout(w.Layout); err != nil {
+		var ae *APIError
+		if err := checkLayout(w.Layout); errors.As(err, &ae) {
 			return createOut{}, err
+		} else if err != nil {
+			return createOut{}, apiErr(CodeBadRequest, "initial_windows[%d]: %v", i, err)
 		}
 	}
 	panes, blocks := 0, 0
@@ -337,10 +345,10 @@ func (s *Server) sessionView(_ *ctrl, in inSession) (SessionView, error) {
 
 func (s *Server) sessionNewWindow(c *ctrl, in newWindowIn) (newWindowOut, error) {
 	label := strings.TrimSpace(in.WindowLabel)
-	if err := checkLabel(label); err != nil {
+	if err := validating(checkLabel(label)); err != nil {
 		return newWindowOut{}, err
 	}
-	if err := checkLayout(in.Layout); err != nil {
+	if err := validating(checkLayout(in.Layout)); err != nil {
 		return newWindowOut{}, err
 	}
 	n := len(in.Layout.Blocks())
@@ -394,12 +402,12 @@ func (s *Server) addWindow(rs *rsession, c *ctrl, label string, layout *LayoutNo
 
 func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	if in.AnchorID != "" && in.WindowID != "" {
-		return newSplitOut{}, apiErr(CodeBadRequest, "send anchor_id or window_id, not both")
+		return newSplitOut{}, apiErr(CodeBadRequest, "input: validating: anchor_id and window_id are mutually exclusive")
 	}
-	if !validDirection(string(in.Direction)) || in.Side != "before" && in.Side != "after" || in.Ratio < 0 || in.Ratio >= 1 {
-		return newSplitOut{}, apiErr(CodeBadRequest, "new_split needs a direction, a side, and a ratio between 0 and 1")
+	if in.Ratio < 0 || in.Ratio >= 1 {
+		return newSplitOut{}, apiErr(CodeBadRequest, "input: validating: split ratio must be greater than 0 and less than 1")
 	}
-	if err := checkLayout(in.Layout); err != nil {
+	if err := validating(checkLayout(in.Layout)); err != nil {
 		return newSplitOut{}, err
 	}
 	// The anchor is chosen before the blocks start, so that a change of
@@ -648,8 +656,11 @@ func (s *Server) sessionZoomBlock(_ *ctrl, in zoomBlockIn) (zoomBlockOut, error)
 
 func (s *Server) sessionResizePane(_ *ctrl, in resizePaneIn) (outRevision, error) {
 	before, after := string(in.BeforeBlockID), string(in.AfterBlockID)
-	if before == after || in.Ratio <= 0 || in.Ratio >= 1 || !validDirection(string(in.Direction)) {
-		return outRevision{}, apiErr(CodeBadRequest, "resize_pane needs two blocks, a direction, and a ratio between 0 and 1")
+	switch {
+	case before == after:
+		return outRevision{}, apiErr(CodeBadRequest, "input: validating: before_block_id and after_block_id must differ")
+	case !(in.Ratio > 0 && in.Ratio < 1):
+		return outRevision{}, apiErr(CodeBadRequest, "input: validating: ratio must be finite, greater than 0, and less than 1")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -674,7 +685,7 @@ func (s *Server) sessionResizePane(_ *ctrl, in resizePaneIn) (outRevision, error
 
 func (s *Server) sessionSetLabel(_ *ctrl, in setLabelIn) (outRevision, error) {
 	label := strings.TrimSpace(in.Label)
-	if err := checkLabel(label); err != nil {
+	if err := validating(checkLabel(label)); err != nil {
 		return outRevision{}, err
 	}
 	s.mu.Lock()
@@ -696,11 +707,11 @@ func (s *Server) sessionSetLabel(_ *ctrl, in setLabelIn) (outRevision, error) {
 
 func (s *Server) sessionSetBlockLabel(_ *ctrl, in setBlockLabelIn) (outRevision, error) {
 	label := strings.TrimSpace(in.Label)
-	if err := checkLabel(label); err != nil {
+	if err := validating(checkLabel(label)); err != nil {
 		return outRevision{}, err
 	}
 	if in.BlockID == "" {
-		return outRevision{}, apiErr(CodeBadRequest, "set_block_label needs a block_id")
+		return outRevision{}, apiErr(CodeBadRequest, "input: validating: block_id is required")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -730,7 +741,7 @@ func (s *Server) sessionSetBlockLabel(_ *ctrl, in setBlockLabelIn) (outRevision,
 
 func (s *Server) sessionSetWindowLabel(_ *ctrl, in setWindowLabelIn) (outRevision, error) {
 	label := strings.TrimSpace(in.Label)
-	if err := checkLabel(label); err != nil {
+	if err := validating(checkLabel(label)); err != nil {
 		return outRevision{}, err
 	}
 	s.mu.Lock()
@@ -757,7 +768,7 @@ func (s *Server) sessionSetWindowLabel(_ *ctrl, in setWindowLabelIn) (outRevisio
 func (s *Server) sessionMoveWindow(_ *ctrl, in moveWindowIn) (outRevision, error) {
 	id, before := string(in.WindowID), string(in.BeforeWindowID)
 	if id == before {
-		return outRevision{}, apiErr(CodeBadRequest, "a window cannot move before itself")
+		return outRevision{}, apiErr(CodeBadRequest, "input: validating: before_window_id must identify a different window")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -784,7 +795,7 @@ func (s *Server) sessionMoveWindow(_ *ctrl, in moveWindowIn) (outRevision, error
 
 func (s *Server) sessionTransferWindow(c *ctrl, in transferWindowIn) (transferWindowOut, error) {
 	if in.ToSessionID == in.SessionID {
-		return transferWindowOut{}, apiErr(CodeBadRequest, "to_session_id must be another session than session_id")
+		return transferWindowOut{}, apiErr(CodeBadRequest, "to_session_id must identify a different session; use session.move_window to reorder windows within a session")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -21,21 +21,30 @@ var idKinds = map[string]string{
 	"layer_id": "layer", "relative_layer_id": "layer",
 	"client_id": "client",
 	"anchor_id": "anchor",
+	"id":        "host", // hosts.remove's
 }
 
 // wholeDecoded are the session methods Rex decodes in one piece, where
 // the rest read their session_id first.
 var wholeDecoded = map[string]bool{
-	"session.attach": true, "session.detach": true, "session.destroy": true,
-	"session.move": true, "session.transfer_window": true, "session.bootstrap": true,
+	"session.create": true, "session.attach": true, "session.detach": true, "session.destroy": true, "session.move": true,
+	"session.transfer_window": true, "session.bootstrap": true, "session.attach_all": true, "session.list": true,
+}
+
+// scopedSession reports whether name is a session method that reads its
+// session_id first, then decodes the rest.
+func scopedSession(name string) bool {
+	return strings.HasPrefix(name, "session.") && !wholeDecoded[name]
 }
 
 // canonicalIDs is a request's arguments with their IDs as Rex decodes
 // them: each well-formed one spelled as Rex spells it, which it looks up
 // and quotes; a null one left out, as Go leaves a field that JSON gives
 // as null, but a null client_id of a method that acts as its caller,
-// which Rex refuses as it refuses any other; and a null in a list the
-// zero ID. Malformed IDs are kept, for checkIDs to refuse.
+// which Rex refuses as it refuses any other, and the null IDs but
+// session_id of a session method that reads its session_id first, which
+// checks them; and a null in a list the zero ID. Malformed IDs are kept,
+// for checkIDs to refuse.
 func canonicalIDs(m *method, params json.RawMessage) json.RawMessage {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(params, &fields) != nil {
@@ -52,7 +61,9 @@ func canonicalIDs(m *method, params json.RawMessage) json.RawMessage {
 		err := json.Unmarshal(raw, &id)
 		switch {
 		case err == nil && id == nil:
-			if f == "client_id" && m != nil && m.caller {
+			// A session method that reads its session_id first checks
+			// the rest against its schema, where null is there.
+			if m != nil && (f == "client_id" && m.caller || f != "session_id" && scopedSession(m.name)) {
 				continue
 			}
 			delete(fields, f)
@@ -119,15 +130,17 @@ func quotedID(kind, id string) string {
 }
 
 // checkIDs refuses a request to method name, of m when it is one, that
-// names a malformed ID, as Rex does in decoding it: the first in the
-// order of the fields' names, a session method's session_id before the
-// rest, which it reads first and requires.
+// names a malformed ID, or an ID that is not a string, as Rex does in
+// decoding it, before any other field of the wrong type: the first in
+// the order of the fields' names, a session method's session_id before
+// the rest, which it reads first and requires. A list of IDs that is not
+// a list is left for the method's decoding to refuse.
 func checkIDs(m *method, name string, params json.RawMessage) error {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(params, &fields) != nil {
 		return nil // the method's decoding refuses it
 	}
-	scoped := strings.HasPrefix(name, "session.") && !wholeDecoded[name]
+	scoped := scopedSession(name)
 	if _, ok := fields["session_id"]; scoped && !ok && m != nil && slices.Contains(m.input.Required, "session_id") {
 		return apiErr(CodeBadRequest, "netapi: decoding args for %q: session_id is required", name)
 	}
@@ -139,22 +152,29 @@ func checkIDs(m *method, name string, params json.RawMessage) error {
 		if idKinds[f] == "" {
 			continue
 		}
-		var ids []string
-		var id *string
-		if json.Unmarshal(fields[f], &id) == nil && id != nil {
-			ids = []string{*id}
-		} else if json.Unmarshal(fields[f], &ids) != nil {
-			ids = nil // null, or not strings, which decoding refuses
+		raw, ok := fields[f]
+		ids := []json.RawMessage{raw}
+		if !ok || strings.HasSuffix(f, "_ids") && json.Unmarshal(raw, &ids) != nil {
+			continue
 		}
-		for _, id := range ids {
-			msg := idError(idKinds[f], id)
+		for _, raw := range ids {
+			var id *string
+			msg, malformed := "", false
+			if err := json.Unmarshal(raw, &id); err != nil && f == "client_id" && m != nil && m.caller {
+				continue // which the method refuses, as it refuses any
+			} else if err != nil {
+				msg = err.Error() // Go's, as Rex's typed ID gives it
+			} else if id != nil {
+				msg = idError(idKinds[f], *id)
+				malformed = true
+			}
 			if msg == "" {
 				continue
 			}
 			switch {
 			case name == "client.action" || name == "client.key":
 				msg = fmt.Sprintf("%s: decoding %s input: %s", callerRequest(name), name, msg)
-			case !scoped:
+			case !scoped || f == "session_id" && !malformed:
 				msg = fmt.Sprintf("netapi: decoding args for %q: %s", name, msg)
 			case f == "session_id":
 				msg = fmt.Sprintf("netapi: decoding args for %q: session_id: %s", name, msg)

@@ -22,13 +22,13 @@ type termSize struct {
 
 type ownIn struct {
 	inSession
-	BlockIDs []ID   `json:"block_ids,omitempty" jsonschema:"The blocks to claim. Left out or empty, every block of the session."`
-	Mode     string `json:"mode,omitempty" jsonschema:"take to own them at once, request to own those no client owns and wait in line for the rest; take when left out."`
+	BlockIDs []ID   `json:"block_ids,omitempty" jsonschema:"The blocks to claim. Left out or empty, every block of the session." rex:"[]apitypes.BlockID"`
+	Mode     string `json:"mode,omitempty" jsonschema:"take to own them at once, request to own those no client owns and wait in line for the rest; take when left out." rex:"apitypes.BlockOwnMode"`
 }
 
 type disownIn struct {
 	inSession
-	BlockIDs []ID `json:"block_ids,omitempty" jsonschema:"The blocks to give up. Left out or empty, every block of the session."`
+	BlockIDs []ID `json:"block_ids,omitempty" jsonschema:"The blocks to give up. Left out or empty, every block of the session." rex:"[]apitypes.BlockID"`
 }
 
 type ownersOut struct {
@@ -188,7 +188,7 @@ func (s *Server) sessionOwnBlock(c *ctrl, in ownIn) (ownersOut, error) {
 		mode = "take"
 	}
 	if mode != "take" && mode != "request" {
-		return ownersOut{}, apiErr(CodeBadRequest, "mode must be take or request")
+		return ownersOut{}, apiErr(CodeBadRequest, "unknown mode %q: expected \"take\" or \"request\"", in.Mode)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

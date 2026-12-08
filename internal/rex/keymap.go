@@ -21,10 +21,10 @@ import (
 // checks.
 
 type keymapIn struct {
-	Actions       []clientAction `json:"actions,omitempty" jsonschema:"The actions the client performs itself; the server keeps the latest list for client.inspect and client.perform. Left out, bindings are not checked."`
-	ServerActions string         `json:"server_actions,omitempty" jsonschema:"Which of the server's actions the result lists: all, the default, configured or none."`
-	Defaults      []keyLayer     `json:"defaults,omitempty" jsonschema:"The client's built-in layers, lowest first, beneath the configuration file."`
-	Overrides     []keyLayer     `json:"overrides,omitempty" jsonschema:"Layers a person recorded in the client, lowest first, above the configuration file."`
+	Actions       []clientAction `json:"actions,omitempty" jsonschema:"The actions the client performs itself; the server keeps the latest list for client.inspect and client.perform. Left out, bindings are not checked." rex:"[]apitypes.Action"`
+	ServerActions string         `json:"server_actions,omitempty" jsonschema:"Which of the server's actions the result lists: all, the default, configured or none." rex:"apitypes.ActionListing"`
+	Defaults      []keyLayer     `json:"defaults,omitempty" jsonschema:"The client's built-in layers, lowest first, beneath the configuration file." rex:"[]apitypes.KeymapLayer"`
+	Overrides     []keyLayer     `json:"overrides,omitempty" jsonschema:"Layers a person recorded in the client, lowest first, above the configuration file." rex:"[]apitypes.KeymapLayer"`
 	// raw is the request as sent, for the fields a keymap refuses.
 	raw json.RawMessage
 }

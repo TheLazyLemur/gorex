@@ -24,6 +24,22 @@ type blockEventIn struct {
 type inputEvent struct {
 	Type    string          `json:"type" jsonschema:"What happened: key, paste, mouse, wheel or focus."`
 	Payload json.RawMessage `json:"payload,omitempty" jsonschema:"The event's fields; left out, an empty object."`
+	// sent tells an event sent, if only as null, from none.
+	sent bool
+}
+
+// UnmarshalJSON decodes an event as Rex decodes its envelope.
+func (e *inputEvent) UnmarshalJSON(b []byte) error {
+	type plain inputEvent
+	e.sent = true
+	if k := jsonKind(b); k != "object" && k != "null" {
+		return fmt.Errorf("decoding event envelope: json: cannot unmarshal %s into Go value of type event.jsonEventEnvelope", k)
+	}
+	err := json.Unmarshal(b, (*plain)(e))
+	if te, ok := err.(*json.UnmarshalTypeError); ok {
+		return fmt.Errorf("decoding event envelope: json: cannot unmarshal %s into Go struct field jsonEventEnvelope.%s of type %s", te.Value, te.Field, te.Type)
+	}
+	return err
 }
 
 // keyEvent is a key event's payload, as client.key takes its key.
@@ -76,18 +92,10 @@ func blockEventMethods() []*method {
 			"On one connection, block.event calls run one at a time, in the order sent, so that the block gets them in that order.",
 			"The call returns once the block has the event, maybe before it has acted on it.",
 			"A missing event, an empty or unknown type, a type only the server sends, or a payload of the wrong shape fails with bad_request; a session that does not exist with session_not_found, and a block not in the session with not_found.")
-	// As Rex, the server looks for the session before it reads the rest:
-	// a missing session_id names no session, a missing block_id no
-	// block, which is not found, and a missing event is one of no type.
-	relaxed := *m.input
-	relaxed.Required = nil
-	m.run = func(s *Server, c *ctrl, params json.RawMessage) (any, error) {
-		var in blockEventIn
-		if err := decode(&relaxed, params, &in); err != nil {
-			return nil, err
-		}
-		return s.blockEvent(c, in)
-	}
+	// As Rex, the server looks for the session before it looks at the
+	// rest: a missing session_id names no session, a missing block_id no
+	// block, which is not found.
+	m.optional("session_id", "block_id", "event")
 	// The event's own fields are left open, as Rex leaves them.
 	m.input.Properties["event"].AdditionalProperties = nil
 	return []*method{m}
@@ -103,8 +111,10 @@ func (s *Server) blockEvent(c *ctrl, in blockEventIn) (struct{}, error) {
 		return struct{}{}, err
 	}
 	switch {
+	case !e.sent && e.Type == "":
+		return struct{}{}, apiErr(CodeBadRequest, "event is required")
 	case e.Type == "":
-		return struct{}{}, apiErr(CodeBadRequest, "decoding args for \"block.event\": event type is required")
+		return struct{}{}, apiErr(CodeBadRequest, "netapi: decoding args for \"block.event\": event type is required")
 	case !slices.Contains(clientEvents, e.Type):
 		return struct{}{}, apiErr(CodeBadRequest, "event type %q is not supported by this server", e.Type)
 	}
@@ -126,7 +136,7 @@ func (s *Server) blockEvent(c *ctrl, in blockEventIn) (struct{}, error) {
 	s.mu.Unlock()
 	data, err := b.encode(e.Type, payload)
 	if err != nil {
-		return struct{}{}, apiErr(CodeBadRequest, "decoding args for \"block.event\": decoding %s event payload: %v", e.Type, err)
+		return struct{}{}, apiErr(CodeBadRequest, "netapi: decoding args for \"block.event\": decoding %s event payload: %v", e.Type, err)
 	}
 	if len(data) > 0 {
 		b.input(data)

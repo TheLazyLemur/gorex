@@ -63,6 +63,18 @@ type hostsListOut struct {
 
 type hostsPutIn struct {
 	Host hostRecord `json:"host" jsonschema:"The host to add, or to keep in place of the one with its ID."`
+	// raw is the host as sent, which hosts.put decodes itself, as Rex's
+	// does.
+	raw json.RawMessage
+}
+
+func (in *hostsPutIn) UnmarshalJSON(b []byte) error {
+	var f struct {
+		Host json.RawMessage `json:"host"`
+	}
+	err := json.Unmarshal(b, &f)
+	in.raw = f.Host
+	return err
 }
 
 type hostsPutOut struct {
@@ -101,7 +113,7 @@ func hostsMethods() []*method {
 				"A host comes back as it was put, fields the server does not know included; a client that puts it back keeps them.",
 				"A declared host with a mistake, or whose label another host has, is left out, and a diagnostic names its line.",
 				"A hand edit that broke the file the hosts are kept in fails the call with conflict, naming the file."),
-		def("hosts.put", "Add a host to the server's list, or keep it in place of the host with its ID.", (*Server).hostsPut).
+		def("hosts.put", "Add a host to the server's list, or keep it in place of the host with its ID.", (*Server).hostsPut).optional("host").
 			example(hostsPutIn{Host: example}, hostsPutOut{Host: stored, Hash: hash}).
 			note("The device that adds a host chooses its id, so the same put twice adds one host; without an id the server makes one.",
 				"A host the same as the kept one but for updated_at changes nothing, and the result is the kept host.",
@@ -363,7 +375,20 @@ func (s *Server) hostsList(*ctrl, struct{}) (hostsListOut, error) {
 }
 
 func (s *Server) hostsPut(_ *ctrl, in hostsPutIn) (hostsPutOut, error) {
-	h := in.Host
+	// Rex reads the host with JSON v2, whose words these are; for a host
+	// of the wrong type, v2 says "cannot" or "unable to" at random.
+	switch k := jsonKind(in.raw); {
+	case in.raw == nil:
+		return hostsPutOut{}, apiErr(CodeBadRequest, "host record host: jsontext: unexpected EOF")
+	case k == "null":
+		return hostsPutOut{}, apiErr(CodeBadRequest, "host record host: EOF")
+	case k != "object":
+		return hostsPutOut{}, apiErr(CodeBadRequest, "host record host: json: cannot unmarshal JSON %s into Go apitypes.HostRecord", k)
+	}
+	var h hostRecord
+	if err := json.Unmarshal(in.raw, &h); err != nil {
+		return hostsPutOut{}, apiErr(CodeBadRequest, "host record host: %v", err)
+	}
 	if h.ID != "" {
 		if err := rexlua.CheckHostID(h.ID); err != nil {
 			return hostsPutOut{}, apiErr(CodeBadRequest, "host record id: %v", err)

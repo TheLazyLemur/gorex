@@ -26,7 +26,7 @@ func (in *setClientLabelIn) UnmarshalJSON(b []byte) error {
 
 type clientListIn struct {
 	SessionID string   `json:"session_id,omitempty" jsonschema:"Only the clients attached to this session."`
-	Kinds     []string `json:"kinds,omitempty" jsonschema:"Only the clients of these kinds."`
+	Kinds     []string `json:"kinds,omitempty" jsonschema:"Only the clients of these kinds." rex:"[]apitypes.ClientKind"`
 }
 
 type clientListOut struct {
@@ -159,7 +159,7 @@ func examplePrincipal() principal {
 }
 
 type setScriptIn struct {
-	Scripts []luaScript `json:"scripts" jsonschema:"Every Lua source to load, run in order, in place of those loaded before; an empty list unloads them."`
+	Scripts []luaScript `json:"scripts" jsonschema:"Every Lua source to load, run in order, in place of those loaded before; an empty list unloads them." rex:"[]struct { Name string \"json:\\\"name,omitempty\\\"\"; Source *string \"json:\\\"source\\\"\" }"`
 	// raw is the request as sent, for the fields the decoder cannot
 	// check.
 	raw json.RawMessage
@@ -192,7 +192,7 @@ type undoCloseOut struct {
 // client.undo_close.
 func laterClientMethods() []*method {
 	return []*method{
-		def("client.set_script", "Load this client's Lua scripts, in place of those it loaded before.", (*Server).clientSetScript).readsOnly().asCaller().
+		def("client.set_script", "Load this client's Lua scripts, in place of those it loaded before.", (*Server).clientSetScript).readsOnly().asCaller().optional("scripts").
 			example(setScriptIn{Scripts: []luaScript{{Name: "init.lua", Source: "rex.bind(\"ctrl+g\", function(ctx, ev)\n  return true\nend)"}}},
 				setScriptOut{Bindings: []string{"ctrl+g"}}).
 			note("The scripts are the client's own and apply in every session it attaches to: a request with session_id or another client's client_id fails with bad_request, as does one without scripts or with a script without source.",
@@ -219,13 +219,13 @@ func (s *Server) clientSetScript(c *ctrl, in setScriptIn) (setScriptOut, error) 
 		return setScriptOut{}, apiErr(CodeBadRequest, "session_id is not accepted: a client's scripts apply in every session it attaches to")
 	}
 	if in.Scripts == nil {
-		return setScriptOut{}, apiErr(CodeBadRequest, "scripts is required, as a list")
+		return setScriptOut{}, apiErr(CodeBadRequest, "client script request: scripts array is required")
 	}
 	var scripts []map[string]json.RawMessage
 	json.Unmarshal(fields["scripts"], &scripts)
 	for i, sc := range scripts {
 		if _, ok := sc["source"]; !ok {
-			return setScriptOut{}, apiErr(CodeBadRequest, "scripts[%d].source is required", i)
+			return setScriptOut{}, apiErr(CodeBadRequest, "client script request: scripts[%d].source is required", i)
 		}
 	}
 	var loaded *rexlua.Config
