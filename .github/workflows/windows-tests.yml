@@ -28,7 +28,7 @@ jobs:
         shell: bash
     env:
       # Rex's release the differential tests compare against.
-      REX_VERSION: 1.0.2-preview.1
+      REX_VERSION: 1.0.2-preview.2
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,12 +98,15 @@ jobs:
           MSYS_NO_PATHCONV: "1"
         run: |
           . "$RUNNER_TEMP/libghostty.env"
+          # GoRex's Windows resources, OpenConsole.exe among them, as its
+          # package ships them.
+          go run ./tools/mkrex
           # A Windows terminal's console is hosted in OpenConsole.exe when it is
           # beside the server's executable, which in the tests is the test binary.
           cat > "$RUNNER_TEMP/exec.sh" <<'EOF'
           exe=$(cygpath -u "$1")
           shift
-          cp "$(cygpath -u "$RUNNER_TEMP")/rex/OpenConsole.exe" "$(dirname "$exe")/"
+          cp "$(cygpath -u "$GITHUB_WORKSPACE")/resources/windows-amd64/OpenConsole.exe" "$(dirname "$exe")/"
           exec "$exe" "$@"
           EOF
           start=$SECONDS

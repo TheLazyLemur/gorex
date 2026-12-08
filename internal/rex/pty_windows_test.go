@@ -1,10 +1,12 @@
 package rex
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -97,5 +99,46 @@ func ctrlCServer(t *testing.T) {
 	}
 	if !waitFor("interrupted") {
 		t.Fatalf("Ctrl-C did not interrupt the program: %q", output)
+	}
+}
+
+// TestBrokenOpenConsoleFallsBack checks that an OpenConsole.exe beside
+// the server that will not start leaves a terminal in Windows's own
+// pseudo console rather than failing it.
+func TestBrokenOpenConsoleFallsBack(t *testing.T) {
+	// given
+	// ... an OpenConsole.exe that is no program
+	broken := filepath.Join(testDir(t), "OpenConsole.exe")
+	if err := os.WriteFile(broken, []byte("not a program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	was := openConsolePath
+	openConsolePath = func() string { return broken }
+	t.Cleanup(func() { openConsolePath = was })
+
+	// when
+	// ... a terminal runs a program that says something
+	cmd := os.Getenv("COMSPEC")
+	p, err := startPTY("", cmd, []string{cmd, "/c", "echo fell back"}, testDir(t), os.Environ(), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	// Closing the console ends a read that would wait on it for ever.
+	time.AfterFunc(10*time.Second, func() { p.close() })
+	var output []byte
+	b := make([]byte, 4096)
+	for !bytes.Contains(output, []byte("fell back")) {
+		n, err := p.read(b)
+		output = append(output, b[:n]...)
+		if err != nil {
+			break
+		}
+	}
+
+	// then
+	// ... it ran in Windows's pseudo console
+	if p.hosted != nil || !bytes.Contains(output, []byte("fell back")) {
+		t.Errorf("hosted %v, output %q", p.hosted, output)
 	}
 }

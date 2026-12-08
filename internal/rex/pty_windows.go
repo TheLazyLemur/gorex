@@ -3,6 +3,7 @@ package rex
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"strings"
@@ -48,9 +49,15 @@ func startPTY(_, path string, argv []string, dir string, env []string, cols, row
 	if path := openConsolePath(); path != "" {
 		if hosted, err = startOpenConsole(path, coord(cols, rows), inR, outW); err == nil {
 			hpc = windows.Handle(uintptr(unsafe.Pointer(hosted)))
+		} else {
+			// A host that will not start leaves the terminal Windows's own.
+			log.Printf("%v; using Windows's pseudo console", err)
 		}
-	} else if err = windows.CreatePseudoConsole(coord(cols, rows), inR, outW, 0, &hpc); err != nil {
-		err = fmt.Errorf("pty: CreatePseudoConsole: %w", err)
+	}
+	if hosted == nil {
+		if err = windows.CreatePseudoConsole(coord(cols, rows), inR, outW, 0, &hpc); err != nil {
+			err = fmt.Errorf("pty: CreatePseudoConsole: %w", err)
+		}
 	}
 	// The console holds its own copies; ours would keep read from seeing EOF.
 	windows.CloseHandle(inR)
