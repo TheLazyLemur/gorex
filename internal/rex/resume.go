@@ -120,7 +120,10 @@ func (b *block) scanResume(p []byte) {
 	if b.token == "" {
 		return
 	}
-	data := append(b.resumeTail, p...)
+	data := p // not kept: a piece held back is copied
+	if len(b.resumeTail) > 0 {
+		data = append(b.resumeTail, p...)
+	}
 	b.resumeTail = nil
 	for len(data) > 0 {
 		if b.resumeSeq == nil {

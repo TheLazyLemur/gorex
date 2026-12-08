@@ -139,12 +139,16 @@ func (st *stream) push(p []byte) {
 		return
 	}
 	st.buf = append(st.buf, p...)
-	if behind := st.sent - st.start; behind > keepBehind {
-		st.buf = st.buf[behind-keepBehind:]
-		st.start += behind - keepBehind
+	// What is behind is dropped once it is twice keepBehind, by moving the
+	// rest down: slicing it off the front on every push left the buffer
+	// no room, and each few megabytes of output made a new one.
+	if behind := st.sent - st.start; behind > 2*keepBehind {
+		cut := behind - keepBehind
+		st.buf = st.buf[:copy(st.buf, st.buf[cut:])]
+		st.start += cut
 	}
 	if st.end()-st.sent > maxAhead {
-		st.finish(websocket.StatusTryAgainLater, "data reconnect required", false)
+		st.finish(websocket.StatusTryAgainLater, reconnectRequired, false)
 		return
 	}
 	st.poke()
@@ -421,10 +425,40 @@ func (s *Server) resume(token string, count uint64, who string, ws *websocket.Co
 	return st, 0
 }
 
+// reconnectRequired is why the server closes, with 1013, a stream whose
+// reader is more than maxAhead behind, as Rex's does.
+const reconnectRequired = "data reconnect required"
+
+// A terminal gives the server what a program prints about a kilobyte at a
+// time, and a message for each cost a system call and a wake-up at both
+// ends for every kilobyte. So while output flows, a message smaller than
+// gatherUnder waits for more, until gatherFor after the one before it.
+const (
+	gatherFor   = time.Millisecond
+	gatherUnder = 16 << 10
+)
+
+// holdFor is how long a stream's writer waits before sending pending
+// bytes, its last message having gone since ago: not at all after a
+// pause, as for the echo of a key, nor for a message already large.
+func holdFor(pending uint64, since time.Duration) time.Duration {
+	if pending >= gatherUnder || since >= gatherFor {
+		return 0
+	}
+	return gatherFor - since
+}
+
 // write sends the stream on its connection until the connection ends or
 // another takes it over.
 func (st *stream) write(ctx context.Context, ws *websocket.Conn, wake chan struct{}) {
 	b := st.b
+	var chunk []byte   // kept between messages
+	var last time.Time // when the last message went
+	// The connection closes when ctx ends, which is what a write given ctx
+	// arranges anew for each of its frames: once here, the writes take a
+	// context that never ends.
+	stop := context.AfterFunc(ctx, func() { ws.CloseNow() })
+	defer stop()
 	for {
 		b.mu.Lock()
 		if st.conn != ws {
@@ -435,6 +469,7 @@ func (st *stream) write(ctx context.Context, ws *websocket.Conn, wake chan struc
 		if st.ended && (!st.drain || st.sent == end) {
 			code, reason := st.code, st.reason
 			b.mu.Unlock()
+			stop() // the close is said in full, as before
 			ws.Close(code, reason)
 			return
 		}
@@ -447,10 +482,16 @@ func (st *stream) write(ctx context.Context, ws *websocket.Conn, wake chan struc
 				return
 			}
 		}
+		if d := holdFor(end-st.sent, time.Since(last)); d > 0 && !st.ended {
+			b.mu.Unlock()
+			time.Sleep(d)
+			continue
+		}
+		last = time.Now()
 		i := st.sent - st.start
-		chunk := append([]byte(nil), st.buf[i:min(uint64(len(st.buf)), i+maxDataMessage)]...)
+		chunk = append(chunk[:0], st.buf[i:min(uint64(len(st.buf)), i+maxDataMessage)]...)
 		b.mu.Unlock()
-		if ws.Write(ctx, websocket.MessageBinary, chunk) != nil {
+		if ws.Write(context.Background(), websocket.MessageBinary, chunk) != nil {
 			return
 		}
 		b.mu.Lock()

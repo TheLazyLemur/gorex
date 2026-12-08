@@ -665,8 +665,11 @@ type Stream struct {
 	nonce    uint64
 	count    uint64 // bytes received, to resume from
 	restored bool   // the snapshot was decoded
+	again    bool   // the stream started over: its snapshot draws on a screen in use
 	raw      []byte // received, not yet parsed
 	out      []byte // parsed, not yet read
+	outBase  []byte // out's buffer from its start, empty
+	msg      []byte // the connection's last message, read by recv
 	sizes    []sizeAt
 
 	// OnResize is called, on the reading goroutine, before Read returns
@@ -786,6 +789,9 @@ func (s *Stream) Read(p []byte) (int, error) {
 			}
 			n := copy(p, s.out[:end])
 			s.out = s.out[n:]
+			if len(s.out) == 0 {
+				s.out = s.outBase
+			}
 			for i := range s.sizes {
 				s.sizes[i].at -= n
 			}
@@ -798,12 +804,15 @@ func (s *Stream) Read(p []byte) (int, error) {
 		restored := s.restored
 		s.mu.Unlock()
 		if !restored {
-			if err := s.restore(); err != nil {
+			if err := s.restore(); err != nil && err != errStartedOver {
 				return 0, err
 			}
 			continue
 		}
 		b, err := s.recv()
+		if err == errStartedOver {
+			continue
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -818,6 +827,9 @@ func (s *Stream) Read(p []byte) (int, error) {
 func (s *Stream) restore() error {
 	r := &snapshotReader{s: s}
 	n, screen, size, err := restoreScreen(r)
+	if r.over {
+		return errStartedOver // whatever the decoder made of half a snapshot
+	}
 	if err != nil {
 		return err
 	}
@@ -827,6 +839,11 @@ func (s *Stream) restore() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.again {
+		// The snapshot draws on a new terminal: CAN ends the escape
+		// sequence this one may be in, and RIS makes it new.
+		s.out = append(s.out, startOver...)
+	}
 	s.sizes = append(s.sizes, sizeAt{len(s.out), size[0], size[1]})
 	s.out = append(s.out, screen...)
 	s.parse(r.rest)
@@ -841,12 +858,14 @@ type snapshotReader struct {
 	s     *Stream
 	rest  []byte
 	given uint
+	over  bool // the stream started over before the snapshot ended
 }
 
 func (r *snapshotReader) Read(p []byte) (int, error) {
 	for len(r.rest) == 0 {
 		b, err := r.s.recv()
 		if err != nil {
+			r.over = err == errStartedOver
 			return 0, err
 		}
 		r.rest = b
@@ -865,10 +884,25 @@ func (s *Stream) recv() ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		typ, b, err := ws.Read(context.Background())
+		// Into the stream's own buffer, which only Read's caller reads
+		// messages into: Conn.Read makes a new one for each.
+		typ, r, err := ws.Reader(context.Background())
+		var b []byte
+		if err == nil {
+			b, err = readInto(s.msg[:0], r)
+			s.msg = b
+		}
 		if err != nil {
-			// A connection that dropped resumes; one the server closed
+			// A connection that dropped resumes; one the server closed for
+			// being too far behind starts over; one it closed otherwise
 			// ends the stream.
+			var ce websocket.CloseError
+			if errors.As(err, &ce) && ce.Code == websocket.StatusTryAgainLater && ce.Reason == reconnectRequired {
+				if s.startOver(ws) != nil {
+					return nil, io.EOF
+				}
+				return nil, errStartedOver
+			}
 			if websocket.CloseStatus(err) != -1 || s.resume(ws) != nil {
 				return nil, io.EOF
 			}
@@ -882,6 +916,47 @@ func (s *Stream) recv() ([]byte, error) {
 		s.mu.Unlock()
 		return b, nil
 	}
+}
+
+// readInto reads r to its end into buf, growing it as io.ReadAll does.
+func readInto(buf []byte, r io.Reader) ([]byte, error) {
+	for {
+		if len(buf) == cap(buf) {
+			buf = append(buf, 0)[:len(buf)]
+		}
+		n, err := r.Read(buf[len(buf):cap(buf)])
+		buf = buf[:len(buf)+n]
+		if err == io.EOF {
+			return buf, nil
+		}
+		if err != nil {
+			return buf, err
+		}
+	}
+}
+
+// errStartedOver is recv's when the stream started over: what follows is
+// a new snapshot, not more of what came.
+var errStartedOver = errors.New("rex: the terminal stream started over")
+
+// startOver is what a stream that started over writes before its
+// snapshot.
+const startOver = "\x18\x1bc"
+
+// startOver opens the stream anew after the server closed old with 1013
+// data reconnect required, the reader more than maxAhead behind: with a
+// new snapshot, as the server asks, what it had not sent being lost.
+func (s *Stream) startOver(old *websocket.Conn) error {
+	s.mu.Lock()
+	if s.closed || s.ws != old {
+		s.mu.Unlock()
+		return io.EOF
+	}
+	s.ws, s.restored, s.again, s.count, s.raw = nil, false, true, 0, s.raw[:0]
+	s.mu.Unlock()
+	s.attach()
+	_, err := s.wait()
+	return err
 }
 
 // resume continues the stream on a new connection after old dropped.
@@ -910,43 +985,58 @@ var rexPrefix = []byte("\x1b_rex1;")
 // parse takes Rex's messages of the stream's nonce out of what was
 // received, holding back a message not received whole.
 func (s *Stream) parse(b []byte) {
-	s.raw = append(s.raw, b...)
+	// What came is read where it is, and only a message not received
+	// whole is kept, copied: b is the connection's buffer.
+	raw := b
+	if len(s.raw) > 0 {
+		raw = append(s.raw, b...)
+	}
+	s.raw = append(s.raw[:0], s.parseRaw(raw)...)
+	// Read hands out the front of out; outBase is its buffer from the
+	// start, which Read goes back to once all of it is read.
+	if cap(s.out) > cap(s.outBase) {
+		s.outBase = s.out[:0]
+	}
+}
+
+// parseRaw is parse on what is to be read, returning what it leaves for
+// the next piece to complete.
+func (s *Stream) parseRaw(raw []byte) []byte {
 	for {
-		i := bytes.Index(s.raw, rexPrefix)
+		i := bytes.Index(raw, rexPrefix)
 		if i < 0 {
 			// The start of a message may end what came.
 			keep := 0
-			for k := min(len(rexPrefix)-1, len(s.raw)); k > 0; k-- {
-				if bytes.HasSuffix(s.raw, rexPrefix[:k]) {
+			for k := min(len(rexPrefix)-1, len(raw)); k > 0; k-- {
+				if bytes.HasSuffix(raw, rexPrefix[:k]) {
 					keep = k
 					break
 				}
 			}
-			s.out = append(s.out, s.raw[:len(s.raw)-keep]...)
-			s.raw = s.raw[len(s.raw)-keep:]
-			return
+			s.out = append(s.out, raw[:len(raw)-keep]...)
+			return raw[len(raw)-keep:]
 		}
-		s.out = append(s.out, s.raw[:i]...)
-		s.raw = s.raw[i:]
-		j := bytes.Index(s.raw, []byte("\x1b\\"))
+		s.out = append(s.out, raw[:i]...)
+		raw = raw[i:]
+		j := bytes.Index(raw, []byte("\x1b\\"))
 		if j < 0 {
-			if len(s.raw) > maxDataMessage {
+			if len(raw) > maxDataMessage {
 				// No message of Rex's is that long: a program printed it.
-				s.out, s.raw = append(s.out, s.raw...), nil
+				s.out, raw = append(s.out, raw...), nil
 			}
-			return
+			return raw
 		}
-		nonce, msg, _ := bytes.Cut(s.raw[len(rexPrefix):j], []byte(";"))
+		nonce, msg, _ := bytes.Cut(raw[len(rexPrefix):j], []byte(";"))
 		var m struct {
 			Type       string
 			Cols, Rows int
 		}
 		if n, err := strconv.ParseUint(string(nonce), 10, 64); err != nil || n != s.nonce {
-			s.out = append(s.out, s.raw[:j+2]...) // a look-alike a program printed
+			s.out = append(s.out, raw[:j+2]...) // a look-alike a program printed
 		} else if json.Unmarshal(msg, &m) == nil && m.Type == "resize" {
 			s.sizes = append(s.sizes, sizeAt{len(s.out), m.Cols, m.Rows})
 		}
-		s.raw = s.raw[j+2:]
+		raw = raw[j+2:]
 	}
 }
 

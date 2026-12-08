@@ -79,6 +79,7 @@ type view struct {
 	marks     []Mark
 	lines     []rowCache
 	shaped    lru
+	scratch   rowScratch
 
 	keys    *vt.KeyEncoder
 	mouse   *vt.MouseEncoder
