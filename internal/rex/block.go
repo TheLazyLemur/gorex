@@ -456,6 +456,14 @@ func (s *block) foregroundRef() *processRef {
 	return &processRef{PID: pid, Name: name}
 }
 
+// serverVars are what starts a Rex server tells it, and its test timers:
+// the server's alone, so Rex's terminals never inherit them, though an
+// option still sets them.
+var serverVars = []string{"REX_SERVER_LOG_PATH", "REX_SERVER_READY_FD", "REX_SERVER_READY_PATH", "REX_SERVER_START_DEADLINE",
+	"REX_SERVER_START_LOCK_FD", "REX_SERVER_START_LOCK_HELD", "REX_CGROUP_DELEGATED", "REX_TEST_IDLE_SUSPEND_TIMEOUT",
+	"REX_TEST_KEEPALIVE_INTERVAL", "REX_TEST_KEEPALIVE_TIMEOUT", "REX_TEST_MAX_CLIENT_BACKLOG_BYTES", "REX_TEST_RECONNECT_GRACE",
+	"REX_TEST_STALLED_CLIENT_TIMEOUT"}
+
 // blockEnv is the environment of a block's program: the server's, with
 // the options applied, then stripped of what another terminal set, then
 // Rex's own variables.
@@ -485,6 +493,13 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 		}
 	}
 	// Before the options, so that an env option still sets or removes it, as in Rex.
+	for _, k := range serverVars {
+		unset(k)
+	}
+	if sock != "" {
+		// A server listening on TCP alone passes on the REX_SERVER it was started with, as Rex's does.
+		set("REX_SERVER", Endpoint(sock))
+	}
 	if o.agentSock != "" {
 		set("SSH_AUTH_SOCK", o.agentSock)
 	}
@@ -502,11 +517,14 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 	for _, k := range slices.Clone(keys) {
 		switch k {
 		case "TERM", "COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "TMUX", "TMUX_PANE", "STY",
-			"TERMINFO", "LC_TERMINAL", "LC_TERMINAL_VERSION", "WINDOWID", "COLUMNS", "LINES", "SHLVL", "OLDPWD", "_", programresume.TokenVar:
+			"TERMINFO", "LC_TERMINAL", "LC_TERMINAL_VERSION", "WINDOWID", "COLUMNS", "LINES", "SHLVL", "OLDPWD", "_", programresume.TokenVar,
+			// No Rex terminal gets REX_SESSION, and REX_BIN_DIR names GoRex's
+			// own CLI or none; Rex's other variables are passed on, as Rex's.
+			"REX_SESSION", "REX_BIN_DIR":
 			unset(k)
 			continue
 		}
-		for _, prefix := range []string{"ITERM_", "GHOSTTY_", "KITTY_", "VSCODE_", "WEZTERM_", "ALACRITTY_", "GOREX_", "MYGO_", "REX_"} {
+		for _, prefix := range []string{"ITERM_", "GHOSTTY_", "KITTY_", "VSCODE_", "WEZTERM_", "ALACRITTY_", "GOREX_", "MYGO_"} {
 			if strings.HasPrefix(k, prefix) {
 				unset(k)
 				break
@@ -521,10 +539,6 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 	set("TERM_PROGRAM", "rex")
 	set("TERM_PROGRAM_VERSION", Version)
 	set("REX_BLOCK", id)
-	if sock != "" {
-		// A server listening on TCP alone gives none, as Rex's.
-		set("REX_SERVER", Endpoint(sock))
-	}
 	if binDir != "" {
 		set("REX_BIN_DIR", binDir)
 		set("PATH", binDir+string(os.PathListSeparator)+vals["PATH"])

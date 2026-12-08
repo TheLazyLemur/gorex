@@ -280,8 +280,9 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 		if name == "REX_HOME" && testHomeEndpoint(value) {
 			continue
 		}
-		if !slices.Contains([]string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT", "REX_TERM"}, name) {
-			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session, client and TERM, and a home, configuration directory or file, agent's directory, PATH or working directory in a directory the test made, may be set", strings.Join(args, " "), kv)
+		// REX_TEST_RECONNECT_GRACE only lengthens a server's wait for a client, and no Rex reads REX_ODD_VAR.
+		if !slices.Contains([]string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT", "REX_TERM", "REX_TEST_RECONNECT_GRACE", "REX_ODD_VAR"}, name) {
+			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session, client and TERM, a server's reconnect grace, REX_ODD_VAR, and a home, configuration directory or file, agent's directory, PATH or working directory in a directory the test made, may be set", strings.Join(args, " "), kv)
 		}
 	}
 	var out []string
