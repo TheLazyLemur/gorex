@@ -110,6 +110,52 @@ func TestDifferentialStartEnv(t *testing.T) {
 	}
 }
 
+// TestDifferentialSearchPath checks that a terminal gets one search path,
+// in the spelling Rex's gets, from a server whose environment spells it
+// Path, as Windows's does: Windows's names are the same in any case, so
+// a PATH set beside it is the same variable.
+func TestDifferentialSearchPath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only Windows's names are the same in any case")
+	}
+	// given
+	// ... an environment that spells the search path Path, and in it a throwaway Rex and a GoRex server with GoRex's CLI in bin, each putting its CLI's directory on it
+	path := os.Getenv("PATH")
+	t.Setenv("PATH", path)
+	os.Unsetenv("PATH")
+	os.Setenv("Path", path)
+	testHome(t)
+	rexDir, ourDir := startRex(t), testDir(t)
+	o := DefaultOptions(ourDir)
+	o.BinDir = filepath.Join(ourDir, "bin")
+	c, _ := serveWith(t, o)
+	defer c.Shutdown()
+	rex, err := dialSocket(socketIn(rexDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rex.Close()
+
+	// when
+	// ... a terminal on each that runs no shell writes its environment
+	got := map[string][]string{}
+	for name, srv := range map[string]*Client{"Rex": rex, "GoRex": c} {
+		out := filepath.Join(testDir(t), "env")
+		newSession(t, srv, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: standin("env", out, "sleep", "600"), Dir: testWork}}})
+		for _, kv := range envWritten(out) {
+			if k, _, _ := strings.Cut(kv, "="); strings.EqualFold(k, "PATH") {
+				got[name] = append(got[name], k)
+			}
+		}
+	}
+
+	// then
+	// ... GoRex's terminal has one search path, spelt as Rex's is
+	if len(got["GoRex"]) != 1 || !slices.Equal(got["GoRex"], got["Rex"]) {
+		t.Errorf("GoRex's terminal has search paths %q, Rex's %q", got["GoRex"], got["Rex"])
+	}
+}
+
 // TestLoginShell checks that a terminal starts the account's login shell
 // as the account database holds it, and names it in SHELL, whatever SHELL
 // the server was started with, as Rex does after a chsh; and that SHELL

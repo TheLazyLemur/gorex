@@ -466,17 +466,27 @@ var serverVars = []string{"REX_SERVER_LOG_PATH", "REX_SERVER_READY_FD", "REX_SER
 
 // blockEnv is the environment of a block's program: the server's, with
 // the options applied, then stripped of what another terminal set, then
-// Rex's own variables.
+// Rex's own variables. Windows's names are the same in any case, so there
+// a variable keeps the spelling it was first set in, and setting it again
+// in another, as PATH does Windows's Path, replaces its value.
 func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) []string {
-	var keys []string // in the order first set
-	vals := map[string]string{}
-	set := func(k, v string) {
-		if _, ok := vals[k]; !ok {
-			keys = append(keys, k)
+	key := func(k string) string {
+		if runtime.GOOS == "windows" {
+			return strings.ToUpper(k)
 		}
-		vals[k] = v
+		return k
+	}
+	var keys []string // in the order first set
+	names, vals := map[string]string{}, map[string]string{}
+	set := func(k, v string) {
+		if _, ok := vals[key(k)]; !ok {
+			keys = append(keys, key(k))
+			names[key(k)] = k
+		}
+		vals[key(k)] = v
 	}
 	unset := func(k string) {
+		k = key(k)
 		if _, ok := vals[k]; ok {
 			delete(vals, k)
 			keys = slices.DeleteFunc(keys, func(x string) bool { return x == k })
@@ -488,7 +498,7 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 	}
 	for _, kv := range systemEnv() {
 		k, v, _ := strings.Cut(kv, "=")
-		if _, ok := vals[k]; !ok {
+		if _, ok := vals[key(k)]; !ok {
 			set(k, v)
 		}
 	}
@@ -554,7 +564,7 @@ func blockEnv(id string, o BlockOptions, shell, dir, sock, binDir, term string) 
 	}
 	env := make([]string, len(keys))
 	for i, k := range keys {
-		env[i] = k + "=" + vals[k]
+		env[i] = names[k] + "=" + vals[k]
 	}
 	return env
 }
