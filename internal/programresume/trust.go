@@ -33,6 +33,8 @@ const (
 // interactive session, the variables it keeps and the directories it
 // may start in; whether it names programs that never report as they run
 // in the foreground, and the command a restart runs in place of one.
+// Flags is nil for a rule with no flags, which looks only at the command
+// line the program reports, and empty for one that lets none be given.
 type Rule struct {
 	Name    string
 	Command []Word
@@ -68,9 +70,12 @@ func ParseRule(name string, raw json.RawMessage) (Rule, error) {
 		Detect  bool                       `json:"detect"`
 		Run     []string                   `json:"run"`
 	}
-	r := Rule{Name: name, Flags: map[string]Flag{}}
+	r := Rule{Name: name}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return r, err
+	}
+	if in.Flags != nil {
+		r.Flags = map[string]Flag{}
 	}
 	for _, w := range in.Command {
 		var lit string
@@ -182,7 +187,7 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 		return Verdict{Reason: ProgramDiffers}
 	}
 	cmd := slices.Clone(argv[:len(rule.Command)])
-	if len(rule.Flags) == 0 {
+	if rule.Flags == nil {
 		if len(argv) > len(rule.Command) {
 			return Verdict{Reason: FlagsDiffer}
 		}
