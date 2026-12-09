@@ -408,13 +408,17 @@ func (s *shared) openWindow(a *App, session string) *App {
 	if a.hostConn == nil {
 		a.hostConn = s.local()
 	}
+	// The world exists before the window does: on Windows creating it
+	// paints the first frame at once, and that frame reads the world.
+	if s.world == nil {
+		s.world = newWorld()
+	}
 	if s.makeWindow != nil {
 		s.makeWindow(a)
 	}
 	s.placeAppIcon()
 	if !s.listening {
 		s.listening = true
-		s.world = newWorld()
 		h := s.local()
 		h.client.OnEvent(func(e rex.Event) { s.onEvent(h, e) })
 		a.loadKeymap()
