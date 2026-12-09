@@ -467,6 +467,32 @@ func TestPanesAndTabs(t *testing.T) {
 	waitFor(t, tt, "the exited pane to close", func() bool { return len(a.tabs[0].panes()) == 2 })
 }
 
+// TestFrameAsTheWindowIsMade checks that a window can draw its first frame
+// while it is being made, as one on Windows does: ShowWindow paints before
+// it returns, so the view runs inside makeWindow.
+func TestFrameAsTheWindowIsMade(t *testing.T) {
+	// given
+	// ... a server, and windows that draw a frame as they are made
+	a, _ := newTestApp(t)
+	s := newShared(a.client)
+	var tt *ui.Tester
+	s.makeWindow = func(b *App) { tt = ui.NewTester(b.view, 1000, 620) }
+
+	// when
+	// ... the next launch opens its window
+	b := s.newWindow("")
+
+	// then
+	// ... the frame was drawn, and the window shows its session
+	if tt == nil {
+		t.Fatal("no frame was drawn as the window was made")
+	}
+	tt.Frame()
+	if b.session == "" || len(b.tabs) == 0 {
+		t.Errorf("session %q with %d tabs", b.session, len(b.tabs))
+	}
+}
+
 // TestRestore checks that the next launch's window shows the session as
 // the last one left it: its tabs, names, active tab, ratios and blocks.
 func TestRestore(t *testing.T) {
