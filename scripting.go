@@ -130,7 +130,7 @@ func shellRunning(dir, line string) *rex.LayoutNode {
 
 // scriptSessions are the sessions of the hosts the app is connected to.
 func (s *shared) scriptSessions() []sessionInfo {
-	if s.listening && s.world != nil {
+	if s.listening {
 		return (&App{shared: s}).worldSessions()
 	}
 	var list struct {
