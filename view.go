@@ -147,9 +147,6 @@ func (a *App) windowTitle() string {
 	}
 	name, detail := t.label()
 	title := strings.TrimSpace(name + " " + detail)
-	if a.world == nil {
-		return title
-	}
 	for _, ss := range a.worldSessions() {
 		if ss.ID == a.session && ss.Label != "" {
 			return title + " - " + ss.Label

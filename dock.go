@@ -11,7 +11,7 @@ import (
 func (s *shared) dockMenu() *mygo.Menu {
 	items := []*mygo.MenuItem{{Label: "New Window", Click: func(*mygo.MenuItem, *mygo.Window) { s.newWindowFromDock() }}}
 	a := s.front()
-	if a == nil || a.world == nil {
+	if a == nil {
 		return mygo.NewMenu(items)
 	}
 	session := ""

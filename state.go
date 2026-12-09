@@ -620,9 +620,6 @@ func (a *App) showSession(id string) {
 // sessionHost is the host of a session the app knows of, nil for one it
 // does not, as one just made.
 func (s *shared) sessionHost(id string) *hostConn {
-	if s.world == nil {
-		return nil
-	}
 	s.world.mu.Lock()
 	defer s.world.mu.Unlock()
 	if i := slices.IndexFunc(s.world.sessions, func(ss sessionInfo) bool { return ss.ID == id }); i >= 0 {
