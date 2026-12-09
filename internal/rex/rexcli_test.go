@@ -398,6 +398,13 @@ func whileCLI(t *testing.T, bin, sock string, env []string, c *Client, during fu
 	t.Helper()
 	cmd := guardedCmd(t, bin, sock, env, args...)
 	interruptible(cmd)
+	// A t.Fatal while it runs leaves it running past the test, and its
+	// server: end it, and what it started, as the test ends.
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			killGroup(cmd)
+		}
+	})
 	var out, errOut lockedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err = finish(t, cmd, args, func() {
