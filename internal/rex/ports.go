@@ -56,8 +56,9 @@ type portsSeen struct {
 }
 
 // maxPorts is the most bytes a ports reply or ports_changed payload may
-// be, as in Rex.
-const maxPorts = 48 << 10
+// be, as in Rex: 30 short of 48 KiB, for Rex 1.0.2-preview.2 keeps a cut
+// reply of 49122 bytes and cuts one of 49123 a port shorter.
+const maxPorts = 48<<10 - 30
 
 // portsIdle is how long after its last input or output, or its start, a
 // terminal's ports are looked at every second; after that, every
