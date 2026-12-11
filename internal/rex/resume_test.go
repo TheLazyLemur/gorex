@@ -142,6 +142,56 @@ func TestRestartStartsShells(t *testing.T) {
 	}
 }
 
+// TestRestartDropsBlocksThatCannotStart checks that a block whose shell
+// is gone by a restart leaves its window's layout, the other side of its
+// split taking its place, or the window when it was alone there.
+func TestRestartDropsBlocksThatCannotStart(t *testing.T) {
+	// given
+	// ... a session with a window split between a shell and a block of a copied shell, that block focused, and a window of that copy alone, active
+	dir := testDir(t)
+	sh, err := exec.LookPath(testShell)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(sh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(testDir(t), "gone"+filepath.Ext(sh))
+	if err := os.WriteFile(gone, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goneBlock := func() *LayoutNode {
+		return &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: gone, Login: new(bool), Dir: testWork}}}
+	}
+	c, done := serveAt(t, dir)
+	sid, blocks := newSession(t, c, &LayoutNode{Split: &LayoutSplit{Direction: "horizontal", Ratio: 0.5, Before: shellBlock(), After: goneBlock()}})
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	must(t, c, "session.focus_block", map[string]any{"session_id": sid, "block_id": blocks[1]}, nil)
+	must(t, c, "session.new_window", map[string]any{"session_id": sid, "layout": goneBlock()}, nil)
+
+	// when
+	// ... the copied shell is removed, and the server stops and starts again
+	c.Shutdown()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = serveAt(t, dir)
+	defer c.Shutdown()
+	var v SessionView
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	must(t, c, "session.view", map[string]any{"session_id": sid}, &v)
+
+	// then
+	// ... one window is left, active, the shell alone in it with the focus
+	if len(v.Windows) != 1 || v.Windows[0].Layers[0].Layout.BlockID != ID(blocks[0]) || v.Windows[0].FocusedBlockID != ID(blocks[0]) || v.ActiveWindowID != v.Windows[0].WindowID {
+		t.Errorf("after the restart %+v, not one active window of block %s with its focus", v, blocks[0])
+	}
+}
+
 // TestResumeDetectedRun checks that a program that never reports, which
 // a detect rule with run names, starts again after a restart as run's
 // command, the first job of its shell.
