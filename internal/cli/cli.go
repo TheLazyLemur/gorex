@@ -131,6 +131,9 @@ func newRoot(g *globals) *cobra.Command {
 		CompletionOptions:  cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
 	g.register(root.PersistentFlags())
+	// Help lists the global options in the order register defines them, Rex's.
+	root.PersistentFlags().SortFlags = false
+	root.SetHelpFunc(writeHelp)
 	root.RegisterFlagCompletionFunc("client", g.completeClient)
 	// Commands are listed, in help and completions, in Rex's order.
 	cobra.EnableCommandSorting = false
@@ -193,12 +196,12 @@ type globals struct {
 }
 
 func (g *globals) register(f *pflag.FlagSet) {
-	f.BoolVar(&g.autostart, "autostart", true, "start GoRex's server when it is the one asked for and none runs")
+	f.StringVarP(&g.server, "server", "S", "", "the `SERVER` to talk to: a host's label or an address, which a value with a port always is; REX_SERVER when left out, else GoRex's own")
 	f.StringVarP(&g.client, "client", "C", "", "the `CLIENT` to act on, by label or ID; REX_CLIENT when left out")
+	f.BoolVar(&g.autostart, "autostart", true, "start GoRex's server when it is the one asked for and none runs")
+	f.DurationVar(&g.timeout, "timeout", 10*time.Second, "give up connecting, or waiting for an answer that does not stream, after `DURATION`")
 	g.color = "auto"
 	f.Var(&g.color, "color", "colour output `WHEN`: auto, always or never")
-	f.StringVarP(&g.server, "server", "S", "", "the `SERVER` to talk to: a host's label or an address, which a value with a port always is; REX_SERVER when left out, else GoRex's own")
-	f.DurationVar(&g.timeout, "timeout", 10*time.Second, "give up connecting, or waiting for an answer that does not stream, after `DURATION`")
 	// shortcut: -v is counted but shows nothing more, as Rex shows nothing more for the commands GoRex has; say what happens once a command has more to tell.
 	f.CountVarP(&g.verbose, "verbose", "v", "say more about what happens; more times, more still")
 }
