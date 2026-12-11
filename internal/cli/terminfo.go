@@ -285,6 +285,8 @@ func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 	switch {
 	case s.IncludeLine == "already first":
 		fmt.Fprintf(w, "include: first in %s\n", a.SSHConfig())
+	case s.IncludeLine == "not first":
+		fmt.Fprintf(w, "include: present in %s but not first, so a SetEnv above it wins\n", a.SSHConfig())
 	case s.ExternalGuardInEffect:
 		fmt.Fprintf(w, "include: not needed, because %s already includes a guard\n", a.SSHConfig())
 	default:
@@ -308,10 +310,12 @@ func printStatus(w io.Writer, a terminfo.Account, s terminfo.Status) {
 	// Whether ssh reads a current guard: the account's, included first,
 	// or the system's, unless FreeBSD's ssh configuration lacks the
 	// Include line that reads it.
-	guardRead := s.GuardFileState == "current" && s.IncludeLine == "already first" || s.SystemGuardState == "current" && s.SystemIncludeLine != "added"
+	guardRead := s.GuardFileState == "current" && (s.IncludeLine == "already first" || s.IncludeLine == "not first") || s.SystemGuardState == "current" && s.SystemIncludeLine != "added"
 	switch {
 	case s.SSHClient == "":
 		fmt.Fprint(w, "downgrade: not checked, because there is no ssh client to ask\n")
+	case s.OwnSetEnv():
+		fmt.Fprint(w, "downgrade: in effect for every terminal, so it is a SetEnv TERM of your own rather than Rex's guard\n")
 	case s.DowngradeInEffect:
 		from := "Rex's guard"
 		if s.ExternalGuardInEffect {
