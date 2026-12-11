@@ -390,7 +390,7 @@ func luaValue(L *lua.LState, v any) lua.LValue {
 		f, _ := strconv.ParseFloat(string(v), 64) // ±Inf or 0 past a float64's range
 		return lua.LNumber(f)
 	case []any:
-		t := L.NewTable()
+		t := L.CreateTable(len(v), 0) // sized: NewTable's default room costs more than a call
 		for _, e := range v {
 			if e != nil {
 				t.Append(luaValue(L, e))
@@ -398,7 +398,7 @@ func luaValue(L *lua.LState, v any) lua.LValue {
 		}
 		return t
 	case map[string]any:
-		t := L.NewTable()
+		t := L.CreateTable(0, len(v))
 		for k, e := range v {
 			if e != nil {
 				t.RawSetString(k, luaValue(L, e))
