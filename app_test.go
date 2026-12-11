@@ -233,6 +233,7 @@ func dial(t testing.TB) *rex.Client {
 // goes.
 func openApp(t testing.TB, dir string, client *rex.Client) (*App, *ui.Tester) {
 	t.Helper()
+	s := newShared(client)
 	t.Cleanup(func() {
 		// A test that dropped or closed the app's connection leaves the
 		// server to another.
@@ -241,11 +242,24 @@ func openApp(t testing.TB, dir string, client *rex.Client) (*App, *ui.Tester) {
 				c.Shutdown()
 			}
 		}
+		// The app's Tailscale follower hears the stopping server's last
+		// status on its own goroutine, reading prefs: it ends before the
+		// test puts prefs back.
+		s.tailnet.mu.Lock()
+		own := s.tailnet.own
+		s.tailnet.mu.Unlock()
+		if own != nil {
+			select {
+			case <-own.Closed():
+			case <-time.After(10 * time.Second):
+				t.Errorf("the app's Tailscale follower did not end")
+			}
+		}
 		time.Sleep(100 * time.Millisecond)
 		os.RemoveAll(dir)
 	})
 	registerFonts()
-	a := newShared(client).newWindow("")
+	a := s.newWindow("")
 	t.Cleanup(func() {
 		for _, h := range a.conns {
 			tunnel, ok := h.tunnel.(*sshTunnel)

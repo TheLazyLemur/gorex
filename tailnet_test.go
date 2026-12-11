@@ -124,8 +124,8 @@ func TestTailscaleSignIn(t *testing.T) {
 	if !off || !signedIn || !control || !served || !prefs.TailnetOn {
 		t.Errorf("off %v, signed in %v, control %v, address %s %v, on %v; texts %q", off, signedIn, control, address, served, prefs.TailnetOn, st.Texts())
 	}
-	if !slices.ContainsFunc(posted.shown, func(s string) bool { return strings.HasPrefix(s, "tailscale-sign-in ") }) {
-		t.Errorf("notifications %q", posted.shown)
+	if shown := shownNow(); !slices.ContainsFunc(shown, func(s string) bool { return strings.HasPrefix(s, "tailscale-sign-in ") }) {
+		t.Errorf("notifications %q", shown)
 	}
 }
 
@@ -151,8 +151,8 @@ func TestTailscaleFailure(t *testing.T) {
 	// then
 	// ... the error notified, and shows with Retry
 	failed := a.tailnetNow().Error
-	if !slices.Contains(posted.shown, "tailscale-failures "+failed) || !st.HasText(failed) || !st.HasText("Retry") {
-		t.Errorf("error %q; notifications %q; texts %q", failed, posted.shown, st.Texts())
+	if shown := shownNow(); !slices.Contains(shown, "tailscale-failures "+failed) || !st.HasText(failed) || !st.HasText("Retry") {
+		t.Errorf("error %q; notifications %q; texts %q", failed, shown, st.Texts())
 	}
 }
 

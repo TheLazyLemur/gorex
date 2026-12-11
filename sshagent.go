@@ -68,7 +68,7 @@ func (w *settingsWindow) checkAgent() {
 	hosts := w.hosts
 	go func() {
 		note := agentStatus(hosts)
-		w.update(func() { w.agentNote = note })
+		w.post(func() { w.agentNote = note })
 	}()
 }
 

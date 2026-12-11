@@ -5,7 +5,8 @@
 // 127.0.0.1 alone, with a DERP of its own and no internet, never
 // Tailscale's, its MagicDNS names under gorex-test.ts.net, as Rex's command
 // line reaches only names under ts.net through a server's node. A test
-// that needs it is skipped while it is not running.
+// that needs it is skipped while it is not running; tools/headscale.sh
+// starts it.
 package tailnettest
 
 import (
@@ -25,6 +26,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,13 +71,19 @@ func Reachable(t testing.TB) {
 		t.Skipf("no Headscale at %s: %v", ControlURL, err)
 	}
 	res.Body.Close()
-	for _, k := range []string{"TS_DEBUG_ALWAYS_USE_DERP", "TS_DEBUG_USE_DERP_HTTP", "TS_DISABLE_PORTMAPPER", "TS_NO_LOGS_NO_SUPPORT"} {
-		// For the whole test process, whose knobs were read as it started,
-		// and a throwaway Rex it starts: tests that run in parallel cannot
-		// set it for themselves alone.
-		envknob.Setenv(k, "true")
-	}
+	// Once: setting a knob again races with the nodes of earlier tests
+	// reading it.
+	knobs.Do(func() {
+		for _, k := range []string{"TS_DEBUG_ALWAYS_USE_DERP", "TS_DEBUG_USE_DERP_HTTP", "TS_DISABLE_PORTMAPPER", "TS_NO_LOGS_NO_SUPPORT"} {
+			// For the whole test process, whose knobs were read as it started,
+			// and a throwaway Rex it starts: tests that run in parallel cannot
+			// set it for themselves alone.
+			envknob.Setenv(k, "true")
+		}
+	})
 }
+
+var knobs sync.Once
 
 // Register signs in, as user, the node whose sign-in link is authURL, as
 // a person who opened the link would.

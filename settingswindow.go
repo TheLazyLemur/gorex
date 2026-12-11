@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -53,6 +54,10 @@ type settingsWindow struct {
 	hostSheet *hostSheet
 	// agentNote is SSH agent status's, as last checked (sshagent.go).
 	agentNote string
+	// posted are changes queued for the next frame of a window without a
+	// screen window (post), under postMu.
+	postMu sync.Mutex
+	posted []func()
 }
 
 // showSettings opens Settings, or brings it to the front, as
@@ -94,7 +99,7 @@ func (w *settingsWindow) refresh() {
 			log.Printf("hosts.list: %v", err)
 		}
 		note := agentStatus(out.Hosts)
-		w.update(func() { w.report, w.hosts, w.agentNote = r, out.Hosts, note })
+		w.post(func() { w.report, w.hosts, w.agentNote = r, out.Hosts, note })
 	}()
 }
 
@@ -106,6 +111,18 @@ func (w *settingsWindow) update(fn func()) {
 	}
 }
 
+// post is update for a goroutine other than the main thread's: without a
+// window, fn waits for the next frame instead of running on that goroutine.
+func (w *settingsWindow) post(fn func()) {
+	if w.win != nil {
+		w.win.Update(fn)
+		return
+	}
+	w.postMu.Lock()
+	w.posted = append(w.posted, fn)
+	w.postMu.Unlock()
+}
+
 // copyConfigPath copies where the configuration file is, as Copy Config
 // File Path does.
 func (a *App) copyConfigPath() {
@@ -114,6 +131,13 @@ func (a *App) copyConfigPath() {
 }
 
 func (w *settingsWindow) view(c *ui.Context) {
+	w.postMu.Lock()
+	fns := w.posted
+	w.posted = nil
+	w.postMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
 	k := colorsOf(c)
 	c.Root().Background(k.bgBottom)
 	if c.Shortcut(ui.Cmd, ui.KeyF) {
