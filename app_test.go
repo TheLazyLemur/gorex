@@ -655,21 +655,16 @@ func TestCloseButtons(t *testing.T) {
 	if !ok {
 		t.Fatalf("no tab bar; texts %q", tt.Texts())
 	}
-	find := func(tab *Tab) ui.Rect {
-		name, detail := tab.label()
-		r, ok := tt.Find(name + " " + detail)
-		if !ok {
-			t.Fatalf("no tab %q; texts %q", name+" "+detail, tt.Texts())
-		}
-		return r
-	}
-	// The second tab slides as the first widens.
-	waitFor(t, tt, "the tabs to settle", func() bool { f, s := find(first), find(second); return s.X >= f.X+f.W })
 
 	// when
-	// ... the pointer rests on the first tab and its Close Tab is pressed and released
+	// ... the pointer rests on the first tab, which is named short, then
+	// long, which widens it, and at once its Close Tab is pressed and
+	// released
 	tt.Move(track.X+40, track.Y+track.H/2)
-	tt.Frame()
+	for _, name := range []string{"A", "A much longer name for the first tab"} {
+		a.setTabName(first, name)
+		waitFor(t, tt, "the name "+name, func() bool { _, ok := tt.Find(name + " "); return ok })
+	}
 	closeTab, ok := tt.Find("Close Tab")
 	if !ok {
 		t.Fatalf("no Close Tab; texts %q", tt.Texts())
