@@ -147,7 +147,7 @@ func TestRestartStartsShells(t *testing.T) {
 // split taking its place, or the window when it was alone there.
 func TestRestartDropsBlocksThatCannotStart(t *testing.T) {
 	// given
-	// ... a session with a window split between a shell and a block of a copied shell, and a window of that copy alone
+	// ... a session with a window split between a shell and a block of a copied shell, that block focused, and a window of that copy alone, active
 	dir := testDir(t)
 	sh, err := exec.LookPath(testShell)
 	if err != nil {
@@ -167,6 +167,7 @@ func TestRestartDropsBlocksThatCannotStart(t *testing.T) {
 	c, done := serveAt(t, dir)
 	sid, blocks := newSession(t, c, &LayoutNode{Split: &LayoutSplit{Direction: "horizontal", Ratio: 0.5, Before: shellBlock(), After: goneBlock()}})
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	must(t, c, "session.focus_block", map[string]any{"session_id": sid, "block_id": blocks[1]}, nil)
 	must(t, c, "session.new_window", map[string]any{"session_id": sid, "layout": goneBlock()}, nil)
 
 	// when
@@ -185,9 +186,9 @@ func TestRestartDropsBlocksThatCannotStart(t *testing.T) {
 	must(t, c, "session.view", map[string]any{"session_id": sid}, &v)
 
 	// then
-	// ... one window is left, the shell alone in it
-	if len(v.Windows) != 1 || v.Windows[0].Layers[0].Layout.BlockID != ID(blocks[0]) {
-		t.Errorf("after the restart %+v, not one window of block %s", v.Windows, blocks[0])
+	// ... one window is left, active, the shell alone in it with the focus
+	if len(v.Windows) != 1 || v.Windows[0].Layers[0].Layout.BlockID != ID(blocks[0]) || v.Windows[0].FocusedBlockID != ID(blocks[0]) || v.ActiveWindowID != v.Windows[0].WindowID {
+		t.Errorf("after the restart %+v, not one active window of block %s with its focus", v, blocks[0])
 	}
 }
 
