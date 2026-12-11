@@ -11,6 +11,7 @@ p("scalars", function() return E(nil), E(true), E(false), E("s"), E(0), E(-1), E
 p("empty", function() return E({}), E({}, {indent = true}) end)
 p("key order", function() return E({b = 1, B = 2, a = 3, ["20"] = 4, [2] = 5, ["1"] = 6, [10] = 7, _ = 8, ["é"] = 9, [""] = 10}) end)
 p("number keys", function() return E({[1.5] = 1, [-2] = 2, [0] = 3, [2^53] = 4, [1e15] = 5, [0.1] = 6, [1e100] = 7, [1/3] = 8, [1e21] = 9, [1e-10] = 10, [2^63] = 11, [-1.5e-7] = 12, [0.1 + 0.2] = 13, [5e-324] = 14, [123456789.123] = 15}) end)
+p("infinite keys", function() return J({[1/0] = 1}), J({[-1/0] = 1}), J({[1/0] = 0/0}) end)
 p("number and string key", function() return E({[1] = "a", ["1"] = "b"}), E({["1"] = "b", [1] = "a"}), E({x = 1, ["1"] = "b", [1] = "a"}) end)
 p("float and string key", function() return E({[1.5] = "a", ["1.5"] = "b"}), E({["1.5"] = "b", [1.5] = "a"}) end)
 p("arrays", function() return E({1, 2, 3}), E({1, nil, 3}), E({nil, nil, 3}), E({[2] = 2}), E({[1] = 1, [3] = 3}), E({1, 2, n = 3}) end)
