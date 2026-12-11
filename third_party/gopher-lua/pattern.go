@@ -43,7 +43,6 @@ func (ms *matchState) init(L *LState, src, p string) {
 		p = p[1:]
 	}
 	ms.p = p
-	ms.depth = patternMaxCalls
 	// ')' too, which raises once matching reaches it.
 	ms.plain = !ms.anchor && !strings.ContainsAny(p, "^$*+?.([%-)")
 	ms.lead = !ms.anchor && !ms.plain && leadItem(p)
@@ -71,6 +70,8 @@ func leadItem(p string) bool {
 // find is the first match at or after s: where it starts and ends, with its
 // captures in ms.caps[:ms.level], or -1, -1 for none.
 func (ms *matchState) find(s int) (int, int) {
+	// Afresh for each search: a raised error leaves depth where it was.
+	ms.depth = patternMaxCalls
 	if s > len(ms.src) {
 		return -1, -1
 	}
