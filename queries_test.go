@@ -33,48 +33,34 @@ func TestQueriesAnsweredOnce(t *testing.T) {
 	}
 }
 
-// TestAnswerPattern checks that what the pane's terminal answers queries
-// with is told from what it types for keys, pastes and the mouse.
-func TestAnswerPattern(t *testing.T) {
+// TestModifiedF3 presses Ctrl+F3 in a pane, and checks that the program
+// reads it: xterm's legacy encoding of it, CSI 1;5 R, reads as a cursor
+// position report, which the pane's own terminal must not keep from the
+// program as an answer of its own.
+func TestModifiedF3(t *testing.T) {
 	// given
-	// ... a terminal's answers, and what it sends for keys
-	answers := []string{"\x1b[?62;22c", "\x1b[>1;10;0c", "\x1bP!|00000000\x1b\\", "\x1bP>|ghostty 1.2\x1b\\", "\x1b[0n", "\x1b[?997;1n",
-		"\x1b[12;40R", "\x1b[?1;1;1R", "\x1b[?2004;2$y", "\x1b[?0u", "\x1b[8;24;80t", "\x1b]11;rgb:0000/0000/0000\x07",
-		"\x1b]7501;?:states=idle\x07", "\x1bP1+r544E=78\x1b\\", "\x1b_Gi=1;OK\x1b\\"}
-	keys := []string{"a", "\r", "\x1b", "\x1b[A", "\x1b[1;5A", "\x1b[3~", "\x1b[15;2~", "\x1bOP", "\x1b[Z", "\x1b[I", "\x1b[O",
-		"\x1b[<0;3;4M", "\x1b[97;5u", "\x1b]", "\x1bP", "\x1b_", "\x1b[200~text\x1b[201~", "ls\r"}
+	// ... a program that writes what it reads, as cat -v shows it
+	a, tt := newTestApp(t)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell's prompt", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	tt.Type(standinLine("raw", hexStep("READY\r\n"), "catv"))
+	tt.Key(0, ui.KeyEnter)
+	waitFor(t, tt, "the program", func() bool { return strings.Contains(p.term.Text(), "\nREADY") })
 
 	// when
-	// ... each is matched
-	var kept, dropped []string
-	for _, s := range answers {
-		kept = append(kept, keptBy(s)...)
-	}
-	for _, s := range keys {
-		dropped = append(dropped, droppedBy(s)...)
-	}
+	// ... Ctrl+F3 is pressed, then x typed
+	tt.Key(ui.Ctrl, ui.KeyF3)
+	tt.Type("x")
+	waitFor(t, tt, "the typed x", func() bool {
+		text := p.term.Text()
+		return strings.Contains(text[strings.LastIndex(text, "READY"):], "x")
+	})
 
 	// then
-	// ... every answer is dropped and every key kept
-	if len(kept) > 0 || len(dropped) > 0 {
-		t.Errorf("answers kept %q, keys dropped %q", kept, dropped)
+	// ... the program read Ctrl+F3, as the server encodes it, before the x
+	if text := p.term.Text(); !strings.Contains(text, "READY\n^[[13;5~x") {
+		t.Errorf("screen %q", text)
 	}
-}
-
-// keptBy is s when the answer pattern keeps it.
-func keptBy(s string) []string {
-	if answer.MatchString(s) {
-		return nil
-	}
-	return []string{s}
-}
-
-// droppedBy is s when the answer pattern drops it.
-func droppedBy(s string) []string {
-	if answer.MatchString(s) {
-		return []string{s}
-	}
-	return nil
 }
 
 // TestColourQueries checks that a program asking for the terminal's
