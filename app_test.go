@@ -44,7 +44,11 @@ var testShell = func() struct {
 	say := func(text string) string {
 		return "printf '" + strings.NewReplacer(`\`, `\\`, "\033", `\033`, "'", `'\''`, "%", "%%").Replace(text) + "'"
 	}
-	return shell{path: "/bin/sh", prompt: "$", run: "cd /usr/bin && sleep 3", program: "sleep", dir: "/usr/bin", cd: "cd ", say: say}
+	prompt := "$"
+	if os.Geteuid() == 0 {
+		prompt = "#" // sh's prompt for root, as in a container
+	}
+	return shell{path: "/bin/sh", prompt: prompt, run: "cd /usr/bin && sleep 3", program: "sleep", dir: "/usr/bin", cd: "cd ", say: say}
 }()
 
 // escVar names the variable whose value is the escape character, which

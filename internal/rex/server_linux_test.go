@@ -13,6 +13,10 @@ import (
 // state in a directory of its own there, as Rex does, and that the first
 // machine to look claims an unclaimed one.
 func TestStatePerMachine(t *testing.T) {
+	if machineID() == "" {
+		t.Skip("this machine has no machine-id, as a container may not, so its state stays in its directory")
+	}
+
 	// given
 	// ... one directory another machine claimed, and one no machine has
 	shared, fresh := t.TempDir(), t.TempDir()

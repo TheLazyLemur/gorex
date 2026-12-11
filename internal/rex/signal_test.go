@@ -47,7 +47,8 @@ func TestCloseEndsHangupIgnorers(t *testing.T) {
 	answered := time.Since(start)
 	running := []int{program, child}
 	for deadline := time.Now().Add(100 * time.Millisecond); len(running) > 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		running = slices.DeleteFunc(running, func(pid int) bool { return syscall.Kill(pid, 0) != nil })
+		// A zombie is gone too: the child is orphaned, and where nothing reaps orphans, as under a container's PID 1, it stays one.
+		running = slices.DeleteFunc(running, func(pid int) bool { return !processAlive(pid) || inspect(pid).zombie })
 	}
 
 	// then
