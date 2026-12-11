@@ -18,3 +18,7 @@ func interruptible(cmd *exec.Cmd) {
 func interruptCmd(cmd *exec.Cmd) error {
 	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(cmd.Process.Pid))
 }
+
+// killGroup terminates cmd itself, as pty.kill does: a console process
+// group cannot be killed whole.
+func killGroup(cmd *exec.Cmd) { cmd.Process.Kill() }
