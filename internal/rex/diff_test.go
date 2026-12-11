@@ -97,6 +97,9 @@ type outcome struct {
 	Result any   `json:"result,omitempty"`
 	Error  any   `json:"error,omitempty"`
 	Events []any `json:"events"`
+	// pidWidths has bit n set when a pid of n digits was normalised in
+	// this step or one before it.
+	pidWidths uint
 }
 
 // The normalisation, each entry with why it is needed:
@@ -155,6 +158,7 @@ type placeholders struct {
 	toName, toID  map[string]string
 	suffix, short map[string]string
 	count         map[string]int
+	pidWidths     uint // bit n set for each pid of n digits normalised
 }
 
 func newPlaceholders() *placeholders {
@@ -206,6 +210,7 @@ func (m *placeholders) normalise(v any) any {
 				out[k] = "<host>"
 			case "pid":
 				out[k] = "<pid>"
+				m.pidWidths |= 1 << len(fmt.Sprint(e))
 			case "remote_addr":
 				if s, _ := e.(string); strings.HasPrefix(s, `\\.\pipe\`) {
 					out[k] = "<pipe>"
@@ -536,6 +541,7 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 			m.collect(e)
 		}
 		o.Result, o.Events = m.normalise(res), m.normalise(events).([]any)
+		o.pidWidths = m.pidWidths
 		if r, _ := o.Result.(map[string]any); method == "session.list_clients" && runtime.GOOS == "windows" && r != nil {
 			cs, _ := r["clients"].([]any)
 			slices.SortFunc(cs, func(a, b any) int {
@@ -916,10 +922,10 @@ func differ(t *testing.T, sc scenario, flags ...string) {
 
 	// when
 	// ... it runs against GoRex, then against Rex, each new, and again
-	// while Rex raced its own start
+	// while Rex raced its own start or the pids' widths differ
 	ours, theirs := runPair(t, steps, flags)
-	for try := 1; try < 3 && rexRaced(theirs); try++ {
-		t.Logf("Rex named its own process as a block's; running %s again", sc.name)
+	for try := 1; try < 3 && (rexRaced(theirs) || pidsWidthsDiffer(ours, theirs)); try++ {
+		t.Logf("Rex named its own process as a block's, or the servers' pids differ in width; running %s again", sc.name)
 		ours, theirs = runPair(t, steps, flags)
 	}
 
@@ -958,6 +964,14 @@ func rexRaced(theirs []outcome) bool {
 	b, _ := json.Marshal(theirs)
 	path, _ := json.Marshal(bin)
 	return bin != "" && bytes.Contains(b, []byte(`"path":`+string(path)))
+}
+
+// pidsWidthsDiffer reports whether the pids each server gave have
+// different numbers of digits, as when the system's pids pass 1000 or
+// 10000, or wrap, between the two runs: a pid is normalised away, but
+// its digits still count towards a reply cut to a size, as ports'.
+func pidsWidthsDiffer(ours, theirs []outcome) bool {
+	return ours[len(ours)-1].pidWidths != theirs[len(theirs)-1].pidWidths
 }
 
 // runPair runs the steps against a GoRex server, then against a
