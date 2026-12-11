@@ -1019,7 +1019,9 @@ func (s *Server) load() {
 			}
 			for _, id := range w.blocks() {
 				if !again(id) {
-					s.removeBlock(rs, w, id, "exit")
+					// Not removeBlock: the server never had the block, and
+					// no client hears of its going.
+					s.unplace(rs, w, id)
 				}
 			}
 		}
