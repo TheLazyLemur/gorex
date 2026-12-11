@@ -358,6 +358,34 @@ func TestPasteIntoPane(t *testing.T) {
 	waitFor(t, tt, "the paste", func() bool { return strings.Contains(p.term.Text(), "pasted-words") })
 }
 
+// TestSelectAllAndCopyPane checks that Select All in Pane then Copy from
+// Pane put what the focused pane's terminal shows on the clipboard, on
+// every platform, not through macOS's Edit menu alone.
+func TestSelectAllAndCopyPane(t *testing.T) {
+	// given
+	// ... a pane whose shell printed a word, and an empty clipboard
+	a, tt := newTestApp(t)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	tt.Type(standinLine(hexStep(clearScreen + "selectme\n")))
+	tt.Key(0, ui.KeyEnter)
+	waitFor(t, tt, "the word", func() bool {
+		return strings.Count(p.term.Text(), "selectme") == 1 && !strings.Contains(p.term.Text(), "echo")
+	})
+	tt.SetClipboard("")
+
+	// when
+	// ... Select All in Pane, then Copy from Pane, run
+	run(a, "pane.select_all", nil)
+	tt.Frame()
+	tt.Frame()
+	run(a, "pane.copy", nil)
+
+	// then
+	// ... the word is on the clipboard
+	waitFor(t, tt, "the copy", func() bool { return strings.Contains(tt.Clipboard(), "selectme") })
+}
+
 // TestSendKey checks that Send Key presses the key it names in the
 // focused pane's terminal.
 func TestSendKey(t *testing.T) {
