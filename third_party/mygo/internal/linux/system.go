@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -208,9 +211,49 @@ func (shell) TrashItem(path string) error {
 
 func (shell) Beep() { gdkDisplayBeep(gdkDisplayGetDefault()) }
 
-// shortcut: GTK plays no sound data; use a sound library when Linux needs
-// one.
-func (shell) PlaySound([]byte) error { return errors.New("mygo: sounds do not play on Linux") }
+// soundPlayer is the first sound player on PATH, found once: GTK plays no
+// sound data, but PipeWire, PulseAudio and ALSA each ship a player.
+var soundPlayer = sync.OnceValue(findSoundPlayer)
+
+func findSoundPlayer() string {
+	for _, name := range []string{"pw-play", "paplay", "aplay"} {
+		if path, err := exec.LookPath(name); err == nil {
+			return path
+		}
+	}
+	log.Print("mygo: sounds do not play: none of pw-play, paplay or aplay is installed")
+	return ""
+}
+
+// PlaySound hands the sound to the player in a file, as not every player
+// reads a pipe, and removes the file once the player ends.
+func (shell) PlaySound(wav []byte) error {
+	player := soundPlayer()
+	if player == "" {
+		return nil
+	}
+	f, err := os.CreateTemp("", "mygo-sound-*.wav")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(wav)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	cmd := exec.Command(player, f.Name())
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return err
+	}
+	go func() {
+		_ = cmd.Wait()
+		os.Remove(f.Name())
+	}()
+	return nil
+}
 
 // Screen.
 

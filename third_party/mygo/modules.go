@@ -54,7 +54,8 @@ func (ShellModule) Beep() {
 }
 
 // PlaySound plays a sound, a WAV file's bytes, without waiting for it to
-// end. It plays on macOS and Windows; elsewhere it returns an error.
+// end. It plays on macOS and Windows, and on Linux with pw-play, paplay or
+// aplay; elsewhere it returns an error.
 func (ShellModule) PlaySound(wav []byte) error {
 	needsApp("Shell.PlaySound")
 	return onMainValue(func() error { return backend().Shell().PlaySound(wav) })
