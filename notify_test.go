@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"gorex/internal/agentskill"
@@ -13,19 +14,45 @@ import (
 
 // posted is what the tests' desktop was told: each notification shown,
 // as its ID and body, each one taken back, the Dock badge's count, and
-// each sound played, as its name and volume.
+// each sound played, as its name and volume. Built-in Tailscale's
+// notifications come from the goroutine that follows it, so posting holds
+// postedMu, and a test reads what the Tailscale follower may post through
+// shownNow.
 var posted struct {
 	shown, closed, sounds []string
 	badge                 int
 }
 
+var postedMu sync.Mutex
+
 func init() {
-	desktop.show = func(id, _, body string, _ func()) { posted.shown = append(posted.shown, id+" "+body) }
-	desktop.close = func(id string) { posted.closed = append(posted.closed, id) }
-	desktop.badge = func(n int) { posted.badge = n }
+	desktop.show = func(id, _, body string, _ func()) {
+		postedMu.Lock()
+		defer postedMu.Unlock()
+		posted.shown = append(posted.shown, id+" "+body)
+	}
+	desktop.close = func(id string) {
+		postedMu.Lock()
+		defer postedMu.Unlock()
+		posted.closed = append(posted.closed, id)
+	}
+	desktop.badge = func(n int) {
+		postedMu.Lock()
+		defer postedMu.Unlock()
+		posted.badge = n
+	}
 	desktop.sound = func(name string, volume float64) {
+		postedMu.Lock()
+		defer postedMu.Unlock()
 		posted.sounds = append(posted.sounds, fmt.Sprint(name, " ", volume))
 	}
+}
+
+// shownNow is the notifications shown so far.
+func shownNow() []string {
+	postedMu.Lock()
+	defer postedMu.Unlock()
+	return slices.Clone(posted.shown)
 }
 
 // inBackground has the app in the background, or back in front, for the
@@ -34,6 +61,8 @@ func inBackground(t *testing.T, back bool) {
 	t.Helper()
 	appFocused = func(a *App) bool { return !back }
 	t.Cleanup(func() { appFocused = func(a *App) bool { return a.win == nil || a.win.IsFocused() } })
+	postedMu.Lock()
+	defer postedMu.Unlock()
 	posted.shown, posted.closed, posted.sounds, posted.badge = nil, nil, nil, 0
 }
 
