@@ -7,7 +7,11 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
+	"strings"
+	"sync"
+	"unicode/utf8"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -79,17 +83,265 @@ func goValue(v lua.LValue, seen ...*lua.LTable) (any, error) {
 	return nil, fmt.Errorf("cannot encode Lua %s as JSON", v.Type())
 }
 
+// jsonDepth is how deeply tables may nest in JSON, as in Rex.
+const jsonDepth = 10000
+
+// jsonEncoder writes a Lua value as JSON straight into buf, as Rex's
+// does: a first pass finds the first error in the order pairs visits,
+// the second writes.
+type jsonEncoder struct {
+	buf     []byte
+	stack   []*lua.LTable // the tables the pass is in, outermost first
+	members []jsonMember  // the members of the objects being written
+}
+
+type jsonMember struct {
+	key   string
+	value lua.LValue
+}
+
+var jsonEncoders = sync.Pool{New: func() any { return new(jsonEncoder) }}
+
+// getEncoder is a pooled encoder, its buf empty.
+func getEncoder() *jsonEncoder {
+	e := jsonEncoders.Get().(*jsonEncoder)
+	e.buf = e.buf[:0]
+	return e
+}
+
+func putEncoder(e *jsonEncoder) {
+	if cap(e.buf) > 64<<10 { // one huge value should not pin its buffer
+		return
+	}
+	clear(e.stack[:cap(e.stack)])
+	jsonEncoders.Put(e)
+}
+
 // encodeJSON is v as JSON, compact or indented two spaces, with <, > and
 // & escaped as encoding/json escapes them.
 func encodeJSON(v lua.LValue, indent bool) ([]byte, error) {
-	g, err := goValue(v)
-	if err != nil {
+	e := getEncoder()
+	defer putEncoder(e)
+	if err := e.encode(v, indent); err != nil {
 		return nil, err
 	}
-	if indent {
-		return json.MarshalIndent(g, "", "  ")
+	return slices.Clone(e.buf), nil
+}
+
+// encode writes v to e.buf, or says why it has no JSON form.
+func (e *jsonEncoder) encode(v lua.LValue, indent bool) error {
+	if err := e.check(v); err != nil {
+		return err
 	}
-	return json.Marshal(g)
+	e.write(v, indent, 0)
+	return nil
+}
+
+// check is the first error writing v would meet, in the order pairs
+// visits a table's members, a table's own cycle before its depth.
+func (e *jsonEncoder) check(v lua.LValue) error {
+	switch v := v.(type) {
+	case *lua.LNilType, lua.LBool, lua.LString:
+		return nil
+	case lua.LNumber:
+		if f := float64(v); math.IsInf(f, 0) || math.IsNaN(f) {
+			return errors.New("cannot encode infinity or NaN as JSON")
+		}
+		return nil
+	case *lua.LTable:
+		if slices.Contains(e.stack, v) {
+			return errors.New("cannot encode a table that contains itself")
+		}
+		if len(e.stack) == jsonDepth {
+			return fmt.Errorf("cannot encode tables nested more than %d deep", jsonDepth)
+		}
+		e.stack = append(e.stack, v)
+		defer func() { e.stack = e.stack[:len(e.stack)-1] }()
+		for k, x := v.Next(lua.LNil); k != lua.LNil; k, x = v.Next(k) {
+			if t := k.Type(); t != lua.LTString && t != lua.LTNumber {
+				return fmt.Errorf("cannot encode Lua table key %s as JSON object key", t)
+			}
+			if err := e.check(x); err != nil {
+				return err
+			}
+		}
+		return nil
+	case *lua.LUserData:
+		if _, ok := v.Value.(*blockHandle); ok {
+			return nil
+		}
+	}
+	return fmt.Errorf("cannot encode Lua %s as JSON", v.Type())
+}
+
+// jsonArrayLen is n when t's keys are 1 to n, which makes it a JSON
+// array, and 0 when it is an object.
+func jsonArrayLen(t *lua.LTable) int {
+	n := t.MaxN()
+	if n == 0 {
+		return 0
+	}
+	for i := 1; i <= n; i++ {
+		if t.RawGetInt(i) == lua.LNil {
+			return 0
+		}
+	}
+	if k, _ := t.Next(lua.LNumber(n)); k != lua.LNil {
+		return 0
+	}
+	return n
+}
+
+// write appends v, which check passed, at the indent level depth.
+func (e *jsonEncoder) write(v lua.LValue, indent bool, depth int) {
+	switch v := v.(type) {
+	case *lua.LNilType:
+		e.buf = append(e.buf, "null"...)
+	case lua.LBool:
+		e.buf = strconv.AppendBool(e.buf, bool(v))
+	case lua.LString:
+		e.buf = appendJSONString(e.buf, string(v))
+	case lua.LNumber:
+		e.buf = appendJSONNumber(e.buf, float64(v))
+	case *lua.LUserData:
+		e.buf = appendJSONString(e.buf, v.Value.(*blockHandle).block)
+	case *lua.LTable:
+		if n := jsonArrayLen(v); n > 0 {
+			e.buf = append(e.buf, '[')
+			for i := 1; i <= n; i++ {
+				e.separate(i > 1, indent, depth+1)
+				e.write(v.RawGetInt(i), indent, depth+1)
+			}
+			e.separate(false, indent, depth)
+			e.buf = append(e.buf, ']')
+			return
+		}
+		e.writeObject(v, indent, depth)
+	default:
+		panic("rexlua: writing JSON check refused: " + v.Type().String())
+	}
+}
+
+// writeObject appends t's members sorted by key, the last pairs visits
+// winning where a number and a string make the same key.
+//
+// shortcut: Rex keeps an integer key past a hole, as t[10] in an empty t,
+// in the hash part in the order it was set, and GoRex's gopher-lua in the
+// array part, so a string key the same as such a number can win
+// differently; match Rex's table layout if that ever matters.
+func (e *jsonEncoder) writeObject(t *lua.LTable, indent bool, depth int) {
+	start := len(e.members)
+	for k, x := t.Next(lua.LNil); k != lua.LNil; k, x = t.Next(k) {
+		key, ok := k.(lua.LString)
+		if !ok { // a number, which Rex writes in full, 1e100 too
+			key = lua.LString(strconv.FormatFloat(float64(k.(lua.LNumber)), 'f', -1, 64))
+		}
+		e.members = append(e.members, jsonMember{string(key), x})
+	}
+	ms := e.members[start:]
+	slices.SortStableFunc(ms, func(a, b jsonMember) int { return strings.Compare(a.key, b.key) })
+	e.buf = append(e.buf, '{')
+	first := true
+	for i, m := range ms {
+		if i+1 < len(ms) && ms[i+1].key == m.key {
+			continue
+		}
+		e.separate(!first, indent, depth+1)
+		first = false
+		e.buf = appendJSONString(e.buf, m.key)
+		e.buf = append(e.buf, ':')
+		if indent {
+			e.buf = append(e.buf, ' ')
+		}
+		e.write(m.value, indent, depth+1)
+	}
+	clear(ms)
+	e.members = e.members[:start]
+	if !first {
+		e.separate(false, indent, depth)
+	}
+	e.buf = append(e.buf, '}')
+}
+
+// separate appends what comes before an element at depth, and before an
+// array's or object's end, which an empty one has none of.
+func (e *jsonEncoder) separate(comma, indent bool, depth int) {
+	if comma {
+		e.buf = append(e.buf, ',')
+	}
+	if indent {
+		e.buf = append(e.buf, '\n')
+		for range depth {
+			e.buf = append(e.buf, "  "...)
+		}
+	}
+}
+
+// appendJSONNumber appends f as encoding/json writes a float64.
+func appendJSONNumber(b []byte, f float64) []byte {
+	if abs := math.Abs(f); abs != 0 && (abs < 1e-6 || abs >= 1e21) {
+		b = strconv.AppendFloat(b, f, 'e', -1, 64)
+		// 1e-07 is 1e-7
+		if n := len(b); n >= 4 && b[n-4] == 'e' && b[n-3] == '-' && b[n-2] == '0' {
+			b[n-2] = b[n-1]
+			b = b[:n-1]
+		}
+		return b
+	}
+	return strconv.AppendFloat(b, f, 'f', -1, 64)
+}
+
+// appendJSONString appends s quoted as encoding/json quotes it, <, > and &
+// escaped too, but each byte that is not UTF-8 a U+FFFD, as in Rex.
+func appendJSONString(b []byte, s string) []byte {
+	const hex = "0123456789abcdef"
+	b = append(b, '"')
+	start := 0
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if c >= ' ' && c != '"' && c != '\\' && c != '<' && c != '>' && c != '&' {
+				i++
+				continue
+			}
+			b = append(b, s[start:i]...)
+			switch c {
+			case '"', '\\':
+				b = append(b, '\\', c)
+			case '\b':
+				b = append(b, '\\', 'b')
+			case '\f':
+				b = append(b, '\\', 'f')
+			case '\n':
+				b = append(b, '\\', 'n')
+			case '\r':
+				b = append(b, '\\', 'r')
+			case '\t':
+				b = append(b, '\\', 't')
+			default:
+				b = append(b, '\\', 'u', '0', '0', hex[c>>4], hex[c&0xF])
+			}
+			i++
+			start = i
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			b = append(b, s[start:i]...)
+			b = append(b, "\uFFFD"...)
+		case r == '\u2028' || r == '\u2029':
+			b = append(b, s[start:i]...)
+			b = append(b, '\\', 'u', '2', '0', '2', hex[r&0xF])
+		default:
+			i += size
+			continue
+		}
+		i += size
+		start = i
+	}
+	b = append(b, s[start:]...)
+	return append(b, '"')
 }
 
 // toJSON is a binding's arguments as JSON, with <, > and & as they are.
@@ -168,11 +420,12 @@ func (r *run) jsonEncode(L *lua.LState) int {
 	default:
 		return failed(L, "rex.json.encode: options must be a table, got "+opts.Type().String())
 	}
-	b, err := encodeJSON(L.Get(1), indent)
-	if err != nil {
+	e := getEncoder()
+	defer putEncoder(e)
+	if err := e.encode(L.Get(1), indent); err != nil {
 		return failed(L, "rex.json.encode: "+err.Error())
 	}
-	L.Push(lua.LString(b))
+	L.Push(lua.LString(e.buf))
 	return 1
 }
 
