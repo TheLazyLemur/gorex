@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-
-	"github.com/yuin/gopher-lua/pm"
 )
 
 const emptyLString LString = LString("")
@@ -115,18 +113,16 @@ func strFind(L *LState) int {
 		return 2
 	}
 
-	mds, err := pm.Find(pattern, unsafeFastStringToReadOnlyBytes(str), init, 1)
-	if err != nil {
-		L.RaiseError(err.Error())
-	}
-	if len(mds) == 0 {
+	var ms matchState
+	ms.init(L, str, pattern)
+	start, end := ms.find(init)
+	if start < 0 {
 		L.Push(LNil)
 		return 1
 	}
-	md := mds[0]
-	L.Push(LNumber(md.Start + 1))
-	L.Push(LNumber(md.End))
-	return 2 + pushCaptures(L, md, str, false)
+	L.Push(LNumber(start + 1))
+	L.Push(LNumber(end))
+	return 2 + ms.pushCaptures(start, end, false)
 }
 
 func strFormat(L *LState) int {
@@ -190,146 +186,66 @@ func strGsub(L *LState) int {
 		return 2
 	}
 
-	mds, err := pm.Find(pat, unsafeFastStringToReadOnlyBytes(str), 0, limit)
-	if err != nil {
-		L.RaiseError(err.Error())
+	var ms matchState
+	ms.init(L, str, pat)
+	// Replacements are written as each match is found, after the text
+	// before it.
+	var b strings.Builder
+	copied, n := 0, 0
+	for s := 0; n != limit; {
+		start, end := ms.find(s)
+		if start < 0 {
+			break
+		}
+		if n == 0 {
+			b.Grow(len(str))
+		}
+		n++
+		b.WriteString(str[copied:start])
+		copied = end
+		switch lv := repl.(type) {
+		case LString:
+			if strings.IndexByte(string(lv), '%') < 0 {
+				b.WriteString(string(lv))
+			} else {
+				ms.addString(&b, string(lv), start, end)
+			}
+		case *LTable:
+			writeReplacement(L, &b, L.GetTable(lv, ms.capture(0, start, end)), str[start:end])
+		case *LFunction:
+			L.Push(lv)
+			L.Call(ms.pushCaptures(start, end, true), 1)
+			writeReplacement(L, &b, L.reg.Pop(), str[start:end])
+		}
+		if ms.anchor {
+			break
+		}
+		// An empty match moves on a character.
+		s = max(end, start+1)
 	}
-	if len(mds) == 0 {
+	if n == 0 {
 		L.SetTop(1)
 		L.Push(LNumber(0))
 		return 2
 	}
-	switch lv := repl.(type) {
-	case LString:
-		L.Push(LString(strGsubStr(L, str, string(lv), mds)))
-	case *LTable:
-		L.Push(LString(strGsubTable(L, str, lv, mds)))
-	case *LFunction:
-		L.Push(LString(strGsubFunc(L, str, lv, mds)))
-	}
-	L.Push(LNumber(len(mds)))
+	b.WriteString(str[copied:])
+	L.Push(LString(b.String()))
+	L.Push(LNumber(n))
 	return 2
 }
 
-type replaceInfo struct {
-	Indicies []int
-	String   string
-}
-
-// capture is match m's capture i, from 0, as Lua's: its text, its
-// position, or the whole match for a first capture of none. Only reading
-// an unfinished capture raises.
-func capture(L *LState, m *pm.MatchData, str string, i int) LValue {
-	if i >= len(m.Captures) {
-		if i > 0 {
-			L.RaiseError("invalid capture index")
-		}
-		return LString(str[m.Start:m.End])
-	}
-	switch c := m.Captures[i]; c.Len {
-	case pm.CapUnfinished:
-		L.RaiseError("unfinished capture")
-	case pm.CapPosition:
-		return LNumber(c.Init + 1)
-	default:
-		return LString(str[c.Init : c.Init+c.Len])
-	}
-	return LNil
-}
-
-// pushCaptures pushes match m's captures or, with none and whole, the
-// whole match.
-func pushCaptures(L *LState, m *pm.MatchData, str string, whole bool) int {
-	n := len(m.Captures)
-	if n == 0 && whole {
-		n = 1
-	}
-	for i := 0; i < n; i++ {
-		L.Push(capture(L, m, str, i))
-	}
-	return n
-}
-
-func strGsubDoReplace(str string, info []replaceInfo) string {
-	offset := 0
-	buf := []byte(str)
-	for _, replace := range info {
-		oldlen := len(buf)
-		b1 := append([]byte(""), buf[0:offset+replace.Indicies[0]]...)
-		b2 := []byte("")
-		index2 := offset + replace.Indicies[1]
-		if index2 <= len(buf) {
-			b2 = append(b2, buf[index2:len(buf)]...)
-		}
-		buf = append(b1, replace.String...)
-		buf = append(buf, b2...)
-		offset += len(buf) - oldlen
-	}
-	return string(buf)
-}
-
-func strGsubStr(L *LState, str string, repl string, matches []*pm.MatchData) string {
-	infoList := make([]replaceInfo, 0, len(matches))
-	for _, match := range matches {
-		start, end := match.Start, match.End
-		sc := newFlagScanner('%', "", "", repl)
-		for c, eos := sc.Next(); !eos; c, eos = sc.Next() {
-			if !sc.ChangeFlag {
-				if sc.HasFlag {
-					if c == '0' {
-						sc.AppendString(str[start:end])
-					} else if c >= '1' && c <= '9' {
-						sc.AppendString(LVAsString(capture(L, match, str, int(c)-'1')))
-					} else {
-						sc.AppendChar('%')
-						sc.AppendChar(c)
-					}
-					sc.HasFlag = false
-				} else {
-					sc.AppendChar(c)
-				}
-			}
-		}
-		infoList = append(infoList, replaceInfo{[]int{start, end}, sc.String()})
-	}
-
-	return strGsubDoReplace(str, infoList)
-}
-
-func strGsubTable(L *LState, str string, repl *LTable, matches []*pm.MatchData) string {
-	infoList := make([]replaceInfo, 0, len(matches))
-	for _, match := range matches {
-		value := L.GetTable(repl, capture(L, match, str, 0))
-		if !LVIsFalse(value) {
-			infoList = append(infoList, replaceInfo{[]int{match.Start, match.End}, replacement(L, value)})
-		}
-	}
-	return strGsubDoReplace(str, infoList)
-}
-
-func strGsubFunc(L *LState, str string, repl *LFunction, matches []*pm.MatchData) string {
-	infoList := make([]replaceInfo, 0, len(matches))
-	for _, match := range matches {
-		start, end := match.Start, match.End
-		L.Push(repl)
-		L.Call(pushCaptures(L, match, str, true), 1)
-		ret := L.reg.Pop()
-		if !LVIsFalse(ret) {
-			infoList = append(infoList, replaceInfo{[]int{start, end}, replacement(L, ret)})
-		}
-	}
-	return strGsubDoReplace(str, infoList)
-}
-
-// replacement is a table's or function's value for a match, which must
-// be a string or a number.
-func replacement(L *LState, v LValue) string {
+// writeReplacement writes a table's or function's value for a match, which
+// must be a string or a number, or the match itself for false or nil.
+func writeReplacement(L *LState, b *strings.Builder, v LValue, match string) {
 	switch v.(type) {
 	case LString, LNumber:
-		return LVAsString(v)
+		b.WriteString(LVAsString(v))
+	default:
+		if !LVIsFalse(v) {
+			L.RaiseError("invalid replacement value (a %s)", v.Type().String())
+		}
+		b.WriteString(match)
 	}
-	L.RaiseError("invalid replacement value (a %s)", v.Type().String())
-	return ""
 }
 
 // strGmatch returns an iterator of its own, so that it can be stored and
@@ -341,24 +257,19 @@ func strGmatch(L *LState) int {
 	if strings.HasPrefix(pattern, "^") {
 		pattern = "%" + pattern
 	}
-	src := unsafeFastStringToReadOnlyBytes(str)
+	ms := &matchState{}
+	ms.init(L, str, pattern)
 	next := 0
 	L.Push(L.NewFunction(func(L *LState) int {
-		if next > len(str) {
-			return 0
-		}
-		mds, err := pm.Find(pattern, src, next, 1)
-		if err != nil {
-			L.RaiseError(err.Error())
-		}
-		if len(mds) == 0 {
+		ms.L = L
+		start, end := ms.find(next)
+		if start < 0 {
 			next = len(str) + 1
 			return 0
 		}
-		match := mds[0]
 		// An empty match moves on a character.
-		next = max(match.End, match.Start+1)
-		return pushCaptures(L, match, str, true)
+		next = max(end, start+1)
+		return ms.pushCaptures(start, end, true)
 	}))
 	return 1
 }
@@ -388,15 +299,14 @@ func strMatch(L *LState) int {
 		offset = 0
 	}
 
-	mds, err := pm.Find(pattern, unsafeFastStringToReadOnlyBytes(str), offset, 1)
-	if err != nil {
-		L.RaiseError(err.Error())
-	}
-	if len(mds) == 0 {
+	var ms matchState
+	ms.init(L, str, pattern)
+	start, end := ms.find(offset)
+	if start < 0 {
 		L.Push(LNil)
 		return 1
 	}
-	return pushCaptures(L, mds[0], str, true)
+	return ms.pushCaptures(start, end, true)
 }
 
 func strRep(L *LState) int {
