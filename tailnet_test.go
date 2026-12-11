@@ -27,6 +27,15 @@ func serverSettings(t *testing.T, a *App) *ui.Tester {
 	return st
 }
 
+// goRexTailscale skips the test on the Rex modes, whose servers are Rex's,
+// without the built-in Tailscale the test signs in.
+func goRexTailscale(t *testing.T) {
+	t.Helper()
+	if onRex || remoteRex {
+		t.Skip("needs GoRex's server's built-in Tailscale")
+	}
+}
+
 // signInTailscale signs the server's built-in Tailscale in through
 // Settings, as a person would: Sign In…, the sheet's hostname, Tab past
 // the tags to the control server, the tests' Headscale, and the link the browser is
@@ -90,6 +99,7 @@ func testCertificates(t *testing.T) {
 // the control server and the device's address, and a device that loses
 // its sign-in raises Tailscale's sign-in notification.
 func TestTailscaleSignIn(t *testing.T) {
+	goRexTailscale(t)
 	// given
 	// ... the app, its Settings at the Server page, Tailscale off
 	keepPrefs(t)
@@ -124,6 +134,7 @@ func TestTailscaleSignIn(t *testing.T) {
 // the error with Retry: Headscale issues no certificate, so the device
 // cannot serve HTTPS.
 func TestTailscaleFailure(t *testing.T) {
+	goRexTailscale(t)
 	// given
 	// ... the app, its Settings at the Server page
 	keepPrefs(t)
@@ -151,6 +162,7 @@ func TestTailscaleFailure(t *testing.T) {
 // server, whose built-in Tailscale is the only way there, and closes
 // them once Disconnect Host… lets the host go.
 func TestConnectThroughServerTailscale(t *testing.T) {
+	goRexTailscale(t)
 	// given
 	// ... the server signed in to the tests' tailnet, the route on, and a host whose server a device of the tailnet passes on at its port 7297
 	keepPrefs(t)
