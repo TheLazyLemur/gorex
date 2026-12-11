@@ -673,8 +673,11 @@ func (a Account) Check() Status {
 	if _, err := os.Stat(s.SystemGuardDefersTo); err == nil && s.SystemGuardState == "current" {
 		s.DefersUnread = !a.IncludePresent()
 	}
-	if a.IncludeFirst() {
+	switch {
+	case a.IncludeFirst():
 		s.IncludeLine = "already first"
+	case a.IncludePresent():
+		s.IncludeLine = "not first"
 	}
 	s.Entry, s.Searched = a.FindEntry()
 	// As Rex's: sudo and su give root's HOME, except on macOS, where sudo
@@ -722,6 +725,9 @@ func (a Account) Check() Status {
 		if s.named() {
 			s.Conclusion = fmt.Sprintf("Ready, but REX_TERM names %s, so that is what a terminal started here is given. Remove the variable to use what this account is set up for.", s.Mode)
 		}
+		if s.OwnSetEnv() {
+			s.Conclusion = fmt.Sprintf("Working, but every ssh connection is downgraded by a SetEnv TERM of your own rather than by Rex's guard, so no recorded host will ever be sent xterm-rex. Remove it from %s to use the records.", a.SSHConfig())
+		}
 	}
 	return a.given(s)
 }
@@ -767,6 +773,13 @@ func (a Account) given(s Status) Status {
 		s.ShellTerm = a.Getenv("TERM")
 	}
 	return s
+}
+
+// OwnSetEnv tells whether ssh downgrades every terminal, whatever its TERM,
+// by a setting the account's ssh configuration has of its own: the guards
+// downgrade only a terminal of the entry.
+func (s Status) OwnSetEnv() bool {
+	return s.DowngradeInEffect && s.DowngradeUnconditional && !s.ExternalGuardInEffect
 }
 
 // named tells whether REX_TERM names the entry to give.

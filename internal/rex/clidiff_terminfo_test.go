@@ -97,6 +97,15 @@ func terminfoCases() []cliCase {
 		write("hm/ssh_config", "Match exec \"/bin/sh -c '[ x$TERM = xxterm-rex ]'\"\n    SetEnv TERM=xterm-256color\n")(t, c)
 		write(".ssh/config", fmt.Sprintf("Include %q\n", filepath.Join(home, "hm", "ssh_config")))(t, c)
 	}
+	// includeNotFirst rewrites the ssh configuration with the Include line
+	// of the guard below a setting of the account's own.
+	includeNotFirst := func(t *testing.T, c *Client) {
+		write(".ssh/config", fmt.Sprintf("Host other\n  User someone\n\nInclude %q\n", filepath.Join(home, ".config", "rex", "ssh_config")))(t, c)
+	}
+	// includeFirstThenSetEnv has a setting of the account's own below it.
+	includeFirstThenSetEnv := func(t *testing.T, c *Client) {
+		write(".ssh/config", fmt.Sprintf("Include %q\nSetEnv TERM=xterm-256color\n", filepath.Join(home, ".config", "rex", "ssh_config")))(t, c)
+	}
 	cases := []cliCase{
 		{args: []string{"terminfo", "status"}, setup: fresh, env: in()},
 		{args: []string{"terminfo", "status", "--json"}, env: in()},
@@ -155,6 +164,17 @@ func terminfoCases() []cliCase {
 		// A guard setup cannot write, after the entry it installs.
 		{args: []string{"terminfo", "setup"}, setup: guardUnwritable, env: in(), check: left},
 		{args: []string{"terminfo", "setup", "--json"}, env: in(), check: left},
+		// The Include line present, but not first, and then a SetEnv TERM
+		// of the account's own downgrading every terminal, with no Include
+		// line at all.
+		{args: []string{"terminfo", "setup", "--json"}, setup: fresh, env: in(), check: left},
+		{args: []string{"terminfo", "status"}, before: includeNotFirst, env: in()},
+		{args: []string{"terminfo", "status", "--json"}, env: in()},
+		{args: []string{"terminfo", "status"}, before: write(".ssh/config", "SetEnv TERM=xterm-256color\n"), env: in()},
+		{args: []string{"terminfo", "status", "--json"}, env: in()},
+		{args: []string{"terminfo", "status"}, env: in("REX_TERM=xterm-256color")},
+		{args: []string{"terminfo", "status"}, before: includeFirstThenSetEnv, env: in()},
+		{args: []string{"terminfo", "status", "--json"}, env: in()},
 		{args: []string{"terminfo"}, exitOnly: true},
 		{args: []string{"terminfo", "bogus"}},
 		{args: []string{"terminfo", "show", "extra"}},
