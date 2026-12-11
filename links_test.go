@@ -293,13 +293,14 @@ func read(t *testing.T, link string) string {
 // TestRemoteLinkClick checks that ⌘-click on a host's file opens a copy
 // downloaded here, opens that copy again while the file is unchanged,
 // keeps edits made to it when the file changes, asks before opening a
-// script, and opens a localhost link through a forward of its port
+// script, and opens a loopback link through a forward of its port
 // (stories 112, 114).
 func TestRemoteLinkClick(t *testing.T) {
 	// given
 	// ... a host's pane in a folder holding notes.txt and setup.sh, a web server on the host's IPv6 loopback, and a stand-in for the browser
 	a, tt, dir := onHost(t)
-	port := hostWeb(t).Port()
+	web := hostWeb(t)
+	port := web.Port()
 	browser := opened(t)
 	x, y, w := shown(t, a, tt, standinLine(hexStep("see notes.txt\n")), "see notes")
 	click := func(n int) {
@@ -312,7 +313,7 @@ func TestRemoteLinkClick(t *testing.T) {
 	}
 
 	// when
-	// ... notes.txt is ⌘-clicked twice, its copy edited and the file changed, then clicked again; then setup.sh and a localhost link
+	// ... notes.txt is ⌘-clicked twice, its copy edited and the file changed, then clicked again; then setup.sh and a loopback link
 	click(5)
 	first := next(t, tt, browser)
 	held, opening := read(t, first), a.notice.title
@@ -330,7 +331,7 @@ func TestRemoteLinkClick(t *testing.T) {
 	asked := a.asking.title + ": " + a.asking.message
 	tt.Click("Open Anyway")
 	script := next(t, tt, browser)
-	x, y, w = shown(t, a, tt, standinLine(hexStep("at http://localhost:"+port+"/docs\n")), "at http")
+	x, y, w = shown(t, a, tt, standinLine(hexStep("at "+web.String()+"/docs\n")), "at http")
 	click(5)
 	page := next(t, tt, browser)
 

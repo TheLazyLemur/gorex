@@ -29,12 +29,11 @@ func standinJSON(steps ...string) string {
 // catCmd is cat, standin's.
 var catCmd = standin("cat")
 
-// waitFile waits until a standin step has made file, 20 seconds at most.
+// waitFile waits until a standin step has made file, however long a busy
+// machine takes: a test that went on without it would fail for that.
 func waitFile(file string) {
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(file); err == nil {
-			return
-		}
+	for _, err := os.Stat(file); err != nil; _, err = os.Stat(file) {
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

@@ -156,8 +156,9 @@ func get(t *testing.T, u string) string {
 
 // hostWeb starts a web server on the IPv6 loopback, standing in for one
 // on a host: a forward of its port listens on the same port of 127.0.0.1
-// here, which it leaves free, and the host's dial of localhost reaches it
-// first (RFC 6724 puts ::1 first).
+// here, which it leaves free. A forward reaches it by [::1], its URL's
+// host: a dial of localhost tries 127.0.0.1 too once ::1 takes 300 ms, as
+// it may under load, and that reaches the forward itself.
 func hostWeb(t *testing.T) *url.URL {
 	t.Helper()
 	ln, err := net.Listen("tcp6", "[::1]:0")
@@ -391,8 +392,8 @@ func TestForwardPort(t *testing.T) {
 	browser := opened(t)
 
 	// when
-	// ... Forward Port… takes the web server's port
-	pick(t, a, tt, "client.host.forward_port", u.Port(), func() bool { return true })
+	// ... Forward Port… takes the web server's address
+	pick(t, a, tt, "client.host.forward_port", u.Host, func() bool { return true })
 	got := next(t, tt, browser)
 
 	// then
@@ -432,7 +433,7 @@ func TestForwardTunnelClosed(t *testing.T) {
 }
 
 // TestOpenURL checks that client.url.open on a remote host opens a
-// localhost link through a forward of its port, a file:// one as a
+// loopback link through a forward of its port, a file:// one as a
 // downloaded copy, and any other link as it is (story 111).
 func TestOpenURL(t *testing.T) {
 	// given
@@ -455,8 +456,8 @@ func TestOpenURL(t *testing.T) {
 	}
 
 	// when
-	// ... client.url.open asks for the web server's page by localhost, the file, and another site
-	page := open("http://localhost:" + u.Port() + "/docs?x=1")
+	// ... client.url.open asks for the web server's page by its loopback address, the file, and another site
+	page := open(u.String() + "/docs?x=1")
 	copied := open(fileURL(file))
 	other := open("https://example.com/a")
 

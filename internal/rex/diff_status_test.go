@@ -62,8 +62,10 @@ var statusScenarios = []scenario{
 	}},
 	// working and blocked records go at a primary prompt, every record at
 	// a full reset or a clear without an id, working and blocked ones as
-	// the program exits; the list sorts by id. A program pauses before it
-	// exits, so that each server finds it to own its last reports.
+	// the program exits; the list sorts by id. A program exits when a line
+	// is typed, once each server has read its last reports, not after a
+	// while: a busy server that read them after it exited would find no
+	// owner for them.
 	{"program status lifetimes", []call{
 		{actor, "session.new_window", `{"session_id":"session#1","layout":` + program(`,"exit":{"on_completion":false}`, slices.Concat(
 			report(`state=working`), report(`state=done:id=d`), report(`state=error:id=e`), report(`state=idle:id=i`), report(`state=blocked:id=b`),
@@ -71,11 +73,13 @@ var statusScenarios = []scenario{
 				report(`state=working`), []string{"print", "\x1bc"}, mark("MARK2"),
 				report(`state=clear`), report(`state=clear:id=zz`),
 				report(`state=working:id=a`), report(`state=working:id=a-b`), report(`state=working:id=a/b`), report(`state=working:id=A`), mark("MARK3"),
-				report(`state=clear`), report(`state=working:id=x`), report(`state=done:id=y`), report(`state=idle:id=z`), []string{"sleep", "0.3", "exit", "0"})...) + `}`},
+				report(`state=clear`), report(`state=working:id=x`), report(`state=done:id=y`), report(`state=idle:id=z`), mark("MARK4"), []string{"readline", "exit", "0"})...) + `}`},
 		{observer, "events.block until MARK0", statusEvents},
 		statusList,
 		{observer, "events.block until MARK3", statusEvents},
 		statusList,
+		{observer, "events.block until MARK4", statusEvents},
+		typed("\n"),
 		{observer, "events.block until exit_code", statusEvents},
 		statusList,
 	}},
