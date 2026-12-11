@@ -128,8 +128,8 @@ func homeSetCmd(g *globals) *cobra.Command {
 			if err := noHomeEnv(); err != nil {
 				return err
 			}
-			endpoint := args[0]
-			if err := checkScheme(endpoint); err != nil {
+			endpoint, err := checkScheme(args[0])
+			if err != nil {
 				return err
 			}
 			if label == "" {

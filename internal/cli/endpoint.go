@@ -26,14 +26,25 @@ func isSocket(endpoint string) bool {
 	return strings.HasPrefix(endpoint, "unix://") || strings.HasPrefix(endpoint, "npipe://")
 }
 
-// checkScheme refuses an endpoint whose scheme GoRex's CLI cannot use.
-func checkScheme(endpoint string) error {
-	scheme, _, ok := strings.Cut(endpoint, "://")
+// checkScheme refuses an endpoint Rex's CLI refuses before trying it: a
+// scheme GoRex cannot use, or an http(s) URL with a query, a fragment or
+// no host. It returns the endpoint with an http(s) scheme in lower case.
+func checkScheme(endpoint string) (string, error) {
+	scheme, rest, ok := strings.Cut(endpoint, "://")
 	switch {
-	case !ok, slices.Contains([]string{"unix", "npipe", "http", "https", "ssh"}, scheme):
-		return nil
+	case !ok:
+		return endpoint, nil
+	case slices.Contains([]string{"unix", "npipe", "ssh"}, scheme):
+		return endpoint, nil
+	case !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https"):
+		return "", usageError{fmt.Sprintf("unsupported server endpoint scheme %q", scheme)}
+	case strings.ContainsAny(rest, "?#"):
+		return "", usageError{fmt.Sprintf("server endpoint %q must not include a query or fragment", endpoint)}
 	}
-	return usageError{fmt.Sprintf("unsupported server endpoint scheme %q", scheme)}
+	if u, err := url.Parse(endpoint); err == nil && u.Host == "" {
+		return "", usageError{fmt.Sprintf("server endpoint %q must include a host", endpoint)}
+	}
+	return strings.ToLower(scheme) + "://" + rest, nil
 }
 
 // socketPath is the path of a socket or pipe endpoint.

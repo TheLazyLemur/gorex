@@ -310,8 +310,9 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 var testAddrs sync.Map
 
 // testServerArg reports whether a -S a case gives itself, past the
-// helper's own, reaches a server the test made: a loopback address a test
-// server listens on, as host:port or a URL of it, or a host's label,
+// helper's own, reaches a server the test made, or none: a loopback address
+// a test server listens on, as host:port or a URL of it, a URL of a
+// .invalid name, or a host's label,
 // which the test's own home resolves, the case giving REX_HOME.
 func testServerArg(v string, env []string) bool {
 	if strings.HasPrefix(v, "ssh://") {
@@ -319,6 +320,14 @@ func testServerArg(v string, env []string) bool {
 	}
 	if _, rest, ok := strings.Cut(v, "://"); ok {
 		v = rest
+		// A .invalid name, or none, never resolves: nothing is reached.
+		host, _, _ := strings.Cut(v, "/")
+		host, _, _ = strings.Cut(host, "?")
+		host, _, _ = strings.Cut(host, "#")
+		host = host[strings.LastIndex(host, "@")+1:]
+		if host == "" || strings.HasSuffix(host, ".invalid") {
+			return true
+		}
 	}
 	if _, ok := testAddrs.Load(v); ok {
 		return true
