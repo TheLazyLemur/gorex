@@ -105,7 +105,9 @@ func (a *App) tabItem(c *ui.Context, k *colors, i int, t *Tab, width float32) {
 	} else if e.Hovered() {
 		e.Background(k.hover)
 	}
-	e.Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Colors: true, Position: true})
+	// Colors only: a tab sliding to a new place would lie over its
+	// neighbour, which then misses presses meant for it (#68).
+	e.Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Colors: true})
 	a.tabDragged(c, k, e, a.session, a.tabs, t)
 	torn := a.torn[t.WID] != nil
 	if torn {
