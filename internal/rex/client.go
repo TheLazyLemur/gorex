@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -121,6 +122,11 @@ func DialURL(ctx context.Context, base, sock string) (*Client, error) {
 			}
 		}
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	// Userinfo names the server in the endpoint but is not sent to it.
+	if u, err := url.Parse(base); err == nil && u.User != nil {
+		u.User = nil
+		base = u.String()
 	}
 	return sayHello(ctx, &http.Client{Transport: tr}, base, cliInfo(), "")
 }

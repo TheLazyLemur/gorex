@@ -248,7 +248,8 @@ func (g *globals) target() (target, error) {
 	if addr == "" {
 		return target{sock: own, endpoint: rex.Endpoint(own), own: true}, nil
 	}
-	if err := checkScheme(addr); err != nil {
+	addr, err := checkScheme(addr)
+	if err != nil {
 		return target{}, err
 	}
 	// A path is a socket's, as rex __internal dial-stdio is given it.

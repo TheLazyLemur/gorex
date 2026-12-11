@@ -91,6 +91,13 @@ func hostsCases() []cliCase {
 		c("-S", "<tcp>", "whoami"),
 		c("-S", "http://<tcp>", "ls"),
 		c("-S", "ws://<tcp>", "ls"),
+		// A URL is checked before it is tried: its scheme in any case, no
+		// query or fragment, a host, and no userinfo in the request.
+		c("-S", "HTTPS://gorex-test.invalid", "ls"),
+		c("-S", "https://gorex-test.invalid?x=1", "ls"),
+		c("-S", "https://gorex-test.invalid#f", "ls"),
+		c("-S", "https://", "ls"),
+		c("-S", "https://u@gorex-test.invalid", "ls"),
 		// A URL with no port is tried at Rex's port too.
 		c("hosts", "add", "noport", "https://gorex-test.invalid"),
 		{args: []string{"-S", "noport", "ls"}, env: home, prose: anyOrder},
