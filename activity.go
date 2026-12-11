@@ -294,12 +294,9 @@ func readBlock(h *hostConn, session, block string) (title string, records []stat
 	}
 	args := map[string]any{"session_id": session, "block_id": block}
 	err = h.client.Call(rex.TerminalCreator+".title", args, &t)
-	if err != nil {
-		return "", nil, err
-	}
-	// The status is read apart: a block without records still has its title.
+	// Each is read whatever the other said, as refreshView always did.
 	h.client.Call(rex.TerminalCreator+".program_status", args, &st)
-	return t.Title, st.Records, nil
+	return t.Title, st.Records, err
 }
 
 // refreshBlock reads a block's title, program and status again, as the
