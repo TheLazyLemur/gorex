@@ -1,52 +1,124 @@
-// Lua pattern match functions for Go, as Lua 5.2's lstrlib.c matches: the
-// pattern is read as matching reaches it, so a malformed part that
-// matching never reaches raises nothing.
-package pm
+package lua
 
-import "bytes"
+import "strings"
+
+// Lua patterns, matched directly as C Lua 5.1's lstrlib.c matches them: the
+// pattern is read as matching reaches it, so a malformed part that matching
+// never reaches raises nothing, and an error is Rex's message alone.
 
 const (
-	maxCaptures = 32
-	// maxCalls is how deep matching may recurse, as Lua's MAXCCALLS.
-	maxCalls = 200
+	patternMaxCaptures = 32
+	// patternMaxCalls is how deep matching may recurse, as Lua's MAXCCALLS.
+	patternMaxCalls = 200
 
-	CapUnfinished = -1
-	CapPosition   = -2
+	capUnfinished = -1
+	capPosition   = -2
 )
 
-// Error is the message alone, as Rex's Lua gives it, with no position.
-type Error struct {
-	Message string
-}
-
-func (e *Error) Error() string { return e.Message }
-
-func raise(message string) { panic(&Error{message}) }
-
-// Capture is where a capture starts in the source and its length, or
-// CapUnfinished or CapPosition.
-type Capture struct {
-	Init, Len int
-}
-
-// MatchData is a match: where it starts and ends in the source, and its
-// captures.
-type MatchData struct {
-	Start, End int
-	Captures   []Capture
+// patCapture is where a capture starts in the source and its length, or
+// capUnfinished or capPosition.
+type patCapture struct {
+	init, len int
 }
 
 type matchState struct {
-	src     []byte
-	p       string
-	depth   int
-	level   int
-	capture [maxCaptures]Capture
+	L      *LState
+	src, p string
+	// anchor is a leading ^, which p no longer has.
+	anchor bool
+	// plain is a pattern of text alone, found as text.
+	plain bool
+	// lead is a first item of one character or %class that must match
+	// once, so a match can only start where it does.
+	lead  bool
+	depth int
+	level int
+	caps  [patternMaxCaptures]patCapture
 }
+
+func (ms *matchState) init(L *LState, src, p string) {
+	ms.L, ms.src = L, src
+	ms.anchor = len(p) > 0 && p[0] == '^'
+	if ms.anchor {
+		p = p[1:]
+	}
+	ms.p = p
+	ms.depth = patternMaxCalls
+	// ')' too, which raises once matching reaches it.
+	ms.plain = !ms.anchor && !strings.ContainsAny(p, "^$*+?.([%-)")
+	ms.lead = !ms.anchor && !ms.plain && leadItem(p)
+}
+
+// leadItem is whether p starts with a lone character or %class that must
+// match once. Matching fails at such an item without reading further, so
+// skipping where it cannot match changes no error.
+func leadItem(p string) bool {
+	n := 1
+	switch {
+	case p == "":
+		return false
+	case p[0] == '%':
+		if len(p) < 2 || p[1] == 'b' || p[1] == 'f' || '0' <= p[1] && p[1] <= '9' {
+			return false
+		}
+		n = 2
+	case strings.IndexByte("^$*+?.([-)", p[0]) >= 0:
+		return false
+	}
+	return len(p) == n || strings.IndexByte("*?-", p[n]) < 0
+}
+
+// find is the first match at or after s: where it starts and ends, with its
+// captures in ms.caps[:ms.level], or -1, -1 for none.
+func (ms *matchState) find(s int) (int, int) {
+	if s > len(ms.src) {
+		return -1, -1
+	}
+	if ms.plain {
+		ms.level = 0
+		i := strings.Index(ms.src[s:], ms.p)
+		if i < 0 {
+			return -1, -1
+		}
+		return s + i, s + i + len(ms.p)
+	}
+	for ; s <= len(ms.src); s++ {
+		if ms.lead {
+			if s = ms.skip(s); s == len(ms.src) {
+				break
+			}
+		}
+		ms.level = 0
+		if e := ms.match(s, 0); e != -1 {
+			return s, e
+		}
+		if ms.anchor {
+			break
+		}
+	}
+	return -1, -1
+}
+
+// skip is the first position from s where the lead item matches, or the
+// source's end.
+func (ms *matchState) skip(s int) int {
+	if ms.p[0] != '%' {
+		if i := strings.IndexByte(ms.src[s:], ms.p[0]); i >= 0 {
+			return s + i
+		}
+		return len(ms.src)
+	}
+	for s < len(ms.src) && !matchClass(ms.src[s], ms.p[1]) {
+		s++
+	}
+	return s
+}
+
+func (ms *matchState) raise(message string) { ms.L.RaiseError(message) }
 
 func (ms *matchState) match(s, p int) int {
 	if ms.depth == 0 {
-		raise("pattern too complex")
+		ms.raise("pattern too complex")
 	}
 	ms.depth--
 	s = ms.doMatch(s, p)
@@ -61,9 +133,9 @@ func (ms *matchState) doMatch(s, p int) int {
 		switch ms.p[p] {
 		case '(':
 			if p+1 < len(ms.p) && ms.p[p+1] == ')' {
-				return ms.startCapture(s, p+2, CapPosition)
+				return ms.startCapture(s, p+2, capPosition)
 			}
-			return ms.startCapture(s, p+1, CapUnfinished)
+			return ms.startCapture(s, p+1, capUnfinished)
 		case ')':
 			return ms.endCapture(s, p+1)
 		case '$':
@@ -87,7 +159,7 @@ func (ms *matchState) doMatch(s, p int) int {
 			case c == 'f':
 				p += 2
 				if p == len(ms.p) || ms.p[p] != '[' {
-					raise("missing '[' after '%f' in pattern")
+					ms.raise("missing '[' after '%f' in pattern")
 				}
 				ep := ms.classEnd(p)
 				// The string's ends count as \0.
@@ -151,7 +223,7 @@ func (ms *matchState) classEnd(p int) int {
 	switch c {
 	case '%':
 		if p == len(ms.p) {
-			raise("malformed pattern (ends with '%')")
+			ms.raise("malformed pattern (ends with '%')")
 		}
 		return p + 1
 	case '[':
@@ -161,7 +233,7 @@ func (ms *matchState) classEnd(p int) int {
 		// The first character, even ']', is in the set.
 		for {
 			if p == len(ms.p) {
-				raise("malformed pattern (missing ']')")
+				ms.raise("malformed pattern (missing ']')")
 			}
 			c := ms.p[p]
 			p++
@@ -279,10 +351,10 @@ func (ms *matchState) minExpand(s, p, ep int) int {
 }
 
 func (ms *matchState) startCapture(s, p, what int) int {
-	if ms.level >= maxCaptures {
-		raise("too many captures")
+	if ms.level >= patternMaxCaptures {
+		ms.raise("too many captures")
 	}
-	ms.capture[ms.level] = Capture{s, what}
+	ms.caps[ms.level] = patCapture{s, what}
 	ms.level++
 	res := ms.match(s, p)
 	if res == -1 {
@@ -293,28 +365,28 @@ func (ms *matchState) startCapture(s, p, what int) int {
 
 func (ms *matchState) endCapture(s, p int) int {
 	l := ms.captureToClose()
-	ms.capture[l].Len = s - ms.capture[l].Init
+	ms.caps[l].len = s - ms.caps[l].init
 	res := ms.match(s, p)
 	if res == -1 {
-		ms.capture[l].Len = CapUnfinished
+		ms.caps[l].len = capUnfinished
 	}
 	return res
 }
 
 func (ms *matchState) captureToClose() int {
 	for l := ms.level - 1; l >= 0; l-- {
-		if ms.capture[l].Len == CapUnfinished {
+		if ms.caps[l].len == capUnfinished {
 			return l
 		}
 	}
-	raise("invalid pattern capture")
+	ms.raise("invalid pattern capture")
 	return 0
 }
 
 // matchBalance is %b with its two characters at p.
 func (ms *matchState) matchBalance(s, p int) int {
 	if p+1 >= len(ms.p) {
-		raise("unbalanced pattern")
+		ms.raise("unbalanced pattern")
 	}
 	if s >= len(ms.src) || ms.src[s] != ms.p[p] {
 		return -1
@@ -335,52 +407,82 @@ func (ms *matchState) matchBalance(s, p int) int {
 // matchCapture is %1 to %9 (or %0, which no capture is).
 func (ms *matchState) matchCapture(s int, l byte) int {
 	i := int(l) - '1'
-	if i < 0 || i >= ms.level || ms.capture[i].Len == CapUnfinished {
-		raise("invalid capture index")
+	if i < 0 || i >= ms.level || ms.caps[i].len == capUnfinished {
+		ms.raise("invalid capture index")
 	}
-	c := ms.capture[i]
+	c := ms.caps[i]
 	// A position capture's length, unsigned in C, never fits.
-	if c.Len < 0 || len(ms.src)-s < c.Len || !bytes.Equal(ms.src[c.Init:c.Init+c.Len], ms.src[s:s+c.Len]) {
+	if c.len < 0 || len(ms.src)-s < c.len || ms.src[c.init:c.init+c.len] != ms.src[s:s+c.len] {
 		return -1
 	}
-	return s + c.Len
+	return s + c.len
 }
 
-/* API {{{ */
+// captureSpan is capture i, from 0, of the match from s to e: where it
+// starts and its length, or capPosition. With no captures, capture 0 is the
+// whole match. Only reading an unfinished capture raises.
+func (ms *matchState) captureSpan(i, s, e int) (int, int) {
+	if i >= ms.level {
+		if i > 0 {
+			ms.raise("invalid capture index")
+		}
+		return s, e - s
+	}
+	c := ms.caps[i]
+	if c.len == capUnfinished {
+		ms.raise("unfinished capture")
+	}
+	return c.init, c.len
+}
 
-// Find gives up to limit matches (all when limit is -1) of pattern p in
-// src from offset, each after the last; a leading ^ anchors p at offset.
-func Find(p string, src []byte, offset, limit int) (matches []*MatchData, err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			if perr, ok := v.(*Error); ok {
-				err = perr
+// capture is capture i of the match from s to e as a Lua value.
+func (ms *matchState) capture(i, s, e int) LValue {
+	init, n := ms.captureSpan(i, s, e)
+	if n == capPosition {
+		return LNumber(init + 1)
+	}
+	return LString(ms.src[init : init+n])
+}
+
+// pushCaptures pushes the captures of the match from s to e or, with none
+// and whole, the whole match.
+func (ms *matchState) pushCaptures(s, e int, whole bool) int {
+	n := ms.level
+	if n == 0 && whole {
+		n = 1
+	}
+	for i := 0; i < n; i++ {
+		ms.L.Push(ms.capture(i, s, e))
+	}
+	return n
+}
+
+// addString writes gsub's replacement repl for the match from s to e: %0 is
+// the match, %1 to %9 its captures, %% a %, a last % itself, and any other
+// % itself and what follows.
+func (ms *matchState) addString(b *strings.Builder, repl string, s, e int) {
+	for i := 0; i < len(repl); i++ {
+		c := repl[i]
+		if c != '%' || i+1 == len(repl) {
+			b.WriteByte(c)
+			continue
+		}
+		i++
+		switch c = repl[i]; {
+		case c == '%':
+			b.WriteByte('%')
+		case c == '0':
+			b.WriteString(ms.src[s:e])
+		case '1' <= c && c <= '9':
+			init, n := ms.captureSpan(int(c-'1'), s, e)
+			if n == capPosition {
+				b.WriteString(LNumber(init + 1).String())
 			} else {
-				panic(v)
+				b.WriteString(ms.src[init : init+n])
 			}
-		}
-	}()
-	anchor := len(p) > 0 && p[0] == '^'
-	if anchor {
-		p = p[1:]
-	}
-	ms := &matchState{src: src, p: p, depth: maxCalls}
-	for s := offset; s <= len(src) && len(matches) != limit; {
-		ms.level = 0
-		e := ms.match(s, 0)
-		if e != -1 {
-			matches = append(matches, &MatchData{s, e, append([]Capture(nil), ms.capture[:ms.level]...)})
-		}
-		if anchor {
-			break
-		}
-		if e > s {
-			s = e
-		} else {
-			s++
+		default:
+			b.WriteByte('%')
+			b.WriteByte(c)
 		}
 	}
-	return
 }
-
-/* }}} */
