@@ -261,22 +261,14 @@ func (s *shared) refreshView(h *hostConn, id string) {
 	}
 	infos, _ := h.client.Blocks(id)
 	for _, b := range fresh {
-		var title struct {
-			Title string `json:"title"`
-		}
-		var st struct {
-			Records []statusRecord `json:"records"`
-		}
-		args := map[string]any{"session_id": id, "block_id": b}
-		h.client.Call(rex.TerminalCreator+".title", args, &title)
-		h.client.Call(rex.TerminalCreator+".program_status", args, &st)
+		title, records, _ := readBlock(h, id, b)
 		w.mu.Lock()
 		if w.titles[b] == "" {
-			w.titles[b] = title.Title
+			w.titles[b] = title
 		}
-		if _, ok := w.status[b]; !ok && len(st.Records) > 0 {
+		if _, ok := w.status[b]; !ok && len(records) > 0 {
 			w.status[b] = map[string]statusRecord{}
-			for _, r := range st.Records {
+			for _, r := range records {
 				w.status[b][r.ID] = r
 			}
 		}
@@ -289,6 +281,58 @@ func (s *shared) refreshView(h *hostConn, id string) {
 		}
 	}
 	w.mu.Unlock()
+	s.redraw()
+}
+
+// readBlock reads a terminal block's title and program status records.
+func readBlock(h *hostConn, session, block string) (title string, records []statusRecord, err error) {
+	var t struct {
+		Title string `json:"title"`
+	}
+	var st struct {
+		Records []statusRecord `json:"records"`
+	}
+	args := map[string]any{"session_id": session, "block_id": block}
+	err = h.client.Call(rex.TerminalCreator+".title", args, &t)
+	// Each is read whatever the other said, as refreshView always did.
+	h.client.Call(rex.TerminalCreator+".program_status", args, &st)
+	return t.Title, st.Records, err
+}
+
+// refreshBlock reads a block's title, program and status again, as the
+// events of the block would have kept them, and gives them to the
+// world and to the windows' panes.
+func (s *shared) refreshBlock(h *hostConn, session, block string) {
+	title, records, err := readBlock(h, session, block)
+	if err != nil {
+		return // the block is gone, and its closing says so
+	}
+	infos, _ := h.client.Blocks(session)
+	w := s.world
+	w.mu.Lock()
+	w.titles[block] = title
+	var gone []string
+	for id := range w.status[block] {
+		if !slices.ContainsFunc(records, func(r statusRecord) bool { return r.ID == id }) {
+			gone = append(gone, id)
+		}
+	}
+	w.mu.Unlock()
+	s.applyStatus(block, records, gone)
+	i := slices.IndexFunc(infos, func(in rex.BlockInfo) bool { return in.ID == block })
+	if i >= 0 {
+		w.mu.Lock()
+		w.infos[block] = infos[i]
+		w.mu.Unlock()
+	}
+	s.eachWindow(func(a *App) {
+		if p := a.panes[block]; p != nil {
+			p.title = title
+			if i >= 0 {
+				a.applyOne(infos[i])
+			}
+		}
+	})
 	s.redraw()
 }
 

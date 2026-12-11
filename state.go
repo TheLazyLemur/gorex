@@ -679,6 +679,9 @@ func (s *shared) onEvent(h *hostConn, e rex.Event) {
 		json.Unmarshal(e.Payload, &p)
 		s.eachWindow(func(w *App) { w.sessionGone(p.ID) })
 		return
+	case "event_dropped":
+		s.dropped(h, e.Payload)
+		return
 	}
 	var se rex.SessionEvent
 	var block struct {
@@ -709,6 +712,47 @@ func (s *shared) onEvent(h *hostConn, e rex.Event) {
 	s.winMu.Unlock()
 	for _, w := range ws {
 		w.onEvent(h, e)
+	}
+}
+
+// dropped takes an event_dropped: the server could not send an event as
+// big as it was, so what it would have changed is read again. Events of
+// the server's own, which the app takes whole, are taken as if they had
+// come; a session's events read the session's view, its label or the
+// block they name.
+func (s *shared) dropped(h *hostConn, raw json.RawMessage) {
+	var d struct {
+		EventType string `json:"event_type"`
+		SessionID string `json:"session_id"`
+		BlockID   string `json:"block_id"`
+	}
+	if err := json.Unmarshal(raw, &d); err != nil || d.EventType == "" {
+		log.Printf("event_dropped: %v: %s", err, raw)
+		return
+	}
+	switch d.EventType {
+	case "session_created", "session_moved", "keymap_changed":
+		s.onEvent(h, rex.Event{Type: d.EventType})
+	case "session_destroyed":
+		p, _ := json.Marshal(map[string]string{"session_id": d.SessionID})
+		s.onEvent(h, rex.Event{Type: d.EventType, Payload: p})
+	case "session_label_changed":
+		go s.refreshSessions(h)
+	default:
+		// The other events of the server's, as a client's, change nothing
+		// the app shows.
+		if d.SessionID == "" {
+			return
+		}
+		go s.refreshView(h, d.SessionID)
+		s.eachWindow(func(w *App) {
+			if w.session == d.SessionID {
+				w.sync()
+			}
+		})
+		if d.BlockID != "" {
+			go s.refreshBlock(h, d.SessionID, d.BlockID)
+		}
 	}
 }
 
