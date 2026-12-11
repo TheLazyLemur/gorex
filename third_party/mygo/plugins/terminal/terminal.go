@@ -60,6 +60,10 @@ type Options struct {
 	// is typed is written to it. Command, Dir and Env are then ignored. A
 	// Conn with a method Resize(cols, rows int) error is told the size.
 	Conn io.ReadWriteCloser
+	// NoAnswers keeps the terminal from answering programs' queries, of
+	// the cursor's position, the device's attributes, colors and the
+	// like, for a Conn whose other end answers them itself.
+	NoAnswers bool
 
 	// Font is the font of the text: the system's monospaced font at 13
 	// DIPs when zero.
@@ -301,8 +305,7 @@ func New(opts Options) (*Terminal, error) {
 	t := &Terminal{opts: opts, done: make(chan struct{})}
 	t.size = gridSize{80, 24, 8, 16}
 	var err error
-	t.term, err = vt.NewTerminal(80, 24, vt.Effects{
-		WritePTY:     func(p []byte) { t.in.push(append([]byte(nil), p...)) },
+	effects := vt.Effects{
 		Bell:         func() { t.events.bells++ },
 		TitleChanged: func() { t.events.title = true },
 		RenderHold:   t.renderHold,
@@ -318,7 +321,11 @@ func New(opts Options) (*Terminal, error) {
 		Notify: func(title, body string) {
 			t.events.notify = append(t.events.notify, [2]string{title, body})
 		},
-	})
+	}
+	if !opts.NoAnswers {
+		effects.WritePTY = func(p []byte) { t.in.push(append([]byte(nil), p...)) }
+	}
+	t.term, err = vt.NewTerminal(80, 24, effects)
 	if err != nil {
 		return nil, err
 	}

@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -984,27 +983,6 @@ func (a *App) setTheme(p *Pane, dark bool) {
 	}
 }
 
-// answerless is a pane's stream as its terminal's connection, but for
-// what the terminal answers programs' queries with: the server answers
-// them, as Rex's does. The terminal writes each answer in a write of its
-// own; what is typed goes to input instead.
-type answerless struct{ *rex.Stream }
-
-// answer matches the answers of a terminal: device attributes and status,
-// cursor position, mode, kitty keyboard and window reports, and the
-// strings of OSC, DCS and APC.
-// shortcut: Ctrl, Alt or Shift and F3 in the legacy encoding, CSI 1;m R,
-// reads as a cursor position report and is dropped too; upgrade when
-// mygo's terminal can be told not to answer.
-var answer = regexp.MustCompile(`(?s)^\x1b(?:\[[?>=]?[0-9;]*c|\[\??[0-9;]*n|\[\??[0-9;]+R|\[\??[0-9;]+\$y|\[[0-9;]+t|\[\?[0-9]*u|[]P_].+(?:\x07|\x1b\\))$`)
-
-func (s answerless) Write(p []byte) (int, error) {
-	if answer.Match(p) {
-		return len(p), nil
-	}
-	return s.Stream.Write(p)
-}
-
 // attach makes p's terminal, attached to its block's stream at cols by
 // rows.
 func (a *App) attach(p *Pane, cols, rows int) {
@@ -1034,8 +1012,10 @@ func (a *App) attach(p *Pane, cols, rows int) {
 	}
 	cursor, noBlink, interval, force := cursorOptions()
 	term, err := terminal.New(terminal.Options{
-		// The server answers programs' queries, not the terminal.
-		Conn:          answerless{p.stream},
+		Conn: p.stream,
+		// The server answers programs' queries, as Rex's does, not the
+		// terminal.
+		NoAnswers:     true,
 		Font:          termFont,
 		Cursor:        cursor,
 		NoBlink:       noBlink,
