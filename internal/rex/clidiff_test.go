@@ -82,6 +82,7 @@ var cliRuns = []struct {
 	{"events", eventsCases},
 	{"completion", completionCases},
 	{"flags", flagOrderCases},
+	{"help", helpCases},
 	{"terminfo", terminfoCases},
 	{"config", configCases},
 	{"do", doCases},
