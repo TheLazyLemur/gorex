@@ -163,7 +163,7 @@ func (w *settingsWindow) askDeleteTheme(t theme) {
 			Detail:  "An appearance that uses it goes back to the Default theme.",
 			Buttons: []string{"Delete", "Cancel"}})
 		if err == nil && res.Button == 0 {
-			w.update(func() { w.s.deleteTheme(t.ID) })
+			w.post(func() { w.s.deleteTheme(t.ID) })
 		}
 	}()
 }
@@ -265,7 +265,7 @@ func (w *settingsWindow) closeEditor() {
 		res, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: w.win, Type: mygo.MessageWarning,
 			Message: "Discard the changes to this theme?", Detail: "The theme stays as it was last saved.",
 			Buttons: []string{"Discard", "Keep Editing"}})
-		w.update(func() {
+		w.post(func() {
 			d.asking = false
 			if err == nil && res.Button == 0 && w.editing == d {
 				w.editing, w.editorOpen = nil, false

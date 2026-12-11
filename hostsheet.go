@@ -241,7 +241,7 @@ func (w *settingsWindow) saveHost(sh *hostSheet) {
 			put["label"], put["endpoints"], put["icon"] = h.Label, h.Endpoints, h.Icon
 			return c.Call("hosts.put", map[string]any{"host": put}, nil)
 		})
-		w.update(func() {
+		w.post(func() {
 			sh.saving = false
 			if err != nil {
 				sh.why = "The remote host couldn't be updated. " + err.Error()
