@@ -355,7 +355,12 @@ func serverStartCmd(g *globals) *cobra.Command {
 			logPath := rex.DetachedLog(r.stateDir, t.sock)
 			// As Rex's, a server that runs is reported before the extra
 			// listeners it would not be started with are checked.
-			if s, err := g.running(); err == nil {
+			s, err := g.running()
+			if older := (*rex.RevisionError)(nil); errors.As(err, &older) {
+				// One of an older build runs: another would fail on its lock.
+				return err
+			}
+			if err == nil {
 				defer s.Close()
 				if elevated {
 					if f, err := s.serverFacts(); err == nil {
@@ -405,7 +410,6 @@ func serverStartCmd(g *globals) *cobra.Command {
 			if err := rex.SpawnLogged(logPath, vars, elevated, args...); err != nil {
 				return fail(exitFailed, "starting the server: %v", err)
 			}
-			var s *conn
 			for deadline := time.Now().Add(g.timeout); ; time.Sleep(30 * time.Millisecond) {
 				if s, err = g.running(); err == nil {
 					break
@@ -519,6 +523,11 @@ func serverStopCmd(g *globals) *cobra.Command {
 			w := cmd.OutOrStdout()
 			saved := rex.ServerDir(stateDir, rex.Endpoint(t.sock))
 			s, err := g.running()
+			if older := (*rex.RevisionError)(nil); errors.As(err, &older) {
+				// An older build's server refuses this rex's revisions, but
+				// takes server.stop at any of its own.
+				s, err = g.runningAnyRevision(t)
+			}
 			if err != nil {
 				if !discard {
 					return notRunning(err)
