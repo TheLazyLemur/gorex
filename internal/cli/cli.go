@@ -111,9 +111,12 @@ type exitError struct {
 	// quiet ends the command with code alone, as a script that stopped
 	// with rex.stop does.
 	quiet bool
+	// err is what failed, for a caller that acts on it.
+	err error
 }
 
 func (e *exitError) Error() string { return e.msg }
+func (e *exitError) Unwrap() error { return e.err }
 
 func fail(code int, format string, args ...any) *exitError {
 	return &exitError{code: code, msg: fmt.Sprintf(format, args...)}
@@ -281,6 +284,22 @@ func (g *globals) running() (*conn, error) {
 	return g.connect()
 }
 
+// runningAnyRevision connects to the server on t's socket at whichever
+// API revision it speaks, as rex server stop does to a server of an older
+// build.
+func (g *globals) runningAnyRevision(t target) (*conn, error) {
+	if t.sock == "" {
+		panic("rex: only a server on a socket is reached at any revision")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), g.timeout)
+	defer cancel()
+	c, err := rex.DialCLIAnyRevision(ctx, t.sock)
+	if err != nil {
+		return nil, fail(exitUnreachable, "connecting to the server at %s at any API revision: %v", t.endpoint, err)
+	}
+	return &conn{Client: c, g: g, target: t}, nil
+}
+
 // connect connects to the server, starting GoRex's own when it is the
 // one asked for, none runs and --autostart allows it.
 func (g *globals) connect() (*conn, error) {
@@ -308,6 +327,12 @@ func (g *globals) connectTo(t target) (*conn, error) {
 	// that a program without them cannot open it; there is no server to start.
 	if runtime.GOOS == "windows" && errors.Is(err, os.ErrPermission) {
 		return nil, fail(exitUnreachable, "permission denied connecting to the Rex server at %s. It most likely runs with administrator rights, so only a program with them can connect. Run this from a terminal opened with Run as administrator.", t.sock)
+	}
+	var older *rex.RevisionError
+	if errors.As(err, &older) {
+		// A server of an older build runs there: starting another fails on its lock.
+		return nil, &exitError{code: exitFailed, msg: fmt.Sprintf("the server at %s refused this rex: %s", t.endpoint, older), err: older,
+			lines: []string{"It runs an older build. Stop it with rex server stop, then start this one's with rex server start."}}
 	}
 	if err != nil && ctx.Err() == nil && t.own && g.autostart {
 		if err = rex.Spawn("server", "run"); err != nil {

@@ -101,6 +101,14 @@ func DialCLI(ctx context.Context, sock string) (*Client, error) {
 	return sayHello(ctx, socketClient(sock), socketBase, cliInfo(), "")
 }
 
+// DialCLIAnyRevision connects as DialCLI does, but at whichever API
+// revision the server speaks, however old: for rex server stop, whose
+// server.stop every revision since 4 has, to stop a server of an older
+// build that refuses DialCLI.
+func DialCLIAnyRevision(ctx context.Context, sock string) (*Client, error) {
+	return sayHelloFrom(ctx, socketClient(sock), socketBase, cliInfo(), "", 0)
+}
+
 // DialCLIVia connects as DialCLI does, through dial, which opens a new
 // connection to the server each time it is called: through an ssh
 // forward, say.
@@ -173,10 +181,21 @@ func statusError(res *http.Response) *StatusError {
 	return &StatusError{Code: res.StatusCode, Status: res.Status, Reason: reason}
 }
 
+// RevisionError is a server's refusal of a hello whose API revisions it
+// speaks none of; Reason is the server's own, which names both ranges.
+type RevisionError struct{ Reason string }
+
+func (e *RevisionError) Error() string { return e.Reason }
+
 // sayHello opens a control connection to the server at base through hc,
 // says hello as info, with token to reconnect when it is not empty, and
 // reads the welcome.
 func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo, token string) (*Client, error) {
+	return sayHelloFrom(ctx, hc, base, info, token, apiRevision)
+}
+
+// sayHelloFrom is sayHello asking for no older API revision than oldest.
+func sayHelloFrom(ctx context.Context, hc *http.Client, base string, info clientInfo, token string, oldest int) (*Client, error) {
 	ws, res, err := websocket.Dial(ctx, base+"/api/control", &websocket.DialOptions{
 		HTTPClient: hc, Subprotocols: []string{controlProtocol}, CompressionMode: websocket.CompressionDisabled,
 	})
@@ -187,7 +206,7 @@ func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo
 		return nil, err
 	}
 	ws.SetReadLimit(maxMessageBytes)
-	msg, err := json.Marshal(hello{Type: "hello", APIRevision: apiRevision, APIMinRevision: apiRevision, Client: &info, ReconnectToken: token})
+	msg, err := json.Marshal(hello{Type: "hello", APIRevision: apiRevision, APIMinRevision: revisionNumber(oldest), Client: &info, ReconnectToken: token})
 	if err != nil {
 		ws.CloseNow()
 		return nil, err
@@ -197,6 +216,11 @@ func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo
 		return nil, err
 	}
 	_, reply, err := ws.Read(ctx)
+	// The only refusal of a hello with this status is of its revisions.
+	if ce := (websocket.CloseError{}); errors.As(err, &ce) && ce.Code == websocket.StatusPolicyViolation {
+		ws.CloseNow()
+		return nil, &RevisionError{Reason: ce.Reason}
+	}
 	if err != nil {
 		ws.CloseNow()
 		return nil, err
