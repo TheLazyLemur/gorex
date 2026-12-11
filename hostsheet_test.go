@@ -126,9 +126,9 @@ func TestEditHostForward(t *testing.T) {
 	click(t, st, "Edit devbox")
 
 	// when
-	// ... the web server's port is typed and Add clicked
+	// ... the web server's address is typed and Add clicked
 	click(t, st, "Port to forward")
-	st.Type(u.Port())
+	st.Type(u.Host)
 	st.Frame()
 	click(t, st, "Add")
 	waitFor(t, tt, "the forward", func() bool { return len(a.connOf(h.ID).forwards) == 1 })
