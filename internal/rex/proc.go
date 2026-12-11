@@ -2,6 +2,7 @@ package rex
 
 import (
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -26,6 +27,10 @@ var interpreters = map[string]bool{
 	"ruby": true, "perl": true, "php": true, "sh": true, "bash": true, "dash": true,
 }
 
+// versionName is a process name that is a version, such as 2.1.325: Claude
+// Code's file is named by its version, which names no program.
+var versionName = regexp.MustCompile(`^\d+(\.\d+)+$`)
+
 // exeName is path's last element without a trailing .exe, in any case.
 func exeName(path string) string {
 	base := filepath.Base(path)
@@ -45,8 +50,9 @@ func (p procInfo) programName() string {
 			arg0 = arg0[:len(arg0)-len(".exe")]
 		}
 		// The kernel cuts a process's name short (macOS at 16 bytes), so a
-		// longer argv[0] that starts with it is the whole name.
-		if len(arg0) > len(name) && strings.HasPrefix(arg0, name) {
+		// longer argv[0] that starts with it is the whole name; a version
+		// is no name, and argv[0] is the program's.
+		if arg0 != "" && (versionName.MatchString(name) || len(arg0) > len(name) && strings.HasPrefix(arg0, name)) {
 			name = arg0
 		}
 	}
