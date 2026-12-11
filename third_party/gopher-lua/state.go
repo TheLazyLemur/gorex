@@ -144,7 +144,8 @@ type callFrame struct {
 }
 
 type callFrameStack interface {
-	Push(v callFrame)
+	// Push pushes v and gives its place on the stack.
+	Push(v callFrame) *callFrame
 	Pop() *callFrame
 	Last() *callFrame
 
@@ -178,10 +179,12 @@ func (cs *fixedCallFrameStack) Clear() {
 	cs.sp = 0
 }
 
-func (cs *fixedCallFrameStack) Push(v callFrame) {
-	cs.array[cs.sp] = v
-	cs.array[cs.sp].Idx = cs.sp
+func (cs *fixedCallFrameStack) Push(v callFrame) *callFrame {
+	cf := &cs.array[cs.sp]
+	*cf = v
+	cf.Idx = cs.sp
 	cs.sp++
+	return cf
 }
 
 func (cs *fixedCallFrameStack) Sp() int {
@@ -283,7 +286,7 @@ func (cs *autoGrowingCallFrameStack) FreeAll() {
 
 // Push pushes the passed callFrame onto the stack. it panics if the stack is full, caller should call IsFull() before
 // invoking this to avoid this.
-func (cs *autoGrowingCallFrameStack) Push(v callFrame) {
+func (cs *autoGrowingCallFrameStack) Push(v callFrame) *callFrame {
 	curSeg := cs.segments[cs.segIdx]
 	if cs.segSp >= FramesPerSegment {
 		// segment full, push new segment if allowed
@@ -296,9 +299,11 @@ func (cs *autoGrowingCallFrameStack) Push(v callFrame) {
 			panic("lua callstack overflow")
 		}
 	}
-	curSeg.array[cs.segSp] = v
-	curSeg.array[cs.segSp].Idx = int(cs.segSp) + FramesPerSegment*int(cs.segIdx)
+	cf := &curSeg.array[cs.segSp]
+	*cf = v
+	cf.Idx = int(cs.segSp) + FramesPerSegment*int(cs.segIdx)
 	cs.segSp++
+	return cf
 }
 
 // Sp retrieves the current stack depth, which is the number of frames currently pushed on the stack.
@@ -386,7 +391,7 @@ func (rg *registry) checkSize(requiredSize int) { // +inline-start
 } // +inline-end
 
 func (rg *registry) resize(requiredSize int) { // +inline-start
-	newSize := requiredSize + rg.growBy // give some padding
+	newSize := max(requiredSize+rg.growBy, 2*cap(rg.array)) // give some padding, doubling at least
 	if newSize > rg.maxSize {
 		newSize = rg.maxSize
 	}
@@ -1150,8 +1155,7 @@ func (ls *LState) pushCallFrame(cf callFrame, fn LValue, meta bool) { // +inline
 	if ls.stack.IsFull() {
 		ls.RaiseError("stack overflow")
 	}
-	ls.stack.Push(cf)
-	newcf := ls.stack.Last()
+	newcf := ls.stack.Push(cf)
 	// this section is inlined by go-inline
 	// source function is 'func (ls *LState) initCallFrame(cf *callFrame) ' in '_state.go'
 	{
@@ -1621,16 +1625,24 @@ func (ls *LState) CreateTable(acap, hcap int) *LTable {
 	return newLTable(acap, hcap)
 }
 
+// threadRegistrySize is the registry a coroutine starts with, growing
+// to the main state's, as most coroutines need far less.
+const threadRegistrySize = 256
+
 // NewThread returns a new LState that shares with the original state all global objects.
 // If the original state has context.Context, the new state has a new child context of the original state and this function returns its cancel function.
 func (ls *LState) NewThread() (*LState, context.CancelFunc) {
-	thread := newLState(ls.Options)
+	opts := ls.Options
+	opts.RegistryMaxSize = max(opts.RegistrySize, opts.RegistryMaxSize)
+	opts.RegistrySize = min(opts.RegistrySize, threadRegistrySize)
+	thread := newLState(opts)
 	thread.G = ls.G
 	thread.Env = ls.Env
 	var f context.CancelFunc = nil
 	if ls.ctx != nil {
 		thread.mainLoop = mainLoopWithContext
 		thread.ctx, f = context.WithCancel(ls.ctx)
+		thread.done = thread.ctx.Done()
 		thread.ctxCancelFn = f
 	}
 	return thread, f
@@ -2039,6 +2051,12 @@ func (ls *LState) Call(nargs, nret int) {
 }
 
 func (ls *LState) PCall(nargs, nret int, errfunc *LFunction) (err error) {
+	return ls.protectedCall(nargs, nret, -1, errfunc)
+}
+
+// protectedCall is PCall with its results from rbase on, as callR puts
+// them.
+func (ls *LState) protectedCall(nargs, nret, rbase int, errfunc *LFunction) (err error) {
 	err = nil
 	sp := ls.stack.Sp()
 	base := ls.reg.Top() - nargs - 1
@@ -2103,7 +2121,7 @@ func (ls *LState) PCall(nargs, nret int, errfunc *LFunction) (err error) {
 		}
 	}()
 
-	ls.Call(nargs, nret)
+	ls.callR(nargs, nret, rbase)
 
 	return
 }
@@ -2275,6 +2293,7 @@ func (ls *LState) SetMx(mx int) {
 func (ls *LState) SetContext(ctx context.Context) {
 	ls.mainLoop = mainLoopWithContext
 	ls.ctx = ctx
+	ls.done = ctx.Done()
 }
 
 // Context returns the LState's context. To change the context, use WithContext.
@@ -2287,6 +2306,7 @@ func (ls *LState) RemoveContext() context.Context {
 	oldctx := ls.ctx
 	ls.mainLoop = mainLoop
 	ls.ctx = nil
+	ls.done = nil
 	return oldctx
 }
 

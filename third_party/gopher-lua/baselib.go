@@ -273,7 +273,10 @@ func basePCall(L *LState) int {
 		return 2
 	}
 	nargs := L.GetTop() - 1
-	if err := L.PCall(nargs, MultRet, nil); err != nil {
+	// The results go above the function, which true then replaces, rather
+	// than be moved up for it.
+	fnreg := L.reg.Top() - nargs - 1
+	if err := L.protectedCall(nargs, MultRet, fnreg+1, nil); err != nil {
 		L.Push(LFalse)
 		if aerr, ok := err.(*ApiError); ok {
 			L.Push(aerr.Object)
@@ -281,10 +284,9 @@ func basePCall(L *LState) int {
 			L.Push(LString(err.Error()))
 		}
 		return 2
-	} else {
-		L.Insert(LTrue, 1)
-		return L.GetTop()
 	}
+	L.reg.Set(fnreg, LTrue)
+	return L.GetTop()
 }
 
 func basePrint(L *LState) int {
