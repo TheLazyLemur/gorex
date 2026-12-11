@@ -276,7 +276,7 @@ func (a *App) paneCommand(name string) {
 		return
 	}
 	a.focusReq = t.Focus
-	a.laterService(func() { a.laterService(func() { editCommand(name) }) })
+	a.laterService(func() { a.laterService(func() { a.services.Command(name) }) })
 }
 
 // sendKey presses a key, as a key binding writes it, in the focused

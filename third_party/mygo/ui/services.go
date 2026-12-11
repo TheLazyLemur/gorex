@@ -21,6 +21,16 @@ func (s Services) Invalidate() {
 		rt.host.invalidate()
 	}
 }
+
+// Command performs an edit command of the menus, as "copy" or
+// "selectAll", in the element with the keyboard focus, as the Edit menu
+// does on every platform. Main thread only.
+func (s Services) Command(name string) {
+	if rt := s.owner.Value(); rt != nil && !rt.closed {
+		rt.editEvent(editEvent{kind: editCommand, text: name})
+	}
+}
+
 func (s Services) ReadClipboard() string {
 	if rt := s.owner.Value(); rt != nil && !rt.closed {
 		return rt.host.readClipboard()
