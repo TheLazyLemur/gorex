@@ -124,20 +124,27 @@ func (st LString) Format(f fmt.State, c rune) {
 // on every CPU, a whole number within int64's range in digits, and any
 // other number as Go writes a float64.
 func (nm LNumber) String() string {
+	var a [32]byte
+	return string(appendLNumber(a[:0], nm))
+}
+
+// appendLNumber appends nm as String spells it: any other number as
+// fmt.Sprint writes a float64, the shortest that reads back the same.
+func appendLNumber(b []byte, nm LNumber) []byte {
 	f := float64(nm)
 	switch {
 	case f != f:
-		return "nan"
+		return append(b, "nan"...)
 	case math.IsInf(f, 1):
-		return "inf"
+		return append(b, "inf"...)
 	case math.IsInf(f, -1):
-		return "-inf"
+		return append(b, "-inf"...)
 	case f == 0 && math.Signbit(f):
-		return "-0"
+		return append(b, "-0"...)
 	case isInteger(nm):
-		return strconv.FormatInt(int64(nm), 10)
+		return strconv.AppendInt(b, int64(nm), 10)
 	}
-	return fmt.Sprint(f)
+	return strconv.AppendFloat(b, f, 'g', -1, 64)
 }
 
 func (nm LNumber) Type() LValueType { return LTNumber }
@@ -242,6 +249,9 @@ type LState struct {
 	mainLoop    func(*LState, *callFrame)
 	ctx         context.Context
 	ctxCancelFn context.CancelFunc
+	// done is ctx.Done(), taken once, as the main loop checks it at
+	// every instruction.
+	done <-chan struct{}
 }
 
 func (ls *LState) String() string   { return fmt.Sprintf("thread: %p", ls) }

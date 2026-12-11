@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"unsafe"
 )
 
 func mainLoop(L *LState, baseframe *callFrame) {
@@ -53,7 +54,7 @@ func mainLoopWithContext(L *LState, baseframe *callFrame) {
 		inst = cf.Fn.Proto.Code[cf.Pc]
 		cf.Pc++
 		select {
-		case <-L.ctx.Done():
+		case <-L.done:
 			L.RaiseError(L.ctx.Err().Error())
 			return
 		default:
@@ -1208,8 +1209,7 @@ func init() {
 				if ls.stack.IsFull() {
 					ls.RaiseError("stack overflow")
 				}
-				ls.stack.Push(cf)
-				newcf := ls.stack.Last()
+				newcf := ls.stack.Push(cf)
 				// this section is inlined by go-inline
 				// source function is 'func (ls *LState) initCallFrame(cf *callFrame) ' in '_state.go'
 				{
@@ -2376,21 +2376,57 @@ func stringConcat(L *LState, total, last int) LValue {
 				return LNil
 			}
 		} else {
-			buf := make([]string, total+1)
-			buf[total] = LVAsString(rhs)
-			for total > 0 {
-				lhs = L.reg.Get(i)
-				if !LVCanConvToString(lhs) {
+			// The run of strings and numbers that ends at rhs, joined in
+			// one pass, left to right, into a buffer sized for it.
+			n, size := 1, concatSize(lhs)+concatSize(rhs)
+			for ; n < total; n++ {
+				v := L.reg.Get(i - n)
+				if !LVCanConvToString(v) {
 					break
 				}
-				buf[total-1] = LVAsString(lhs)
-				i--
-				total--
+				size += concatSize(v)
 			}
-			rhs = LString(strings.Join(buf, ""))
+			if size <= 64 {
+				var a [64]byte
+				rhs = LString(appendConcatRun(a[:0], L, i-n+1, i, rhs))
+			} else {
+				// A buffer of its own, no one else's to change, becomes
+				// the string without a copy, as strings.Builder's does.
+				buf := appendConcatRun(make([]byte, 0, size), L, i-n+1, i, rhs)
+				rhs = LString(unsafe.String(unsafe.SliceData(buf), len(buf)))
+			}
+			i -= n
+			total -= n
 		}
 	}
 	return rhs
+}
+
+// maxNumberLen is the longest a number is spelt, as -1.7976931348623157e+308.
+const maxNumberLen = 24
+
+// concatSize is the most room v, a string or a number, takes joined.
+func concatSize(v LValue) int {
+	if s, ok := v.(LString); ok {
+		return len(s)
+	}
+	return maxNumberLen
+}
+
+// appendConcatRun appends registers from to to, then rhs, each a string
+// or a number, as .. joins them.
+func appendConcatRun(b []byte, L *LState, from, to int, rhs LValue) []byte {
+	for j := from; j <= to; j++ {
+		b = appendConcatItem(b, L.reg.Get(j))
+	}
+	return appendConcatItem(b, rhs)
+}
+
+func appendConcatItem(b []byte, v LValue) []byte {
+	if s, ok := v.(LString); ok {
+		return append(b, s...)
+	}
+	return appendLNumber(b, v.(LNumber))
 }
 
 func lessThan(L *LState, lhs, rhs LValue) bool {

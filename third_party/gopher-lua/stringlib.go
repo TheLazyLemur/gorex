@@ -3,6 +3,7 @@ package lua
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -163,12 +164,63 @@ func strFormat(L *LState) int {
 		}
 		arg++
 	}
+	var a [64]byte
+	if b, ok := appendFormat(a[:0], L, str); ok {
+		L.Push(LString(b))
+		return 1
+	}
 	args := make([]interface{}, arg-2)
 	for i := range args {
 		args[i] = L.Get(i + 2)
 	}
 	L.Push(LString(fmt.Sprintf(str, args...)))
 	return 1
+}
+
+// appendFormat appends str, checked by strFormat, formatted with the
+// arguments from 2 on as fmt.Sprintf formats them, for %%, %s of a
+// string or number, %d of a number and %f of a finite number with at
+// most a precision; ok is false at any other conversion, for fmt to do.
+func appendFormat(b []byte, L *LState, str string) ([]byte, bool) {
+	arg := 2
+	for i := 0; i < len(str); i++ {
+		if str[i] != '%' {
+			b = append(b, str[i])
+			continue
+		}
+		i++
+		if str[i] == '%' {
+			b = append(b, '%')
+			continue
+		}
+		prec := -1
+		if str[i] == '.' {
+			prec = 0
+			for i++; i < len(str) && str[i] >= '0' && str[i] <= '9' && prec < 100; i++ {
+				prec = prec*10 + int(str[i]-'0')
+			}
+		}
+		v := L.Get(arg)
+		arg++
+		n, isNum := v.(LNumber)
+		s, isStr := v.(LString)
+		switch {
+		case str[i] == 's' && prec < 0 && isNum:
+			b = appendLNumber(b, n)
+		case str[i] == 's' && prec < 0 && isStr:
+			b = append(b, s...)
+		case str[i] == 'd' && prec < 0 && isNum:
+			b = strconv.AppendInt(b, toInt64(n), 10)
+		case str[i] == 'f' && prec < 100 && isNum && !math.IsInf(float64(n), 0) && n == n:
+			if prec < 0 {
+				prec = 6
+			}
+			b = strconv.AppendFloat(b, float64(n), 'f', prec, 64)
+		default:
+			return b, false
+		}
+	}
+	return b, true
 }
 
 func strGsub(L *LState) int {
