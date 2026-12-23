@@ -444,7 +444,7 @@ func (s *Server) serveRequest(c *ctrl, conn *wsConn, req request) {
 	}
 	var data any
 	if err == nil {
-		data, err = s.run(c, req.Method, payload)
+		data, err = s.run(c, req.Method, payload, false)
 	}
 	if err == nil {
 		res.Payload, err = json.Marshal(data)
@@ -469,9 +469,10 @@ func (s *Server) serveRequest(c *ctrl, conn *wsConn, req request) {
 	conn.queue(b, false)
 }
 
-// run calls a method and saves what it changed.
-func (s *Server) run(c *ctrl, name string, params json.RawMessage) (any, error) {
-	data, m, err := s.call(c, name, params)
+// run calls a method and saves what it changed. A configuration file's
+// Lua calls with anySession, which asks no attachment of c, as Rex's do.
+func (s *Server) run(c *ctrl, name string, params json.RawMessage, anySession bool) (any, error) {
+	data, m, err := s.call(c, name, params, anySession)
 	if err == nil && !m.readOnly {
 		s.save()
 	}

@@ -578,7 +578,7 @@ func helpAll(cs []*blockCreator) HelpAll {
 }
 
 // call runs one of Rex's methods.
-func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *method, error) {
+func (s *Server) call(c *ctrl, name string, params json.RawMessage, anySession bool) (any, *method, error) {
 	m := methods[name]
 	cr, _ := creatorCalled(name)
 	byName := m == nil && cr != nil
@@ -598,8 +598,10 @@ func (s *Server) call(c *ctrl, name string, params json.RawMessage) (any, *metho
 		return nil, m, err
 	}
 	params = canonicalIDs(m, params)
-	if err := s.checkAttached(c, name, params); err != nil {
-		return nil, m, err
+	if !anySession {
+		if err := s.checkAttached(c, name, params); err != nil {
+			return nil, m, err
+		}
 	}
 	asked := name
 	if byName {

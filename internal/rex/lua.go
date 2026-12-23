@@ -16,14 +16,19 @@ import (
 )
 
 // luaHost is what the configuration file's Lua calls reach: the server's
-// own methods, as the client the work is for.
+// own methods, as the client the work is for, on any session, attached
+// to or not.
 type luaHost struct {
 	s *Server
 	c *ctrl
 }
 
 func (h luaHost) Call(method string, args json.RawMessage) (json.RawMessage, error) {
-	data, err := h.s.run(h.c, method, args)
+	return h.call(method, args, true)
+}
+
+func (h luaHost) call(method string, args json.RawMessage, anySession bool) (json.RawMessage, error) {
+	data, err := h.s.run(h.c, method, args, anySession)
 	if err != nil {
 		var ae *APIError
 		if errors.As(err, &ae) && ae.Code == CodeMethodNotFound {
@@ -83,6 +88,12 @@ func (h actionHost) Prompt(ctx context.Context, action string, p rexlua.Prompt, 
 // that client. As Rex's, they invoke their own actions alone, which run
 // nowhere yet, not the configuration file's.
 type clientHost struct{ luaHost }
+
+// Call asks a client's scripts' calls to name sessions the client is
+// attached to.
+func (h clientHost) Call(method string, args json.RawMessage) (json.RawMessage, error) {
+	return h.call(method, args, false)
+}
 
 // eventQueue holds the events a client's scripts have still to handle,
 // and whether a goroutine handles them; missing, since the scripts fell
