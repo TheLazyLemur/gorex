@@ -182,7 +182,7 @@ func decodeEvent(typ string, payload json.RawMessage) (v any, err error) {
 // modes ask.
 func (b *block) encode(typ string, payload json.RawMessage) ([]byte, error) {
 	v, err := decodeEvent(typ, payload)
-	if err != nil {
+	if err != nil || b.vt == nil { // as in Rex, a block without a terminal takes any and does nothing
 		return nil, err
 	}
 	b.mu.Lock()

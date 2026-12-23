@@ -232,6 +232,15 @@ func commandCases() []cliCase {
 	shown := func(t *testing.T, c *Client) string {
 		return "raw: " + screen(t, c, w.session, w.blocks["raw"]) + "\npaste: " + screen(t, c, w.session, w.blocks["paste"])
 	}
+	// silent has an audio block, which takes a key and does nothing, in the
+	// place of one.
+	silent := func(t *testing.T, c *Client) {
+		fresh(t, c)
+		var out newBlockOut
+		must(t, c, "session.new_block", map[string]any{"session_id": w.session, "flavor": "com.superlogical.audio.speaker"}, &out)
+		w.blocks["one"] = string(out.BlockID)
+		must(t, c, "client.key", map[string]any{"session_id": w.session, "block_id": out.BlockID, "key": map[string]any{"key": "a", "action": "press"}}, nil)
+	}
 	cat := append([]string{"--shell=none", "--"}, catCmd...)
 	with := func(args ...string) []string { return append(args, cat...) }
 	steps := func(steps []string, args ...string) []string {
@@ -442,6 +451,12 @@ func commandCases() []cliCase {
 
 		// resize, which Rex has not made either
 		{args: []string{"resize", "one"}, before: fresh},
+
+		// A block that has no terminal.
+		{args: []string{"capture"}, before: silent, env: inOne, stderr: true},
+		{args: []string{"send", "x"}, env: inOne, stderr: true},
+		{args: []string{"send", "--submit", "x"}, env: inOne, stderr: true},
+		{args: []string{"send-key", "a"}, env: inOne, stderr: true},
 	}
 	// big, made once, holds more than one reply carries.
 	cases[0].setup = bigSession

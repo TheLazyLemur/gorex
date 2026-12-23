@@ -11,12 +11,29 @@ import (
 	"gorex/internal/keys"
 )
 
-// blockMethod calls one of a block's own methods with args.
+// terminal finds the block a command is for, which must have a terminal.
 //
-// shortcut: Rex's CLI first asks session.describe_block whether the block
-// is a terminal; GoRex's leaves a block of another creator to the
-// server's own error, whose status may differ. Ask first once GoRex has
-// blocks of other creators (phase 4).
+// shortcut: it goes by the block's methods, where Rex's goes by the ui member
+// of API revision 47; use that once GoRex speaks 47, as a plugin may have
+// methods of these names without a terminal.
+func (s *conn) terminal(w where) (found, error) {
+	t, err := s.blocks(w, w.block)
+	if err != nil {
+		return found{}, err
+	}
+	d, _, err := s.describe(t[0])
+	if err != nil {
+		return found{}, err
+	}
+	for _, m := range []string{"format", "write"} {
+		if _, ok := d.API.Methods[m]; !ok {
+			return found{}, fail(exitFailed, "block %s is %s, which has no terminal", shortID(t[0].BlockID), d.Block.Flavor)
+		}
+	}
+	return t[0], nil
+}
+
+// blockMethod calls one of a block's own methods with args.
 func (s *conn) blockMethod(t found, method string, args, out any) error {
 	return s.call("block.method", map[string]any{"session_id": t.SessionID, "block_id": t.BlockID, "method": method, "args": args}, out)
 }
@@ -54,18 +71,18 @@ newline that ends TEXT is dropped first, so a line piped in is submitted once.`,
 				return err
 			}
 			defer s.Close()
-			t, err := s.blocks(w, w.block)
+			t, err := s.terminal(w)
 			if err != nil {
 				return err
 			}
 			if !submit {
-				return s.blockMethod(t[0], "write", map[string]any{"data": text}, nil)
+				return s.blockMethod(t, "write", map[string]any{"data": text}, nil)
 			}
 			if line, ok := strings.CutSuffix(text, "\n"); ok {
 				text = strings.TrimSuffix(line, "\r")
 			}
 			parts := []map[string]string{{"paste": text}, {"key": "enter"}}
-			return s.blockMethod(t[0], "input", map[string]any{"parts": parts}, nil)
+			return s.blockMethod(t, "input", map[string]any{"parts": parts}, nil)
 		},
 	}
 	w.blockFlag(cmd.Flags())
@@ -102,7 +119,7 @@ func sendKeyCmd(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.Close()
-			t, err := s.blocks(w, w.block)
+			t, err := s.terminal(w)
 			if err != nil {
 				return err
 			}
@@ -113,7 +130,7 @@ func sendKeyCmd(g *globals) *cobra.Command {
 						// A key types nothing as it is let go.
 						k.Text, k.ConsumedMods = "", ""
 					}
-					if err := s.call("client.key", map[string]any{"session_id": t[0].SessionID, "block_id": t[0].BlockID, "key": k}, nil); err != nil {
+					if err := s.call("client.key", map[string]any{"session_id": t.SessionID, "block_id": t.BlockID, "key": k}, nil); err != nil {
 						return err
 					}
 				}
@@ -147,7 +164,7 @@ func captureCmd(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.Close()
-			t, err := s.blocks(w, w.block)
+			t, err := s.terminal(w)
 			if err != nil {
 				return err
 			}
@@ -164,7 +181,7 @@ func captureCmd(g *globals) *cobra.Command {
 				ID      uint64 `json:"id"`
 				EOF     bool   `json:"eof"`
 			}
-			if err := s.blockMethod(t[0], "format", args, &part); err != nil {
+			if err := s.blockMethod(t, "format", args, &part); err != nil {
 				return err
 			}
 			var out strings.Builder
@@ -172,7 +189,7 @@ func captureCmd(g *globals) *cobra.Command {
 			// A reply with an id has more to read, a part at a time.
 			for part.ID != 0 && !part.EOF {
 				part.Data = ""
-				if err := s.blockMethod(t[0], "blob_read", map[string]any{"id": part.ID, "offset": out.Len(), "max_bytes": maxChunk}, &part); err != nil {
+				if err := s.blockMethod(t, "blob_read", map[string]any{"id": part.ID, "offset": out.Len(), "max_bytes": maxChunk}, &part); err != nil {
 					return err
 				}
 				if part.Data == "" && !part.EOF {
