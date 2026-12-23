@@ -490,10 +490,12 @@ func baseUnpack(L *LState) int {
 	if end-start >= L.reg.room() || end-start < 0 {
 		L.RaiseError("too many results to unpack")
 	}
-	for i := start; i <= end; i++ {
-		L.Push(tb.RawGetInt(i))
+	// Count rather than compare with end, which may be MaxInt64.
+	n := end - start + 1
+	for i := range n {
+		L.Push(tb.RawGetInt(start + i))
 	}
-	return end - start + 1
+	return n
 }
 
 func baseXPCall(L *LState) int {

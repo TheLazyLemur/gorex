@@ -39,6 +39,8 @@ unpack bool j !! bad argument #3 to (anonymous) (number expected, got boolean)
 unpack nan !! bad argument #3 to (anonymous) (number has no integer representation)
 unpack inf !! too many results to unpack
 unpack -inf i !! too many results to unpack
+unpack 2^63 -> 
+unpack to 2^63 -> 2048
 unpack none !! bad argument #1 to (anonymous) (table expected, got nil)
 unpack nil !! bad argument #1 to (anonymous) (table expected, got nil)
 unpack str !! bad argument #1 to (anonymous) (table expected, got string)
