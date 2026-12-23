@@ -529,7 +529,7 @@ func init() {
 		run: func(s *Server, _ *ctrl, _ json.RawMessage) (any, error) { return helpAll(s.offered()), nil },
 	}
 	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), focusMethods(), layerMethods(), blockPlaceMethods(), listBlocksMethods(),
-		clientMethods(), performMethods(), keymapMethods(), actionMethods(), laterClientMethods(), dataMethods(), blockMethods(), blockEventMethods(), serverMethods(), tailscaleMethods(), hostsMethods(), targetMethods(), []*method{help})
+		clientMethods(), performMethods(), keymapMethods(), actionMethods(), laterClientMethods(), dataMethods(), blockMethods(), blockEventMethods(), serverMethods(), pairingMethods(), tailscaleMethods(), hostsMethods(), targetMethods(), []*method{help})
 	for _, m := range all {
 		if methods[m.name] != nil {
 			panic("rex: method " + m.name + " is defined twice")
