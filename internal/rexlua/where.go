@@ -82,7 +82,8 @@ var where = []struct {
 	{[]string{"exec", "exec.start", "exec.session", "exec.login_path", "fs.*"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"layout.*", "json.*", "text.*", "log", "lock"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"time.*"}, [6]rule{works, works, works, works, missing, missing}},
-	{[]string{"sleep", "wait", "stop", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
+	{[]string{"sleep", "time_left"}, [6]rule{works, works, works, works, missing, missing}},
+	{[]string{"wait", "stop", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
 	// Not in Rex's table, which calls it Missing in the configuration file.
 	{[]string{"after"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"args", "session_id", "block_id", "client_id"}, [6]rule{missing, missing, works, works, missing, missing}},
@@ -155,9 +156,11 @@ type run struct {
 	scope  Scope
 	origin string
 	// queued are the client actions the running action queued, nil
-	// outside an action; depth how deep actions nest.
+	// outside an action; depth how deep actions nest, and base the depth
+	// of the running work's own function: 1 for an action, 0 for a key's.
 	queued *[]Queued
 	depth  int
+	base   int
 	// files are the names of the chunks that are files, whose directory
 	// rex.fs.script_dir tells, and fsWarned the places in them that
 	// rex.fs has warned of.
@@ -185,10 +188,12 @@ type run struct {
 	// they came, nListen of them.
 	listeners map[string][]listener
 	nListen   int
-	// thread is the coroutine of the action Act runs, which rex.ui may
-	// yield, and asked the question it yields.
+	// thread is the coroutine of the action or key function that runs,
+	// which rex.ui, rex.sleep and rex.exec may yield, asked the question
+	// it yields and paused what else it yields to wait for.
 	thread *lua.LState
 	asked  *asked
+	paused *pause
 }
 
 // state is a Lua state for the run: the standard library, but what would
@@ -398,22 +403,19 @@ func orNil(s string) lua.LValue {
 	return lua.LString(s)
 }
 
-// callable makes a table that holds other functions callable as fn too,
-// as rex.exec is, which holds rex.exec.start.
+// callable makes a table that holds other functions callable as fn, a Go
+// function, too, as rex.exec is, which holds rex.exec.start. The call
+// runs fn's body itself, no Go function on the way, so that an action
+// can pause in it.
 func callable(L *lua.LState, t *lua.LTable, fn lua.LValue) {
+	f, ok := fn.(*lua.LFunction)
+	if !ok || f.GFunction == nil {
+		panic(fmt.Sprintf("callable: %v is not a Go function", fn))
+	}
 	meta := L.NewTable()
 	L.SetField(meta, "__call", L.NewFunction(func(L *lua.LState) int {
-		args := make([]lua.LValue, 0, L.GetTop()-1)
-		for i := 2; i <= L.GetTop(); i++ {
-			args = append(args, L.Get(i))
-		}
-		top := L.GetTop()
-		L.Push(fn)
-		for _, a := range args {
-			L.Push(a)
-		}
-		L.Call(len(args), lua.MultRet)
-		return L.GetTop() - top
+		L.Remove(1)
+		return f.GFunction(L)
 	}))
 	L.SetMetatable(t, meta)
 }

@@ -1358,6 +1358,26 @@ func init() {
 					}
 				}
 			}
+			if callable.IsG && cf.Parent == nil && L.Parent != nil {
+				// A coroutine's first function keeps its frame for a Go function
+				// it tail-calls, so that the Go function can yield: resumed, the
+				// RETURN after the call returns what the coroutine was given.
+				L.pushCallFrame(callFrame{
+					Fn:         callable,
+					Pc:         0,
+					Base:       RA,
+					LocalBase:  RA + 1,
+					ReturnBase: RA,
+					NArgs:      nargs,
+					NRet:       MultRet,
+					Parent:     cf,
+					TailCall:   0,
+				}, lv, meta)
+				if callGFunction(L, false) {
+					return 1
+				}
+				return 0
+			}
 			if callable.IsG {
 				luaframe := cf
 				L.pushCallFrame(callFrame{

@@ -87,7 +87,7 @@ func (r *run) prompt(L *lua.LState, kind string) int {
 		L.Push(lua.LNil)
 		return 3
 	}
-	if !r.inActionBody(L) {
+	if r.base == 0 || !r.inActionBody(L) {
 		msg := name + ": only the body of an action asks: not a function bound to a key, an event handler, pcall, xpcall, " +
 			"rex.invoke, a coroutine of its own or a callback such as table.sort's; bind the key to an action that asks instead"
 		r.warn(r.where(L), msg)
@@ -98,6 +98,20 @@ func (r *run) prompt(L *lua.LState, kind string) int {
 	}
 	r.asked = &asked{prompt: p, timeout: timeout}
 	return L.Yield()
+}
+
+// whyNoPause is why the running function cannot pause the action that
+// runs, as Rex words it, "" when it can.
+func (r *run) whyNoPause(L *lua.LState) string {
+	switch {
+	case r.depth > r.base:
+		return "inside an action run by rex.invoke"
+	case L != r.thread:
+		return "inside a coroutine the action made"
+	case !r.inActionBody(L):
+		return "inside pcall, a metamethod, an iterator, or a function a library function calls"
+	}
+	return ""
 }
 
 // inActionBody reports whether the running function was called from an

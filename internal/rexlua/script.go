@@ -108,6 +108,7 @@ func (s *Stopped) Error() string {
 func init() {
 	bodies["rex.log"] = (*run).log
 	bodies["rex.sleep"] = (*run).sleep
+	bodies["rex.time_left"] = timeLeft
 	bodies["rex.wait"] = (*run).wait
 	bodies["rex.stop"] = (*run).stop
 	bodies["rex.after"] = func(r *run, L *lua.LState) int { return r.startTimer(L, "rex.after", false) }
@@ -402,7 +403,7 @@ func seconds(L *lua.LState, fn, name string, n int) time.Duration {
 	v, ok := L.Get(n).(lua.LNumber)
 	switch {
 	case !ok:
-		L.RaiseError("%s: %s is a number, not %s", fn, name, L.Get(n).Type())
+		L.RaiseError("%s: %s must be a number, got %s", fn, name, L.Get(n).Type())
 	case v < 0 || math.IsNaN(float64(v)):
 		L.RaiseError("%s: %s must be zero or more, got %v", fn, name, v)
 	}
@@ -418,14 +419,48 @@ func duration(seconds lua.LNumber) time.Duration {
 	return time.Duration(float64(seconds) * float64(time.Second))
 }
 
-// sleep is rex.sleep(seconds).
+// sleep is rex.sleep(seconds): in a script it blocks; in the
+// configuration file it pauses only the action or key function that
+// calls it, which yields so that keys and other actions run meanwhile,
+// and does nothing while the file loads.
 func (r *run) sleep(L *lua.LState) int {
 	d := seconds(L, "rex.sleep", "seconds", 1)
+	switch {
+	case r.ctx == configLoad:
+		r.warn(r.where(L), "rex.sleep does nothing while the file loads: it pauses only an action")
+		return 0
+	case r.ctx == configLater && r.thread != nil:
+		if why := r.whyNoPause(L); why != "" {
+			L.RaiseError("rex.sleep: cannot pause here: %s", why)
+		}
+		r.paused = &pause{sleep: d}
+		return L.Yield()
+	}
+	// shortcut: outside an action or key function, as in a timer of the
+	// file, it blocks the file's Lua; yield there too once timers run in
+	// coroutines of their own.
+	done := cancelled(L)
+	if r.script != nil {
+		done = r.script.ctx.Done()
+	}
 	select {
 	case <-time.After(d):
-	case <-r.script.ctx.Done():
+	case <-done:
 	}
 	return 0
+}
+
+// timeLeft is rex.time_left(): the seconds the running work has left
+// before its time limit, inf for none.
+func timeLeft(_ *run, L *lua.LState) int {
+	left := math.Inf(1)
+	if ctx := L.Context(); ctx != nil {
+		if d, ok := ctx.Deadline(); ok {
+			left = time.Until(d).Seconds()
+		}
+	}
+	L.Push(lua.LNumber(left))
+	return 1
 }
 
 // stop is rex.stop([code]): the script ends at once, with code, even in
@@ -473,11 +508,6 @@ func (r *run) exit(L *lua.LState, fn string) int {
 // run by its Runtime, and its errors are worded as Rex words them there.
 func (r *run) startTimer(L *lua.LState, fn string, every bool) int {
 	s := r.script
-	if s == nil {
-		if _, ok := L.Get(1).(lua.LNumber); !ok {
-			L.RaiseError("%s: seconds must be a number, got %s", fn, L.Get(1).Type())
-		}
-	}
 	d := seconds(L, fn, "seconds", 1)
 	if every && d == 0 {
 		L.RaiseError("%s: seconds must be greater than zero, got 0", fn)
