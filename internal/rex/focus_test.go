@@ -50,8 +50,8 @@ func TestFocusDirection(t *testing.T) {
 	bad := codeOf(c, "session.focus_direction", map[string]any{"session_id": sid, "direction": "sideways"})
 
 	// then
-	// ... it went to the block on the right, the one below it, back left, stayed, then wrapped to the right side
-	if want := []string{top, bottom, left, left, top}; !slices.Equal(got, want) || bad != CodeBadRequest {
+	// ... it went to the block on the right, the one below it, back left, stayed, then wrapped to the right side, to the block the focus was on last
+	if want := []string{top, bottom, left, left, bottom}; !slices.Equal(got, want) || bad != CodeBadRequest {
 		t.Errorf("focus %v, want %v; a bad direction %q", got, want, bad)
 	}
 }
