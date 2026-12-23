@@ -78,11 +78,12 @@ type creator struct {
 }
 
 type flavor struct {
-	Name          string `json:"name" jsonschema:"The flavor's short name."`
-	Flavor        string `json:"flavor" jsonschema:"The flavor's full name, for a layout or session.new_block."`
-	Title         string `json:"title" jsonschema:"Its name for people to read."`
-	Description   string `json:"description" jsonschema:"What it makes."`
-	OptionsSchema any    `json:"options_schema,omitempty" jsonschema:"The schema of its options."`
+	Name          string   `json:"name" jsonschema:"The flavor's short name."`
+	Flavor        string   `json:"flavor" jsonschema:"The flavor's full name, for a layout or session.new_block."`
+	Title         string   `json:"title" jsonschema:"Its name for people to read."`
+	Description   string   `json:"description" jsonschema:"What it makes."`
+	OptionsSchema any      `json:"options_schema,omitempty" jsonschema:"The schema of its options."`
+	UI            []string `json:"ui,omitempty" jsonschema:"The kinds of user interface this flavor's blocks present, as in session.view, in the order they prefer them. 'terminal' means a block serves the terminal data stream and the methods and events a terminal renderer uses. More kinds may come later: skip a kind you don't know. Left out when the blocks present none."`
 }
 
 type blockAPI struct {

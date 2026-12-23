@@ -213,6 +213,10 @@ func DiscardSessions(dir string) (bool, error) {
 	return true, os.RemoveAll(dir)
 }
 
+// serving, which only tests set, is given each server as it starts, to
+// drive what no client can, such as a block's availability.
+var serving func(*Server)
+
 // ServeWith runs a server until it is shut down; it fails at once when
 // another server holds the lock in o.Dir.
 func ServeWith(o ServeOptions) error {
@@ -309,6 +313,9 @@ func ServeWith(o ServeOptions) error {
 		opts:   o, term: terminalType(), listeners: listeners, policyOff: policyOff,
 		tsStatus: tailscaleStatus{State: "disabled"},
 		agents:   openAgentSocks(sock),
+	}
+	if serving != nil {
+		serving(s)
 	}
 	if s.opts.Config == "" {
 		s.opts.Config = rexlua.ConfigPath()

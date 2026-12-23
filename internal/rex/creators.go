@@ -45,7 +45,7 @@ func (s *Server) creatorOf(name string) (*blockCreator, error) {
 var terminal = &blockCreator{
 	name: TerminalCreator, title: "Terminal", description: "A terminal that runs a shell, or a program of your choosing.",
 	flavors: []flavor{{Name: "shell", Flavor: ShellFlavor, Title: "Shell",
-		Description: "A terminal running your shell, or the command you give.", OptionsSchema: optionsSchema()}},
+		Description: "A terminal running your shell, or the command you give.", OptionsSchema: optionsSchema(), UI: []string{"terminal"}}},
 	methods: terminalMethods, events: terminalEvents,
 	actions: []clientAction{
 		{Name: "clear", Title: "Clear Terminal", Description: "Clear the screen and the scrollback, but for the line the cursor is on.",
@@ -155,6 +155,34 @@ func blockTypes(cs []*blockCreator) []blockType {
 		out = append(out, c.blockType())
 	}
 	return out
+}
+
+// ui is the kinds of user interface a block presents: its flavor's.
+func (b *block) ui() []string {
+	i := slices.IndexFunc(b.creator.flavors, func(f flavor) bool { return f.Flavor == b.flavor })
+	return b.creator.flavors[i].UI
+}
+
+// availabilityChanged is the payload of block_availability_changed.
+type availabilityChanged struct {
+	BlockID      string        `json:"block_id"`
+	Availability *Availability `json:"availability,omitempty"`
+}
+
+// setAvailability says why a block of a session can't take calls or
+// input, nil once it can, and tells the session's clients, as Rex's
+// block_availability_changed; for a block in a window the view changes
+// too. GoRex's blocks are always available until a creator runs in a
+// plugin: the plugin issues call it.
+func (s *Server) setAvailability(rs *rsession, b *block, a *Availability) {
+	if !rs.hasBlock(b.id) {
+		panic("rex: block " + b.id + " is not in session " + rs.model.ID)
+	}
+	b.availability = a
+	s.emit(rs, "block_availability_changed", availabilityChanged{BlockID: b.id, Availability: a})
+	if rs.placedIn(b.id) != nil {
+		s.bump(rs)
+	}
 }
 
 // kindOf returns the creator and flavor of a block of a session's model.

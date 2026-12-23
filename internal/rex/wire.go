@@ -461,6 +461,9 @@ func (s *Server) serveRequest(c *ctrl, conn *wsConn, req request) {
 			ae = apiErr(CodeInternal, "%v", err).(*APIError)
 		}
 		res.Error = &wireError{Code: ae.Code, Message: ae.Msg, Status: ae.Status}
+		if ae.Code == CodeBlockUnavailable && conn.rev < since["block_availability_changed"] {
+			res.Error.Code = CodeConflict // as Rex tells a peer older than revision 42
+		}
 	}
 	b, _ := json.Marshal(res)
 	conn.mu.Lock()

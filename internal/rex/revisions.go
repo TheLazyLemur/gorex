@@ -3,6 +3,7 @@ package rex
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 )
@@ -149,6 +150,27 @@ var revisions = []revision{
 	// 40 added the com.superlogical.audio creator, and 41 changed its
 	// speaker's stream to 48 kHz stereo; Rex offers both at every
 	// revision.
+	// 42 also made a call to an unavailable block fail with
+	// block_unavailable, where an older connection gets conflict.
+	{at: 42, added: []string{"block_availability_changed"}, hidden: blockMember("availability", nil)},
+	{at: 47, hidden: blockMember("ui", map[string][]string{
+		"block_created":      {"/ui"},
+		"block_creator.list": {"/creators/-/flavors/-/ui"},
+	})},
+}
+
+// blockMember is the pointers of a member a revision added to each block
+// of a view and a block list, with more.
+func blockMember(name string, more map[string][]string) map[string][]string {
+	m := map[string][]string{
+		"session.attach":         {"/view/windows/-/layers/-/blocks/-/" + name},
+		"session.bootstrap":      {"/attached_sessions/-/view/windows/-/layers/-/blocks/-/" + name, "/selected_session/view/windows/-/layers/-/blocks/-/" + name},
+		"session.view":           {"/windows/-/layers/-/blocks/-/" + name},
+		"session.list_blocks":    {"/blocks/-/" + name},
+		"session.describe_block": {"/block/" + name},
+	}
+	maps.Copy(m, more)
+	return m
 }
 
 // newest is the newest revision of the table: a connection at an older

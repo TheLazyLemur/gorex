@@ -43,6 +43,9 @@ type block struct {
 	created time.Time
 	p       *pty // nil for a tunnel or an onboarding block
 	opts    BlockOptions
+	// availability is why the block can't take calls or input now, nil
+	// while it can; under the server's mu.
+	availability *Availability
 
 	mu sync.Mutex
 	// vt is the block's screen, which outlives its program and goes as

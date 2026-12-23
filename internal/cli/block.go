@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"gorex/internal/rex"
 )
 
 func blockCmd(g *globals) *cobra.Command {
@@ -75,6 +77,17 @@ type listedBlock struct {
 	Placement string `json:"placement"`
 	WindowID  string `json:"window_id"`
 	Owner     string `json:"owner"`
+	// Availability is left out while the block is available.
+	Availability *rex.Availability `json:"availability"`
+}
+
+// state is a block's STATE in rex block ls: running, or its availability's
+// state and reason.
+func (b listedBlock) state() string {
+	if b.Availability == nil {
+		return "running"
+	}
+	return b.Availability.State + ": " + b.Availability.Reason
 }
 
 func blockLsCmd(g *globals) *cobra.Command {
@@ -111,7 +124,7 @@ func blockLsCmd(g *globals) *cobra.Command {
 			}
 			rows := [][]string{}
 			if !quiet {
-				rows = append(rows, withSession(len(sessions) > 1, "SESSION", []string{"WINDOW", "ID", "FLAVOR", "LABEL", "PLACEMENT", "OWNER"}))
+				rows = append(rows, withSession(len(sessions) > 1, "SESSION", []string{"WINDOW", "ID", "FLAVOR", "LABEL", "PLACEMENT", "STATE", "OWNER"}))
 			}
 			for _, t := range sessions {
 				if err := s.attach(t.SessionID); err != nil {
@@ -151,7 +164,7 @@ func blockLsCmd(g *globals) *cobra.Command {
 					if quiet {
 						rows = append(rows, []string{b.BlockID})
 					} else {
-						rows = append(rows, withSession(len(sessions) > 1, t.Label, []string{position[b.WindowID], id, b.Flavor, b.Label, b.Placement, owner}))
+						rows = append(rows, withSession(len(sessions) > 1, t.Label, []string{position[b.WindowID], id, b.Flavor, b.Label, b.Placement, b.state(), owner}))
 					}
 				}
 				if asJSON {
