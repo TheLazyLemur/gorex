@@ -491,7 +491,7 @@ func (r *run) startTimer(L *lua.LState, fn string, every bool) int {
 	}
 	if countActive(*timers) >= maxTimers {
 		if s == nil {
-			L.RaiseError("%s: too many timers: the file may have at most %d at once", fn, maxTimers)
+			L.RaiseError("%s: too many timers: a script may have at most %d at once", fn, maxTimers)
 		}
 		s.fatal = fmt.Errorf("%s: %s: too many timers: a script may have at most %d at once", r.where(L), fn, maxTimers)
 		s.end()

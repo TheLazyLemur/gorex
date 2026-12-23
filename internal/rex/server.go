@@ -352,6 +352,11 @@ func ServeWith(o ServeOptions) error {
 	s.startConfigTimers()
 	s.serve(lns)
 
+	// The timers of the configuration file end with the server.
+	s.mu.Lock()
+	cfg := s.keyConfig
+	s.mu.Unlock()
+	cfg.Close()
 	s.save()
 	s.saveMu.Lock()
 	s.saved = true

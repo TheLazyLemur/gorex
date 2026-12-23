@@ -3,6 +3,7 @@
 package rex
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -26,12 +27,12 @@ note("load " .. loads)
 
 // afterTimerLog is the line a timer callback's failure logs, whatever the
 // log's own format.
-var afterTimerLog = regexp.MustCompile(`rex\.after: a timer callback failed: \S+: \S+ \S+ \S+`)
+var afterTimerLog = regexp.MustCompile(`(?m)rex\.after: a timer callback failed: .*?(?:\scommand=|$)`)
 
 // afterRun starts a throwaway Rex and a GoRex server on file, which has
 // @DIR@ for the server's directory, runs steps on each, and returns what
 // each noted, with the timer failures it logged.
-func afterRun(t *testing.T, file string, steps func(c *Client, dir string, wait func(time.Duration))) map[string]string {
+func afterRun(t *testing.T, file string, steps func(c *Client, dir string, wait func(time.Duration), await func(string, int))) map[string]string {
 	t.Helper()
 	bin, err := exec.LookPath("rex")
 	if err != nil {
@@ -61,14 +62,37 @@ func afterRun(t *testing.T, file string, steps func(c *Client, dir string, wait 
 			logged = buf.String
 		}
 		var text strings.Builder
+		note := func(label string) {
+			b, _ := os.ReadFile(filepath.Join(dir, "out"))
+			text.WriteString("-- " + label + "\n" + strings.ReplaceAll(string(b), filepath.ToSlash(dir), "DIR"))
+		}
+		// wait sleeps for a timer that must not fire, so d has to be longer than the
+		// timer's own wait and steps before it short enough for a loaded machine.
 		wait := func(d time.Duration) {
 			time.Sleep(d)
-			b, _ := os.ReadFile(filepath.Join(dir, "out"))
-			text.WriteString("-- " + d.String() + "\n" + strings.ReplaceAll(string(b), filepath.ToSlash(dir), "DIR"))
+			note(d.String())
 		}
-		steps(c, dir, wait)
+		// await waits until the file has n copies of marker, then a little longer
+		// for what must not come after it.
+		await := func(marker string, n int) {
+			for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+				if b, _ := os.ReadFile(filepath.Join(dir, "out")); strings.Count(string(b), marker) >= n {
+					break
+				}
+			}
+			time.Sleep(300 * time.Millisecond)
+			note(fmt.Sprintf("%s x%d", marker, n))
+		}
+		steps(c, dir, wait, await)
 		stop()
-		text.WriteString("-- logged\n" + strings.Join(afterTimerLog.FindAllString(logged(), -1), "\n") + "\n")
+		var lines []string
+		for _, l := range afterTimerLog.FindAllString(logged(), -1) {
+			// Rex also logs each call that went over the limit, up to 200 a second.
+			if !strings.Contains(l, "too many timers") {
+				lines = append(lines, strings.TrimSuffix(strings.TrimSpace(l), " command="))
+			}
+		}
+		text.WriteString("-- logged\n" + strings.Join(lines, "\n") + "\n")
 		got[server] = text.String()
 	}
 	return got
@@ -86,7 +110,7 @@ func TestDifferentialConfigAfter(t *testing.T) {
 	cases := []struct {
 		name  string
 		file  string
-		steps func(c *Client, dir string, wait func(time.Duration))
+		steps func(c *Client, dir string, wait func(time.Duration), await func(string, int))
 	}{
 		{"zero seconds runs once per load, after the file has loaded", afterNotes + `
 rex.after(0, function(ctx)
@@ -96,35 +120,33 @@ local gone = rex.after(0, function() note("cancelled timer fired") end)
 gone:cancel()
 note("cancelled active=" .. tostring(gone:active()))
 defined_later = true
-`, func(c *Client, dir string, wait func(time.Duration)) {
-			wait(500 * time.Millisecond)
+`, func(c *Client, dir string, wait func(time.Duration), await func(string, int)) {
+			await("fired {", 1)
 			reloadConfig(t, c)
-			wait(500 * time.Millisecond)
+			await("fired {", 2)
 		}},
 		{"a reload drops a pending timer", afterNotes + `
-rex.after(0.8, function() note("late from " .. loads) end)
-`, func(c *Client, dir string, wait func(time.Duration)) {
-			wait(200 * time.Millisecond)
+rex.after(2, function() note("late from " .. loads) end)
+`, func(c *Client, dir string, wait func(time.Duration), await func(string, int)) {
 			reloadConfig(t, c)
-			wait(1200 * time.Millisecond)
+			wait(2500 * time.Millisecond)
 		}},
 		{"a reload that fails keeps the pending timers of the file it keeps and runs none of its own", afterNotes + `
 rex.action{ name = "kept", title = "Kept", run = function() end }
-rex.after(0.8, function() note("late from " .. loads) end)
-`, func(c *Client, dir string, wait func(time.Duration)) {
-			wait(100 * time.Millisecond)
+rex.after(2, function() note("late from " .. loads) end)
+`, func(c *Client, dir string, wait func(time.Duration), await func(string, int)) {
 			writeFile(t, filepath.Join(dir, "init.lua"), strings.ReplaceAll(afterNotes+`
 rex.after(0, function() note("timer of the failing file") end)
 error("the file fails")
 `, "@DIR@", filepath.ToSlash(dir)))
 			c.Call("server.config_reload", map[string]any{}, nil)
-			wait(1200 * time.Millisecond)
+			await("late from", 1)
 		}},
 		{"a failing callback is logged and the others still run", afterNotes + `
 rex.after(0, function() error("boom in timer") end)
 rex.after(0.1, function() note("after the failure") end)
-`, func(c *Client, dir string, wait func(time.Duration)) {
-			wait(500 * time.Millisecond)
+`, func(c *Client, dir string, wait func(time.Duration), await func(string, int)) {
+			await("after the failure", 1)
 		}},
 		{"what a callback may call", afterNotes + `
 local function try(name, f, ...)
@@ -148,11 +170,33 @@ rex.after(0, function()
   try("queue", rex.client.queue, "x")
   try("nested", function() return rex.after(0, function() note("nested fired") end):active() end)
 end)
-`, func(c *Client, dir string, wait func(time.Duration)) {
-			wait(300 * time.Millisecond)
+`, func(c *Client, dir string, wait func(time.Duration), await func(string, int)) {
+			await("nested fired", 1)
 			must(t, c, "session.create", map[string]any{"label": "probe"}, nil)
 			reloadConfig(t, c)
-			wait(500 * time.Millisecond)
+			await("nested fired", 2)
+		}},
+		{"a callback that never ends is stopped at the limit, and the next timer runs", afterNotes + `
+rex.after(0, function() note("loop start"); while true do end end)
+rex.after(0.2, function() note("second timer ran") end)
+`, func(c *Client, dir string, wait func(time.Duration), await func(string, int)) {
+			await("second timer ran", 1)
+		}},
+		{"the timers pending at once are limited", afterNotes + `
+local made, first = 0, nil
+for i = 1, 2000 do
+  local ok, e = pcall(rex.after, 0, function() end)
+  if ok then made = made + 1 elseif not first then first = i .. ": " .. tostring(e) end
+end
+note("made " .. made .. ", then " .. tostring(first))
+`, func(c *Client, dir string, wait func(time.Duration), await func(string, int)) {
+			await("made", 1)
+		}},
+		{"a stopped server runs no timer", afterNotes + `
+rex.after(1, function() note("fired after the stop") end)
+`, func(c *Client, dir string, wait func(time.Duration), await func(string, int)) {
+			c.Shutdown()
+			wait(1800 * time.Millisecond)
 		}},
 	}
 	for _, tc := range cases {

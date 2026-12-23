@@ -318,6 +318,9 @@ func (k *Runtime) ListensTo(names []string) bool {
 	return false
 }
 
+// timerLimit is how long a timer's callback may run, as in Rex.
+const timerLimit = 5 * time.Second
+
 // StartTimers starts to run the timers the file set with rex.after, and
 // those its actions and timers set later, as they come due, one at a
 // time, until the Runtime closes. Their calls reach host, for no scope; a
@@ -380,7 +383,7 @@ func (k *Runtime) fire(t *timer, host Host, failed func(error)) {
 		return
 	}
 	t.active = false
-	ctx, stop := gocontext.WithCancel(gocontext.Background())
+	ctx, stop := gocontext.WithTimeout(gocontext.Background(), timerLimit)
 	defer stop()
 	go func() {
 		select {
@@ -400,6 +403,13 @@ func (k *Runtime) fire(t *timer, host Host, failed func(error)) {
 	ctxT := L.NewTable()
 	ctxT.RawSetString("origin", lua.LString("timer"))
 	if err := L.CallByParam(lua.P{Fn: t.fn, Protect: true}, ctxT); err != nil && !k.isClosed() {
-		failed(k.r.luaError(err))
+		le := k.r.luaError(err).(*LuaError)
+		if ctx.Err() == gocontext.DeadlineExceeded {
+			// Rex keeps the position, then says why.
+			if pos, ok := strings.CutSuffix(le.Message, ctx.Err().Error()); ok {
+				le.Message = fmt.Sprintf("%sthe callback ran for longer than its limit of %s: %s", pos, timerLimit, ctx.Err())
+			}
+		}
+		failed(le)
 	}
 }
