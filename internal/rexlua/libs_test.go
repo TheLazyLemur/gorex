@@ -80,10 +80,11 @@ func TestExtensionsWorkWhereLuaRuns(t *testing.T) {
 // each line of which prints what one call gave, and compares the text with
 // what Rex 1.1.0-preview.3 printed for the same script (the .out files):
 // bit, utf8 and Lua 5.2's table.move, table.pack and table.unpack, with
-// the errors of arguments out of range. Run again against a later Rex to
+// the errors of arguments out of range, and rex.json.null with decode's
+// keep_null. Run again against a later Rex to
 // refresh the .out files.
 func TestLibrariesPrintWhatRexPrinted(t *testing.T) {
-	for _, name := range []string{"bit", "utf8", "table"} {
+	for _, name := range []string{"bit", "utf8", "table", "jsonnull"} {
 		t.Run(name, func(t *testing.T) {
 			// given
 			// ... a probe script and what Rex printed for it

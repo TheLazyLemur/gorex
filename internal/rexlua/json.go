@@ -17,13 +17,41 @@ import (
 )
 
 // Lua values become JSON as they do in an API call: a table whose keys
-// are 1 to n an array, any other table, an empty one too, an object
-// whose keys are strings or numbers. JSON becomes Lua with null left
-// out, in an array too.
+// are 1 to n an array, any other table an object whose keys are strings
+// or numbers, an empty one too unless its metatable's __jsontype is
+// "array" (rex.json.array), and rex.json.null null. JSON becomes Lua with
+// null left out, in an array too, unless decode is asked to keep it as
+// rex.json.null.
 
 func init() {
 	bodies["rex.json.encode"] = (*run).jsonEncode
 	bodies["rex.json.decode"] = (*run).jsonDecode
+	bodies["rex.json.array"] = (*run).jsonArray
+	members["json"] = []string{"encode", "decode", "array"}
+}
+
+// jsonNull is what rex.json.null's userdata holds.
+type jsonNull struct{}
+
+// isNull is whether v is rex.json.null.
+func isNull(v *lua.LUserData) bool {
+	_, ok := v.Value.(jsonNull)
+	return ok
+}
+
+// isEmptyArray is whether t is a table with no members whose metatable
+// marks it as an array, as rex.json.array does. Only the metatable's own
+// fields count, as in Rex.
+func isEmptyArray(t *lua.LTable) bool {
+	if k, _ := t.Next(lua.LNil); k != lua.LNil {
+		return false
+	}
+	return isArrayMeta(t.Metatable)
+}
+
+func isArrayMeta(mt lua.LValue) bool {
+	m, ok := mt.(*lua.LTable)
+	return ok && m.RawGetString("__jsontype") == lua.LString("array")
 }
 
 // goValue is a Lua value as encoding/json takes it; seen are the tables
@@ -49,6 +77,9 @@ func goValue(v lua.LValue, seen ...*lua.LTable) (any, error) {
 			}
 		}
 		seen = append(seen, v)
+		if isEmptyArray(v) {
+			return []any{}, nil
+		}
 		count := 0
 		v.ForEach(func(lua.LValue, lua.LValue) { count++ })
 		if n := v.MaxN(); n > 0 && n == count {
@@ -78,6 +109,9 @@ func goValue(v lua.LValue, seen ...*lua.LTable) (any, error) {
 	case *lua.LUserData:
 		if h, ok := v.Value.(*blockHandle); ok {
 			return h.block, nil
+		}
+		if isNull(v) {
+			return nil, nil
 		}
 	}
 	return nil, fmt.Errorf("cannot encode Lua %s as JSON", v.Type())
@@ -167,7 +201,7 @@ func (e *jsonEncoder) check(v lua.LValue) error {
 		}
 		return nil
 	case *lua.LUserData:
-		if _, ok := v.Value.(*blockHandle); ok {
+		if _, ok := v.Value.(*blockHandle); ok || isNull(v) {
 			return nil
 		}
 	}
@@ -204,8 +238,16 @@ func (e *jsonEncoder) write(v lua.LValue, indent bool, depth int) {
 	case lua.LNumber:
 		e.buf = appendJSONNumber(e.buf, float64(v))
 	case *lua.LUserData:
-		e.buf = appendJSONString(e.buf, v.Value.(*blockHandle).block)
+		if isNull(v) {
+			e.buf = append(e.buf, "null"...)
+		} else {
+			e.buf = appendJSONString(e.buf, v.Value.(*blockHandle).block)
+		}
 	case *lua.LTable:
+		if isEmptyArray(v) {
+			e.buf = append(e.buf, "[]"...)
+			return
+		}
 		if n := jsonArrayLen(v); n > 0 {
 			e.buf = append(e.buf, '[')
 			for i := 1; i <= n; i++ {
@@ -362,7 +404,7 @@ func toJSON(t *lua.LTable) (json.RawMessage, error) {
 // fromJSON is a JSON value as Lua has it.
 func fromJSON(L *lua.LState, raw json.RawMessage) lua.LValue {
 	v, _ := decodeJSON(raw)
-	return luaValue(L, v)
+	return luaValue(L, v, nil)
 }
 
 // decodeJSON is one JSON value, its numbers json.Numbers, so that one
@@ -380,7 +422,9 @@ func decodeJSON(text []byte) (any, error) {
 	return v, nil
 }
 
-func luaValue(L *lua.LState, v any) lua.LValue {
+// luaValue is v as Lua has it, a null there as null, which is left out
+// where null is nil.
+func luaValue(L *lua.LState, v any, null lua.LValue) lua.LValue {
 	switch v := v.(type) {
 	case bool:
 		return lua.LBool(v)
@@ -392,19 +436,22 @@ func luaValue(L *lua.LState, v any) lua.LValue {
 	case []any:
 		t := L.CreateTable(len(v), 0) // sized: NewTable's default room costs more than a call
 		for _, e := range v {
-			if e != nil {
-				t.Append(luaValue(L, e))
+			if e != nil || null != nil {
+				t.Append(luaValue(L, e, null))
 			}
 		}
 		return t
 	case map[string]any:
 		t := L.CreateTable(0, len(v))
 		for k, e := range v {
-			if e != nil {
-				t.RawSetString(k, luaValue(L, e))
+			if e != nil || null != nil {
+				t.RawSetString(k, luaValue(L, e, null))
 			}
 		}
 		return t
+	}
+	if null != nil { // a JSON null
+		return null
 	}
 	return lua.LNil
 }
@@ -429,7 +476,9 @@ func (r *run) jsonEncode(L *lua.LState) int {
 	return 1
 }
 
-// jsonDecode is rex.json.decode(text): the value, or nil and why not.
+// jsonDecode is rex.json.decode(text[, opts]): the value, or nil and why
+// not. opts.keep_null, when true in Lua's sense, keeps null as
+// rex.json.null.
 func (r *run) jsonDecode(L *lua.LState) int {
 	text, ok := L.Get(1).(lua.LString)
 	if !ok {
@@ -439,7 +488,56 @@ func (r *run) jsonDecode(L *lua.LState) int {
 	if err != nil {
 		return failed(L, "rex.json.decode: text is not valid JSON")
 	}
-	L.Push(luaValue(L, v))
+	var null lua.LValue
+	if opts, ok := L.Get(2).(*lua.LTable); ok && lua.LVAsBool(L.GetField(opts, "keep_null")) {
+		null = r.jsonNull(L)
+	}
+	L.Push(luaValue(L, v, null))
+	return 1
+}
+
+// jsonNull is the run's rex.json.null, made on first use: the same
+// userdata every time, so that decoded nulls compare equal to it.
+func (r *run) jsonNull(L *lua.LState) *lua.LUserData {
+	if r.null == nil {
+		mt := L.NewTable()
+		mt.RawSetString("__tostring", L.NewFunction(func(L *lua.LState) int {
+			L.Push(lua.LString("null"))
+			return 1
+		}))
+		mt.RawSetString("__metatable", lua.LString("rex.json.null"))
+		r.null = &lua.LUserData{Value: jsonNull{}, Metatable: mt}
+	}
+	return r.null
+}
+
+// jsonArray is rex.json.array([t]): t, or a new table, which encodes as
+// an array when empty. Every one shares a metatable, whose __jsontype is
+// "array"; a table with another metatable is refused, which marking it
+// would replace.
+func (r *run) jsonArray(L *lua.LState) int {
+	var t *lua.LTable
+	switch v := L.Get(1).(type) {
+	case *lua.LNilType:
+		t = L.NewTable()
+	case *lua.LTable:
+		t = v
+	default:
+		L.RaiseError("rex.json.array: value must be a table, got %s", v.Type())
+	}
+	switch mt := t.Metatable.(type) {
+	case *lua.LNilType:
+		if r.arrayMeta == nil {
+			r.arrayMeta = L.NewTable()
+			r.arrayMeta.RawSetString("__jsontype", lua.LString("array"))
+		}
+		L.SetMetatable(t, r.arrayMeta)
+	default:
+		if !isArrayMeta(mt) {
+			L.RaiseError("rex.json.array: table already has a metatable, which marking it would replace")
+		}
+	}
+	L.Push(t)
 	return 1
 }
 

@@ -1,4 +1,4 @@
--- rex.json.encode (#254), each line a probe whose result rex do prints, compared with Rex's: key order, numbers, escaping, and the errors for cycles, nesting and values with no JSON form.
+-- rex.json.encode (#254) and rex.json.array (#331), each line a probe whose result rex do prints, compared with Rex's: key order, numbers, escaping, the errors for cycles, nesting and values with no JSON form, and the array tag.
 local function show(...) local n = select("#", ...) local t = {} for i = 1, n do local v = select(i, ...) t[#t+1] = type(v) == "string" and string.format("%q", v) or tostring(v) end return table.concat(t, ", ") end
 local function p(name, f, ...) local r = {pcall(f, ...)} if r[1] then print(name .. " -> " .. show(unpack(r, 2, table.maxn(r)))) else print(name .. " !! " .. tostring(r[2])) end end
 local E = rex.json.encode
@@ -61,3 +61,27 @@ p("function past 10000", function() return E(nested(10005, 1, print)) end)
 p("cycle at 10001", function() local t = nested(10000, 1) local c = t for i = 2, 10000 do c = c[1] end c[1] = t return E(t) end)
 p("cycle at 9999", function() local t = nested(9998, 1) local c = t for i = 2, 9998 do c = c[1] end c[1] = t return E(t) end)
 p("cycle past 10001", function() local t = nested(10005, 1) local c = t for i = 2, 10005 do c = c[1] end c[1] = t return E(t) end)
+-- rex.json.array and the __jsontype tag (#331)
+local A = rex.json.array
+p("array type", function() return type(A) end)
+p("array new", function() return E(A()), E(A(nil)), E({list = A()}), E({A(), {}, A()}) end)
+p("array indent", function() return E({list = A(), o = {}}, {indent = true}), E(A(), {indent = true}) end)
+p("array same table", function() local t = {} return A(t) == t, getmetatable(t).__jsontype, A(t) == t, getmetatable(A()) == getmetatable(A()) end)
+p("array fills", function() local t = A() t.a = 1 local u = A() u[1] = 1 local v = A({1}) v[1] = nil return E(t), E(u), E(v) end)
+p("array leaves others", function() return E(A({1, 2})), E(A({a = 1})) end)
+p("tag by metatable", function() return E(setmetatable({}, {__jsontype = "array"})), E(setmetatable({}, {__jsontype = "object"})), E(setmetatable({}, {__jsontype = "x"})), E(setmetatable({}, {__jsontype = 1})), E(setmetatable({}, {__jsontype = "ARRAY"})) end)
+p("tag leaves others", function() return E(setmetatable({1, 2}, {__jsontype = "object"})), E(setmetatable({a = 1}, {__jsontype = "array"})) end)
+p("tag only raw", function() return E(setmetatable({}, {__index = {__jsontype = "array"}})), E(setmetatable({}, {__index = function() return "array" end})), E(setmetatable({}, {__jsontype = "array", __index = function() error("x") end})) end)
+p("tag set later", function() local mt = {} local t = setmetatable({}, mt) mt.__jsontype = "array" return E(t) end)
+p("tag removed", function() local t = A() setmetatable(t, nil) return E(t) end)
+p("array not a table", function() return A("x") end)
+p("array number", function() return A(1) end)
+p("array false", function() return A(false) end)
+p("array function", function() return A(print) end)
+p("array has a metatable", function() return A(setmetatable({}, {__index = function() return 1 end})) end)
+p("array has a locked metatable", function() return A(setmetatable({}, {__metatable = "locked"})) end)
+p("array has an object metatable", function() return A(setmetatable({}, {__jsontype = "object"})) end)
+p("array has an array metatable", function() local t = setmetatable({}, {__jsontype = "array"}) return A(t) == t, E(t) end)
+p("array cycle", function() local t = A() t.t = t return E(t) end)
+p("decoded array", function() local v = rex.json.decode("[]") return getmetatable(v), E(v), E(rex.json.decode('{"a":[]}')) end)
+p("array in a call", function() local _, a = rex.session.view{session_id = A()} local _, b = rex.session.view{session_id = {}} return a, b end)

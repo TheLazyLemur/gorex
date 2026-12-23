@@ -102,7 +102,6 @@ var members = map[string][]string{
 		"focus_block", "focus_window", "focus_direction", "focus_next_pane", "focus_previous_pane", "focus_next_window", "focus_previous_window", "set_label",
 		"set_window_label", "set_block_label", "attach", "detach", "help"},
 	"client": {"inspect", "set_label", "perform", "undo_close"},
-	"json":   {"encode", "decode"},
 	"fs":     {"exists", "home_dir", "list", "mkdir", "read", "realpath", "remove", "script_dir", "stat", "symlink", "write"},
 	"time":   {"now", "monotonic", "format", "parse"},
 }
@@ -131,6 +130,10 @@ type run struct {
 	// actions it defines.
 	keys    layer
 	actions actions
+	// null and arrayMeta are rex.json.null and the metatable
+	// rex.json.array gives, made when first used.
+	null      *lua.LUserData
+	arrayMeta *lua.LTable
 	// settings are the file's calls of rex.set, in order.
 	settings []setting
 	// hosts are the hosts rex.host declared, in order.
@@ -354,6 +357,9 @@ func (r *run) rexTable(L *lua.LState) *lua.LTable {
 				L.SetField(parent, last, fn)
 			}
 		}
+	}
+	if j, ok := L.GetField(rex, "json").(*lua.LTable); ok {
+		j.RawSetString("null", r.jsonNull(L))
 	}
 	return rex
 }
