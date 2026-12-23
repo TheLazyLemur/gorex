@@ -153,6 +153,10 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 	}
 	c = &command{done: make(chan struct{}), more: make(chan struct{}, 1), text: runtime.GOOS == "windows"}
 	cmd := exec.Command(argv[0], argv[1:]...)
+	ownGroup(cmd)
+	// A program the command left running holds its output open; as Rex's,
+	// rex.exec returns soon after the command ends all the same.
+	cmd.WaitDelay = time.Second
 	env := os.Environ()
 	if lua.LVAsBool(opts.RawGetString("clear_env")) {
 		// Empty, not nil: a nil cmd.Env means the parent's environment.
@@ -298,8 +302,8 @@ type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
-// stopAfter sends the program SIGTERM after d, and SIGKILL two seconds
-// later, unless it has ended.
+// stopAfter sends the program and those it started SIGTERM after d, and
+// SIGKILL two seconds later, unless it has ended.
 func (c *command) stopAfter(d time.Duration) {
 	select {
 	case <-c.done:
@@ -309,24 +313,18 @@ func (c *command) stopAfter(d time.Duration) {
 	c.mu.Lock()
 	c.timeout = true
 	c.mu.Unlock()
-	if c.cmd.Process.Signal(syscall.SIGTERM) != nil {
-		c.cmd.Process.Kill()
+	if c.signal(syscall.SIGTERM) != nil {
+		c.signal(syscall.SIGKILL)
 	}
 	select {
 	case <-c.done:
 	case <-time.After(2 * time.Second):
-		c.cmd.Process.Kill()
+		c.signal(syscall.SIGKILL)
 	}
 }
 
-// stop ends the program, unless it has ended.
-func (c *command) stop() {
-	select {
-	case <-c.done:
-	default:
-		c.cmd.Process.Kill()
-	}
-}
+// stop ends the program and those it started, unless it has ended.
+func (c *command) stop() { c.signal(syscall.SIGKILL) }
 
 // result is the ended program's result table.
 func (c *command) result(L *lua.LState) *lua.LTable {
@@ -442,7 +440,7 @@ func handleMeta(L *lua.LState, c *command) *lua.LTable {
 				return failed(L, fmt.Sprintf("h:kill: unknown signal %q", string(v)))
 			}
 		}
-		if err := c.cmd.Process.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		if err := c.signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			return failed(L, "h:kill: "+err.Error())
 		}
 		L.Push(lua.LTrue)
@@ -470,11 +468,15 @@ func handleMeta(L *lua.LState, c *command) *lua.LTable {
 }
 
 // endWork stops the programs started since the work began, at mark,
-// but those started with detach, and frees the locks it took.
+// but those started with detach, and waits for them to end, and frees
+// the locks it took.
 func (r *run) endWork(mark int) {
 	r.releaseHeld()
 	for _, c := range r.started[mark:] {
 		c.stop()
+	}
+	for _, c := range r.started[mark:] {
+		<-c.done
 	}
 	r.started = r.started[:mark]
 }
