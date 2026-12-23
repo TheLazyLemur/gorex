@@ -247,13 +247,20 @@ actions that close windows or change the setup only when asked.
 - `rex --help` and `rex COMMAND --help` list every command and flag.
 - `rex api list` and `rex api describe METHOD` cover the server's API;
   `rex api call METHOD JSON` calls a method directly.
-- `rex block new -b "$REX_BLOCK" FLAVOR` opens a block of any flavor
-  `rex block types` lists beside your pane; the flavor's options go after it
-  as a JSON object, as `'{"NAME":"VALUE"}'`. For a terminal, use `rex split`:
-  it starts the shell in your directory and has `--cwd` and `--env`.
 - `rex events -s "$REX_BLOCK" --json` follows what happens in your session.
 - `rex do -e 'LUA'` runs a Lua script against the server, as `init.lua`
   actions do.
+
+To open a block of any type beside your pane, pass its flavor to `rex block new`.
+If the flavor takes options, add them as a JSON object:
+
+```sh
+rex block new -b "$REX_BLOCK" FLAVOR
+rex block new -b "$REX_BLOCK" FLAVOR '{"NAME":"VALUE"}'
+```
+
+For a terminal, use `rex split` instead. It starts the shell in your current
+directory and has options for terminals, such as `--cwd` and `--env`.
 
 When something here and `--help` disagree, `--help` describes the rex
 installed; say so if it changes what you do.
