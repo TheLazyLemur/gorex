@@ -27,8 +27,13 @@ jobs:
       run:
         shell: bash
     env:
-      # Rex's release the differential tests compare against.
-      REX_VERSION: 1.0.2-preview.2
+      # Rex's release the differential tests compare against, pinned by its
+      # commit-addressed download and checksum, so a newer preview can't break
+      # the run. To move it, take both from
+      # https://blob.superlogical.com/api/releases/rex/preview
+      REX_VERSION: 1.1.0-preview.3
+      REX_URL: https://blob.superlogical.com/download/rex/preview/1e625b63678f34ed0d18abe8de2cce6bd3308c30/rex-windows-amd64.zip
+      REX_SHA256: 4635d312593bb2f36826a3e6397715c43f696a5fe730a66cc351b5dc5cdcee1e
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,16 +82,10 @@ jobs:
           key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
       - name: Rex for Windows
         run: |
-          # jq writes CRLF line ends on Windows.
-          read -r version url sum < <(curl -fsSL https://blob.superlogical.com/api/releases/rex/preview |
-            jq -r '.version + " " + (.artifacts[] | select(.filename == "rex-windows-amd64.zip") | .downloadUrl + " " + .sha256)' | tr -d '\r')
-          if [ "$version" != "$REX_VERSION" ]; then
-            echo "Rex's preview release is $version, not $REX_VERSION" >&2
-            exit 1
-          fi
-          curl -fsSL -o "$RUNNER_TEMP/rex.zip" "$url"
-          echo "$sum  $RUNNER_TEMP/rex.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/rex.zip" -d "$RUNNER_TEMP/rex"
+          curl -fsSL -o "$RUNNER_TEMP/rex.zip" "$REX_URL"
+          echo "$REX_SHA256  $RUNNER_TEMP/rex.zip" | sha256sum -c -
+          # Git Bash on the runner has no unzip.
+          powershell -NoProfile -Command 'Expand-Archive -LiteralPath "$env:RUNNER_TEMP\rex.zip" -DestinationPath "$env:RUNNER_TEMP\rex"'
           echo "$RUNNER_TEMP/rex" >> "$GITHUB_PATH"
       - id: test
         name: Test
