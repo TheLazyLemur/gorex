@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -83,7 +84,9 @@ func fsFail(L *lua.LState, path string, err error) int {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		why = "not found"
-	case errors.Is(err, syscall.ENOTEMPTY):
+	case errors.Is(err, errNotDir):
+		why = "not a directory"
+	case errors.Is(err, errNotEmpty):
 		why = "not empty"
 	case errors.Is(err, fs.ErrExist):
 		why = "already exists"
@@ -124,7 +127,7 @@ func (r *run) fsExists(L *lua.LState) int {
 	switch {
 	case err == nil:
 		L.Push(lua.LTrue)
-	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR):
+	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNotDir):
 		L.Push(lua.LFalse)
 	default:
 		return fsFail(L, path, err)
@@ -180,7 +183,7 @@ func (r *run) fsList(L *lua.LState) int {
 	list := L.CreateTable(len(entries), 0)
 	for _, e := range entries {
 		item := L.CreateTable(0, 3)
-		kind := fsKind(e.Type())
+		kind := fsKind(linkMode(filepath.Join(path, e.Name()), e.Type()))
 		if kind == "link" {
 			// A link is called what it leads to, and a dangling one a link.
 			item.RawSetString("link", lua.LTrue)
@@ -208,7 +211,7 @@ func (r *run) fsStat(L *lua.LState) int {
 		return fsFail(L, path, err)
 	}
 	t := L.CreateTable(0, 4)
-	t.RawSetString("kind", lua.LString(fsKind(info.Mode())))
+	t.RawSetString("kind", lua.LString(fsKind(linkMode(path, info.Mode()))))
 	t.RawSetString("size", lua.LNumber(info.Size()))
 	t.RawSetString("mtime", lua.LNumber(float64(info.ModTime().UnixNano())/float64(time.Second)))
 	t.RawSetString("executable", lua.LBool(info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0))
@@ -257,7 +260,7 @@ func (r *run) fsWrite(L *lua.LState) int {
 		// to it keeps its text, and a failed write loses none of it. Its
 		// mode stays, but for the bits that set a user or group.
 		perm = info.Mode().Perm()
-		if target, err = filepath.EvalSymlinks(path); err != nil {
+		if target, err = realpath(path); err != nil {
 			return fsFail(L, path, err)
 		}
 		// Refused as a file that cannot be written is, first.
@@ -266,12 +269,20 @@ func (r *run) fsWrite(L *lua.LState) int {
 			return fsFail(L, path, err)
 		}
 		f.Close()
-	case errors.Is(err, fs.ErrNotExist):
-		if _, lerr := os.Lstat(path); lerr == nil {
-			return fsRefuse(L, path, "is a link that leads nowhere")
-		}
 	default:
-		return fsFail(L, path, err)
+		if _, lerr := os.Lstat(path); lerr == nil {
+			// A link, which Stat could not follow.
+			if _, lerr = realpath(path); lerr != nil {
+				err = lerr
+			}
+			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+				return fsRefuse(L, path, "is a link that leads nowhere")
+			}
+			return fsFail(L, path, err)
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return fsFail(L, path, err)
+		}
 	}
 	if err := replaceFile(target, []byte(data), perm, exists); err != nil {
 		return fsFail(L, path, err)
@@ -315,7 +326,7 @@ func (r *run) fsRealpath(L *lua.LState) int {
 		}
 		abs = wd + string(filepath.Separator) + path
 	}
-	real, err := filepath.EvalSymlinks(abs)
+	real, err := realpath(abs)
 	if err != nil {
 		return fsFail(L, path, err)
 	}
@@ -326,19 +337,31 @@ func (r *run) fsRealpath(L *lua.LState) int {
 func (r *run) fsMkdir(L *lua.LState) int {
 	path := fsString(L, "mkdir", 1, "path")
 	opts := r.fsOptions(L, "mkdir", 2, "exclusive")
-	var err error
-	if opts != nil && lua.LVAsBool(opts.RawGetString("exclusive")) {
+	exclusive := opts != nil && lua.LVAsBool(opts.RawGetString("exclusive"))
+	dir := path
+	if exclusive {
 		// Its parents may be there already, but not the directory.
-		path = strings.TrimRight(path, "/")
-		if path == "" {
-			path = "/"
+		dir = filepath.Dir(filepath.Clean(path))
+		for up := dir; ; up = filepath.Dir(up) {
+			_, err := os.Stat(up)
+			if err == nil || up == filepath.Dir(up) {
+				break
+			}
+			if !errors.Is(err, fs.ErrNotExist) && !(runtime.GOOS == "windows" && errors.Is(err, errNotDir)) {
+				return fsFail(L, path, err)
+			}
 		}
-		if err = os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
-			err = os.Mkdir(path, 0o755)
-		}
-	} else if err = os.MkdirAll(path, 0o755); errors.Is(err, fs.ErrExist) {
-		// A file in the way, which Rex says in the system's words.
-		return fsRefuse(L, path, "file exists")
+	}
+	err := os.MkdirAll(dir, 0o755)
+	if errors.Is(err, fs.ErrExist) {
+		// MkdirAll goes through a link, so only one that leads nowhere is in the way.
+		return fsRefuse(L, path, "is a link that leads nowhere")
+	}
+	if err == nil && exclusive {
+		err = os.Mkdir(filepath.Clean(path), 0o755)
+	}
+	if errors.Is(err, syscall.ENOTDIR) {
+		return fsRefuse(L, path, "not a directory")
 	}
 	if err != nil {
 		return fsFail(L, path, err)
@@ -352,6 +375,10 @@ func (r *run) fsSymlink(L *lua.LState) int {
 	target := fsString(L, "symlink", 1, "target")
 	r.fsOptions(L, "symlink", 3)
 	if err := os.Symlink(target, path); err != nil {
+		if _, there := os.Lstat(path); there == nil {
+			// Windows denies access to a junction there.
+			err = fs.ErrExist
+		}
 		return fsFail(L, path, err)
 	}
 	L.Push(lua.LTrue)

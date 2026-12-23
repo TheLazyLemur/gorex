@@ -21,7 +21,8 @@ func runFS(t *testing.T, source string) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.ReplaceAll(string(got), dir, "%d"), warned.String()
+	quoted, _ := json.Marshal(dir)
+	return strings.ReplaceAll(string(got), strings.Trim(string(quoted), `"`), "%d"), warned.String()
 }
 
 // These are what Rex 1.1.0-preview.3 does, which preview.2, the Rex the
