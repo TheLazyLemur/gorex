@@ -214,7 +214,12 @@ func guardedCmd(t *testing.T, bin, sock string, env []string, args ...string) *e
 	if err := refuseLoginsAt(sock, args); err != nil {
 		t.Fatalf("refusing to run rex %s: %v", strings.Join(args, " "), err)
 	}
-	cmd := exec.Command(bin, append([]string{"-S", target, "--autostart=false"}, args...)...)
+	flags := []string{"-S", target}
+	// A case that sets REX_AUTOSTART tests what it decides, so the helper's own --autostart=false stays out of the way.
+	if !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "REX_AUTOSTART=") }) {
+		flags = append(flags, "--autostart=false")
+	}
+	cmd := exec.Command(bin, append(flags, args...)...)
 	cmd.Env = cmdEnv
 	// PWD, when env gives one, is where it runs; a command that writes
 	// into the project it runs in runs nowhere else, never in this
@@ -281,8 +286,8 @@ func guardedEnv(t *testing.T, sock string, env []string, args ...string) (string
 			continue
 		}
 		// REX_TEST_RECONNECT_GRACE only lengthens a server's wait for a client, and no Rex reads REX_ODD_VAR.
-		if !slices.Contains([]string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT", "REX_TERM", "REX_TEST_RECONNECT_GRACE", "REX_ODD_VAR"}, name) {
-			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session, client and TERM, a server's reconnect grace, REX_ODD_VAR, and a home, configuration directory or file, agent's directory, PATH or working directory in a directory the test made, may be set", strings.Join(args, " "), kv)
+		if !slices.Contains([]string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT", "REX_TERM", "REX_AUTOSTART", "REX_TEST_RECONNECT_GRACE", "REX_ODD_VAR"}, name) {
+			t.Fatalf("refusing to run rex %s with %s: only a terminal's block, session, client, TERM and autostart, a server's reconnect grace, REX_ODD_VAR, and a home, configuration directory or file, agent's directory, PATH or working directory in a directory the test made, may be set", strings.Join(args, " "), kv)
 		}
 	}
 	var out []string

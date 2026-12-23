@@ -172,6 +172,32 @@ var noServerCases = []cliCase{
 	{args: []string{"ls", "--bogus"}},
 }
 
+// noServerAutostartCases are what each CLI says, to the word, when no
+// server runs at a socket that is not its personal one and autostart is
+// on, is off by --autostart=false or REX_AUTOSTART, or REX_AUTOSTART is no
+// bool. The helper passes --autostart=false unless a case sets
+// REX_AUTOSTART, an empty one meaning it is unset.
+var noServerAutostartCases = func() []cliCase {
+	autostart := func(v string) func() []string { return func() []string { return []string{"REX_AUTOSTART=" + v} } }
+	// Each CLI's personal socket is in a directory of its own.
+	personalDir := regexp.MustCompile(`below .*, so it did not`)
+	prose := func(s string) string { return personalDir.ReplaceAllString(s, "below <personal>, so it did not") }
+	return []cliCase{
+		{args: []string{"ls"}, stderr: true, prose: prose},
+		{args: []string{"ls"}, env: autostart(""), stderr: true, prose: prose},
+		{args: []string{"ls"}, env: autostart("1"), stderr: true, prose: prose},
+		{args: []string{"--autostart", "ls"}, env: autostart("0"), stderr: true, prose: prose},
+		{args: []string{"--autostart=false", "ls"}, env: autostart("1"), stderr: true, prose: prose},
+		{args: []string{"ls"}, env: autostart("0"), stderr: true, prose: prose},
+		{args: []string{"ls"}, env: autostart("false"), stderr: true, prose: prose},
+		{args: []string{"ls"}, env: autostart("F"), stderr: true, prose: prose},
+		{args: []string{"ls"}, env: autostart("no"), stderr: true, prose: prose},
+		{args: []string{"ls"}, env: autostart(" 0"), stderr: true, prose: prose},
+		{args: []string{"--autostart", "ls"}, env: autostart("no"), stderr: true, prose: prose},
+		{args: []string{"version"}, env: autostart("no"), shape: true, stderr: true, prose: prose},
+	}
+}()
+
 // catSession makes a session labelled label whose one block runs cat,
 // and returns its ID and the block's.
 func catSession(t *testing.T, c *Client, label string) (session, block string) {
@@ -608,7 +634,7 @@ func TestCLIDifferential(t *testing.T) {
 		// then
 		// ... each ends the same
 		differCLI(t, func(*testing.T) (string, *Client) { return sock, nil }, func() []cliCase {
-			return slices.Concat(noServerCases, noServerCommandCases, noServerResourceCases, noServerAdminCases, noServerWaitCases, noServerEventsCases, noServerCompletionCases, noServerDoCases, checkCases())
+			return slices.Concat(noServerCases, noServerAutostartCases, noServerCommandCases, noServerResourceCases, noServerAdminCases, noServerWaitCases, noServerEventsCases, noServerCompletionCases, noServerDoCases, checkCases())
 		})
 	})
 }
@@ -634,6 +660,31 @@ func TestCLIAutostart(t *testing.T) {
 	// ... a server started and listed none
 	if err != nil || stdout != "LABEL  ID\n" {
 		t.Errorf("rex --autostart ls: %v, %q, %q", err, stdout, stderr)
+	}
+}
+
+// TestCLIAutostartOff checks that REX_AUTOSTART=0 stops GoRex's CLI
+// starting GoRex's own server, as the default does not.
+func TestCLIAutostartOff(t *testing.T) {
+	// given
+	// ... a GoRex directory of the test's own, with no server
+	testHome(t)
+	t.Setenv("GOREX_DIR", testDir(t))
+	t.Cleanup(func() {
+		if c, err := Dial(); err == nil {
+			c.Shutdown()
+		}
+	})
+
+	// when
+	// ... GoRex's CLI lists the sessions of GoRex's server, with REX_AUTOSTART=0
+	stdout, stderr, err := gorexCLI(t, SocketPath(), []string{"REX_AUTOSTART=0"}, "", "ls")
+
+	// then
+	// ... it failed without starting a server
+	want := fmt.Sprintf("Error: no Rex server is running at %s, and REX_AUTOSTART=0 turns autostart off\n", SocketPath())
+	if _, derr := Dial(); err == nil || stdout != "" || stderr != want || derr == nil {
+		t.Errorf("REX_AUTOSTART=0 rex ls: %v, %q, %q; a server runs: %v", err, stdout, stderr, derr == nil)
 	}
 }
 
