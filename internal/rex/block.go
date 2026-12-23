@@ -381,7 +381,12 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 			for i, w := range o.Command {
 				set[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
 			}
-			path, argv, _, err = shellCommand(append(args, "-c", `\builtin \set -- `+strings.Join(set, " ")+`; \exec "$@"`, "rex"))
+			// As Rex does, with each name a backslash keeps from an alias, and exec given no option or modifier of zsh's to read in the program's name.
+			run := `\exec -- "$@"`
+			if filepath.Base(args[0]) == "zsh" {
+				run = `\builtin \unsetopt posix_builtins; \exec \command -- "$@"`
+			}
+			path, argv, _, err = shellCommand(append(args, "-c", `\builtin \set -- `+strings.Join(set, " ")+"; "+run, "rex"))
 		}
 		return path, argv, filepath.Base(o.Command[0]), err
 	case len(o.Command) > 0:
