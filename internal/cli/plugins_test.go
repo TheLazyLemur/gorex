@@ -21,7 +21,7 @@ func TestPrintPlugins(t *testing.T) {
 {"name":"due","availability":{"state":"unavailable","reason":"plugin_crashed","message":"the plugin crashed","retry_at":%[2]q},"version":"v1"},
 {"name":"refuse","availability":{"state":"unavailable","reason":"plugin_failed","message":"the plugin failed to start"},"last_error":{"message":"the plugin refused to start","plugin_message":"bad \"settings\"","at":%[3]q}},
 {"name":"off","availability":{"state":"unavailable","reason":"plugin_disabled","message":"the plugin is disabled"}}]`,
-		at(4*time.Second), at(-time.Second), at(0))
+		at(4400*time.Millisecond), at(-time.Second), at(0)) // 4.4 s, which a slow machine still prints as 4 s
 
 	// when
 	// ... they are printed
