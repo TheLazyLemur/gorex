@@ -144,15 +144,16 @@ func LoadConfig(path string, log *Logger, login LoginPath) *Config {
 	for _, a := range r.actions {
 		c.Actions = append(c.Actions, *a)
 	}
-	c.Hash = c.KeymapHash(c.Diagnostics)
 	c.Hosts = r.hosts
-	if len(r.actions) == 0 && len(r.timers) == 0 && !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
+	if len(r.actions) == 0 && countActive(r.timers) == 0 && !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
 		L.Close()
+		c.Hash = c.KeymapHash(c.Diagnostics)
 		return c
 	}
 	// The functions, actions and timers run later, where the rex table is the
 	// one of the configuration file once it has loaded.
 	c.Lua = newRuntime(L, r, configLater)
+	c.Hash = c.KeymapHash(c.Diagnostics)
 	return c
 }
 

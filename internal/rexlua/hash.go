@@ -1,12 +1,12 @@
 package rexlua
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -66,11 +66,14 @@ type hashMode struct {
 // diagnostics of a load: a load that produces the same keymap has the
 // same hash, whatever else the file or the modules it required say. It is
 // the SHA-256 of hashInput as Go's encoding/json writes it, newline and
-// all.
+// all, or, as Rex's, 32 random bytes for arguments nested deeper than
+// encoding/json goes.
 func (c *Config) KeymapHash(diags []Diagnostic) string {
 	h := sha256.New()
 	if err := json.NewEncoder(h).Encode(c.hashInput(diags)); err != nil {
-		panic(fmt.Sprintf("rexlua: the keymap's hash input does not encode: %v", err))
+		b := make([]byte, sha256.Size)
+		rand.Read(b)
+		return hex.EncodeToString(b)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -98,10 +101,14 @@ func (c *Config) hashInput(diags []Diagnostic) hashInput {
 	for _, m := range c.Modes {
 		l.Modes = append(l.Modes, hashMode{Name: m.Name, Exclusive: m.Exclusive, Source: hashSourceOf(m.Source)})
 	}
-	if len(c.Actions) > 0 || slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
-		l.ScriptAction = Forward
+	// A file that stopped leaves neither its actions nor any Lua to run
+	// later: an action, a function bound to a key or a timer.
+	if !c.Failed {
+		in.Actions = c.Actions
+		if c.Lua != nil {
+			l.ScriptAction = Forward
+		}
 	}
-	in.Actions = c.Actions
 	return in
 }
 

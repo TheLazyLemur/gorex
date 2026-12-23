@@ -33,6 +33,10 @@ func TestKeymapHash(t *testing.T) {
 		{"action and arguments", "init.lua", map[string]string{"init.lua": "rex.action{name = \"foo\", title = \"Foo <&>\", run = function() end}\nrex.bind(\"cmd+k\", \"foo\", {a = 1, b = \"<x>\"})\n"}, "c60c68a99014033485fba6b2e5e4222b0b087e730e3f7da2ed4731a3d5a72353"},
 		{"arguments", "init.lua", map[string]string{"init.lua": "rex.bind(\"cmd+k\", \"x\", {b = \"<x>\", a = 1})\n"}, "1f0d6091be3061eb71fb21e8dc3c7bacb21c91e44392f0d95a87530c88d18540"},
 		{"sequence", "init.lua", map[string]string{"init.lua": "rex.bind(\"cmd+k>cmd+j>a\", \"x\")\n"}, "d5d2e189449a9601877d07c675ceb7d734775f16d481a764adad88be2fa03003"},
+		{"timer", "init.lua", map[string]string{"init.lua": "rex.after(60, function() end)\n"}, "fa2c5ebc3156bdce454e7be84d94c69abde5c77a8b6a3b924cfcbc2017989832"},
+		{"timer cancelled", "init.lua", map[string]string{"init.lua": "rex.after(60, function() end):cancel()\n"}, "008c642c2565f01c867b8a840adb23d32df84a88bf6be339f9af4cb12b653b9f"},
+		{"function, then an error", "init.lua", map[string]string{"init.lua": "rex.bind('cmd+k',function() end)\nerror('x')\n"}, "6cc94697bf9449b33e244a7e6390db70b33d018a97a299a87c7361c964dbc226"},
+		{"action, then an error", "init.lua", map[string]string{"init.lua": "rex.action{name='a',title='A',run=function() end}\nerror('x')\n"}, "dabad8890c1da6350d14f233898e22034e956cea79af47156d074777b85ae884"},
 		{"module", "init.lua", map[string]string{"init.lua": "require(\"keys\")\n", "keys.lua": "rex.bind(\"cmd+j\", \"y\")\n"}, "e186ec4d7bd0c3ffecc9de687865782fbda0094e821c68e91ddd824ef4940dbd"},
 		{"module in a directory", "init.lua", map[string]string{"init.lua": "require(\"mods.sub\")\n", "mods/sub.lua": "rex.bind(\"cmd+l\", \"z\")\n"}, "d06f2a5bcd8a5457d9e550e63b1200f4fc6164ae2be64536b288f89915995db8"},
 	}
@@ -62,5 +66,29 @@ func TestKeymapHash(t *testing.T) {
 				t.Errorf("hash %s, want %s; diagnostics %v", c.Hash, tc.want, c.Diagnostics)
 			}
 		})
+	}
+}
+
+// TestKeymapHashTooDeep checks that a binding whose arguments nest deeper
+// than encoding/json goes loads, with a hash of its own, as Rex's does.
+func TestKeymapHashTooDeep(t *testing.T) {
+	// given
+	// ... a file that binds a key with arguments nested as deep as
+	// rex.bind takes
+	path := filepath.Join(t.TempDir(), "init.lua")
+	text := "local t = {}\nlocal c = t\nfor i = 1, 9998 do c.a = {} c = c.a end\nrex.bind(\"cmd+k\", \"x\", t)\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... it loads
+	c := LoadConfig(path, nil, nil)
+	defer c.Close()
+
+	// then
+	// ... the key is bound, and the load has a hash
+	if c.Failed || len(c.Bindings) != 1 || len(c.Hash) != 64 {
+		t.Errorf("failed %v, %d bindings, hash %q; diagnostics %v", c.Failed, len(c.Bindings), c.Hash, c.Diagnostics)
 	}
 }
