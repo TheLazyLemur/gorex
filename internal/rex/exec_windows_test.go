@@ -13,12 +13,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// TestDifferentialConsoleWindows starts a throwaway Rex and a GoRex
-// server detached, as rex server start does, without a console, and
-// compares which of the programs they start have a console window:
-// rex.exec's, in an action and in a rex do without a console and with one
-// of its own, a terminal's own, and the probe of a nushell that is to run a program again after a
-// restart. Rex 1.1.0-preview.3 opens a window for the probe, and GoRex none.
+// TestDifferentialConsoleWindows compares which of the programs a throwaway
+// Rex and a GoRex start have a console window: rex.exec's, in an action and
+// in rex do, each without a console, as rex server start starts a server,
+// and with one; a terminal's own; and the probe of a nushell that is to run
+// a program again after a restart. Rex 1.1.0-preview.3 opens a window for
+// the probe, and GoRex none.
 func TestDifferentialConsoleWindows(t *testing.T) {
 	bin, err := exec.LookPath("rex")
 	if err != nil {
@@ -56,11 +56,12 @@ func TestDifferentialConsoleWindows(t *testing.T) {
 
 // consoleNotes says, of each program a server started, whether it had a
 // console window, and what the nushell probe's first argument was.
-type consoleNotes struct{ exec, do, doConsole, terminal, probe, probeArg string }
+type consoleNotes struct{ exec, execConsole, do, doConsole, terminal, probe, probeArg string }
 
 // consoleWindows starts the rex CLI bin's server detached, runs an action
 // that runs a program, and a stand-in nushell whose program a trust rule
-// starts again, restarts the server, and says what had a window.
+// starts again, restarts the server, then starts it with a console, and
+// says what had a window.
 func consoleWindows(t *testing.T, bin string) consoleNotes {
 	t.Helper()
 	dir, wrap := testDir(t), testDir(t)
@@ -76,7 +77,7 @@ func consoleWindows(t *testing.T, bin string) consoleNotes {
 	writeFile(t, filepath.Join(dir, "init.lua"), `rex.action{ name = "exec", title = "exec", run = function()
   return rex.exec({`+strconv.Quote(standinBin)+`, "window", `+strconv.Quote(note("exec"))+`}, { env = { STANDIN_STEPS = false } })
 end }`)
-	c, stop := startDetached(t, bin, dir, "STANDIN_STEPS=window "+note("probe")+" args "+note("args"))
+	c, stop := startWith(t, bin, dir, detached(), "STANDIN_STEPS=window "+note("probe")+" args "+note("args"))
 	must(t, c, "client.action", map[string]any{"action": "exec"}, nil)
 	do := func(file string, attr *syscall.SysProcAttr) string {
 		cmd := guardedCmd(t, bin, socketIn(dir), nil, "do", "-e", `return rex.exec({`+strconv.Quote(standinBin)+`, "window", `+strconv.Quote(file)+`})`)
@@ -87,7 +88,8 @@ end }`)
 		return noteIn(file)
 	}
 	without := do(note("do"), detached())
-	with := do(note("doconsole"), &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE})
+	console := &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE}
+	with := do(note("doconsole"), console)
 	steps := "window " + note("terminal") + " run " + filepath.Join(resumer(t), "claude.exe") + " --resume " + resumeSession
 	report := "claude|--resume|" + resumeSession
 	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: nu, Login: new(bool), Env: EnvVars{
@@ -95,11 +97,18 @@ end }`)
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 	resumeRecords(t, c, sid, blocks[0], trustedOne)
 	stop()
-	c, stop = startDetached(t, bin, dir, "STANDIN_STEPS=window "+note("probe")+" args "+note("args"))
-	defer stop()
+	c, stop = startWith(t, bin, dir, detached(), "STANDIN_STEPS=window "+note("probe")+" args "+note("args"))
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 	arg, _, _ := strings.Cut(noteIn(note("args")), "\n")
-	return consoleNotes{noteIn(note("exec")), without, with, noteIn(note("terminal")), noteIn(note("probe")), arg}
+	probe, terminal, detachedExec := noteIn(note("probe")), noteIn(note("terminal")), noteIn(note("exec"))
+	stop()
+	if err := os.Remove(note("exec")); err != nil {
+		t.Fatal(err)
+	}
+	c, stop = startWith(t, bin, dir, console, "STANDIN_STEPS=")
+	defer stop()
+	must(t, c, "client.action", map[string]any{"action": "exec"}, nil)
+	return consoleNotes{detachedExec, noteIn(note("exec")), without, with, terminal, probe, arg}
 }
 
 // noteIn is what a program wrote to file, once it has, or that it wrote
@@ -113,15 +122,15 @@ func noteIn(file string) string {
 	return "wrote nothing"
 }
 
-// startDetached starts the server of the rex CLI bin in dir as rex server
-// start does, without a console, with env added to its environment, and
-// returns a client of it and what stops it, its sessions saved.
-func startDetached(t *testing.T, bin, dir, env string) (*Client, func()) {
+// startWith starts the server of the rex CLI bin in dir with attr, and env
+// added to its environment, and returns a client of it and what stops it,
+// its sessions saved.
+func startWith(t *testing.T, bin, dir string, attr *syscall.SysProcAttr, env string) (*Client, func()) {
 	t.Helper()
 	cmd := rexServer(bin, dir, "--restore=true")
 	cmd.Env = append(cmd.Env, env)
-	cmd.SysProcAttr = detached()
-	log, err := os.OpenFile(filepath.Join(dir, "detached.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	cmd.SysProcAttr = attr
+	log, err := os.OpenFile(filepath.Join(dir, "server.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
