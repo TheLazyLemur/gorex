@@ -64,17 +64,20 @@ type moveSessionIn struct {
 }
 
 type creatorsOut struct {
-	Creators []creator `json:"creators" jsonschema:"The creators, with their flavors and their blocks' methods and events."`
+	Creators   []creator `json:"creators" jsonschema:"The creators, with their flavors and their blocks' methods and events."`
+	Generation uint64    `json:"generation,omitempty" jsonschema:"Identifies this version of the list. It starts at zero when the server starts and goes up each time the list changes. If a block_creators_changed event carries a higher number, call block_creator.list again. Left out when it is zero."`
 }
 
 type creator struct {
-	Name        string   `json:"name" jsonschema:"The creator's name."`
-	Title       string   `json:"title" jsonschema:"Its name for people to read."`
-	Description string   `json:"description" jsonschema:"What its blocks do."`
-	HostID      string   `json:"host_id,omitempty" jsonschema:"Who and where its blocks run."`
-	Flavors     []flavor `json:"flavors" jsonschema:"Its flavors."`
-	API         blockAPI `json:"api" jsonschema:"Its blocks' methods and events."`
-	Features    []string `json:"features,omitempty" jsonschema:"The optional features it has; none are named yet."`
+	Name         string        `json:"name" jsonschema:"The creator's name."`
+	Title        string        `json:"title" jsonschema:"Its name for people to read."`
+	Description  string        `json:"description" jsonschema:"What its blocks do."`
+	HostID       string        `json:"host_id,omitempty" jsonschema:"Who and where its blocks run."`
+	Plugin       string        `json:"plugin,omitempty" jsonschema:"The block plugin that offers the creator, as rex.plugin names it in the configuration file. Left out for a creator built into the server."`
+	Availability *Availability `json:"availability,omitempty" jsonschema:"Why this creator can't make blocks right now, in the same words as a block's availability, such as plugin_crashed with the time of the next retry. Creating a block from it fails with block_unavailable until then. Left out when it can make blocks."`
+	Flavors      []flavor      `json:"flavors" jsonschema:"Its flavors."`
+	API          blockAPI      `json:"api" jsonschema:"Its blocks' methods and events."`
+	Features     []string      `json:"features,omitempty" jsonschema:"The optional features it has; none are named yet."`
 }
 
 type flavor struct {
@@ -174,7 +177,9 @@ func blockPlaceMethods() []*method {
 		def("block_creator.list", "List the creators the server makes blocks with, and their flavors.", (*Server).blockCreatorList).readsOnly().
 			example(struct{}{}, creatorsOut{Creators: []creator{{Name: TerminalCreator, Title: "Terminal", Flavors: []flavor{}}}}).
 			note("The creators are sorted by name. Give a flavor's flavor to session.new_block or a layout's block, with options its options_schema allows.",
-				"api.methods are the methods every block of the creator has: call one as <creator>.<method> with session_id, block_id and its arguments under args."),
+				"api.methods are the methods every block of the creator has: call one as <creator>.<method> with session_id, block_id and its arguments under args.",
+				"A creator that a block plugin offers names it in plugin. While the plugin is down, the creator stays listed with an availability that says why, such as plugin_crashed, and creating a block from it fails with block_unavailable. A creator built into the server has neither.",
+				"The list can change while the server runs. Every connected client then receives a block_creators_changed event with the new generation. Call this method again when that number is higher than the one you have, and after every reconnect."),
 		def("session.destroy", "Destroy a session, closing every block in it.", (*Server).sessionDestroy).optional("session_id").
 			example(destroyIn{inSession: ex}, struct{}{}).
 			note("Every block of the session closes, its program hung up; every client is detached from it.",
@@ -200,9 +205,14 @@ func optionsSchema() *jsonschema.Schema {
 }
 
 func (s *Server) blockCreatorList(*ctrl, struct{}) (creatorsOut, error) {
-	out := creatorsOut{Creators: []creator{}}
+	// The generation is read first: a change after it reads as an older
+	// one, so the client hears of it and asks again.
+	s.plugins.mu.Lock()
+	out := creatorsOut{Creators: []creator{}, Generation: s.plugins.generation}
+	s.plugins.mu.Unlock()
 	for _, c := range s.offered() {
-		out.Creators = append(out.Creators, creator{Name: c.name, Title: c.title, Description: c.description, HostID: s.hostID, Flavors: c.flavors, API: c.api()})
+		out.Creators = append(out.Creators, creator{Name: c.name, Title: c.title, Description: c.description, HostID: s.hostID, Plugin: c.plugin,
+			Availability: s.creatorAvailability(c), Flavors: c.flavors, API: c.api()})
 	}
 	return out, nil
 }
@@ -226,7 +236,7 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	if err := validating(checkFlavor(in.Flavor)); err != nil {
 		return newBlockOut{}, err
 	}
-	cr, err := s.creatorOf(in.Flavor)
+	cr, err := s.creatable(in.Flavor)
 	if err != nil {
 		return newBlockOut{}, err
 	}
