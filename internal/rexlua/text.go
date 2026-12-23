@@ -126,7 +126,8 @@ func measure(text string, run []rune) ([]unit, error) {
 	measurer.Lock()
 	defer measurer.Unlock()
 	if measurer.term == nil {
-		t, err := libghostty.NewTerminal(libghostty.WithSize(measureCols, 1), libghostty.WithModeDefault(libghostty.NewMode(2027, false), true))
+		// Two rows, so that a write that wraps moves the cursor off the first.
+		t, err := libghostty.NewTerminal(libghostty.WithSize(measureCols, 2), libghostty.WithModeDefault(libghostty.NewMode(2027, false), true))
 		if err != nil {
 			return nil, fmt.Errorf("making a terminal: %w", err)
 		}
