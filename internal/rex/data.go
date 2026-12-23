@@ -223,7 +223,7 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request) {
 	who := peer(r).key()
 	// Compressed for a client that asks, as Rex compresses terminal data,
 	// though its guide says data connections never are.
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalProtocol, bytesProtocol}, CompressionMode: websocket.CompressionNoContextTakeover})
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalProtocol, bytesProtocol, microphoneProtocol, speakerProtocol, speaker24kProtocol}, CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
 		return
 	}
@@ -337,6 +337,7 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, pipe, byte
 	}
 	b := s.blocks[t.block]
 	inSession := rs.hasBlock(t.block)
+	owned := b != nil && b.owner == t.client
 	s.mu.Unlock()
 	if b == nil || !inSession {
 		return nil, nil, rejectUnavailable
@@ -356,6 +357,12 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, pipe, byte
 	}
 	if ws.Subprotocol() == bytesProtocol {
 		return nil, b.takePipe(t.ref), 0
+	}
+	if b.creator == audio {
+		if t.ref != audioDataRef || ws.Subprotocol() != audioProtocol(b.flavor) {
+			return nil, nil, 0
+		}
+		return nil, audioPipe(owned), 0
 	}
 	if t.ref != terminalDataRef || ws.Subprotocol() != terminalProtocol {
 		return nil, nil, 0

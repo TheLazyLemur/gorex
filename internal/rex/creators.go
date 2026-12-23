@@ -22,7 +22,7 @@ type blockCreator struct {
 }
 
 // creators are the creators GoRex has, sorted by name.
-var creators = []*blockCreator{fsCreator, onboarding, terminal, tunnel}
+var creators = []*blockCreator{audio, fsCreator, onboarding, terminal, tunnel}
 
 // offered are the creators the server offers: all but the fs block's
 // with NoFS, as Rex's with --no-fs.
@@ -94,6 +94,9 @@ func (s *Server) startBlock(id, session, flavor string, o BlockOptions) (*block,
 	}
 	if c == fsCreator {
 		return s.startFS(id, o.raw)
+	}
+	if c == audio {
+		return s.startAudio(id, flavor), nil
 	}
 	if o.Shell == "" {
 		o.Shell = s.opts.Shell

@@ -95,6 +95,7 @@ var cliRuns = []struct {
 	{"skill", skillCases},
 	{"cp", cpCases},
 	{"pipes", func() []cliCase { return slices.Concat(keptSessions(), pipeCases()) }},
+	{"audio", audioCases},
 }
 
 // keptSessions is a case listing the sessions cliBaseCases keep, made

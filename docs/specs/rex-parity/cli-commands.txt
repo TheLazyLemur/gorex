@@ -275,18 +275,18 @@ rex ls [flags]
 	-q, --quiet
 	--short (default true)
 
-rex microphone [flags]  # #299
+rex microphone [flags]
 
-rex microphone access [flags]  # #299
+rex microphone access [flags]
 
-rex microphone install [flags]  # #299
+rex microphone install [flags]
 	--from string
 
-rex microphone send FILE [flags]  # #299
+rex microphone send FILE [flags]
 	-s, --session SESSION
 	--wait
 
-rex microphone status [flags]  # #299
+rex microphone status [flags]
 	-s, --session SESSION
 
 rex move [BLOCK] DIRECTION ANCHOR [flags]
@@ -502,13 +502,13 @@ rex skill status [flags]
 	--json
 	--project
 
-rex speaker [flags]  # #299
+rex speaker [flags]
 
-rex speaker record FILE [flags]  # #299
+rex speaker record FILE [flags]
 	--duration DURATION (default 10s)
 	-s, --session SESSION
 
-rex speaker status [flags]  # #299
+rex speaker status [flags]
 	-s, --session SESSION
 
 rex split [flags] [-- COMMAND...]

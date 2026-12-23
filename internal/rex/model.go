@@ -922,9 +922,9 @@ func (s *Server) save() {
 				}
 				st.Sessions[i].Tunnels[id] = blk.tun.raw
 			}
-			// An fs block, which runs no program, keeps its flavor alone:
-			// it does not start again.
-			if blk.tun != nil || blk.fsDir != "" {
+			// An fs or audio block, which runs no program, keeps its
+			// flavor alone: it does not start again.
+			if blk.tun != nil || blk.fsDir != "" || blk.creator == audio {
 				continue
 			}
 			if blk.walk != nil {
