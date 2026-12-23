@@ -11,9 +11,10 @@
 # x86_64-windows-gnu, and prints the C compiler for it as well.
 set -eu
 
-# The Ghostty commit go.mitchellh.com/libghostty's pinned version is built
-# against, and the Zig that commit needs.
-GHOSTTY_COMMIT=74d1983f27eb004ef442c8353bd703eba19c93b6
+# The Ghostty commit of libghostty-vt v1.1.0 (tag vt-1.1.0, as Rex 1.1.0
+# ships), three commits after the one go.mitchellh.com/libghostty's pinned
+# version is built against, with the same C API, and the Zig it needs.
+GHOSTTY_COMMIT=58deb5fb92503433c9da25047f9e7932b0ef1a2c
 ZIG_VERSION=0.17.1
 
 say() { echo "libghostty: $*" >&2; }
