@@ -149,11 +149,11 @@ type outcome struct {
 //   - A program_resume_changed the same as the block's one before it is
 //     left out: it carries the whole list, which a client replaces, and
 //     a Rex under load has once sent one report's twice.
-//   - So is a status_changed the same as the block's one before it, and
-//     each of an audio block's before its first with an owner and a
-//     backend: Rex sends one as it starts the block, one as it has set up
-//     the device and one as the block gets its owner, in an order that
-//     varies; GoRex the last alone, its device set up as it starts.
+//   - An audio block's status_changed before its first with an owner
+//     and a backend is left out: Rex sends one as it starts the block,
+//     one as it has set up the device and one as the block gets its
+//     owner, in an order that varies; GoRex the last alone, its device
+//     set up as it starts.
 var (
 	idPattern   = regexp.MustCompile(`^([a-z_]+):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	timePattern = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$`)
@@ -732,23 +732,28 @@ func alignStarts(rex, ours *outcome) {
 }
 
 // dropRepeats leaves out of an events.block result each
-// program_resume_changed or status_changed the same as the one before it
-// for its block, and a block's status_changed before its first with an
-// owner and a backend.
+// program_resume_changed the same as the one before it for its block,
+// and an audio block's status_changed before its first with an owner and
+// a backend.
 func dropRepeats(o *outcome) {
 	events, _ := o.Result.([]any)
 	last := map[any]any{}
+	started := map[any]bool{}
 	o.Result = slices.DeleteFunc(slices.Clone(events), func(e any) bool {
 		ev := e.(map[string]any)
-		if ev["name"] != "program_resume_changed" && ev["name"] != "status_changed" {
+		if ev["creator_name"] == AudioCreator && ev["name"] == "status_changed" {
+			p := ev["payload"].(map[string]any)
+			if !started[ev["block_id"]] && (p["source"] == nil || p["backend"] == "") {
+				return true
+			}
+			started[ev["block_id"]] = true
 			return false
 		}
-		key := [2]any{ev["name"], ev["block_id"]}
-		if p, _ := ev["payload"].(map[string]any); ev["name"] == "status_changed" && last[key] == nil && (p["source"] == nil || p["backend"] == "") {
-			return true
+		if ev["name"] != "program_resume_changed" {
+			return false
 		}
-		repeat := reflect.DeepEqual(last[key], ev)
-		last[key] = ev
+		repeat := reflect.DeepEqual(last[ev["block_id"]], ev)
+		last[ev["block_id"]] = ev
 		return repeat
 	})
 	if events == nil {

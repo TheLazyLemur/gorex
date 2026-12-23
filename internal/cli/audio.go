@@ -67,14 +67,14 @@ func audioGroup(name, short, long string) *cobra.Command {
 }
 
 func microphoneCmd(g *globals) *cobra.Command {
-	cmd := audioGroup("microphone", "Send audio to the server machine's microphone", `Send audio to Rex Microphone, a microphone of the server's machine
+	cmd := audioGroup("microphone", "Play audio into a microphone on the server's machine", `Play audio into Rex Microphone, a virtual microphone on the server's machine
 
-The session's microphone block plays its owner's audio into Rex Microphone,
-which any program of that machine can record. send takes the block, plays
-the audio as fast as it was recorded, and lets the block go.
+A session's microphone block feeds its owner's audio to Rex Microphone, for
+any program on that machine to record. send owns the block while it plays
+the audio at its recorded speed, then disowns it.
 
-Audio is 16 kHz mono 16-bit PCM: a WAV file of that format, or raw samples
-on stdin.
+The audio must be 16-bit mono PCM at 16 kHz: a WAV file in that format, or
+raw samples piped to stdin.
 
 Examples:
   rex microphone status
@@ -88,11 +88,11 @@ Examples:
 }
 
 func speakerCmd(g *globals) *cobra.Command {
-	cmd := audioGroup("speaker", "Hear what plays on the server machine's speaker", `Hear Rex Speaker, a speaker of the server's machine
+	cmd := audioGroup("speaker", "Record what plays on a speaker of the server's machine", `Record Rex Speaker, a virtual speaker on the server's machine
 
-The session's speaker block sends what the machine's programs play into Rex
-Speaker to its owner, such as a phone running Rex. record takes the block,
-saves what plays to a WAV file, and lets the block go.
+A session's speaker block streams whatever the machine's programs play into
+Rex Speaker to the block's owner, a phone running Rex for instance. record
+owns the block while it writes what it hears to a WAV file, then disowns it.
 
 Examples:
   rex speaker status
@@ -105,7 +105,7 @@ func audioStatusCmd(g *globals, k audioKind) *cobra.Command {
 	var session string
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Show whether " + k.device + " is ready",
+		Short: "Report whether " + k.device + " can carry audio, and who owns it",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, err := g.connect()
@@ -133,7 +133,7 @@ func audioStatusCmd(g *globals, k audioKind) *cobra.Command {
 		},
 	}
 	helpHere(cmd)
-	cmd.Flags().StringVarP(&session, "session", "s", "", "use session `SESSION`")
+	cmd.Flags().StringVarP(&session, "session", "s", "", "work in `SESSION`")
 	return cmd
 }
 
@@ -142,7 +142,7 @@ func microphoneSendCmd(g *globals) *cobra.Command {
 	var wait bool
 	cmd := &cobra.Command{
 		Use:   "send FILE",
-		Short: "Play a WAV file, or raw PCM from stdin with -, into Rex Microphone",
+		Short: "Feed Rex Microphone a WAV file, or raw PCM from stdin when FILE is -",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if args[0] != "-" {
@@ -154,8 +154,8 @@ func microphoneSendCmd(g *globals) *cobra.Command {
 		},
 	}
 	helpHere(cmd)
-	cmd.Flags().StringVarP(&session, "session", "s", "", "use session `SESSION`")
-	cmd.Flags().BoolVar(&wait, "wait", false, "wait until a program records from Rex Microphone, then play")
+	cmd.Flags().StringVarP(&session, "session", "s", "", "work in `SESSION`")
+	cmd.Flags().BoolVar(&wait, "wait", false, "hold off playing until a program records from Rex Microphone")
 	return cmd
 }
 
@@ -164,15 +164,15 @@ func speakerRecordCmd(g *globals) *cobra.Command {
 	var duration time.Duration
 	cmd := &cobra.Command{
 		Use:   "record FILE",
-		Short: "Save what plays on Rex Speaker to a WAV file",
+		Short: "Write what Rex Speaker plays to a WAV file",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return g.takeAudio(cmd.OutOrStdout(), speaker, session)
 		},
 	}
-	cmd.Flags().DurationVar(&duration, "duration", 10*time.Second, "record for `DURATION`")
+	cmd.Flags().DurationVar(&duration, "duration", 10*time.Second, "stop recording after `DURATION`")
 	helpHere(cmd)
-	cmd.Flags().StringVarP(&session, "session", "s", "", "use session `SESSION`")
+	cmd.Flags().StringVarP(&session, "session", "s", "", "work in `SESSION`")
 	return cmd
 }
 
@@ -308,11 +308,11 @@ func microphoneInstallCmd() *cobra.Command {
 	var from string
 	cmd := &cobra.Command{
 		Use:   "install",
-		Short: "Install the Rex Microphone driver on this Mac (needs sudo)",
-		Long: `Install the Rex Microphone driver on this Mac (needs sudo)
+		Short: "Add the Rex Microphone driver to this Mac (run it as root)",
+		Long: `Add the Rex Microphone driver to this Mac (run it as root)
 
-Copies a driver bundle into /Library/Audio/Plug-Ins/HAL and restarts the
-Mac's audio service to load it, which stops audio on the Mac for a moment.`,
+Puts a driver bundle in /Library/Audio/Plug-Ins/HAL, then restarts the Mac's
+audio service so that it loads; the Mac's sound cuts out briefly.`,
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if runtime.GOOS != "darwin" {
@@ -330,7 +330,7 @@ Mac's audio service to load it, which stops audio on the Mac for a moment.`,
 			return fail(exitFailed, "this rex can't install the Rex Microphone driver yet")
 		},
 	}
-	cmd.Flags().StringVar(&from, "from", "", "install the driver bundle at PATH instead of one of the server's")
+	cmd.Flags().StringVar(&from, "from", "", "take the driver bundle from PATH rather than the server's own")
 	helpHere(cmd)
 	return cmd
 }
@@ -338,7 +338,7 @@ Mac's audio service to load it, which stops audio on the Mac for a moment.`,
 func microphoneAccessCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "access",
-		Short: "Ask for the server's permission to use the microphone",
+		Short: "Have macOS decide now whether the server may record",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// shortcut: as Rex's off macOS; GoRex's server does not record, so it has no permission to ask macOS for.
