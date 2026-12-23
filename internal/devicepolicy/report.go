@@ -23,14 +23,8 @@ func (p *Policy) WriteText(w io.Writer) {
 			fmt.Fprintf(w, "%s: locked: %s\n", f.name, r.Reason)
 		}
 	}
-	switch o := p.Origins(); {
-	case o.Any:
-		fmt.Fprintln(w, "websocket origins: any")
-	case len(o.Patterns) == 0:
-		fmt.Fprintf(w, "websocket origins: none: %s\n", o.Reason)
-	default:
-		fmt.Fprintf(w, "websocket origins: only %s: %s\n", strings.Join(o.Patterns, ", "), o.Reason)
-	}
+	o := p.Origins()
+	fmt.Fprintf(w, "websocket origins: %s\n", originsText(o.Any, o.Patterns, o.Reason))
 	for _, r := range p.Stores {
 		where := r.Location
 		if r.Scope != "" {
@@ -44,6 +38,51 @@ func (p *Policy) WriteText(w io.Writer) {
 	}
 	for _, m := range p.Warnings {
 		fmt.Fprintf(w, "warning: %s\n", m)
+	}
+}
+
+// originsText is how the policy's websocket origins read after their
+// label.
+func originsText(any bool, patterns []string, reason string) string {
+	switch {
+	case any:
+		return "any"
+	case len(patterns) == 0:
+		return "none: " + reason
+	}
+	return "only " + strings.Join(patterns, ", ") + ": " + reason
+}
+
+// WriteText writes the policy as rex server status and rex whoami show
+// it: a line, then what it turns off, and what it turned off as the
+// server started. A nil s is no policy.
+func (s *Status) WriteText(w io.Writer) {
+	if s == nil || !s.Managed {
+		fmt.Fprintln(w, "policy: none")
+		return
+	}
+	fmt.Fprintln(w, "policy: managed")
+	for _, f := range []struct {
+		name string
+		r    Rule
+	}{{"remote access", s.RemoteAccess}, {"tailscale", s.Tailscale}, {"anonymous listeners", s.Anonymous}, {"pairing", s.Pairing}} {
+		if !f.r.Allowed {
+			fmt.Fprintf(w, "  %s: locked: %s\n", f.name, f.r.Reason)
+		}
+	}
+	if o := s.WebsocketOrigins; !o.Any {
+		var patterns []string
+		if o.Patterns != nil {
+			patterns = *o.Patterns
+		}
+		fmt.Fprintf(w, "  websocket origins: %s\n", originsText(false, patterns, o.Reason))
+	}
+	for _, it := range s.Disabled {
+		what := it.Name
+		if it.Source != it.Name {
+			what = it.Source + " " + it.Name
+		}
+		fmt.Fprintf(w, "  turned off at start: %s\n", what)
 	}
 }
 

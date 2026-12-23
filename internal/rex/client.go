@@ -33,6 +33,9 @@ type Client struct {
 	ID    string       // the client's ID, from the welcome
 	local bool         // the server is this machine's own, reached by Dial
 
+	// Features are the optional features the server's welcome listed.
+	Features []string
+
 	mu       sync.Mutex
 	nextID   int64 // the last request ID issued
 	pending  map[string]chan response
@@ -230,7 +233,7 @@ func sayHelloFrom(ctx context.Context, hc *http.Client, base string, info client
 		ws.CloseNow()
 		return nil, fmt.Errorf("rex: the server's welcome %.200s", reply)
 	}
-	c := &Client{ws: ws, hc: hc, base: base, token: w.Client.ReconnectToken, info: info, ID: w.Client.ID,
+	c := &Client{ws: ws, hc: hc, base: base, token: w.Client.ReconnectToken, info: info, ID: w.Client.ID, Features: w.Features,
 		pending: map[string]chan response{}, closed: make(chan struct{})}
 	go c.read()
 	return c, nil

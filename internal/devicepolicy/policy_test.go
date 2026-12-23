@@ -271,3 +271,67 @@ func TestNoPolicyLikeRex(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", b, want)
 	}
 }
+
+// The expected texts are Rex 1.1.0-preview.3's rex server status, run as
+// root in a Linux container with each policy at the path, written <path>,
+// and --tailscale, --allow-anonymous and --extra-listen 127.0.0.1:0 asked
+// for.
+func TestStatusTextLikeRex(t *testing.T) {
+	const at = "in the device policy at <path>"
+	for _, c := range []struct{ name, policy, want string }{
+		{"no policy", ``, "policy: none\n"},
+		{"everything turned off", `{"version": 1, "allow_remote_access": false, "allow_tailscale": false, "allow_anonymous": false, "allow_pairing": false, "websocket_origins": ["https://a.example"], "minimum_version": "1.0.0"}`,
+			"policy: managed\n" +
+				"  remote access: locked: allow_remote_access is false " + at + "\n" +
+				"  tailscale: locked: allow_tailscale is false " + at + "\n" +
+				"  anonymous listeners: locked: allow_anonymous is false " + at + "\n" +
+				"  pairing: locked: allow_pairing is false " + at + "\n" +
+				"  websocket origins: only https://a.example: websocket_origins limits browser origins " + at + "\n" +
+				"  turned off at start: --tailscale\n  turned off at start: --allow-anonymous\n  turned off at start: --extra-listen 127.0.0.1:0\n"},
+		{"no websocket origins", `{"version": 1, "websocket_origins": []}`,
+			"policy: managed\n  websocket origins: none: websocket_origins limits browser origins " + at + "\n"},
+		{"untrusted", `{"version": 2}`, func() string {
+			r := "the device policy at <path> cannot be trusted: version is 2, but this version of Rex reads only version 1 (the policy may be written for a different version of Rex)"
+			return "policy: managed\n  remote access: locked: " + r + "\n  tailscale: locked: " + r + "\n  anonymous listeners: locked: " + r + "\n  pairing: locked: " + r + "\n  websocket origins: none: " + r + "\n" +
+				"  turned off at start: --tailscale\n  turned off at start: --allow-anonymous\n  turned off at start: --extra-listen 127.0.0.1:0\n"
+		}()},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// given
+			// ... a server status reporting the policy, as the CLI reads it
+			path := policyFile(t, c.policy)
+			if c.policy == "" {
+				path = filepath.Join(t.TempDir(), "rex", "device-policy.jsonc")
+			}
+			p := policyAt(path)
+			var off []Item
+			for _, a := range []struct {
+				name, source string
+				f            Feature
+			}{{"--tailscale", "--tailscale", Tailscale}, {"--allow-anonymous", "--allow-anonymous", Anonymous}, {"127.0.0.1:0", "--extra-listen", Anonymous}} {
+				if err := p.Check(a.f); err != nil {
+					off = append(off, NewItem(a.name, a.source, err))
+				}
+			}
+			b, err := json.Marshal(p.Status(true, off, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var st *Status
+			if err := json.Unmarshal(b, &st); err != nil {
+				t.Fatal(err)
+			}
+
+			// when
+			// ... it is written as text
+			var w bytes.Buffer
+			st.WriteText(&w)
+
+			// then
+			// ... it is Rex's
+			if got := strings.ReplaceAll(w.String(), path, "<path>"); got != c.want {
+				t.Errorf("got\n%s\nwant\n%s", got, c.want)
+			}
+		})
+	}
+}

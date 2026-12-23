@@ -74,6 +74,8 @@ func adminCases() []cliCase {
 		{args: []string{"server", "status"}},
 		{args: []string{"server", "status", "--json"}},
 		{args: []string{"server", "status", "x"}},
+		{args: []string{"whoami"}},
+		{args: []string{"whoami", "--json"}},
 		// the device policy, as Rex 1.0.2-preview.2's reads it (#244):
 		// none on a test machine
 		{args: []string{"server", "device-policy"}},
