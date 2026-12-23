@@ -15,9 +15,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"gorex/internal/rex"
 )
@@ -62,6 +64,9 @@ type sshRoute struct {
 	ask *askServer
 	// oldest is the oldest API revision the host's server may speak.
 	oldest int
+	// connect says hello to the host's server, as the command line does when
+	// nil.
+	connect rex.SSHConnect
 
 	mu       sync.Mutex
 	forward  *exec.Cmd
@@ -141,7 +146,11 @@ func (r *sshRoute) close() {
 		r.lock.Close()
 	}
 	if started {
-		exec.Command("ssh", "-o", "ControlPath="+quotedOption(r.control), "-O", "exit", "--", r.dest).Run()
+		// Not for long: the account's ssh_config may wait for a network that is
+		// away, and the login ends by itself.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		r.ssh(ctx, []string{"-o", "ControlPath=" + quotedOption(r.control), "-O", "exit", "--", r.dest}).Run()
 	}
 }
 
@@ -193,6 +202,8 @@ func (r *sshRoute) commandAlive(ctx context.Context, script string, alive []stri
 // askpass server when it has one.
 func (r *sshRoute) ssh(ctx context.Context, args []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "ssh", args...)
+	// A ProxyCommand's process may keep ssh's output open after it.
+	cmd.WaitDelay = 2 * time.Second
 	if r.ask != nil {
 		cmd.Env = append(os.Environ(), r.ask.env()...)
 	}
@@ -203,7 +214,7 @@ func (r *sshRoute) ssh(ctx context.Context, args []string) *exec.Cmd {
 // status; the error is ssh's own failure, as Rex words it.
 func (r *sshRoute) run(ctx context.Context, script string) (string, int, error) {
 	cmd := r.command(ctx, script)
-	var out, errOut bytes.Buffer
+	var out, errOut syncBuffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err := cmd.Run()
 	code := cmd.ProcessState.ExitCode()
@@ -251,9 +262,16 @@ func (r *sshRoute) findServer(ctx context.Context) error {
 			return &sshError{kind: "no_server", detail: "no Rex server",
 				msg: fmt.Sprintf("no GoRex server is running on %s, and its rex could not start one; start one there with \"rex server start\"", r.host)}
 		}
-		sock, err := socketPath(st.Endpoint)
+		u, err := url.Parse(st.Endpoint)
 		if err != nil {
 			return err
+		}
+		sock := u.Path // not socketPath: on Windows that has this machine's slashes
+		// ssh -L puts this machine's environment and names in place of ${NAME}
+		// and %u, for the host to read, and takes : and \ as its own.
+		if !strings.HasPrefix(sock, "/") || strings.Contains(sock, "${") || strings.ContainsAny(sock, "%:\\") || strings.ContainsFunc(sock, unicode.IsControl) {
+			return &sshError{kind: "other", detail: "a socket ssh cannot forward",
+				msg: fmt.Sprintf("the server on %s listens at %q, which ssh cannot forward: the path has one of ${ %% : \\", r.host, sock)}
 		}
 		r.bin, r.sock = bin, sock
 		return nil
@@ -280,8 +298,19 @@ func (r *sshRoute) forwardSocket() (string, error) {
 		return r.local, nil
 	}
 	lock.Close()
-	own := filepath.Join(r.dir, fmt.Sprintf("p%d", os.Getpid()))
-	if err := os.MkdirAll(filepath.Join(own, "ssh"), 0o700); err != nil {
+	// Each route has its own, as closing one removes it.
+	base := filepath.Join(r.dir, fmt.Sprintf("p%d", os.Getpid()))
+	own := base
+	for n := 2; ; n++ {
+		if err = os.Mkdir(own, 0o700); !errors.Is(err, os.ErrExist) {
+			break
+		}
+		own = fmt.Sprintf("%s-%d", base, n)
+	}
+	if err == nil {
+		err = os.Mkdir(filepath.Join(own, "ssh"), 0o700)
+	}
+	if err != nil {
 		return "", err
 	}
 	r.own, r.local = own, filepath.Join(own, "ssh", name+".sock")
@@ -369,7 +398,18 @@ func (r *sshRoute) dialStdio(ctx context.Context) (net.Conn, error) {
 	r.mu.Lock()
 	r.children = append(r.children, cmd)
 	r.mu.Unlock()
-	return &pipeConn{Reader: out, WriteCloser: in, cmd: cmd}, nil
+	return &pipeConn{Reader: out, WriteCloser: in, end: sync.OnceFunc(func() {
+		r.mu.Lock()
+		i := slices.Index(r.children, cmd)
+		if i >= 0 {
+			r.children = slices.Delete(slices.Clone(r.children), i, i+1)
+		}
+		r.mu.Unlock()
+		if i >= 0 { // else close ends it
+			cmd.Process.Kill()
+			go cmd.Wait()
+		}
+	})}, nil
 }
 
 // forwardTo connects to the host's server through the forward, unless
@@ -382,7 +422,7 @@ func (r *sshRoute) forwardTo(ctx context.Context) (c *rex.Client, refused bool, 
 	if err := r.startForward(ctx); err != nil {
 		return nil, false, err
 	}
-	c, err = rex.DialCLIVia(ctx, r.oldest, func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", r.local) })
+	c, err = r.hello(ctx, func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", r.local) })
 	if err != nil && !r.refused() {
 		return nil, false, err
 	}
@@ -402,7 +442,41 @@ func (r *sshRoute) dial(ctx context.Context) (*rex.Client, error) {
 		return c, err
 	}
 	r.stdio = true
-	return rex.DialCLIVia(ctx, r.oldest, r.dialStdio)
+	return r.hello(ctx, r.dialStdio)
+}
+
+func (r *sshRoute) hello(ctx context.Context, dial rex.DialFunc) (*rex.Client, error) {
+	if r.connect != nil {
+		return r.connect(ctx, dial)
+	}
+	return rex.DialCLIVia(ctx, r.oldest, dial)
+}
+
+// hostRoute is a server's route to a host that runs blocks for it.
+type hostRoute struct{ r *sshRoute }
+
+// HostRoute is the way of a server to the host of an ssh:// endpoint, its
+// ssh asking nothing: no one is there to answer.
+func HostRoute(endpoint string) (rex.SSHRoute, error) {
+	r, err := newRoute(endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	return hostRoute{r}, nil
+}
+
+func (h hostRoute) Dial(ctx context.Context, connect rex.SSHConnect) (*rex.Client, error) {
+	h.r.connect = connect
+	return h.r.dial(ctx)
+}
+
+// Close ends the route's ssh processes, and forgets it: a server makes many
+// in its life.
+func (h hostRoute) Close() {
+	h.r.close()
+	routes.Lock()
+	defer routes.Unlock()
+	routes.list = slices.DeleteFunc(routes.list, func(o *sshRoute) bool { return o == h.r })
 }
 
 // dialSSH connects to the server an ssh:// endpoint names, as dialEndpoint
@@ -506,14 +580,12 @@ func shellWord(s string) string {
 type pipeConn struct {
 	io.Reader
 	io.WriteCloser
-	cmd *exec.Cmd
+	end func() // ends the process
 }
 
 func (c *pipeConn) Close() error {
 	c.WriteCloser.Close()
-	if c.cmd.Process != nil {
-		c.cmd.Process.Kill()
-	}
+	c.end()
 	return nil
 }
 func (c *pipeConn) LocalAddr() net.Addr              { return pipeAddr{} }
@@ -527,7 +599,12 @@ type pipeAddr struct{}
 func (pipeAddr) Network() string { return "pipe" }
 func (pipeAddr) String() string  { return "ssh" }
 
-// syncBuffer is a buffer a process writes while another goroutine reads.
+// maxSSHOutput is how much of what an ssh prints is kept: a host may print
+// without end.
+const maxSSHOutput = 1 << 20
+
+// syncBuffer is a buffer a process writes while another goroutine reads. It
+// drops what comes after maxSSHOutput.
 type syncBuffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -536,7 +613,8 @@ type syncBuffer struct {
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.b.Write(p)
+	b.b.Write(p[:min(len(p), maxSSHOutput-b.b.Len())])
+	return len(p), nil
 }
 
 func (b *syncBuffer) String() string {

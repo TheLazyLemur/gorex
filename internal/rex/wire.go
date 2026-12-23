@@ -255,8 +255,12 @@ func (w *wsConn) write(ctx context.Context) {
 
 // keepalive pings a connection on Rex's schedule, closing it after too
 // many pings in a row go unanswered.
-func keepalive(ctx context.Context, ws *websocket.Conn) {
-	t := time.NewTicker(pingInterval)
+func keepalive(ctx context.Context, ws *websocket.Conn) { ping(ctx, ws, pingInterval, pingTimeout) }
+
+// ping pings a connection every so often, each ping waiting timeout for its
+// pong, and closes it after pingMisses in a row without one.
+func ping(ctx context.Context, ws *websocket.Conn, every, timeout time.Duration) {
+	t := time.NewTicker(every)
 	defer t.Stop()
 	misses := 0
 	for {
@@ -265,7 +269,7 @@ func keepalive(ctx context.Context, ws *websocket.Conn) {
 			return
 		case <-t.C:
 		}
-		pctx, cancel := context.WithTimeout(ctx, pingTimeout)
+		pctx, cancel := context.WithTimeout(ctx, timeout)
 		err := ws.Ping(pctx)
 		cancel()
 		if err == nil {
@@ -293,6 +297,7 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	defer ws.CloseNow() // a client that ends without a close frame leaves this side open
 	if ws.Subprotocol() != controlProtocol {
 		ws.Close(websocket.StatusProtocolError, "protocol error")
 		return
@@ -359,6 +364,10 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 			s.mu.Lock()
 			conn.orderedAfter, conn.lastOrdered = conn.lastOrdered, req.ID
 			s.mu.Unlock()
+			if waitsForHost(req) {
+				go s.serveRequest(c, conn, req)
+				continue
+			}
 			if req.Method != "client.action" {
 				s.serveRequest(c, conn, req)
 				continue
@@ -427,6 +436,10 @@ func (s *Server) readRequests(ctx context.Context, c *ctrl, conn *wsConn, reqs c
 			continue
 		}
 		req.Payload = msg["payload"]
+		if raw := msg["forwarded_for"]; raw != nil && json.Unmarshal(raw, &req.ForwardedFor) != nil {
+			conn.close(websocket.StatusProtocolError, "protocol error")
+			continue
+		}
 		if !ordered[req.Method] {
 			go s.serveRequest(c, conn, req)
 			continue
@@ -447,6 +460,9 @@ func (s *Server) serveRequest(c *ctrl, conn *wsConn, req request) {
 	}
 	var data any
 	if err == nil {
+		c, err = s.actingAs(c, req)
+	}
+	if err == nil {
 		data, err = s.run(c, req.Method, payload, false)
 	}
 	if err == nil {
@@ -456,6 +472,9 @@ func (s *Server) serveRequest(c *ctrl, conn *wsConn, req request) {
 		}
 		if err == nil && len(res.Payload) > maxMessageBytes-1024 {
 			res.Payload, err = nil, apiErr(CodeTooLarge, "the result of %s is larger than the message limit", req.Method)
+		}
+		if err == nil && c.via != nil {
+			res.IssuedTickets = s.issuedWith(res.Payload)
 		}
 	}
 	if err != nil {
@@ -578,6 +597,9 @@ func (s *Server) leave(c *ctrl, conn *wsConn, dropped bool) {
 // the data streams it opened.
 func (s *Server) endClient(c *ctrl) {
 	for _, rs := range s.rsessions {
+		if _, attached := c.sessions[rs.model.ID]; !attached && s.releaseAll(c, rs) {
+			s.bump(rs) // it owned a block by a request forwarded for it
+		}
 		kill(s.detach(c, rs))
 	}
 	kill(s.free(c, "request", func(*closeHold) bool { return true }))
@@ -590,7 +612,7 @@ func (s *Server) endClient(c *ctrl) {
 	for _, b := range s.blocks {
 		delete(b.desired, c)
 		delete(b.themes, c)
-		b.endStreams(func(st *stream) bool { return st.client == c }, websocket.StatusGoingAway, "data provider canceled")
+		b.endStreams(func(st *stream) bool { return st.client == c || st.via == c }, websocket.StatusGoingAway, "data provider canceled")
 	}
 }
 

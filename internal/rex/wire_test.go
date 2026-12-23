@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"runtime"
 	"slices"
 	"strings"
@@ -86,7 +88,7 @@ func TestHandshake(t *testing.T) {
 		status      websocket.StatusCode
 		reason      string
 	}{
-		{"a newer revision only", `{"type":"hello","api_revision":47,"api_min_revision":45}`, websocket.StatusPolicyViolation, "no common API revision: server speaks 0 to 44, client needs 45 to 47; update the server"},
+		{"a newer revision only", `{"type":"hello","api_revision":51,"api_min_revision":49}`, websocket.StatusPolicyViolation, "no common API revision: server speaks 0 to 48, client needs 49 to 51; update the server"},
 		{"no hello", `{"type":"request","id":"1","method":"session.list"}`, websocket.StatusProtocolError, "protocol error"},
 		{"text that is not UTF-8", "{\"type\":\"hello\",\"api_revision\":31,\"x\":\"\xff\"}", websocket.StatusInvalidFramePayloadData, "protocol error"},
 		{"too large a message", `{"type":"hello","pad":"` + strings.Repeat("x", maxMessageBytes) + `"}`, websocket.StatusMessageTooBig, "read limited at"},
@@ -110,7 +112,7 @@ func TestHandshake(t *testing.T) {
 		t.Errorf("client ID %q", c.ID)
 	}
 	// ... a client of an older revision at its own, the server naming its newest
-	if string(olderWelcome["api_revision"]) != "30" || string(olderWelcome["api_server_revision"]) != "44" {
+	if string(olderWelcome["api_revision"]) != "30" || string(olderWelcome["api_server_revision"]) != fmt.Sprint(apiRevision) {
 		t.Errorf("an older client's welcome has api_revision %s and api_server_revision %s", olderWelcome["api_revision"], olderWelcome["api_server_revision"])
 	}
 	// ... with no api_min_revision, which Rex leaves out
@@ -410,5 +412,57 @@ func TestReconnect(t *testing.T) {
 	}
 	if len(back.Clients) != 1 || back.Clients[0].ID != first.Client.ID || back.Clients[0].State != "connected" {
 		t.Errorf("after reconnecting %+v", back)
+	}
+}
+
+// TestDroppedConnectionsClose has a client end its half of a control and a
+// data connection without a close frame, as one that dies does. The server
+// closes its own at once, not when the garbage collector finds it: until then
+// it is a file less, and on Windows the server's pipe cannot be opened anew.
+func TestDroppedConnectionsClose(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a named pipe has no half to end")
+	}
+	// given
+	// ... a terminal's stream, and a control connection that was welcomed
+	dir := testDir(t)
+	c, _ := serveAt(t, dir)
+	t.Cleanup(func() { c.Shutdown() })
+	var last net.Conn
+	hc := clientThrough(func(ctx context.Context) (net.Conn, error) {
+		nc, err := dialPath(ctx, socketIn(dir))
+		last = nc
+		return nc, err
+	})
+	own, err := sayHello(t.Context(), hc, socketBase, cliInfo(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.Close()
+	session, blocks := newSession(t, own, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: "none", Login: new(bool), Command: catCmd, Dir: testWork}}})
+	if err := own.Call("session.attach", map[string]any{"session_id": session}, nil); err != nil {
+		t.Fatal(err)
+	}
+	openData(t, own, session, blocks[0], "terminal")
+	data := last
+	ws, _, err := websocket.Dial(t.Context(), "ws://gorex/api/control", &websocket.DialOptions{HTTPClient: hc, Subprotocols: []string{controlProtocol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	send(t, ws, `{"type":"hello"}`)
+	readMsg(t, ws)
+
+	// when
+	// ... the client's half of each ends
+	for name, nc := range map[string]net.Conn{"control": last, "data": data} {
+		nc.(*net.UnixConn).CloseWrite()
+
+		// then
+		// ... the server's does too
+		nc.SetReadDeadline(time.Now().Add(3 * time.Second))
+		if _, err := io.Copy(io.Discard, nc); err != nil {
+			t.Errorf("the %s connection is still open: %v", name, err)
+		}
 	}
 }

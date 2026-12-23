@@ -12,6 +12,7 @@ import (
 type newBlockIn struct {
 	inSession
 	Flavor         string          `json:"flavor" jsonschema:"The block's flavor, as block_creator.list lists it."`
+	Host           hostRef         `json:"host,omitempty" jsonschema:"The host of the host list to run the block on, by its ID as hosts.list gives it. This server when left out."`
 	Options        json.RawMessage `json:"options,omitempty" jsonschema:"The flavor's options, as its options_schema says."`
 	Label          string          `json:"label,omitempty" jsonschema:"The block's label, at most 128 characters; the flavor's short name when left out." rex:"apitypes.Label"`
 	IdempotencyKey string          `json:"idempotency_key,omitempty" jsonschema:"A key of the caller's choosing that makes a repeated call create the block once."`
@@ -236,13 +237,16 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	if err := validating(checkFlavor(in.Flavor)); err != nil {
 		return newBlockOut{}, err
 	}
-	cr, err := s.creatable(in.Flavor)
-	if err != nil {
-		return newBlockOut{}, err
+	var cr *blockCreator
+	var err error
+	if in.Host == "" {
+		if cr, err = s.creatable(in.Flavor); err != nil {
+			return newBlockOut{}, err
+		}
 	}
 	// A tunnel, an fs block or a plugin reads its own options as it starts.
 	o := BlockOptions{raw: in.Options}
-	if len(in.Options) > 0 && string(in.Options) != "null" && cr != tunnel && cr != fsCreator && cr.plugin == "" {
+	if len(in.Options) > 0 && string(in.Options) != "null" && cr != nil && cr != tunnel && cr != fsCreator && cr.plugin == "" {
 		if err := json.Unmarshal(in.Options, &o); err != nil {
 			return newBlockOut{}, apiErr(CodeBadRequest, "options: %v", err)
 		}
@@ -260,7 +264,7 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	if err != nil {
 		return newBlockOut{}, err
 	}
-	layout, started, err := s.start(string(in.SessionID), &LayoutNode{Block: &LayoutBlock{Flavor: in.Flavor, Options: &o, Label: label}}, c)
+	layout, started, err := s.start(string(in.SessionID), "", &LayoutNode{Block: &LayoutBlock{Host: in.Host, Flavor: in.Flavor, Options: &o, Label: label}}, c)
 	if err != nil {
 		return newBlockOut{}, err
 	}

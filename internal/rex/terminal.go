@@ -219,6 +219,8 @@ func (s *Server) terminalResize(c *ctrl, b *block, in TerminalSize) (struct{}, e
 	}
 	sz.at = time.Now()
 	s.mu.Lock()
+	who := c.principal
+	c = b.actor(s, c)
 	if b.desired == nil {
 		b.desired = map[*ctrl]termSize{}
 	}
@@ -228,7 +230,6 @@ func (s *Server) terminalResize(c *ctrl, b *block, in TerminalSize) (struct{}, e
 	if b.owner != nil {
 		owner = b.owner.id
 	}
-	who := c.principal
 	s.mu.Unlock()
 	if apply {
 		b.applySize(sz, owner, c.id, &who)
@@ -443,6 +444,9 @@ func (s *Server) callBlock(c *ctrl, sessionID, blockID string, cr *blockCreator,
 	}
 	if cr != nil && cr.name != is.name {
 		return nil, apiErr(CodeConflict, "block %s is not a %s block", blockID, cr.name)
+	}
+	if b.far != nil {
+		return s.callFar(c, sessionID, b, name, args)
 	}
 	if m == nil {
 		return nil, apiErr(CodeMethodNotFound, "method not found: %q", name)

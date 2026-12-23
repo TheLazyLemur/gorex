@@ -27,21 +27,26 @@ type LayoutNode struct {
 }
 
 type LayoutBlock struct {
-	ID      string        `json:"block_id,omitempty"`
+	ID string `json:"block_id,omitempty"`
+	// Host is the host of the list a block a request asks for runs on, this
+	// server's own when empty.
+	Host    hostRef       `json:"host,omitempty"`
 	Flavor  string        `json:"flavor,omitempty"`
 	Options *BlockOptions `json:"options,omitempty"`
 	Label   string        `json:"label,omitempty"`
 }
 
 // UnmarshalJSON reads a block's options as a terminal's, but for those of a
-// plugin's block, which can be any JSON, as its own creator reads them.
+// plugin's block, which can be any JSON, as its own creator reads them, and
+// those of a block on a host, whose server reads them.
 func (l *LayoutBlock) UnmarshalJSON(b []byte) error {
 	type plain LayoutBlock
 	var own struct {
+		Host    hostRef         `json:"host"`
 		Flavor  string          `json:"flavor"`
 		Options json.RawMessage `json:"options"`
 	}
-	if json.Unmarshal(b, &own) != nil || own.Options == nil || own.Flavor == "" || strings.HasPrefix(own.Flavor, "com.superlogical.") {
+	if json.Unmarshal(b, &own) != nil || own.Options == nil || own.Flavor == "" || own.Host == "" && strings.HasPrefix(own.Flavor, "com.superlogical.") {
 		return json.Unmarshal(b, (*plain)(l))
 	}
 	rest := struct {
@@ -127,6 +132,7 @@ type ViewBlock struct {
 	CreatorName  string        `json:"creator_name,omitempty" jsonschema:"The creator that made the block."`
 	Flavor       string        `json:"flavor,omitempty" jsonschema:"The flavor the block was made from."`
 	HostID       string        `json:"host_id,omitempty" jsonschema:"The host the block runs on."`
+	Host         string        `json:"host,omitempty" jsonschema:"The host of the host list the block runs on, by its ID there. Left out for a block of the server's own."`
 	Owner        ID            `json:"owner,omitempty" jsonschema:"The client whose size and colours the block uses."`
 	UI           []string      `json:"ui,omitempty" jsonschema:"The kinds of user interface the block presents, in the order it prefers them. 'terminal' means the block serves the terminal data stream and the methods and events a terminal renderer uses, so draw it as a terminal. More kinds may come later: skip a kind you don't know and use the first one you do. Left out when the block presents none."`
 	Availability *Availability `json:"availability,omitempty" jsonschema:"Why the block can't take calls or input right now, with a reason and a retry time. Left out when the block is available. Show the block in its place either way."`

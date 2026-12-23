@@ -393,6 +393,11 @@ func (g *globals) connectTo(t target) (*conn, error) {
 // call calls a method, within --timeout. A method's failure ends the
 // command with status 3 when what it names was not found, else 1.
 func (s *conn) call(method string, in, out any) error {
+	return s.callFor("", method, in, out)
+}
+
+// callFor is call, a failure's words saying what the call was for.
+func (s *conn) callFor(what, method string, in, out any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), s.g.timeout)
 	defer cancel()
 	err := s.CallContext(ctx, method, in, out)
@@ -401,11 +406,11 @@ func (s *conn) call(method string, in, out any) error {
 	case err == nil:
 		return nil
 	case errors.As(err, &api) && api.Status == 404:
-		return fail(exitTarget, "%s (%s)", api.Msg, api.Code)
+		return fail(exitTarget, "%s%s (%s)", what, api.Msg, api.Code)
 	case errors.As(err, &api):
-		return fail(exitFailed, "%s (%s)", api.Msg, api.Code)
+		return fail(exitFailed, "%s%s (%s)", what, api.Msg, api.Code)
 	}
-	return fail(exitFailed, "%s: %v", method, err)
+	return fail(exitFailed, "%s%s: %v", what, method, err)
 }
 
 // printJSON writes v as --json does: indented, with <, > and & as they are.

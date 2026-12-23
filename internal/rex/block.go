@@ -133,6 +133,7 @@ type block struct {
 	walk      *walkthrough
 	fsDir     string // an fs block's working directory
 	plug      *pluginBlock
+	far       *farBlock
 }
 
 // newBlock starts a terminal block's program on a pseudo-terminal.
@@ -875,6 +876,9 @@ func (s *block) kill() {
 	case s.plug != nil:
 		s.closePlugin()
 		return
+	case s.far != nil:
+		s.far.close(s)
+		return
 	case s.walk != nil || s.fsDir != "" || s.creator == audio:
 		select {
 		case <-s.done:
@@ -916,7 +920,7 @@ func (s *block) end() {
 	for st := range s.streams {
 		st.finish(4000, "block closed", true)
 	}
-	if s.vt == nil { // a tunnel's, onboarding, fs or audio block, or a plugin's that draws nothing
+	if s.vt == nil { // a tunnel's, onboarding, fs or audio block, a plugin's that draws nothing, or a host's
 		return
 	}
 	if s.gesture != nil {
