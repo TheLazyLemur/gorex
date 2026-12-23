@@ -108,15 +108,18 @@ func (f *doFlags) run(g *globals, cmd *cobra.Command, args []string) error {
 	}
 	defer s.Close()
 	// The client -C or REX_CLIENT names must be there before anything runs.
+	clientID := ""
 	if query := cmpOr(g.client, os.Getenv("REX_CLIENT")); query != "" {
-		if _, err := s.resolve([]string{"client"}, nil, query); err != nil {
+		t, err := s.resolve([]string{"client"}, nil, query)
+		if err != nil {
 			return err
 		}
+		clientID = t[0].ClientID
 	}
 	if !isScript {
 		return f.runAction(s, cmd.OutOrStdout(), what, values)
 	}
-	return f.runScript(s, cmd, name, typed, src, values)
+	return f.runScript(s, cmd, name, typed, src, values, clientID)
 }
 
 // argValues are the arguments, from --args or KEY=VALUE, as raw JSON
@@ -441,7 +444,7 @@ func (s *conn) performQueued(name string, queued []rexlua.Queued, scope rexlua.S
 
 // runScript runs a script here, as this client: its top level, then
 // its handlers and timers, or with --action one of its actions.
-func (f *doFlags) runScript(s *conn, cmd *cobra.Command, name, typed string, src []byte, values map[string]json.RawMessage) error {
+func (f *doFlags) runScript(s *conn, cmd *cobra.Command, name, typed string, src []byte, values map[string]json.RawMessage, clientID string) error {
 	scope, err := f.place(s)
 	if err != nil {
 		return err
@@ -474,7 +477,7 @@ func (f *doFlags) runScript(s *conn, cmd *cobra.Command, name, typed string, src
 		dir = filepath.Dir(name)
 	}
 	host := &cliHost{s: s, scope: scope, origin: f.origin}
-	sc := rexlua.NewScript(rexlua.ScriptOptions{Source: src, Name: name, Typed: typed, Dir: dir, Args: args, SessionID: scope.SessionID, BlockID: scope.BlockID,
+	sc := rexlua.NewScript(rexlua.ScriptOptions{Source: src, Name: name, Typed: typed, Dir: dir, Args: args, SessionID: scope.SessionID, BlockID: scope.BlockID, ClientID: clientID,
 		Host: host, Err: cmd.ErrOrStderr(), FailFast: f.failFast})
 	defer sc.Close()
 	s.OnEvent(func(e rex.Event) {
