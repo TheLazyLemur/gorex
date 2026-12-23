@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"gorex/internal/devicepolicy"
 	"gorex/internal/rexlua"
 )
 
@@ -28,18 +29,19 @@ type versionOut struct {
 }
 
 type statusOut struct {
-	PID            int             `json:"pid" jsonschema:"The server's process ID."`
-	InstanceID     string          `json:"instance_id" jsonschema:"A random ID of this run of the server."`
-	HostID         string          `json:"host_id,omitempty" jsonschema:"Who and where the server runs, the same for servers that share files; left out when unknown."`
-	StartedAt      time.Time       `json:"started_at" jsonschema:"When the server started."`
-	ExitEmpty      bool            `json:"exit_empty" jsonschema:"Whether the server stops by itself a while after its last block and client are gone."`
-	SessionCount   int             `json:"session_count" jsonschema:"How many sessions it has."`
-	Tailscale      tailscaleStatus `json:"tailscale,omitzero" jsonschema:"Built-in Tailscale, when the server can run it."`
-	Pairing        pairingStatus   `json:"pairing,omitzero" jsonschema:"Pairing, when the server can pair devices, for a caller of the local socket."`
-	APIRevision    uint32          `json:"api_revision,omitempty" jsonschema:"The newest API revision it speaks; left out when 0."`
-	APIMinRevision uint32          `json:"api_min_revision,omitempty" jsonschema:"The oldest API revision it speaks; left out when 0."`
-	Config         configStatus    `json:"config" jsonschema:"The configuration file loaded last."`
-	Listeners      []listener      `json:"listeners,omitempty" jsonschema:"Where the server takes connections, the primary endpoint first."`
+	PID            int                  `json:"pid" jsonschema:"The server's process ID."`
+	InstanceID     string               `json:"instance_id" jsonschema:"A random ID of this run of the server."`
+	HostID         string               `json:"host_id,omitempty" jsonschema:"Who and where the server runs, the same for servers that share files; left out when unknown."`
+	StartedAt      time.Time            `json:"started_at" jsonschema:"When the server started."`
+	ExitEmpty      bool                 `json:"exit_empty" jsonschema:"Whether the server stops by itself a while after its last block and client are gone."`
+	SessionCount   int                  `json:"session_count" jsonschema:"How many sessions it has."`
+	Tailscale      tailscaleStatus      `json:"tailscale,omitzero" jsonschema:"Built-in Tailscale, when the server can run it."`
+	Pairing        pairingStatus        `json:"pairing,omitzero" jsonschema:"Pairing, when the server can pair devices, for a caller of the local socket."`
+	APIRevision    uint32               `json:"api_revision,omitempty" jsonschema:"The newest API revision it speaks; left out when 0."`
+	APIMinRevision uint32               `json:"api_min_revision,omitempty" jsonschema:"The oldest API revision it speaks; left out when 0."`
+	Config         configStatus         `json:"config" jsonschema:"The configuration file loaded last."`
+	Listeners      []listener           `json:"listeners,omitempty" jsonschema:"Where the server takes connections, the primary endpoint first."`
+	DevicePolicy   *devicepolicy.Status `json:"device_policy,omitempty" jsonschema:"The device policy of the server's machine: which remote features it turns off and why. Left out when there is no policy and the server turned nothing off as it started."`
 }
 
 // tailscaleStatus is built-in Tailscale's status. pairingStatus is
@@ -143,7 +145,8 @@ func serverMethods() []*method {
 			example(struct{}{}, statusOut{PID: 1234, InstanceID: "7d7e9aca-9a92-41b1-b849-418e76d8f84b", SessionCount: 1, Config: configStatus{Generation: 1}}).
 			note("instance_id changes with each run of the server, even when the pid is the same.",
 				"config's generation counts the server's load of its configuration file as it started and each server.config_reload since, and its hash is the SHA-256 of the file and the modules it required, empty when there is no file.",
-				"tailscale is built-in Tailscale's status, as server.tailscale.enable gives it. GoRex has no pairing, so pairing is left out."),
+				"tailscale is built-in Tailscale's status, as server.tailscale.enable gives it. GoRex has no pairing, so pairing is left out.",
+				"device_policy has the names rex server device-policy --json uses. Only a caller on the server's Unix socket or named pipe gets store, location and error; others get reasons and warnings worded without them. The server reads the policy at each call. disabled never changes while the server runs; restart_required lists the endpoints it still serves that the policy now turns off."),
 		def("server.whoami", "Return who the server found the caller to be, and the account it runs as.", (*Server).serverWhoami).readsOnly().
 			example(struct{}{}, whoamiOut{Principal: examplePrincipal(), Account: "alice"}).
 			note("The principal's fields depend on its kind: a peer has uid, gid and usually pid.",
@@ -185,13 +188,15 @@ func (s *Server) serverVersion(*ctrl, struct{}) (versionOut, error) {
 	return out, nil
 }
 
-func (s *Server) serverStatus(*ctrl, struct{}) (statusOut, error) {
+func (s *Server) serverStatus(c *ctrl, _ struct{}) (statusOut, error) {
+	// Read outside the server's lock: it reads the policy's stores.
+	policy := s.policyStatus(c)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return statusOut{
 		PID: os.Getpid(), InstanceID: s.instance, HostID: s.hostID, StartedAt: s.started, ExitEmpty: s.opts.ExitEmpty, SessionCount: len(s.rsessions),
 		APIRevision: apiRevision, APIMinRevision: apiMinRevision, Config: configStatus{Generation: s.configGen, Hash: s.config.Hash},
-		Listeners: s.listeners, Tailscale: s.tsStatus,
+		Listeners: s.listeners, Tailscale: s.tsStatus, DevicePolicy: policy,
 	}, nil
 }
 

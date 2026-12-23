@@ -49,6 +49,9 @@ type Server struct {
 	started   time.Time
 	dir, sock string
 	listeners []listener // as server.status lists them, the socket's first
+	// policyOff is what the device policy turned off as the server
+	// started, as server.status lists it in device_policy's disabled.
+	policyOff []devicepolicy.Item
 	hostID    string
 	agents    *agentSocks // the SSH agents of its terminals; nil for none
 	exe       string
@@ -130,6 +133,9 @@ type ServeOptions struct {
 	// there, not only the host's owner.
 	Tailscaled             string
 	TailnetAllowIdentified bool
+	// AllowAnonymous is --allow-anonymous: only the device policy reads
+	// it, the TCP endpoints of Extra already checked against it.
+	AllowAnonymous bool
 	// DevicePolicy reads the machine's device policy, as each use of a
 	// feature it covers does; devicepolicy.Read's when nil.
 	DevicePolicy func() *devicepolicy.Policy
@@ -231,7 +237,7 @@ func ServeWith(o ServeOptions) error {
 	if o.DevicePolicy == nil {
 		o.DevicePolicy = func() *devicepolicy.Policy { return devicepolicy.Read(Version) }
 	}
-	extra, err := allowedListens(&o)
+	extra, policyOff, err := allowedListens(&o)
 	if err != nil {
 		return err
 	}
@@ -300,7 +306,7 @@ func ServeWith(o ServeOptions) error {
 		started: now, idleFrom: now, quit: make(chan struct{}), instance: newUUID(),
 		dir: o.Dir, sock: sock, hostID: hostID(o.Dir),
 		limits: serverLimits{unlimited(o.MaxSessions), unlimited(o.MaxBlocks), unlimited(o.MaxWindows), unlimited(o.MaxPanes)},
-		opts:   o, term: terminalType(), listeners: listeners,
+		opts:   o, term: terminalType(), listeners: listeners, policyOff: policyOff,
 		tsStatus: tailscaleStatus{State: "disabled"},
 		agents:   openAgentSocks(sock),
 	}

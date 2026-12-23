@@ -32,7 +32,7 @@ const (
 	controlProtocol  = "rex.control.v1"
 	terminalProtocol = "rex.data.terminal.v1"
 	bytesProtocol    = "rex.data.bytes.v1"
-	apiRevision      = 38
+	apiRevision      = 39
 )
 
 // The limits of the control connection, as Rex's.
@@ -215,6 +215,7 @@ type welcomeMsg struct {
 	Protocol          string         `json:"protocol"`
 	Limits            limits         `json:"limits"`
 	Client            *welcomeClient `json:"client,omitempty"`
+	Features          []string       `json:"features,omitempty"`
 	APIRevision       int            `json:"api_revision,omitempty"`
 	APIServerRevision int            `json:"api_server_revision,omitempty"`
 }

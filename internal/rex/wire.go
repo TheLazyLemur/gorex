@@ -331,7 +331,10 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 	}
 	welcome, _ := json.Marshal(welcomeMsg{
 		Type: "welcome", Protocol: controlProtocol, Limits: limits{MaxMessageBytes: maxMessageBytes},
-		Client:      &welcomeClient{ID: c.id, ReconnectToken: c.token, Resumed: resumed},
+		Client: &welcomeClient{ID: c.id, ReconnectToken: c.token, Resumed: resumed},
+		// As Rex's, at every revision: server.status's device_policy is
+		// left out only when there is no policy.
+		Features:    []string{"device_policy"},
 		APIRevision: rev, APIServerRevision: apiRevision,
 	})
 	conn.queue(welcome, false)
