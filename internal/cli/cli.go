@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"text/tabwriter"
@@ -191,17 +192,23 @@ type globals struct {
 	// the command with status 130.
 	interrupt atomic.Pointer[func()]
 	autostart bool
-	client    string
-	color     colorMode
-	server    string
-	timeout   time.Duration
-	verbose   int
+	// autostartSet is whether --autostart was given, which beats REX_AUTOSTART.
+	autostartSet func() bool
+	// warned is whether this run has warned of a REX_AUTOSTART that is no bool.
+	warned  bool
+	client  string
+	color   colorMode
+	server  string
+	timeout time.Duration
+	verbose int
 }
 
 func (g *globals) register(f *pflag.FlagSet) {
 	f.StringVarP(&g.server, "server", "S", "", "the `SERVER` to talk to: a host's label or an address, which a value with a port always is; REX_SERVER when left out, else GoRex's own")
 	f.StringVarP(&g.client, "client", "C", "", "the `CLIENT` to act on, by label or ID; REX_CLIENT when left out")
 	f.BoolVar(&g.autostart, "autostart", true, "start GoRex's server when it is the one asked for and none runs")
+	autostart := f.Lookup("autostart")
+	g.autostartSet = func() bool { return autostart.Changed }
 	f.DurationVar(&g.timeout, "timeout", 10*time.Second, "give up connecting, or waiting for an answer that does not stream, after `DURATION`")
 	g.color = "auto"
 	f.Var(&g.color, "color", "colour output `WHEN`: auto, always or never")
@@ -313,8 +320,32 @@ func (g *globals) connect() (*conn, error) {
 	return g.connectTo(t)
 }
 
+// autostartOff is why GoRex's server may not be started, as the end of
+// "no Rex server is running at X, and ...": empty when it may. --autostart
+// decides when given, else REX_AUTOSTART, which Rex reads as a bool, an
+// empty one as on, and any other as off, with a warning.
+func (g *globals) autostartOff() string {
+	v := os.Getenv("REX_AUTOSTART")
+	switch on, err := strconv.ParseBool(v); {
+	case !g.autostart:
+		return "autostart is disabled"
+	case g.autostartSet() || v == "":
+		return ""
+	case err != nil:
+		if !g.warned {
+			g.warned = true
+			fmt.Fprintf(os.Stderr, "warning: REX_AUTOSTART=%q is not true or false, so autostart is off\n", v)
+		}
+		return fmt.Sprintf("REX_AUTOSTART=%q turns autostart off", v)
+	case !on:
+		return "REX_AUTOSTART=" + v + " turns autostart off"
+	}
+	return ""
+}
+
 // connectTo connects to the server at t, as connect does.
 func (g *globals) connectTo(t target) (*conn, error) {
+	off := g.autostartOff()
 	ctx, cancel := context.WithTimeout(context.Background(), g.timeout)
 	defer cancel()
 	if t.addr != "" {
@@ -337,7 +368,7 @@ func (g *globals) connectTo(t target) (*conn, error) {
 		return nil, &exitError{code: exitFailed, msg: fmt.Sprintf("the server at %s refused this rex: %s", t.endpoint, older), err: older,
 			lines: []string{"It runs an older build. Stop it with rex server stop, then start this one's with rex server start."}}
 	}
-	if err != nil && ctx.Err() == nil && t.own && g.autostart {
+	if err != nil && ctx.Err() == nil && t.own && off == "" {
 		if err = rex.Spawn("server", "run"); err != nil {
 			return nil, fail(exitUnreachable, "could not start GoRex's server: %v", err)
 		}
@@ -350,8 +381,11 @@ func (g *globals) connectTo(t target) (*conn, error) {
 		return &conn{Client: c, g: g, target: t}, nil
 	case ctx.Err() != nil:
 		return nil, fail(exitUnreachable, "no answer from the server at %s within %s; give it longer with --timeout", t.endpoint, g.timeout)
-	case t.own && !g.autostart:
-		return nil, fail(exitUnreachable, "no Rex server is running at %s, and autostart is disabled", t.sock)
+	case off != "":
+		return nil, fail(exitUnreachable, "no Rex server is running at %s, and %s", t.sock, off)
+	case !t.own:
+		return nil, &exitError{code: exitUnreachable, msg: fmt.Sprintf("no Rex server is running at %s. Rex starts a server on its own only for your personal socket, below %s, so it did not start one here.", t.sock, rex.Dir()),
+			lines: []string{fmt.Sprintf("To run a server of your own there, run: rex server run --listen %s", t.sock)}}
 	}
 	return nil, fail(exitUnreachable, "no server runs at %s", t.sock)
 }
