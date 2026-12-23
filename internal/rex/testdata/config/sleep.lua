@@ -44,3 +44,26 @@ rex.action{ name = "paused", title = "Paused", run = function()
     none = why(pcall(function() rex.sleep() end)),
   }
 end }
+
+-- Where Lua itself, and no function, calls the caller: a metamethod or a
+-- for loop's iterator. rex.exec waits there without a pause.
+rex.action{ name = "execwithin", title = "Exec Within", run = function()
+  local got = {}
+  local function call(name)
+    return function()
+      local r, err = rex.exec{ "echo", "hi" }
+      got[#got + 1] = name .. " " .. tostring(r and r.stdout) .. tostring(err)
+    end
+  end
+  local meta = {}
+  for _, name in ipairs{ "index", "newindex", "add", "concat", "unm", "len", "eq", "lt", "call" } do
+    meta["__" .. name] = call(name)
+  end
+  local t, u = setmetatable({}, meta), setmetatable({}, meta)
+  t.x = t.x
+  local _ = { t + 1, t .. "x", -t, #t, t == u, t < u, t() }
+  for _ in call("iterator") do end
+  return got
+end }
+rex.action{ name = "sleepindex", title = "Sleep Index", run = function() return setmetatable({}, { __index = function() rex.sleep(0) end }).x end }
+rex.action{ name = "sleepiterator", title = "Sleep Iterator", run = function() for _ in function() rex.sleep(0) end do end end }

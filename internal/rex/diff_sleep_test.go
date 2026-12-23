@@ -26,6 +26,9 @@ var sleepCases = []sleepCase{
 	{"an action waiting for rex.exec lets another run", "slowexec", "quick"},
 	{"a lock and a program last through a sleep", "kept", "try"},
 	{"what rex.sleep and rex.time_left give", "paused", ""},
+	{"rex.exec in a metamethod or an iterator", "execwithin", ""},
+	{"rex.sleep in a metamethod", "sleepindex", ""},
+	{"rex.sleep in an iterator", "sleepiterator", ""},
 }
 
 // TestDifferentialSleep runs each sleep case against a throwaway Rex and

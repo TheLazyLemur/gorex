@@ -24,14 +24,20 @@ rex.action{ name = "twice", title = "Ask Twice", run = function()
   return enc(rex.ui.input{ title = "one" }) .. " || " .. enc(rex.ui.input{ title = "two" })
 end }
 
--- A helper of Lua's own may ask; pcall, rex.invoke and a coroutine of the
--- action's own may not.
+-- A helper of Lua's own may ask; pcall, a metamethod, an iterator,
+-- rex.invoke and a coroutine of the action's own may not.
 local function helper()
   local text, why = rex.ui.input{ title = "helper" }
   return text, why
 end
 rex.action{ name = "helped", title = "Helped", run = function() return enc(helper()) end }
 rex.action{ name = "guarded", title = "Guarded", run = function() return enc(pcall(rex.ui.input, { title = "p" })) end }
+rex.action{ name = "metamethod", title = "Metamethod", run = function()
+  return setmetatable({}, { __index = function() return enc(rex.ui.input{ title = "m" }) end }).x
+end }
+rex.action{ name = "iterator", title = "Iterator", run = function()
+  for got in function() return enc(rex.ui.input{ title = "i" }) end do return got end
+end }
 rex.action{ name = "invoked", title = "Invoked", run = function()
   return rex.invoke("ask", { fn = "input", spec = { title = "i" } })
 end }

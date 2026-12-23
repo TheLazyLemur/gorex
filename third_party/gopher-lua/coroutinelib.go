@@ -109,6 +109,7 @@ func coResume(L *LState) int {
 	} else {
 		nargs := L.GetTop() - 1
 		L.XMoveTo(th, nargs)
+		th.fitResults()
 	}
 	top := L.GetTop()
 	threadRun(th)

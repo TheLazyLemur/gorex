@@ -109,10 +109,12 @@ func TestClientScriptsLackGlobalsRexRemoved(t *testing.T) {
 // of arguments out of range, Lua 5.3's own pack tests (tpack), and
 // rex.json.null with decode's keep_null, the constants 0 and -0.0 of
 // one function (negzero), what rex.profile.start and rex.profile.stop
-// give and raise, and weak tables (__mode) after collectgarbage. Run again
-// against a later Rex to refresh the .out files.
+// give and raise, weak tables (__mode) after collectgarbage, and what a
+// coroutine's yield gives when resumed with fewer or more values than it
+// takes, and where it cannot yield (coroutine, which preview.2 printed). Run again against a later Rex
+// to refresh the .out files.
 func TestLibrariesPrintWhatRexPrinted(t *testing.T) {
-	for _, name := range []string{"bit", "utf8", "table", "jsonnull", "pack", "tpack", "buffer", "negzero", "profile", "weak"} {
+	for _, name := range []string{"bit", "utf8", "table", "jsonnull", "pack", "tpack", "buffer", "negzero", "profile", "weak", "coroutine"} {
 		t.Run(name, func(t *testing.T) {
 			// given
 			// ... a probe script and what Rex printed for it

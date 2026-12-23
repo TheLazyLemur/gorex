@@ -116,21 +116,10 @@ func (r *run) whyNoPause(L *lua.LState) string {
 
 // inActionBody reports whether the running function was called from an
 // action's coroutine by Lua functions alone, so that the coroutine can
-// yield to the action: a Go function on the way, such as pcall, could
-// not be resumed through.
+// yield to the action: a Go function on the way, such as pcall, or a
+// metamethod or an iterator, could not be resumed through.
 func (r *run) inActionBody(L *lua.LState) bool {
-	if r.thread == nil || L != r.thread {
-		return false
-	}
-	for level := 1; ; level++ {
-		dbg, ok := L.GetStack(level)
-		if !ok {
-			return true
-		}
-		if _, err := L.GetInfo("S", dbg, lua.LNil); err != nil || dbg.What == "G" {
-			return false
-		}
-	}
+	return r.thread != nil && L == r.thread && L.CanYield()
 }
 
 // promptOptions reads rex.ui's options for a prompt of kind, or says
