@@ -192,6 +192,7 @@ func doCases() []cliCase {
 		e("return rex.exec(" + argv("pwd") + ", {cwd=" + strconv.Quote(testWork) + "})"),
 		e("return rex.exec(" + argv("printenv", "FOO", "print", "-", "printenv", "HOME") + ", {env={FOO='bar', HOME=false}})"),
 		e("return rex.exec(" + argv("printenv", "FOO") + ", {env={FOO='x'}, clear_env=true})"),
+		e("return rex.exec(" + argv("printenv", "HOME") + ", {clear_env=true})"),
 		e("return rex.exec(" + argv("print", "a\n", "eprint", "b\n") + ", {stdout=false, stderr=false})"),
 		e("return rex.exec(" + argv("print", "x") + ", {bogus=1})"),
 		e("return {rex.exec({}) == nil, rex.exec() == nil, rex.exec('echo') == nil, rex.exec({'echo'}, 5) == nil}"),
