@@ -287,7 +287,8 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 	return c, ""
 }
 
-// lookPath finds a program in the PATH of env, the program's own.
+// lookPath finds a program in the PATH of env, the program's own, leaving
+// out the entries that are relative or empty, as Rex does.
 func lookPath(name string, env []string) (string, error) {
 	path := ""
 	for _, kv := range env {
@@ -296,6 +297,9 @@ func lookPath(name string, env []string) (string, error) {
 		}
 	}
 	for _, dir := range filepath.SplitList(path) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
 		for _, ext := range []string{"", ".exe"} {
 			p := filepath.Join(dir, name+ext)
 			if fi, err := os.Stat(p); err == nil && !fi.IsDir() && (runtime.GOOS == "windows" || fi.Mode()&0o111 != 0) {
