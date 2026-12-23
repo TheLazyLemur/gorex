@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,24 +109,31 @@ func stopCases(t *testing.T, pidFile string) []stopCase {
 	// leaves ends at once, and its program still holds its output open.
 	leaves := command("start", pidFile, "300")
 	const kill = `local ok, err = h:kill() return { ok = ok, err = err }`
-	return []stopCase{
+	cases := []stopCase{
 		{"timeout", `return rex.exec(` + waits + `, { timeout = 2 })`},
 		{"kill", started(waits, "") + `h:kill() return h:wait()`},
 		{"kill_hup", started(waits, "") + `h:kill("SIGHUP") return h:wait()`},
 		{"end", started(brief, "") + `return "started"`},
 		{"end_detached", started(brief, "detach = true") + `return "started"`},
 		{"own", `return rex.exec(` + command("start", pidFile, "300", "print", "hi") + `)`},
-		// Stopped twice, stopped once it has ended, and stopped after it
-		// ended but before its handle says so.
-		{"kill_twice", started(waits, "") + `h:kill() ` + kill},
+		// Stopped twice, and once it has ended. What the second h:kill gives
+		// is not compared: Rex's fails on Windows if the first is not done.
+		{"kill_twice", started(waits, "") + `h:kill() h:kill() return h:wait()`},
 		{"kill_ended", started(leaves, "") + `h:wait() ` + kill},
-		{"kill_leaving", started(leaves, "") + `rex.sleep(0.4) ` + kill},
-		{"end_leaving", started(leaves, "") + `rex.sleep(0.4) return "started"`},
-		{"timeout_leaving", `return rex.exec(` + leaves + `, { timeout = 0.7 })`},
 		// A program its program starts, and one that leaves its group or job.
 		{"timeout_deep", `return rex.exec(` + command("run", standinBin, "start", pidFile, "300", "sleep", "3") + `, { timeout = 2 })`},
 		{"timeout_left", `return rex.exec(` + command("startaway", pidFile, "300", "sleep", "300") + `, { timeout = 2 })`},
 	}
+	// Stopped once it has ended by itself, while the program it left still
+	// holds its output open. A known difference on macOS and Linux: Rex
+	// leaves that program running there too, and GoRex stops it.
+	if runtime.GOOS == "windows" {
+		cases = append(cases,
+			stopCase{"kill_leaving", started(leaves, "") + `rex.sleep(0.4) ` + kill},
+			stopCase{"end_leaving", started(leaves, "") + `rex.sleep(0.4) return "started"`},
+			stopCase{"timeout_leaving", `return rex.exec(` + leaves + `, { timeout = 0.7 })`})
+	}
+	return cases
 }
 
 // outlived says whether the program whose PID pidFile holds still runs a

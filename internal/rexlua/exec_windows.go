@@ -3,6 +3,7 @@ package rexlua
 import (
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
 	"syscall"
 	"unsafe"
@@ -82,11 +83,26 @@ func (c *command) ended() {
 	}
 }
 
+// exited says whether the program has ended, though one it left running may
+// still hold its output open.
+func (c *command) exited() bool {
+	over := true // without a handle it was waited for
+	c.cmd.Process.WithHandle(func(h uintptr) {
+		r, _ := windows.WaitForSingleObject(windows.Handle(h), 0)
+		over = r == windows.WAIT_OBJECT_0
+	})
+	return over
+}
+
 // signal ends the program, with those it started when it has a job:
-// Windows has no signals.
+// Windows has no signals. Those a program that ended by itself left
+// running go on, as Rex's do.
 func (c *command) signal(syscall.Signal) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.exited() {
+		return os.ErrProcessDone
+	}
 	if c.job != 0 {
 		return windows.TerminateJobObject(windows.Handle(c.job), 1)
 	}

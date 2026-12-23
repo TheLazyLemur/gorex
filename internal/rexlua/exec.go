@@ -329,6 +329,9 @@ func (c *command) stopAfter(d time.Duration) {
 		return
 	case <-time.After(d):
 	}
+	if c.exited() {
+		return
+	}
 	c.mu.Lock()
 	c.timeout = true
 	c.mu.Unlock()
@@ -492,10 +495,14 @@ func handleMeta(L *lua.LState, c *command) *lua.LTable {
 // the locks it took.
 func (r *run) endWork(mark int) {
 	r.releaseHeld()
+	var stopped []*command
 	for _, c := range r.started[mark:] {
-		c.stop()
+		if !c.exited() {
+			c.stop()
+			stopped = append(stopped, c)
+		}
 	}
-	for _, c := range r.started[mark:] {
+	for _, c := range stopped {
 		<-c.done
 	}
 	r.started = r.started[:mark]

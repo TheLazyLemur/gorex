@@ -379,6 +379,7 @@ func nuRunsJobs(sh string) bool {
 			want = "rex-nu-hook rex-nu-probe *\r\n"
 		}
 		probe := exec.CommandContext(ctx, sh, append([]string{"--no-config-file", "--no-std-lib"}, args...)...)
+		// A known difference: Rex 1.1.0-preview.3 opens a console window here.
 		noWindow(probe)
 		out, err := probe.Output()
 		cancel()
