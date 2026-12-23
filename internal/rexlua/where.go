@@ -36,6 +36,8 @@ const (
 	works rule = iota
 	// noEffect accepts the call and does nothing.
 	noEffect
+	// checked checks the call, as it works, and keeps nothing.
+	checked
 	// warns accepts the call with a warning and does nothing.
 	warns
 	// fails returns nil and an error message, with a warning.
@@ -65,7 +67,7 @@ var where = []struct {
 	{[]string{"mode", "bindings", "modes"}, [6]rule{works, raises, works, raises, works, raises}},
 	{[]string{"action"}, [6]rule{works, raises, works, raises, works, raises}},
 	{[]string{"host"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
-	{[]string{"set"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
+	{[]string{"set"}, [6]rule{works, raises, checked, raises, noEffect, raises}},
 	{[]string{"match.*"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"on"}, [6]rule{warns, raises, works, raises, works, raises}},
 	{[]string{"call", "session.*", "client.*", "block.call"}, [6]rule{fails, works, works, works, works, works}},
@@ -114,8 +116,11 @@ type run struct {
 	// main is the file run first, and dir its directory, where modules
 	// are found and from which sources are named.
 	main, dir string
-	hash      hash.Hash
-	diags     []Diagnostic
+	// typed is the main file as typed, when a script was given it, the name
+	// of its places in what a script prints.
+	typed string
+	hash  hash.Hash
+	diags []Diagnostic
 	// handlers counts the rex.on handlers the configuration file set
 	// while it loaded, which do nothing.
 	handlers int
@@ -168,13 +173,13 @@ func (r *run) state() *lua.LState {
 	loaders := L.GetField(pkg, "loaders").(*lua.LTable)
 	loaders.RawSetInt(2, L.NewFunction(r.loadModule))
 	loaders.Append(L.NewFunction(func(L *lua.LState) int {
-		L.Push(lua.LString("modules are found where package.path says alone, never in the working directory or LUA_PATH: add a directory to package.path to load modules from it"))
+		L.Push(lua.LString("Rex looks for modules only where package.path says, never in the working directory or in LUA_PATH. To load modules from another directory, add it to package.path first, for example: package.path = package.path .. \";/path/to/lib/?.lua\""))
 		return 1
 	}))
 	for _, f := range []string{"io.popen", "os.execute"} {
 		lib, name, _ := strings.Cut(f, ".")
 		L.SetField(L.GetGlobal(lib), name, L.NewFunction(func(L *lua.LState) int {
-			L.RaiseError("%s is not available: run programs with rex.exec, which takes the program and its arguments as a table, as rex.exec{ \"git\", \"status\" }", f)
+			L.RaiseError("%s is not available in Rex: use rex.exec{ \"git\", \"status\" }, which takes an argv table and returns stdout, stderr and the exit code", f)
 			return 0
 		}))
 	}
@@ -420,6 +425,12 @@ func (r *run) ruled(L *lua.LState, name string, ru rule, body func(*run, *lua.LS
 			return L.NewFunction(func(L *lua.LState) int { return body(r, L) })
 		}
 		return nil
+	case checked:
+		return L.NewFunction(func(L *lua.LState) int {
+			kept := len(r.settings)
+			defer func() { r.settings = r.settings[:kept] }()
+			return body(r, L)
+		})
 	case noEffect:
 		return L.NewFunction(func(*lua.LState) int { return 0 })
 	case warns:
@@ -487,11 +498,20 @@ func (r *run) report(d Diagnostic) {
 		r.diags = append(r.diags, d)
 		return
 	}
+	d.Source, d.Message = r.typedName(d.Source), r.typedName(d.Message)
 	if d.Source != "" {
 		fmt.Fprintf(r.out, "%s %s: %s\n", d.Severity, d.Source, d.Message)
 	} else {
 		fmt.Fprintf(r.out, "%s: %s\n", d.Severity, d.Message)
 	}
+}
+
+// typedName is text with the main file, where it names a place, as typed.
+func (r *run) typedName(text string) string {
+	if r.typed == "" {
+		return text
+	}
+	return strings.ReplaceAll(text, r.main+":", r.typed+":")
 }
 
 // where is the source of the Lua code that called the running function.

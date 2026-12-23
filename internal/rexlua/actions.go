@@ -23,7 +23,9 @@ type Action struct {
 	Repeats     bool            `json:"repeats,omitempty"`
 	// Source is where it was defined, as init.lua:3.
 	Source string `json:"source"`
-	run    *lua.LFunction
+	// where is the same by its full path, as a warning names it.
+	where string
+	run   *lua.LFunction
 }
 
 // actions are a run's actions, in the order they were defined.
@@ -57,7 +59,7 @@ func (r *run) action(L *lua.LState) int {
 		r.fail(L, typeError("rex.action", "a table", L.Get(1)), "")
 		return 0
 	}
-	a := &Action{Kind: "lua", Category: "Actions", Source: r.where(L)}
+	a := &Action{Kind: "lua", Category: "Actions", Source: r.where(L), where: fullWhere(L)}
 	strs := map[string]*string{"name": &a.Name, "title": &a.Title, "description": &a.Description, "category": &a.Category, "keywords": &a.Keywords}
 	var unknown []string
 	var bad string
@@ -94,7 +96,7 @@ func (r *run) action(L *lua.LState) int {
 	switch {
 	case bad != "":
 	case a.Name == "":
-		bad = "rex.action: an action needs a name"
+		bad = "rex.action: field \"name\" is required"
 	case a.Title == "":
 		bad = "rex.action: an action needs a title"
 	case a.run == nil:
@@ -102,7 +104,7 @@ func (r *run) action(L *lua.LState) int {
 	case strings.Contains(a.Name, "."):
 		bad = fmt.Sprintf("rex.action: %q has a dot, which only a client's or a block's actions have", a.Name)
 	case !actionName.MatchString(a.Name):
-		bad = fmt.Sprintf("rex.action: %q is not lowercase letters, digits and underscores alone", a.Name)
+		bad = fmt.Sprintf("rex.action: action name %q must match [a-z0-9_]+", a.Name)
 	}
 	if bad != "" {
 		r.fail(L, bad, "")
@@ -113,7 +115,7 @@ func (r *run) action(L *lua.LState) int {
 		r.warn(a.Source, fmt.Sprintf("rex.action: GoRex has no field %q, so it is left out", u))
 	}
 	if i := slices.IndexFunc(r.actions, func(o *Action) bool { return o.Name == a.Name }); i >= 0 {
-		r.warn(a.Source, fmt.Sprintf("action %q was defined before, at %s; this definition takes its place", a.Name, r.actions[i].Source))
+		r.warn(a.Source, fmt.Sprintf("action %q is already defined at %s, so this definition replaces it", a.Name, r.actions[i].where))
 		r.actions = slices.Delete(r.actions, i, i+1)
 	}
 	r.actions = append(r.actions, a)

@@ -437,7 +437,7 @@ func (r *run) jsonDecode(L *lua.LState) int {
 	}
 	v, err := decodeJSON([]byte(text))
 	if err != nil {
-		return failed(L, "rex.json.decode: the text is not JSON")
+		return failed(L, "rex.json.decode: text is not valid JSON")
 	}
 	L.Push(luaValue(L, v))
 	return 1

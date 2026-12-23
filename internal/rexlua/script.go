@@ -30,7 +30,10 @@ type ScriptOptions struct {
 	// or its file as given. Dir is where it finds modules.
 	Source []byte
 	Name   string
-	Dir    string
+	// Typed is the file as typed, which a warning or the last error names
+	// it by; empty for -e and stdin.
+	Typed string
+	Dir   string
 	// Args are rex.args, a JSON object, or nil for none.
 	Args json.RawMessage
 	// SessionID and BlockID are where it runs, empty when nowhere.
@@ -112,7 +115,7 @@ func init() {
 func NewScript(opts ScriptOptions) *Script {
 	ctx, end := gocontext.WithCancel(gocontext.Background())
 	s := &Script{opts: opts, ctx: ctx, end: end, more: make(chan struct{}, 1)}
-	s.r = &run{ctx: scriptLoad, main: opts.Name, dir: opts.Dir, named: true, out: opts.Err, host: opts.Host, script: s,
+	s.r = &run{ctx: scriptLoad, main: opts.Name, typed: opts.Typed, dir: opts.Dir, named: true, out: opts.Err, host: opts.Host, script: s,
 		scope: Scope{SessionID: opts.SessionID, BlockID: opts.BlockID}}
 	s.r.hash = nopHash{}
 	s.L = s.r.state()
@@ -169,11 +172,11 @@ func (s *Script) later() {
 func (s *Script) ended(err error) error {
 	switch {
 	case s.fatal != nil:
-		return &Stopped{Code: 1, Err: s.fatal}
+		return &Stopped{Code: 1, Err: errors.New(s.r.typedName(s.fatal.Error()))}
 	case s.stopped:
 		return &Stopped{Code: s.code}
 	case err != nil:
-		return s.r.luaError(err)
+		return &LuaError{Message: s.r.typedName(s.r.luaError(err).Error())}
 	}
 	return nil
 }
@@ -380,7 +383,7 @@ func seconds(L *lua.LState, fn, name string, n int) time.Duration {
 	case !ok:
 		L.RaiseError("%s: %s is a number, not %s", fn, name, L.Get(n).Type())
 	case v < 0 || math.IsNaN(float64(v)):
-		L.RaiseError("%s: %s is zero or more, not %v", fn, name, v)
+		L.RaiseError("%s: %s must be zero or more, got %v", fn, name, v)
 	}
 	return duration(v)
 }
@@ -448,7 +451,7 @@ func (r *run) exit(L *lua.LState, fn string) int {
 func (r *run) startTimer(L *lua.LState, fn string, every bool) int {
 	d := seconds(L, fn, "seconds", 1)
 	if every && d == 0 {
-		L.RaiseError("%s: seconds is more than zero, not 0", fn)
+		L.RaiseError("%s: seconds must be greater than zero, got 0", fn)
 	}
 	f, ok := L.Get(2).(*lua.LFunction)
 	if !ok {
@@ -456,7 +459,7 @@ func (r *run) startTimer(L *lua.LState, fn string, every bool) int {
 	}
 	s := r.script
 	if s.Timers() >= maxTimers {
-		s.fatal = fmt.Errorf("%s: %s: a script has %d timers at most at once", r.where(L), fn, maxTimers)
+		s.fatal = fmt.Errorf("%s: %s: too many timers: a script may have at most %d at once", r.where(L), fn, maxTimers)
 		s.end()
 		L.RaiseError("%v", s.fatal)
 	}
