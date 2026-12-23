@@ -5,6 +5,7 @@ package rex
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log"
 	"maps"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gorex/internal/environ"
 	"gorex/internal/programresume"
 
 	"go.mitchellh.com/libghostty"
@@ -146,20 +148,15 @@ func newBlock(id string, o BlockOptions, sock, binDir, term string) (*block, err
 			cellW, cellH = sz.cellW, sz.cellH
 		}
 	}
-	path, argv, name, err := o.program()
-	if err != nil {
-		return nil, err
-	}
 	dir := o.Dir
 	if dir == "" || !canEnter(dir) {
 		dir, _ = os.UserHomeDir()
 	}
-	// SHELL is the account's login shell for anything but the default.
-	shell := path
-	if o.Shell != "" || len(o.Args) > 0 || len(o.Command) > 0 {
-		shell = loginShell()
+	env := blockEnv(id, o, loginShell(), dir, sock, binDir, term)
+	path, argv, name, err := o.program(dir, env)
+	if err != nil {
+		return nil, err
 	}
-	env := blockEnv(id, o, shell, dir, sock, binDir, term)
 	if o.token != "" {
 		env = append(env, programresume.TokenVar+"="+o.token)
 	}
@@ -338,18 +335,19 @@ func progressOf(r libghostty.TerminalProgressReport) progressReport {
 }
 
 // program returns the program a block's options start: path its file,
-// argv its arguments as it sees them, name what to call it.
-func (o BlockOptions) program() (path string, argv []string, name string, err error) {
-	// Looked up only where it is used: reading the account's takes a while.
+// argv its arguments as it sees them, name what to call it, in dir with
+// env, the block's own.
+func (o BlockOptions) program(dir string, env []string) (path string, argv []string, name string, err error) {
 	shell := func() string {
 		if o.Shell != "" {
 			return o.Shell
 		}
-		if sh := loginShell(); sh != "" {
+		if sh, _ := lookup(env, "SHELL"); sh != "" {
 			return sh
 		}
 		return "sh"
 	}
+	shellCommand := func(cmd []string) (string, []string, string, error) { return shellCommand(cmd, dir, env) }
 	switch {
 	case len(o.Command) > 0 && len(o.Args) > 0:
 		return "", nil, "", apiErr(CodeBadRequest, "validating shell options: command and args are mutually exclusive")
@@ -369,7 +367,7 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 		// The shell reads its startup files, then becomes the program.
 		args := []string{shell()}
 		if filepath.Base(args[0]) == "nu" {
-			return nuCommand(args[0], o)
+			return nuCommand(args[0], o, dir, env)
 		}
 		if o.Login == nil || *o.Login {
 			args = append(args, "-l")
@@ -397,7 +395,7 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 		// On Windows a command starts itself, not through the shell, as in Rex.
 		return shellCommand(o.Command)
 	case o.Shell == "":
-		return shellCommand(nil)
+		return defaultCommand(dir, env)
 	}
 	path, argv, name, err = shellCommand([]string{o.Shell})
 	if err == nil && (o.Login == nil || *o.Login) && runtime.GOOS != "windows" {
@@ -417,7 +415,10 @@ var nuTrampolines sync.Map
 
 // nuCommand returns the program o's command runs through the nushell sh,
 // started directly when sh does not run nuTrampoline, as in Rex.
-func nuCommand(sh string, o BlockOptions) (path string, argv []string, name string, err error) {
+func nuCommand(sh string, o BlockOptions, dir string, env []string) (path string, argv []string, name string, err error) {
+	if sh, err = lookPath(sh, dir, env); err != nil {
+		return "", nil, "", err
+	}
 	runs, probed := nuTrampolines.Load(sh)
 	if !probed {
 		// A nushell that hangs fails the probe rather than holding up the block.
@@ -429,7 +430,7 @@ func nuCommand(sh string, o BlockOptions) (path string, argv []string, name stri
 	}
 	if !runs.(bool) {
 		log.Printf("rex: %s runs no trampoline, starting %s directly", sh, o.Command[0])
-		return shellCommand(o.Command)
+		return shellCommand(o.Command, dir, env)
 	}
 	args := []string{sh}
 	if o.Login == nil || *o.Login {
@@ -439,8 +440,35 @@ func nuCommand(sh string, o BlockOptions) (path string, argv []string, name stri
 	for _, w := range o.Command {
 		args = append(args, "x"+w)
 	}
-	path, argv, _, err = shellCommand(args)
+	path, argv, _, err = shellCommand(args, dir, env)
 	return path, argv, filepath.Base(o.Command[0]), err
+}
+
+// shellCommand returns the program cmd runs in dir with env, and what to
+// call it.
+func shellCommand(cmd []string, dir string, env []string) (path string, argv []string, name string, err error) {
+	path, err = lookPath(cmd[0], dir, env)
+	if err != nil {
+		return "", nil, "", err
+	}
+	return path, cmd, exeName(cmd[0]), nil
+}
+
+// lookPath is the file that runs for the program name in dir with env: a
+// bare name's is the one env's PATH finds, any other's is there from dir.
+func lookPath(name, dir string, env []string) (string, error) {
+	if name == "" || filepath.Base(name) == name {
+		path, _ := lookup(env, "PATH")
+		pathext, _ := lookup(env, "PATHEXT")
+		for file := range environ.Find(name, path, pathext) {
+			return file, nil
+		}
+		return "", fmt.Errorf("executable %q not found in PATH %q", name, path)
+	}
+	if !filepath.IsAbs(name) && filepath.VolumeName(name) == "" && !os.IsPathSeparator(name[0]) {
+		name = filepath.Join(dir, name)
+	}
+	return exec.LookPath(name)
 }
 
 // newVT makes a terminal of the server's.

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"gorex/internal/environ"
 )
 
 // The reasons a record is not trusted, as Rex gives them.
@@ -288,48 +290,18 @@ func (l Launch) lookPath(name, cwd string) (string, string) {
 		real, _ := filepath.EvalSymlinks(cwd)
 		return cwd != "" && (within(p, cwd) || real != "" && within(p, real))
 	}
+	pathext, _ := l.getenv("PATHEXT")
 	found := false
-	for _, dir := range filepath.SplitList(path) {
-		if !filepath.IsAbs(dir) {
-			continue
-		}
-		for _, f := range l.candidates(filepath.Join(dir, name)) {
-			if st, err := os.Stat(f); err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode()&0o111 == 0 {
-				continue
-			}
-			found = true
-			if real, err := filepath.EvalSymlinks(f); l.runs(f) || err == nil && !inside(f) && !inside(real) {
-				return f, ""
-			}
+	for f := range environ.Find(name, path, pathext) {
+		found = true
+		if real, err := filepath.EvalSymlinks(f); l.runs(f) || err == nil && !inside(f) && !inside(real) {
+			return f, ""
 		}
 	}
 	if found {
 		return "", ProgramInDir
 	}
 	return "", ProgramNotFound
-}
-
-// candidates are the files PATH finds for file: on Windows, it with each
-// of PATHEXT's extensions unless it has one of them.
-func (l Launch) candidates(file string) []string {
-	if runtime.GOOS != "windows" {
-		return []string{file}
-	}
-	exts, ok := l.getenv("PATHEXT")
-	if !ok {
-		exts = ".COM;.EXE;.BAT;.CMD"
-	}
-	var out []string
-	for _, ext := range strings.Split(exts, ";") {
-		if ext == "" {
-			continue
-		}
-		if strings.EqualFold(filepath.Ext(file), ext) {
-			return []string{file}
-		}
-		out = append(out, file+ext)
-	}
-	return out
 }
 
 // runs reports whether file is one the process runs.

@@ -19,6 +19,7 @@
 //	sleep SECONDS   waits
 //	cat             copies its input to its output until the input ends
 //	files FILE...   copies each file its other arguments name to its output
+//	self            writes the path of the file it runs from
 //	args FILE       writes the arguments it was started with to FILE, a
 //	                line each
 //	catv            cat, showing control characters as cat -v does
@@ -140,6 +141,9 @@ func main() {
 				}
 				os.Stdout.Write(b)
 			}
+		case "self":
+			self, _ := os.Executable()
+			os.Stdout.WriteString(self)
 		case "args":
 			if err := os.WriteFile(next(), []byte(strings.Join(os.Args[1:], "\n")), 0o600); err != nil {
 				fmt.Fprintln(os.Stderr, "standin:", err)

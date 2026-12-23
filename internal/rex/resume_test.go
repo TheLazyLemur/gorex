@@ -138,7 +138,7 @@ func TestRestartStartsShells(t *testing.T) {
 
 	// then
 	// ... the block runs the default shell, the account's on Unix, named after its executable, in that directory
-	sh, _, _, err := shellCommand(nil)
+	sh, _, _, err := defaultCommand(work, append(os.Environ(), "SHELL="+loginShell()))
 	if err != nil {
 		t.Fatal(err)
 	}

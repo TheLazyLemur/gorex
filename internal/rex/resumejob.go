@@ -144,9 +144,10 @@ func nulTerminated(words []string) string {
 	return b.String()
 }
 
+// lookup is the variable name in env, in any case on Windows.
 func lookup(env []string, name string) (string, bool) {
 	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, name+"="); ok {
+		if k, v, _ := strings.Cut(kv, "="); k == name || runtime.GOOS == "windows" && strings.EqualFold(k, name) {
 			return v, true
 		}
 	}
