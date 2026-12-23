@@ -99,7 +99,7 @@ func doCases() []cliCase {
 		{args: []string{"do", "-e", "print(io.stdin:read('*l'), io.input() == io.stdin)"}, stdin: "first\n"},
 		{args: []string{"do", "-e", "print(dofile())"}, stdin: "return 'ran', 2\n"},
 		{args: []string{"do", "-e", "local f, e = loadfile() print(type(f), e) print(f())"}, stdin: "return 'loaded'\n"},
-		e("rex.log('hello') rex.log('warn', 'careful') rex.log('debug', 'dbg') rex.log('error', 'bad')"),
+		e("rex.log('hello') rex.log('warn', 'careful') rex.log('debug', 'dbg') rex.log('error', 'bad') rex.log('deploy', 42) rex.log('bogus', nil) rex.log('warn', 'a', 'b')"),
 		// arguments
 		e("return rex.args", "a=1", "b=true", "c=x", "d=1.5", "e=", "f=null", "g=[1]", `h={"a":1}`),
 		e("return rex.args", "--args", `{"name":"true"}`),

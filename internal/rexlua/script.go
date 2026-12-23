@@ -7,9 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -357,21 +358,33 @@ func (s *Script) Actions() []string {
 	return out
 }
 
-// log is rex.log([level, ]message): to the CLI's stderr in a script, but
-// debug, and to the server's log otherwise.
+// log is rex.log([level, ]message...): to the CLI's stderr in a script, but
+// debug, and otherwise to the server's log through the run's logger, with
+// the line of the call. With two or more arguments the first is the level
+// only if it is one of the four; the arguments, as tostring shows them,
+// are joined by tabs.
 func (r *run) log(L *lua.LState) int {
-	level, msg := "info", L.CheckString(1)
+	level, from := "info", 1
 	if L.GetTop() >= 2 {
-		level, msg = msg, L.CheckString(2)
+		if s, ok := L.Get(1).(lua.LString); ok && slices.Contains([]string{"debug", "info", "warn", "error"}, string(s)) {
+			level, from = string(s), 2
+		}
 	}
-	if !slices.Contains([]string{"debug", "info", "warn", "error"}, level) {
-		L.RaiseError("rex.log: the level is debug, info, warn or error, not %q", level)
+	parts := make([]string, 0, L.GetTop())
+	for i := from; i <= L.GetTop(); i++ {
+		parts = append(parts, L.ToStringMeta(L.Get(i)).String())
 	}
+	msg := strings.Join(parts, "\t")
 	switch {
 	case r.out == nil:
-		log.Printf("rex: lua %s: %s", level, msg)
+		var lv slog.Level
+		lv.UnmarshalText([]byte(level))
+		r.logger.write(lv, r.where(L), msg)
 	case level != "debug":
-		fmt.Fprintf(r.out, "%s: %s\n", level, msg)
+		// Each line of a message has its level, as Rex 1.1.0-preview.3 prints.
+		for _, line := range messageLines(msg) {
+			fmt.Fprintf(r.out, "%s: %s\n", level, line)
+		}
 	}
 	return 0
 }

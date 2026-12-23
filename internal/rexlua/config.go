@@ -101,8 +101,9 @@ type Config struct {
 func (c *Config) Close() { c.Lua.close() }
 
 // LoadConfig runs the configuration file at path, as it runs while it
-// loads, and reports what it found.
-func LoadConfig(path string) *Config {
+// loads, and reports what it found. What it logs goes to log, nowhere when
+// that is nil.
+func LoadConfig(path string, log *Logger) *Config {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
@@ -117,7 +118,7 @@ func LoadConfig(path string) *Config {
 		c.Diagnostics = append(c.Diagnostics, Diagnostic{Severity: "error", Message: err.Error()})
 		return c
 	}
-	r := &run{ctx: configLoad, main: path, dir: filepath.Dir(path), hash: sha256.New()}
+	r := &run{ctx: configLoad, main: path, dir: filepath.Dir(path), hash: sha256.New(), logger: log}
 	r.hash.Write(src)
 	L := r.state()
 	fn, err := L.Load(bytes.NewReader(src), path)
@@ -191,8 +192,8 @@ type Source struct {
 // client.set_script asks: in the server, without what reaches its files
 // or programs, their calls reaching host. A script that does not parse,
 // raises an error or runs for more than 5 seconds fails the load.
-func LoadScripts(scripts []Source, host Host) (*Config, error) {
-	r := &run{ctx: clientLoad, named: true, host: host, hash: nopHash{}}
+func LoadScripts(scripts []Source, host Host, log *Logger) (*Config, error) {
+	r := &run{ctx: clientLoad, named: true, host: host, hash: nopHash{}, logger: log}
 	L := r.state()
 	ctx, cancel := gocontext.WithTimeout(gocontext.Background(), 5*time.Second)
 	defer cancel()
