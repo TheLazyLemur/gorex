@@ -44,19 +44,37 @@ func TestAppendFormatMatchesFmt(t *testing.T) {
 	}
 }
 
-func TestAppendLNumberMatchesSprint(t *testing.T) {
-	for _, f := range []float64{0.1, 1.0 / 3, 1e21, 1e-7, 123456789012.5, math.Pow(2, 63), -1.5, 5e-324, math.MaxFloat64} {
+func TestAppendLNumberSpellsAsRex(t *testing.T) {
+	// Spellings as Rex's tostring gives them (Rex 1.1.0-preview.3): fixed
+	// notation from 1e-4 up to below 1e21, an exponent outside that.
+	for _, c := range []struct {
+		f    float64
+		want string
+	}{
+		{0.1, "0.1"},
+		{1.0 / 3, "0.3333333333333333"},
+		{-1.5, "-1.5"},
+		{0.0001, "0.0001"},
+		{0.00001, "1e-05"},
+		{1e-7, "1e-07"},
+		{5e-324, "5e-324"},
+		{123456789012.5, "123456789012.5"},
+		{math.Pow(2, 63), "9223372036854776000"},
+		{1e20 + 0.5, "100000000000000000000"},
+		{1e21, "1e+21"},
+		{math.MaxFloat64, "1.7976931348623157e+308"},
+	} {
 		// given
 		// ... a number that is not a whole number within int64's range
 
 		// when
 		// ... it is appended as tostring spells it
-		got := string(appendLNumber(nil, LNumber(f)))
+		got := string(appendLNumber(nil, LNumber(c.f)))
 
 		// then
-		// ... it is spelt as fmt.Sprint spells the float64
-		if got != fmt.Sprint(f) {
-			t.Errorf("%v: got %q, fmt.Sprint gives %q", f, got, fmt.Sprint(f))
+		// ... it is spelt as Rex spells it
+		if got != c.want {
+			t.Errorf("%v: got %q, Rex gives %q", c.f, got, c.want)
 		}
 	}
 }
@@ -81,7 +99,7 @@ func TestConcatJoinsRunsLongAndShort(t *testing.T) {
 	if got := L.Get(-2).String(); got != "a10.5b" {
 		t.Errorf("short: got %q", got)
 	}
-	if got, want := L.Get(-1).String(), long+"9.223372036854776e+18"+"0.3333333333333333"+long; got != want {
+	if got, want := L.Get(-1).String(), long+"9223372036854776000"+"0.3333333333333333"+long; got != want {
 		t.Errorf("long: got %q, want %q", got, want)
 	}
 }
