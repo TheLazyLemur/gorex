@@ -40,6 +40,9 @@
 //	startaway FILE SECONDS
 //	                start, with the program in a session of its own, or on
 //	                Windows out of this one's job
+//	run PROGRAM ARG...
+//	                runs a program with the rest of its arguments, in its
+//	                terminal, and ends as it does
 //	window FILE     writes to FILE whether it has a console window: window
 //	                or none
 //	exit N          ends with status N
@@ -212,6 +215,17 @@ func main() {
 				os.Exit(1)
 			}
 			writeWhole(file, strconv.Itoa(cmd.Process.Pid))
+		case "run":
+			program := next()
+			cmd := exec.Command(program, steps...)
+			// The program's steps are its arguments.
+			cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "STANDIN_STEPS=") })
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+			if err := cmd.Run(); err != nil {
+				fmt.Fprintln(os.Stderr, "standin:", err)
+				os.Exit(1)
+			}
+			os.Exit(0)
 		case "window":
 			text := "none"
 			if hasWindow() {

@@ -5,64 +5,138 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
-// TestNoConsoleWindows checks that the programs a detached server starts
-// for itself, rex.exec's and the probe of a nushell, have no console
-// window. The test binary is the test and, with GOREX_TEST_DETACHED, the
-// server.
-func TestNoConsoleWindows(t *testing.T) {
-	if os.Getenv("GOREX_TEST_DETACHED") != "" {
-		windowlessServer(t)
-		return
+// TestDifferentialConsoleWindows starts a throwaway Rex and a GoRex
+// server detached, as rex server start does, without a console, and
+// compares which of the programs they start have a console window:
+// rex.exec's, a terminal's own, and the probe of a nushell that is to run
+// a program again after a restart.
+func TestDifferentialConsoleWindows(t *testing.T) {
+	bin, err := exec.LookPath("rex")
+	if err != nil {
+		t.Skip("no rex on PATH")
+	}
+	// given
+	// ... a program started with no flags by one without a console, which
+	// ... has a window
+	resumeShells(t)
+	noted := filepath.Join(testDir(t), "unflagged")
+	plain := exec.Command(standinBin, "run", standinBin, "window", noted)
+	plain.SysProcAttr = detached()
+	if err := plain.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if got := noteIn(noted); got != "window" {
+		t.Fatalf("a program started with no flags has %s", got)
 	}
 
-	// given
-	// ... the test binary started as the server is, detached
-	cmd := exec.Command(os.Args[0], "-test.run=^TestNoConsoleWindows$", "-test.v")
-	cmd.Env = append(os.Environ(), "GOREX_TEST_DETACHED=1")
-	cmd.SysProcAttr = detached()
-
 	// when
-	// ... it starts programs that note whether they have a console window
-	out, err := cmd.CombinedOutput()
+	// ... each server starts its programs
+	rex, ours := consoleWindows(t, bin), consoleWindows(t, gorexCLIBin(t))
 
 	// then
-	// ... those the server starts have none
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
+	// ... the same ones have a window on both
+	t.Logf("Rex: %+v", rex)
+	if rex != ours {
+		t.Errorf("Rex:   %+v\nGoRex: %+v", rex, ours)
 	}
 }
 
-// windowlessServer serves an action that runs a console program, runs it
-// and the nushell probe, and checks that neither program had a window,
-// which one started with no flags has.
-func windowlessServer(t *testing.T) {
-	dir := testDir(t)
-	c, _ := serveAt(t, dir)
-	defer c.Shutdown()
-	noted := func(name string) string { return filepath.Join(dir, name) }
-	writeFile(t, noted("init.lua"), `rex.action{ name = "exec", title = "exec", run = function()
-  return rex.exec({`+strconv.Quote(standinBin)+`, "window", `+strconv.Quote(noted("exec"))+`})
-end }`)
-	must(t, c, "server.config_reload", map[string]any{}, nil)
+// consoleNotes says, of each program a server started, whether it had a
+// console window, and what the nushell probe's first argument was.
+type consoleNotes struct{ exec, terminal, probe, probeArg string }
 
-	must(t, c, "client.action", map[string]any{"action": "exec"}, nil)
-	t.Setenv("STANDIN_STEPS", "window "+noted("nushell"))
-	nuRunsJobs(standinBin)
-	t.Setenv("STANDIN_STEPS", "window "+noted("unflagged"))
-	if err := exec.Command(standinBin).Run(); err != nil {
+// consoleWindows starts the rex CLI bin's server detached, runs an action
+// that runs a program, and a stand-in nushell whose program a trust rule
+// starts again, restarts the server, and says what had a window.
+func consoleWindows(t *testing.T, bin string) consoleNotes {
+	t.Helper()
+	dir, wrap := testDir(t), testDir(t)
+	note := func(name string) string { return filepath.Join(wrap, name) }
+	b, err := os.ReadFile(standinBin)
+	if err != nil {
 		t.Fatal(err)
 	}
+	nu := filepath.Join(wrap, "nu.exe")
+	if err := os.WriteFile(nu, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "init.lua"), `rex.action{ name = "exec", title = "exec", run = function()
+  return rex.exec({`+strconv.Quote(standinBin)+`, "window", `+strconv.Quote(note("exec"))+`}, { env = { STANDIN_STEPS = false } })
+end }`)
+	c, stop := startDetached(t, bin, dir, "STANDIN_STEPS=window "+note("probe")+" args "+note("args"))
+	must(t, c, "client.action", map[string]any{"action": "exec"}, nil)
+	steps := "window " + note("terminal") + " run " + filepath.Join(resumer(t), "claude.exe") + " --resume " + resumeSession
+	report := "claude|--resume|" + resumeSession
+	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: nu, Login: new(bool), Env: EnvVars{
+		"STANDIN_STEPS": &steps, "REPORT_ARGV": &report}}}})
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	resumeRecords(t, c, sid, blocks[0], trustedOne)
+	stop()
+	c, stop = startDetached(t, bin, dir, "STANDIN_STEPS=window "+note("probe")+" args "+note("args"))
+	defer stop()
+	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+	arg, _, _ := strings.Cut(noteIn(note("args")), "\n")
+	return consoleNotes{noteIn(note("exec")), noteIn(note("terminal")), noteIn(note("probe")), arg}
+}
 
-	for name, want := range map[string]string{"exec": "none", "nushell": "none", "unflagged": "window"} {
-		got, err := os.ReadFile(noted(name))
-		if err != nil {
-			t.Fatal(err)
+// noteIn is what a program wrote to file, once it has, or that it wrote
+// none within a while.
+func noteIn(file string) string {
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if b, err := os.ReadFile(file); err == nil {
+			return string(b)
 		}
-		if string(got) != want {
-			t.Errorf("%s's program's console window: %s, want %s", name, got, want)
+	}
+	return "wrote nothing"
+}
+
+// startDetached starts the server of the rex CLI bin in dir as rex server
+// start does, without a console, with env added to its environment, and
+// returns a client of it and what stops it, its sessions saved.
+func startDetached(t *testing.T, bin, dir, env string) (*Client, func()) {
+	t.Helper()
+	cmd := rexServer(bin, dir, "--restore=true")
+	cmd.Env = append(cmd.Env, env)
+	cmd.SysProcAttr = detached()
+	log, err := os.OpenFile(filepath.Join(dir, "detached.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() {
+		cmd.Wait()
+		log.Close()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		cmd.Process.Kill()
+		<-exited
+	})
+	c, err := dialSocket(socketIn(dir))
+	for i := 0; err != nil && i < 250; i++ {
+		time.Sleep(20 * time.Millisecond)
+		c, err = dialSocket(socketIn(dir))
+	}
+	if err != nil {
+		b, _ := os.ReadFile(log.Name())
+		t.Fatalf("%s did not start: %v\n%s", bin, err, b)
+	}
+	return c, func() {
+		rexSaved(dir, time.Now())
+		c.Shutdown()
+		select {
+		case <-exited:
+		case <-time.After(15 * time.Second):
+			t.Errorf("%s still runs after it was asked to stop", bin)
 		}
 	}
 }

@@ -3,9 +3,11 @@
 package rex
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,33 +40,112 @@ func TestDifferentialExecStopsChildren(t *testing.T) {
 	}
 }
 
-// stopChildren runs, on the server listening on sock whose configuration
-// file is init.lua in dir, actions whose command starts a program that
-// sleeps and writes its PID to a file, and says for each what the action
-// returned, how long it took, and whether that program was still running a
-// moment after.
-func stopChildren(t *testing.T, sock, dir string) string {
-	t.Helper()
+// TestDifferentialDoStopsChildren runs the same commands from rex do, in
+// Rex's CLI and GoRex's, and compares what each script gave and whether
+// the command's program outlived it.
+func TestDifferentialDoStopsChildren(t *testing.T) {
+	bin, err := exec.LookPath("rex")
+	if err != nil {
+		t.Skip("no rex on PATH")
+	}
+	// given
+	// ... a throwaway Rex server, which both CLIs reach
+	dir := startRex(t)
 	pidFile := filepath.Join(dir, "pid")
-	// command starts the program by the step start, and then does steps.
-	command := func(start string, steps ...string) string {
+
+	// when
+	// ... each CLI runs each script
+	run := func(bin string) string {
+		var out strings.Builder
+		for _, sc := range stopCases(pidFile) {
+			os.Remove(pidFile)
+			args := []string{"do", "-e", sc.run}
+			cmd := guardedCmd(t, bin, socketIn(dir), nil, args...)
+			// In a group of its own, as a script's kill may reach the whole group.
+			interruptible(cmd)
+			var text bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &text, &text
+			err := finish(t, cmd, args, nil)
+			fmt.Fprintf(&out, "%s: %s %v; program running %v\n", sc.name, text.String(), err, outlived(t, pidFile))
+			t.Logf("%s so far:\n%s", bin, out.String())
+		}
+		return out.String()
+	}
+	rex, ours := run(bin), run(gorexCLIBin(t))
+
+	// then
+	// ... each script went the same way in both
+	t.Logf("Rex:\n%s", rex)
+	if rex != ours {
+		t.Errorf("Rex:\n%s\nGoRex:\n%s", rex, ours)
+	}
+}
+
+// stopCase is Lua that starts a command and stops it in a way of its own.
+type stopCase struct{ name, run string }
+
+// stopCases are the ways a script can stop a command that starts a
+// program that sleeps and writes its PID to pidFile.
+func stopCases(pidFile string) []stopCase {
+	command := func(steps ...string) string {
 		var words []string
-		for _, w := range standin(append([]string{start, pidFile, "300"}, steps...)...) {
+		for _, w := range standin(steps...) {
 			words = append(words, strconv.Quote(w))
 		}
 		return "{" + strings.Join(words, ", ") + "}"
 	}
-	untilStarted := `while not rex.fs.exists(` + strconv.Quote(pidFile) + `) do h:wait(0.05) end`
-	cases := []struct{ name, run string }{
-		{"timeout", `return rex.exec(` + command("start", "sleep", "300") + `, { timeout = 1 })`},
-		{"kill", `local h = rex.exec.start(` + command("start", "sleep", "300") + `) ` + untilStarted + ` h:kill() return h:wait()`},
-		{"end", `local h = rex.exec.start(` + command("start", "sleep", "300") + `) ` + untilStarted + ` return "started"`},
-		{"own", `return rex.exec(` + command("start", "print", "hi") + `)`},
-		{"leaves", `return rex.exec(` + command("startaway", "sleep", "300") + `, { timeout = 1 })`},
+	started := func(cmd, opts string) string {
+		return `local h = rex.exec.start(` + cmd + `, {` + opts + `}) while not rex.fs.exists(` + strconv.Quote(pidFile) + `) do h:wait(0.05) end `
 	}
+	waits := command("start", pidFile, "300", "sleep", "300")
+	return []stopCase{
+		{"timeout", `return rex.exec(` + waits + `, { timeout = 1 })`},
+		{"kill", started(waits, "") + `h:kill() return h:wait()`},
+		{"kill_hup", started(waits, "") + `h:kill("SIGHUP") return h:wait()`},
+		{"end", started(waits, "") + `return "started"`},
+		{"end_detached", started(command("start", pidFile, "300", "sleep", "3"), "detach = true") + `return "started"`},
+		{"own", `return rex.exec(` + command("start", pidFile, "300", "print", "hi") + `)`},
+		// A program its program starts, and one that leaves its group or job.
+		{"timeout_deep", `return rex.exec(` + command("run", standinBin, "start", pidFile, "300", "sleep", "300") + `, { timeout = 1 })`},
+		{"timeout_left", `return rex.exec(` + command("startaway", pidFile, "300", "sleep", "300") + `, { timeout = 1 })`},
+	}
+}
+
+// outlived says whether the program whose PID pidFile holds still runs a
+// moment later, and ends it.
+func outlived(t *testing.T, pidFile string) bool {
+	t.Helper()
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if !processAlive(pid) {
+		return false
+	}
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Kill()
+	return true
+}
+
+// stopChildren runs, on the server listening on sock whose configuration
+// file is init.lua in dir, an action for each of stopCases, and says for
+// each what the action returned, how long it took, and whether the
+// command's program outlived it.
+func stopChildren(t *testing.T, sock, dir string) string {
+	t.Helper()
+	pidFile := filepath.Join(dir, "pid")
+	cases := stopCases(pidFile)
 	var lua strings.Builder
-	for _, cc := range cases {
-		fmt.Fprintf(&lua, "rex.action{ name = %q, title = %q, run = function(ctx, args)\n  %s\nend }\n", cc.name, cc.name, cc.run)
+	for _, sc := range cases {
+		fmt.Fprintf(&lua, "rex.action{ name = %q, title = %q, run = function(ctx, args)\n  %s\nend }\n", sc.name, sc.name, sc.run)
 	}
 	writeFile(t, filepath.Join(dir, "init.lua"), lua.String())
 	app, err := dialSocket(sock)
@@ -74,27 +155,13 @@ func stopChildren(t *testing.T, sock, dir string) string {
 	defer app.Close()
 	must(t, app, "server.config_reload", map[string]any{}, nil)
 	var out strings.Builder
-	for _, cc := range cases {
+	for _, sc := range cases {
 		os.Remove(pidFile)
 		began := time.Now()
 		var res json.RawMessage
-		err := app.Call("client.action", map[string]any{"action": cc.name}, &res)
+		err := app.Call("client.action", map[string]any{"action": sc.name}, &res)
 		took := time.Since(began).Round(500 * time.Millisecond)
-		alive := false
-		if b, err := os.ReadFile(pidFile); err == nil {
-			pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-			if err != nil {
-				t.Fatalf("%s: the program's PID %q: %v", cc.name, b, err)
-			}
-			time.Sleep(500 * time.Millisecond)
-			alive = processAlive(pid)
-			if alive {
-				if p, err := os.FindProcess(pid); err == nil {
-					p.Kill()
-				}
-			}
-		}
-		fmt.Fprintf(&out, "%s: %s %v in %v; program running %v\n", cc.name, res, err, took, alive)
+		fmt.Fprintf(&out, "%s: %s %v in %v; program running %v\n", sc.name, res, err, took, outlived(t, pidFile))
 	}
 	return out.String()
 }
