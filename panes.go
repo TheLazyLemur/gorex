@@ -41,6 +41,9 @@ func (a *App) closeOtherTabs(t *Tab) {
 	for _, o := range others {
 		panes = append(panes, o.panes()...)
 	}
+	if len(others) == 0 {
+		return
+	}
 	a.confirmClose("the other tabs", panes, func() {
 		for _, o := range others {
 			a.endTab(o)
@@ -181,6 +184,9 @@ func (a *App) closeOtherPanes() {
 		return
 	}
 	others := slices.DeleteFunc(t.panes(), func(p *Pane) bool { return p == t.Focus })
+	if len(others) == 0 {
+		return
+	}
 	a.confirmClose("the other panes", others, func() {
 		for _, p := range others {
 			a.endPane(p)

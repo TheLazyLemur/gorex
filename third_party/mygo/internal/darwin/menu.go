@@ -80,6 +80,13 @@ func registerMenuTarget() {
 	})
 }
 
+// KeyRepeats reports whether the event being handled is the auto-repeat of
+// a key held down.
+func (b *Backend) KeyRepeats() bool {
+	ev := send(b.app, "currentEvent")
+	return ev != 0 && sendInt(ev, "type") == 10 /* NSEventTypeKeyDown */ && sendBool(ev, "isARepeat")
+}
+
 func (b *Backend) SetApplicationMenu(m *platform.Menu) {
 	withPool(func() {
 		dropOwner(ownerAppMenu)

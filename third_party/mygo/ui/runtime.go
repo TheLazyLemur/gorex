@@ -190,6 +190,8 @@ type engine struct {
 	// that the last key pressed came with the right Alt alone.
 	mods     Modifiers
 	rightAlt bool
+	// keyRepeats is whether the last key pressed was a repeat of one held.
+	keyRepeats bool
 
 	consumed bool
 	// animating is set as a frame builds when something moves, for another

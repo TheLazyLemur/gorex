@@ -2,7 +2,9 @@ package main
 
 import (
 	"strings"
+	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,7 +17,20 @@ type question struct {
 	buttons        []string
 	answer         func(i int)
 	open           bool
+	// closes marks confirmClose's question, which the close shortcut
+	// pressed again answers with its last button: again is set by it. The
+	// question is about session's, and came on screen at seen.
+	closes, again bool
+	session       string
+	seen          time.Time
 }
+
+// readTime is how long a close's question is on screen before anything
+// confirms it, so that a second ⌘W meant for the next pane, or what is typed
+// for it, closes nothing the user was not asked about. Rex has no such wait.
+const readTime = 400 * time.Millisecond
+
+func (q *question) read() bool { return !q.seen.IsZero() && time.Since(q.seen) >= readTime }
 
 // ask asks a question over the window, unless one shows already.
 func (a *App) ask(title, message string, buttons []string, answer func(i int)) {
@@ -24,12 +39,12 @@ func (a *App) ask(title, message string, buttons []string, answer func(i int)) {
 	}
 }
 
-// confirmClose closes what panes are the panes of, after asking first,
-// in Rex's words, when any of them is working, blocked, has a response
-// not seen, is marked unread or has output not seen; what names it in
+// confirmClose closes what panes are the panes of, after asking first, in
+// Rex's words, as Confirm before closing says: Automatic asks when any of
+// them is working, blocked, has a response not seen, is marked unread or
+// has output not seen, Always each time, Never not at all; what names it in
 // the question, as "this tab". While a question shows, another close does
-// nothing, as a close shortcut pressed during Rex's question closes
-// nothing.
+// nothing, but for the close shortcut (closeAgain).
 func (a *App) confirmClose(what string, panes []*Pane, close func()) {
 	if a.asking != nil {
 		return
@@ -38,7 +53,7 @@ func (a *App) confirmClose(what string, panes []*Pane, close func()) {
 	for _, p := range panes {
 		reasons = append(reasons, a.closeReasons(p)...)
 	}
-	if len(reasons) == 0 {
+	if prefs.CloseConfirm == "never" || len(reasons) == 0 && prefs.CloseConfirm != "always" {
 		close()
 		return
 	}
@@ -47,6 +62,16 @@ func (a *App) confirmClose(what string, panes []*Pane, close func()) {
 			close()
 		}
 	})
+	a.asking.closes, a.asking.session = true, a.session
+}
+
+// closeAgain has the close shortcut, pressed while confirmClose's question
+// shows, confirm it, as in Rex. The key's auto-repeat does not, as in Rex,
+// nor does a press before the question could be read.
+func (a *App) closeAgain(repeats bool) {
+	if q := a.asking; q != nil && q.closes && q.read() && !repeats {
+		q.again = true
+	}
 }
 
 // closeReasons are the lines of the question a pane gives, Rex's words
@@ -79,7 +104,9 @@ func (a *App) closeReasons(p *Pane) []string {
 }
 
 // closeAlert shows the question the window asks, over it: confirmClose's
-// Close closes, Cancel or Escape keeps everything.
+// Close closes, as does the close shortcut where the menus do not take it,
+// Cancel or Escape keeps everything, as does the window showing another
+// session: what the question calls this pane, tab or session is not there.
 // shortcut: Rex's close question is a card listing the programs, each row
 // going to its pane; this is mygo's alert with the lines as its message,
 // until the card is worth drawing.
@@ -88,7 +115,33 @@ func (a *App) closeAlert(c *ui.Context) {
 	if q == nil {
 		return
 	}
-	if i := ui.AlertDialog(c, &q.open, q.title, q.message, q.buttons...); i >= 0 {
+	if q.closes && q.session != a.session {
+		a.asking = nil
+		a.refocus()
+		return
+	}
+	i := ui.AlertDialog(c, &q.open, q.title, q.message, q.buttons...)
+	if q.closes {
+		if i == len(q.buttons)-1 && !q.read() {
+			i, q.open = -1, true
+		}
+		// The dialog holds back the window's own shortcuts.
+		ui.Overlay(c, func() {
+			keys := ui.Box(c).Size(0, 0)
+			for _, k := range a.keysOf("client.close", nil) {
+				if mods, key, ok := uiKeyOf(k); ok && keys.OverlayShortcut(mods, key) {
+					a.closeAgain(a.services.KeyRepeats() || mygo.MenuKeyRepeats())
+				}
+			}
+		})
+	}
+	if i < 0 && q.again {
+		i, q.open = len(q.buttons)-1, false
+	}
+	if q.seen.IsZero() {
+		q.seen = time.Now()
+	}
+	if i >= 0 {
 		a.later(c, func() { q.answer(i) })
 	}
 	if !q.open {

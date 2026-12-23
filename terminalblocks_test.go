@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -312,6 +313,54 @@ func TestPluginPaneHangs(t *testing.T) {
 	// ... at once
 	if took := time.Since(began); took > time.Second || len(a.tab().panes()) != 1 {
 		t.Errorf("took %v, %d panes left", took, len(a.tab().panes()))
+	}
+}
+
+// TestCloseConfirmationUndo checks that with the Time limit Off, a block of
+// another creator's can still be undone for the second its close may take,
+// whatever Confirm before closing says.
+func TestCloseConfirmationUndo(t *testing.T) {
+	// given
+	// ... the undo times of the closes sent, none to undo for a shell's
+	keepPrefs(t)
+	prefs.UndoLimit = new(float64)
+	secs := make(chan int, 3)
+	guard := rex.CheckCall
+	rex.CheckCall = func(c *rex.Client, method string, params json.RawMessage) error {
+		if method == "block.close" {
+			var in struct {
+				Secs int `json:"undoable_for_secs"`
+			}
+			json.Unmarshal(params, &in)
+			secs <- in.Secs
+		}
+		return guard(c, method, params)
+	}
+	t.Cleanup(func() { rex.CheckCall = guard })
+	h := newPluginHost(t)
+
+	// when
+	// ... a plugin's pane closes with each choice, confirmed as the
+	// shortcut does where it asks
+	var got []int
+	var asked []bool
+	for _, choice := range []string{"never", "automatic", "always"} {
+		p := h.screen()
+		prefs.CloseConfirm = choice
+		h.a.closePane(p)
+		h.tt.Frame()
+		h.tt.Frame()
+		asked = append(asked, h.a.asking != nil)
+		time.Sleep(readTime)
+		h.a.closeAgain(false)
+		waitFor(t, h.tt, "the pane to close", func() bool { return h.a.panes[p.Block] == nil })
+		got = append(got, <-secs)
+	}
+
+	// then
+	// ... only Always asked, and each close can be undone for a second
+	if !slices.Equal(got, []int{1, 1, 1}) || !slices.Equal(asked, []bool{false, false, true}) {
+		t.Errorf("undoable for %v s, asked %v", got, asked)
 	}
 }
 

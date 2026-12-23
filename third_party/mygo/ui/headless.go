@@ -440,6 +440,11 @@ func (t *Tester) Key(mods Modifiers, key Key) {
 	t.send(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: platform.Key(key), Mods: platform.Modifiers(mods)})
 }
 
+// HoldKey is the auto-repeat of a key held down with modifiers.
+func (t *Tester) HoldKey(mods Modifiers, key Key) {
+	t.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: platform.Key(key), Mods: platform.Modifiers(mods), Repeat: true})
+}
+
 // TypeKey presses a key that types text, as a keyboard does: the key goes
 // down, the text comes, then the key goes up.
 func (t *Tester) TypeKey(mods Modifiers, key Key, text string) {

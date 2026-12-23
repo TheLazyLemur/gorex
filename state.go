@@ -1400,6 +1400,9 @@ func (a *App) closeTab(t *Tab) {
 }
 
 func (a *App) endTab(t *Tab) {
+	if !slices.Contains(a.tabs, t) {
+		return // closed by itself while the window asked
+	}
 	a.call("session.close_window", a.closing(t.panes(), map[string]any{"window_id": t.WID}), nil)
 	a.sync()
 }

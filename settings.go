@@ -104,6 +104,7 @@ type settings struct {
 	TabIconCount       *float64 `json:"tabIconCount,omitempty"`
 	// LastTab and CursorBlink have keys GoRex chose: Rex's binary names none.
 	LastTab            string   `json:"lastTabClosing,omitempty"`
+	CloseConfirm       string   `json:"closeConfirmationMode,omitempty"`
 	UndoLimit          *float64 `json:"undoCloseSeconds,omitempty"`
 	PaneDensity        string   `json:"paneDensity,omitempty"`
 	PaneHeaders        string   `json:"paneHeaderVisibility,omitempty"`
