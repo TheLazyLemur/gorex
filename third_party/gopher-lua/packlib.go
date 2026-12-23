@@ -3,6 +3,7 @@ package lua
 import (
 	"encoding/binary"
 	"math"
+	"slices"
 )
 
 // string.pack, string.unpack and string.packsize, and the formats of
@@ -117,7 +118,7 @@ func (h *packFmt) option() (packKind, int) {
 	case '!':
 		h.maxalign = h.numLimit(8)
 	default:
-		h.L.RaiseError("invalid format option '%c'", c)
+		h.L.RaiseError("invalid format option '%s'", h.fmt[h.i-1:h.i])
 	}
 	return kNop, 0
 }
@@ -199,10 +200,11 @@ func packValues(L *LState, fmt string, fmtArg int, start int64, limit int) []byt
 			L.RaiseError("packed values do not fit in the buffer")
 		}
 		if limit < 0 && int64(n) > maxPackSize-start-int64(len(out)) {
-			L.ArgError(fmtArg, "format result too large")
+			L.RaiseError("resulting string too large")
 		}
 	}
 	pad := func(n int) {
+		out = slices.Grow(out, n)
 		for range n {
 			out = append(out, 0)
 		}

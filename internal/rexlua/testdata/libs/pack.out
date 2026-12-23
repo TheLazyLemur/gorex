@@ -521,3 +521,8 @@ size 2147483648 !! bad argument #1 to (anonymous) (format result too large)
 size 2147483647 b -> 2147483647
 size 2147483647 bb !! bad argument #1 to (anonymous) (format result too large)
 size 3e9 !! bad argument #1 to (anonymous) (format result too large)
+pack too large !! resulting string too large
+pack x too large !! resulting string too large
+size high byte -> x696e76616c696420666f726d6174206f7074696f6e2027e927
+pack high byte -> x696e76616c696420666f726d6174206f7074696f6e20278027
+unpack utf8 byte -> x696e76616c696420666f726d6174206f7074696f6e2027c327

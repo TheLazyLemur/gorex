@@ -15,8 +15,6 @@ const BufferLibName = "buffer"
 // little-endian.
 func OpenBuffer(L *LState) int {
 	mt := L.NewTable()
-	methods := L.NewTable()
-	mt.RawSetString("__index", methods)
 	mt.RawSetString("__metatable", LString("buffer"))
 	mt.RawSetString("__len", L.NewFunction(func(L *LState) int {
 		L.Push(LNumber(len(checkBuffer(L, 1))))
@@ -70,18 +68,17 @@ func OpenBuffer(L *LState) int {
 			return 0
 		},
 		"fill": func(L *LState) int {
-			b, off, value := checkBuffer(L, 1), bufInteger(L, 2), bufBits(L, 3)
-			count := math.NaN()
+			b, off := checkBuffer(L, 1), bufInteger(L, 2)
+			L.CheckNumber(3)
+			// An offset past either end is out of bounds as it stands,
+			// whatever the count; the value's bits are checked last.
+			checkBounds(L, 2, off, 0, len(b))
+			count := float64(len(b)) - off
 			if L.Get(4) != LNil {
 				count = bufInteger(L, 4)
 			}
-			// An offset past either end is out of bounds as it stands,
-			// whatever the count.
-			checkBounds(L, 2, off, 0, len(b))
-			if math.IsNaN(count) {
-				count = float64(len(b)) - off
-			}
 			checkBounds(L, 2, off, count, len(b))
+			value := bufBits(L, 3)
 			for i := int(off); i < int(off+count); i++ {
 				b[i] = byte(value)
 			}
@@ -96,8 +93,8 @@ func OpenBuffer(L *LState) int {
 			if L.Get(5) != LNil {
 				count = bufInteger(L, 5)
 			}
-			checkBounds(L, 4, srcOff, 0, len(src))
 			if math.IsNaN(count) {
+				checkBounds(L, 4, srcOff, 0, len(src))
 				count = float64(len(src)) - srcOff
 			}
 			checkBounds(L, 4, srcOff, count, len(src))
@@ -106,16 +103,18 @@ func OpenBuffer(L *LState) int {
 			return 0
 		},
 		"pack": func(L *LState) int {
-			b, off, format := checkBuffer(L, 1), bufInteger(L, 2), L.CheckString(3)
+			b, off := checkBuffer(L, 1), bufInteger(L, 2)
 			checkBounds(L, 2, off, 0, len(b))
+			format := L.CheckString(3)
 			out := packValues(L, format, 3, int64(off), len(b)-int(off))
 			copy(b[int(off):], out)
 			L.Push(LNumber(int(off) + len(out)))
 			return 1
 		},
 		"unpack": func(L *LState) int {
-			b, off, format := checkBuffer(L, 1), bufInteger(L, 2), L.CheckString(3)
+			b, off := checkBuffer(L, 1), bufInteger(L, 2)
 			checkBounds(L, 2, off, 0, len(b))
+			format := L.CheckString(3)
 			return unpackValues(L, format, 3, b, int64(off), 0, "format reads past the end of the buffer")
 		},
 	}
@@ -160,13 +159,10 @@ func OpenBuffer(L *LState) int {
 		}
 	}
 
-	for name, fn := range funcs {
-		methods.RawSetString(name, L.NewFunction(fn))
-	}
-	// A buffer is not a method of itself: create and fromstring take no
-	// buffer first, and a method call passes one.
-	mod := L.RegisterModule(BufferLibName, nil).(*LTable)
-	methods.ForEach(func(k, v LValue) { mod.RawSet(k, v) })
+	// A buffer's methods are the library itself, so a function a script
+	// adds to buffer is a method too.
+	mod := L.RegisterModule(BufferLibName, funcs).(*LTable)
+	mt.RawSetString("__index", mod)
 	L.Push(mod)
 	return 1
 }

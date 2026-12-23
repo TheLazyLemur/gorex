@@ -378,3 +378,19 @@ keys -> "copy create fill fromstring len pack readf32 readf64 readi16 readi32 re
 create str -> 3
 index len -> "function"
 buf pack too big first !! packed values do not fit in the buffer
+method added -> 97
+method replaced -> "patched"
+copy src past count 1 !! bad argument #4 to copy (out of bounds: offset 9, size 1, buffer length 3)
+copy src neg count 1 !! bad argument #4 to copy (out of bounds: offset -1, size 1, buffer length 3)
+copy src past count -1 !! bad argument #4 to copy (out of bounds: offset 9, size -1, buffer length 3)
+fill oob+frac count !! bad argument #2 to (anonymous) (out of bounds: offset 9, size 0, buffer length 3)
+fill oob+inf value !! bad argument #2 to (anonymous) (out of bounds: offset 9, size 0, buffer length 3)
+fill count oob+inf value !! bad argument #2 to (anonymous) (out of bounds: offset 0, size 9, buffer length 3)
+fill inf value+frac count !! bad argument #4 to (anonymous) (number has no integer representation)
+pack oob+badfmt !! bad argument #2 to (anonymous) (out of bounds: offset 9, size 0, buffer length 3)
+unpack oob+nofmt !! bad argument #2 to (anonymous) (out of bounds: offset 9, size 0, buffer length 3)
+writeu32 1e19 -> "0000e889"
+writeu32 -1e19 -> "00001876"
+writeu32 -2^63-2048 -> "00f8ffff"
+writeu16 2^64+4096 -> "00100000"
+writei32 2^70+5*2^18 -> "00001400"

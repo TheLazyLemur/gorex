@@ -10,9 +10,10 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// extensions uses what Rex adds to Lua 5.1 as globals: bit, utf8 and
-// table.move, table.pack and table.unpack. Rex's "Where Each Function
-// Works" table has them working everywhere Lua runs.
+// extensions uses what Rex adds to Lua 5.1 as globals: bit, utf8,
+// table.move, table.pack and table.unpack, string.pack, string.unpack,
+// string.packsize and buffer. Rex's "Where Each Function Works" table has
+// them working everywhere Lua runs.
 const extensions = `
 assert(bit.band(bit.rshift(0x12abcd, 16), 0xff) == 0x12)
 assert(bit.bnot(0) == -1)
@@ -20,6 +21,9 @@ assert(utf8.len("h\195\169llo") == 5)
 assert(table.move({1, 2, 3}, 1, 3, 2)[4] == 3)
 assert(table.pack(1, nil).n == 2)
 assert(table.unpack == unpack)
+assert(string.unpack("<I2", ("<I2"):pack(258)) == 258)
+assert(string.packsize("I4") == 4)
+assert(buffer.fromstring("ab"):len() == 2)
 `
 
 func TestExtensionsWorkWhereLuaRuns(t *testing.T) {
@@ -81,10 +85,11 @@ func TestExtensionsWorkWhereLuaRuns(t *testing.T) {
 // what Rex 1.1.0-preview.3 printed for the same script (the .out files):
 // bit, utf8, Lua 5.2's table.move, table.pack and table.unpack,
 // string.pack, string.unpack, string.packsize and buffer, with the errors
-// of arguments out of range, and rex.json.null with decode's keep_null.
-// Run again against a later Rex to refresh the .out files.
+// of arguments out of range, Lua 5.3's own pack tests (tpack), and
+// rex.json.null with decode's keep_null. Run again against a later Rex to
+// refresh the .out files.
 func TestLibrariesPrintWhatRexPrinted(t *testing.T) {
-	for _, name := range []string{"bit", "utf8", "table", "jsonnull", "pack", "buffer"} {
+	for _, name := range []string{"bit", "utf8", "table", "jsonnull", "pack", "tpack", "buffer"} {
 		t.Run(name, func(t *testing.T) {
 			// given
 			// ... a probe script and what Rex printed for it
