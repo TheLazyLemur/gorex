@@ -243,24 +243,24 @@ func (s *shared) refreshView(h *hostConn, id string) {
 		return
 	}
 	w.views[id], w.hostOf[id] = v, h
-	var fresh []string
+	var fresh, others []string
 	for _, win := range v.Windows {
 		for _, l := range win.Layers {
 			for _, b := range l.Blocks {
-				if _, seen := w.titles[string(b.BlockID)]; !seen && b.CreatorName == rex.TerminalCreator {
-					w.titles[string(b.BlockID)] = ""
+				if _, seen := w.titles[string(b.BlockID)]; seen || b.Availability != nil || b.CreatorName == rex.OnboardingCreator {
+					continue
+				}
+				w.titles[string(b.BlockID)] = ""
+				if b.CreatorName == rex.TerminalCreator {
 					fresh = append(fresh, string(b.BlockID))
+				} else {
+					others = append(others, string(b.BlockID))
 				}
 			}
 		}
 	}
 	w.mu.Unlock()
-	if len(fresh) == 0 {
-		s.redraw()
-		return
-	}
-	infos, _ := h.client.Blocks(id)
-	for _, b := range fresh {
+	read := func(b string) {
 		title, records, _ := readBlock(h, id, b)
 		w.mu.Lock()
 		if w.titles[b] == "" {
@@ -274,6 +274,23 @@ func (s *shared) refreshView(h *hostConn, id string) {
 		}
 		w.mu.Unlock()
 	}
+	// A plugin's block may keep a call waiting, which holds up no other.
+	for _, b := range others {
+		go func() {
+			if hasTerminal(h.client, id, b) {
+				read(b)
+				s.redraw()
+			}
+		}()
+	}
+	if len(fresh) == 0 {
+		s.redraw()
+		return
+	}
+	infos, _ := h.client.Blocks(id)
+	for _, b := range fresh {
+		read(b)
+	}
 	w.mu.Lock()
 	for _, in := range infos {
 		if _, ok := w.infos[in.ID]; !ok {
@@ -286,17 +303,13 @@ func (s *shared) refreshView(h *hostConn, id string) {
 
 // readBlock reads a terminal block's title and program status records.
 func readBlock(h *hostConn, session, block string) (title string, records []statusRecord, err error) {
-	var t struct {
-		Title string `json:"title"`
-	}
 	var st struct {
 		Records []statusRecord `json:"records"`
 	}
-	args := map[string]any{"session_id": session, "block_id": block}
-	err = h.client.Call(rex.TerminalCreator+".title", args, &t)
+	title, err = readTitle(h.client, session, block)
 	// Each is read whatever the other said, as refreshView always did.
-	h.client.Call(rex.TerminalCreator+".program_status", args, &st)
-	return t.Title, st.Records, err
+	blockCall(h.client, session, block, "program_status", &st)
+	return title, st.Records, err
 }
 
 // refreshBlock reads a block's title, program and status again, as the
@@ -305,7 +318,7 @@ func readBlock(h *hostConn, session, block string) (title string, records []stat
 func (s *shared) refreshBlock(h *hostConn, session, block string) {
 	title, records, err := readBlock(h, session, block)
 	if err != nil {
-		return // the block is gone, and its closing says so
+		return // the block has no terminal, or is gone, and its closing says so
 	}
 	infos, _ := h.client.Blocks(session)
 	w := s.world

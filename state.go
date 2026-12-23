@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -61,9 +62,9 @@ type Node struct {
 	A, B     *Node
 }
 
-// Pane is a terminal attached to a server block; a block another creator
-// made shows as a placeholder naming it. It holds atomics, so it must not
-// be copied once in use.
+// Pane is a terminal attached to a server block, whichever creator made
+// it; a block without one shows as a placeholder naming its creator. It
+// holds atomics, so it must not be copied once in use.
 type Pane struct {
 	ID      int
 	Block   string
@@ -74,6 +75,12 @@ type Pane struct {
 	Float  *Float
 	term   *terminal.Terminal
 	stream *rex.Stream
+	// away is why the block can't take calls now, nil while it can; asked
+	// counts the times the pane asked whether its block has a terminal, and
+	// bare is whether the last answer was no (open).
+	away  *rex.Availability
+	asked int
+	bare  bool
 
 	// info is what the server last said runs in the block, title the last
 	// title its program set.
@@ -820,6 +827,17 @@ func (a *App) onEvent(h *hostConn, e rex.Event) {
 		if json.Unmarshal(se.Event.Payload, &be) == nil {
 			a.blockEvent(h, be.BlockID, be.Name, be.Payload)
 		}
+	case "block_availability_changed":
+		// The view says it too, but a sync may miss a block that went and
+		// came back in between, whose terminal is a new one.
+		var b rex.ViewBlock
+		if json.Unmarshal(se.Event.Payload, &b) == nil {
+			a.update(func() {
+				if p := a.panes[string(b.BlockID)]; p != nil {
+					a.setAway(p, b.Availability)
+				}
+			})
+		}
 	}
 }
 
@@ -1004,15 +1022,13 @@ func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]
 		p := a.panes[id]
 		if p == nil {
 			in := a.infos[id]
-			p = &Pane{ID: a.key(id), Block: id, Creator: blocks[id].CreatorName, info: in, startDir: in.Dir}
-			// The view sizes the terminal, and the block, as it draws it.
-			switch p.Creator {
-			case rex.TerminalCreator:
-				a.attach(p, 80, 24)
-			case rex.OnboardingCreator:
-				a.loadWalk(p)
+			p = &Pane{ID: a.key(id), Block: id, Creator: blocks[id].CreatorName, info: in, startDir: in.Dir, away: blocks[id].Availability}
+			if p.away == nil {
+				a.open(p)
 			}
 			a.panes[id] = p
+		} else {
+			a.setAway(p, blocks[id].Availability)
 		}
 		live[id] = true
 		p.name = userLabel(blocks[id])
@@ -1025,6 +1041,125 @@ func (a *App) layoutNode(l *rex.ViewNode, t *Tab, parent *Node, live map[string]
 	n := &Node{ID: a.key(string(sp.SplitID)), Parent: parent, Vertical: sp.Direction == "vertical", Ratio: float32(sp.Ratio)}
 	n.A, n.B = a.layoutNode(sp.Before, t, n, live, blocks), a.layoutNode(sp.After, t, n, live, blocks)
 	return n
+}
+
+// blockCall calls a method of a block's by its short name, as any
+// creator's block may have a terminal.
+func blockCall(c *rex.Client, session, block, method string, out any) error {
+	return c.Call("block.method", map[string]any{"session_id": session, "block_id": block, "method": method, "args": map[string]any{}}, out)
+}
+
+// readTitle reads the title of a block's terminal.
+func readTitle(c *rex.Client, session, block string) (string, error) {
+	var t struct {
+		Title string `json:"title"`
+	}
+	err := blockCall(c, session, block, "title", &t)
+	return t.Title, err
+}
+
+// hasTerminal asks the server whether a block has a terminal: whether its
+// ui lists one, or, from a server that says no ui to the app's API
+// revision, whether it has a terminal's methods. Two blocks of one creator
+// can differ, as Rex's file browser and its file system do.
+func hasTerminal(c *rex.Client, session, block string) bool {
+	var d struct {
+		Block rex.ViewBlock `json:"block"`
+		API   struct {
+			Methods map[string]json.RawMessage `json:"methods"`
+		} `json:"api"`
+	}
+	if err := c.Call("session.describe_block", map[string]any{"session_id": session, "block_id": block}, &d); err != nil {
+		log.Printf("session.describe_block: %v", err)
+		return false
+	}
+	if d.Block.UI != nil {
+		return slices.Contains(d.Block.UI, "terminal")
+	}
+	for _, m := range []string{"resize", "set_theme", "title", "write"} {
+		if _, ok := d.API.Methods[m]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// open shows a pane's block, which can take calls: its terminal, sized by
+// the view as it draws it, or its walkthrough. A block of another creator's
+// is asked about first, on another goroutine, as a plugin's may keep a call
+// waiting.
+func (a *App) open(p *Pane) {
+	c, session := a.client, a.session
+	switch p.Creator {
+	case rex.TerminalCreator:
+		p.title, _ = readTitle(c, session, p.Block)
+		a.attach(p, 80, 24)
+		return
+	case rex.OnboardingCreator:
+		a.loadWalk(p)
+		return
+	}
+	p.asked++
+	asked := p.asked
+	// then runs fn unless the pane closed, or its block went, meanwhile.
+	then := func(fn func()) {
+		a.update(func() {
+			if !p.closed && p.asked == asked {
+				fn()
+			}
+		})
+	}
+	go func() {
+		has := hasTerminal(c, session, p.Block)
+		then(func() {
+			p.title, p.bare = "", !has
+			if !has {
+				return
+			}
+			a.attach(p, 80, 24)
+		})
+		if !has {
+			return
+		}
+		if title, err := readTitle(c, session, p.Block); err == nil {
+			then(func() {
+				if p.title == "" { // else an event brought a later one
+					p.title = title
+				}
+			})
+		}
+	}()
+}
+
+// setAway takes why a pane's block can't take calls, nil once it can. The
+// pane lets go of the terminal of a block that went, and once it is back
+// asks what it has now, which may be something else.
+func (a *App) setAway(p *Pane, away *rex.Availability) {
+	was := p.away
+	p.away = away
+	if away == nil {
+		if was != nil {
+			a.open(p)
+		}
+		return
+	}
+	p.asked++
+	if p.term == nil {
+		return
+	}
+	if a.find != nil && a.find.pane == p {
+		// Its field may have the keyboard, which a window in the
+		// background does not say.
+		if a.find.typing || !a.focusedWin {
+			a.refocus()
+		}
+		a.closeFind()
+	}
+	if a.copy != nil && a.copy.pane == p {
+		a.exitCopyMode()
+	}
+	go p.term.Close() // which may wait for the server
+	p.term, p.stream = nil, nil
 }
 
 // setTheme gives a pane's block the colours its terminal shows, light or
@@ -1041,20 +1176,28 @@ func (a *App) setTheme(p *Pane, dark bool) {
 		palette = append(palette, fmt.Sprintf("%d=%s", i, hex(c)))
 	}
 	args := map[string]any{"foreground": hex(th.Foreground), "background": hex(th.Background), "cursor": hex(th.Cursor), "palette": palette, "scheme": scheme}
-	if err := a.client.Call(rex.TerminalCreator+".set_theme", map[string]any{"session_id": a.session, "block_id": p.Block, "args": args}, nil); err != nil {
-		log.Printf("set_theme: %v", err)
+	in := map[string]any{"session_id": a.session, "block_id": p.Block, "method": "set_theme", "args": args}
+	said := func(err error) {
+		if err != nil {
+			log.Printf("set_theme: %v", err)
+		}
 	}
+	if p.Creator == rex.TerminalCreator {
+		said(a.client.Call("block.method", in, nil))
+		return
+	}
+	// A plugin's block may keep a call waiting.
+	call := a.client.InOrder()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		said(call(ctx, "block.method", in, nil))
+	}()
 }
 
 // attach makes p's terminal, attached to its block's stream at cols by
 // rows.
 func (a *App) attach(p *Pane, cols, rows int) {
-	var t struct {
-		Title string `json:"title"`
-	}
-	if a.client.Call(rex.TerminalCreator+".title", map[string]any{"session_id": a.session, "block_id": p.Block}, &t) == nil {
-		p.title = t.Title
-	}
 	p.stream = a.client.Stream(a.session, p.Block, cols, rows)
 	if a.themed {
 		a.setTheme(p, a.dark)
@@ -1245,7 +1388,7 @@ func (a *App) endPane(p *Pane) {
 	if p.closed {
 		return
 	}
-	a.call("block.close", a.closing(map[string]any{"block_id": p.Block}), nil)
+	a.call("block.close", a.closing([]*Pane{p}, map[string]any{"block_id": p.Block}), nil)
 	a.sync()
 	a.autobalance()
 }
@@ -1257,7 +1400,7 @@ func (a *App) closeTab(t *Tab) {
 }
 
 func (a *App) endTab(t *Tab) {
-	a.call("session.close_window", a.closing(map[string]any{"window_id": t.WID}), nil)
+	a.call("session.close_window", a.closing(t.panes(), map[string]any{"window_id": t.WID}), nil)
 	a.sync()
 }
 
@@ -1424,7 +1567,7 @@ func (p *Pane) label() (name, detail string) {
 		// GoRex's own title: Rex's is not published.
 		return "Get Started", ""
 	case p.Creator != rex.TerminalCreator:
-		return p.Creator, ""
+		return cmpOr(strings.TrimSpace(p.title), p.Creator), ""
 	case in.Program == "":
 		return in.Shell, shortDir(p.startDir)
 	case in.Idle || programOf(in.Program).Shell:

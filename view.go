@@ -423,14 +423,31 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 			body.Opacity(float32(num(prefs.InactiveContent, 100) / 100))
 		}
 		body.Children(func() {
-			switch {
-			case p.Creator == rex.OnboardingCreator:
+			if p.Creator == rex.OnboardingCreator {
 				a.walkView(c, k, p)
-			case p.Creator != rex.TerminalCreator:
-				ui.Text(c, "GoRex cannot show "+p.Creator+" blocks.").FontSize(12.5).TextColor(k.text.Alpha(0.6)).Margin(10)
-			case p.term == nil:
-			default:
-				v := terminal.View(c, p.term).Fill()
+				return
+			}
+			var v ui.Element
+			if p.term == nil {
+				// It takes the keyboard too: the pane that had it would
+				// keep it, and the focus with it. It takes the keys, as Tab
+				// would give the keyboard to another pane. Without a key, it
+				// is to MyGo the element terminal.View makes in its place,
+				// so the keyboard stays as one follows the other.
+				v = ui.Box(c).Fill().Focusable().FocusRing(false).HandleInput(func(e ui.InputEvent) bool { return e.Kind == ui.InputKeyDown })
+				why := ""
+				switch {
+				case p.away != nil:
+					// The server's own words, to be shown as they are.
+					why = cmpOr(p.away.Message, p.away.Reason)
+				case p.bare:
+					why = "GoRex cannot show " + p.Creator + " blocks."
+				}
+				v.Children(func() {
+					ui.Text(c, why).FontSize(12.5).TextColor(k.text.Alpha(0.6)).Margin(10)
+				})
+			} else {
+				v = terminal.View(c, p.term).Fill()
 				if files := v.DroppedFiles(); len(files) > 0 {
 					a.sendFiles(p, files)
 				}
@@ -441,18 +458,18 @@ func (a *App) paneCard(c *ui.Context, k *colors, t *Tab, p *Pane) ui.Element {
 				if p.owner != "" && p.owner != a.client.ID {
 					a.sizedNotice(c, k, p)
 				}
-				if a.focusReq == p && t == a.tab() {
-					v.Focus()
-					a.focusReq = nil
-					// Redraw knowing the focus, so the cursor blinks before a key.
-					c.Invalidate()
+			}
+			if a.focusReq == p && t == a.tab() {
+				v.Focus()
+				a.focusReq = nil
+				// Redraw knowing the focus, so the cursor blinks before a key.
+				c.Invalidate()
+			}
+			if v.Focused() {
+				if t.Focus != p {
+					a.focus(p)
 				}
-				if v.Focused() {
-					if t.Focus != p {
-						a.focus(p)
-					}
-					p.attention = false
-				}
+				p.attention = false
 			}
 		})
 		// Drawn after the body, over it, so the text keeps its size.

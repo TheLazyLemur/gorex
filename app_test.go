@@ -794,12 +794,12 @@ func TestUnknownCreator(t *testing.T) {
 	// when
 	// ... the app shows it
 	a.show(v)
-	tt.Frame()
+	waitFor(t, tt, "the placeholder", func() bool { return tt.HasText("GoRex cannot show com.example.fake blocks.") })
 
 	// then
 	// ... the fake block's pane names its creator and has no terminal
 	p := a.panes["block:fake"]
-	if p == nil || p.term != nil || p.stream != nil || !tt.HasText("GoRex cannot show com.example.fake blocks.") {
+	if p == nil || p.term != nil || p.stream != nil {
 		t.Fatalf("fake block's pane %+v, texts %q", p, tt.Texts())
 	}
 }

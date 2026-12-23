@@ -2,10 +2,13 @@ package main
 
 import (
 	"log"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"gorex/internal/rex"
 )
 
 // newSession makes a session and shows it in the window, with a tab in
@@ -119,7 +122,7 @@ func (a *App) endSession() {
 	for _, s := range slices.Backward(list[:i]) {
 		near = append(near, s.ID)
 	}
-	if a.call("session.destroy", a.closing(map[string]any{}), nil) != nil {
+	if a.call("session.destroy", a.closing(slices.Collect(maps.Values(a.panes)), map[string]any{}), nil) != nil {
 		return
 	}
 	delete(a.attached, id)
@@ -140,11 +143,16 @@ const defaultUndoLimit = 60
 // closing adds to a close's request how long it can be undone for, as
 // Undo Close's Time limit says, noting when it was: undoable_for_secs,
 // and undoable for a server below revision 33, which reads only that and
-// ignores what it does not know.
-func (a *App) closing(in map[string]any) map[string]any {
+// ignores what it does not know. With the limit Off, a close of another
+// creator's block among panes can still be undone for a second: the server
+// answers a close for good only once a plugin let go of its block, up to 3
+// seconds later, and holds up the connection's keys and clicks until then.
+func (a *App) closing(panes []*Pane, in map[string]any) map[string]any {
 	secs := int(undoLimit() / time.Second)
 	if secs > 0 {
 		a.closedAt = append(a.closedAt, time.Now())
+	} else if slices.ContainsFunc(panes, func(p *Pane) bool { return p.Creator != rex.TerminalCreator }) {
+		secs = 1
 	}
 	in["undoable_for_secs"], in["undoable"] = secs, secs > 0
 	return in
