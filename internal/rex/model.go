@@ -940,6 +940,9 @@ func (s *Server) save() {
 			}
 			o.Size = &TerminalSize{Columns: uint32(cols), Rows: uint32(rows)}
 			o.InitialInput = "" // typed once, as the block started
+			blk.mu.Lock()
+			o.Theme = blk.theme // as set_theme left it, for the program that starts again
+			blk.mu.Unlock()
 			st.Sessions[i].Blocks[id] = o
 			if r := blk.resumeToSave(); r != nil {
 				if st.Sessions[i].Resume == nil {

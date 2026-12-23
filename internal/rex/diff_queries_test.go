@@ -19,7 +19,7 @@ import (
 // queries ask the terminal what programs ask it, in raw mode, and show
 // the answers as cat -v does, the last one DSR 5's. XTVERSION is left
 // out: each server gives its own version (TestTerminalVersion).
-var queries = []string{"raw", "print", "\x1b[c\x1b[>c\x1b[=c\x1b[6n\x1b[?6n\x1b[?2004$p\x1b[4$p\x1b[?u\x1b]10;?\a\x1b]11;?\x1b\\\x1b]4;1;?\a\x1b[18t\x1b[14t\x1b[16t\x1bP$qm\x1b\\\x1bP+q544e;436f;636f6c6f7273;524742;5463;4d73;536d756c78;536574756c63;6b6273;6b63757531;736d637570;626f677573;6e616d65;696e646e\x1b\\\x1b[?996n\x05\x1b[5n", "catv"}
+var queries = []string{"raw", "print", "\x1b[c\x1b[>c\x1b[=c\x1b[6n\x1b[?6n\x1b[?2004$p\x1b[4$p\x1b[?u\x1b]10;?\a\x1b]11;?\x1b\\\x1b]12;?\a\x1b]4;1;?\a\x1b[18t\x1b[14t\x1b[16t\x1bP$qm\x1b\\\x1bP+q544e;436f;636f6c6f7273;524742;5463;4d73;536d756c78;536574756c63;6b6273;6b63757531;736d637570;626f677573;6e616d65;696e646e\x1b\\\x1b[?996n\x05\x1b[5n", "catv"}
 
 // kittyQueries asks about images of the Kitty graphics protocol in each
 // format and medium a shell can send: raw RGB, PNG, zlib, a file, a

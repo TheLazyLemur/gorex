@@ -141,6 +141,13 @@ func (b *block) applyTheme() {
 		return &libghostty.ColorRGB{R: uint8(n >> 16), G: uint8(n >> 8), B: uint8(n)}
 	}
 	t := b.theme
+	// Rex's built-in colours: terminals always answer OSC 10 and 11.
+	if t.Foreground == "" {
+		t.Foreground = "ffffff"
+	}
+	if t.Background == "" {
+		t.Background = "282c34"
+	}
 	b.vt.SetColorForeground(rgb(t.Foreground))
 	b.vt.SetColorBackground(rgb(t.Background))
 	b.vt.SetColorCursor(rgb(t.Cursor))
