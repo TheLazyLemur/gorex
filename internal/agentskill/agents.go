@@ -1,5 +1,5 @@
 // Package agentskill installs, reports and removes GoRex's skill and
-// SessionStart hook in the coding agents Rex's rex skill knows (Claude
+// SessionStart and prompt hooks in the coding agents Rex's rex skill knows (Claude
 // Code, Codex, OpenCode, Pi), in the same files and the same shapes as
 // Rex's, so that either app's rex command keeps the other's install. The
 // CLI's rex skill and the app's Install Rex for Agents both run it.
@@ -56,9 +56,9 @@ type agent struct {
 	// noHooks and noProjectHooks say why an agent takes no hook, and
 	// noWindowsHooks why setup installs none on Windows.
 	noHooks, noProjectHooks, noWindowsHooks string
-	// statusMessage is shown by the agent as the hook runs, when it shows
-	// one.
-	statusMessage string
+	// statusMessage and promptMessage are shown by the agent as the
+	// SessionStart and the prompt hook run, when it shows one.
+	statusMessage, promptMessage string
 	// invocation is how the agent's user calls up a skill named rex.
 	invocation string
 	// shared is the subcommand that starts the agent as a background
@@ -81,6 +81,7 @@ var agents = []*agent{
 		noProjectHooks: "Codex runs a project's hooks only once the user trusts the project and each hook; set the hook up for the account instead",
 		noWindowsHooks: "Codex can only run hooks through a shell, and on Windows Rex's hooks run without one",
 		statusMessage:  "Reading the GoRex terminal's context",
+		promptMessage:  "Checking which GoRex app is in use",
 		invocation:     "$rex",
 		shared:         "app-server",
 	},

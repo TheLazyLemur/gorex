@@ -7,14 +7,16 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"gorex/internal/agentskill"
 	"gorex/internal/rex"
+	"gorex/internal/rexlua"
 )
 
-// skillCmd is rex skill: GoRex's skill and SessionStart hook in the
+// skillCmd is rex skill: GoRex's skill and hooks in the
 // coding agents, as Rex's installs its own.
 func skillCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -24,7 +26,8 @@ func skillCmd() *cobra.Command {
 
 Each agent gets a skill, which tells it where to read GoRex's guide, and,
 where the agent runs command hooks, a SessionStart hook that tells it at the
-start of each session which GoRex terminal and pane it runs in.
+start of each session which GoRex terminal and pane it runs in, and a prompt
+hook that tells it with each prompt which app the user is working from.
 
 Both ask the installed rex for their text, so a newer GoRex brings a newer
 guide without a new setup. Every subcommand can be run again safely.`,
@@ -345,6 +348,32 @@ func internalCmd(g *globals) *cobra.Command {
 	}
 	start.Flags().StringVar(&agent, "agent", "", "the ID of the agent whose hook runs")
 	start.Flags().BoolVar(&naming, "feature-session-naming", true, "tell the agent to label the session after its task")
+	prompt := &cobra.Command{
+		Use:   "prompt-submit",
+		Short: "Print what the UserPromptSubmit hook tells an agent",
+		Args:  cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			block := agentskill.PromptBlock(agentskill.Env{Getenv: os.Getenv}, agent, rex.HookCallers())
+			if block == "" {
+				return nil
+			}
+			// A hook that cannot tell says nothing, and ends before the agent's
+			// timeout: a server that does not answer is no reason to hold the prompt.
+			line := make(chan string, 1)
+			go func() {
+				l, _ := g.appLine(block)
+				line <- l
+			}()
+			select {
+			case l := <-line:
+				_, err := io.WriteString(cmd.OutOrStdout(), l)
+				return err
+			case <-time.After(4 * time.Second):
+				return nil
+			}
+		},
+	}
+	prompt.Flags().StringVar(&agent, "agent", "", "the ID of the agent whose hook runs")
 	var guideNaming bool
 	skill := &cobra.Command{
 		Use:   "skill",
@@ -356,6 +385,36 @@ func internalCmd(g *globals) *cobra.Command {
 		},
 	}
 	skill.Flags().BoolVar(&guideNaming, "feature-session-naming", true, "tell the agent to label the session after its task")
-	cmd.AddCommand(start, skill, dialStdioCmd(g), askpassCmd(), sshTunnelCmd())
+	cmd.AddCommand(start, prompt, skill, dialStdioCmd(g), askpassCmd(), sshTunnelCmd())
 	return cmd
+}
+
+// appLine is the line that names the app owning block, or nothing when
+// no server runs, the block has no owner, or the server does not know it.
+func (g *globals) appLine(block string) (string, error) {
+	s, err := g.running()
+	if err != nil {
+		return "", err
+	}
+	defer s.Close()
+	answers, err := s.lookup([]string{"block"}, nil, block)
+	if err != nil || answers[0].Status != "resolved" {
+		return "", err
+	}
+	owner, err := s.blockOwner(rexlua.Scope{SessionID: answers[0].Target.SessionID, BlockID: answers[0].Target.BlockID})
+	if err != nil || owner == "" {
+		return "", err
+	}
+	var list struct {
+		Clients []clientInfo `json:"clients"`
+	}
+	if err := s.call("client.list", map[string]any{}, &list); err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(list.Clients, func(c clientInfo) bool { return c.ClientID == owner })
+	if i < 0 {
+		return "", nil
+	}
+	c := list.Clients[i]
+	return agentskill.ClientLine(c.Info.Label, c.Info.Platform, c.program(), c.ClientID), nil
 }

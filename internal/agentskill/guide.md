@@ -242,6 +242,37 @@ rex -C mac do session.select session_id="$session_id"
 An action whose title ends in `…` opens a dialog the user must answer. Run
 actions that close windows or change the setup only when asked.
 
+### Know which app the user is on
+
+Each time the user sends a prompt, your context may include a line that names
+the app they're working from:
+
+```text
+<rex-client label="iPhone" platform="ios" app="GoRex 1.2.0" id="client:01a2…"/>
+```
+
+- **`label`** is the name the user gave the app. Pass it to `-C`, as in
+  `rex -C iPhone actions`. It's left out when the app has no label.
+- **`platform`** is what the app runs on: `macos`, `ios`, `windows`, `linux`,
+  `web`, or `other`.
+- **`app`** is the app's name and version.
+- **`id`** is the client's full ID. Pass it to `-C` when the label is missing or
+  two clients share it.
+
+The line names the app that owns your terminal pane. That is the app the user
+last typed into the pane from, or an app that opened the pane while it had no
+owner. It can change between prompts, such as when the user starts a task on a
+Mac and follows up from a phone, so read the line on the latest prompt.
+
+- **Use it to choose the client.** When the user asks to open or show something
+  without naming a device, act on this client.
+- **Adapt to the device.** On `ios`, the screen is small. Keep replies short,
+  and avoid opening splits the user didn't ask for.
+- **A prompt with no line means GoRex couldn't tell.** The pane has no owner,
+  the server didn't answer in time, or your agent runs its hooks in a process
+  that GoRex can't match to your pane. Don't assume the earlier app is still in
+  use. If it matters, check with `rex client ls -s "$REX_BLOCK"`.
+
 ## More
 
 - `rex --help` and `rex COMMAND --help` list every command and flag.

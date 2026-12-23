@@ -108,7 +108,7 @@ func Report(e Env, project bool) Status {
 				as.Items = append(as.Items, item(Skill, old, state, nil))
 			}
 		}
-		as.Items = append(as.Items, hookItem(e, s, a, namingOf[a.id]))
+		as.Items = append(as.Items, hookItems(e, s, a, namingOf[a.id])...)
 		st.Harnesses = append(st.Harnesses, as)
 	}
 	return st
@@ -122,16 +122,26 @@ func item(kind, path, state string, err error) Item {
 	return it
 }
 
-func hookItem(e Env, s scope, a *agent, naming bool) Item {
+// hookItems are the items of a's hooks, one for each kind.
+func hookItems(e Env, s scope, a *agent, naming bool) []Item {
 	path, none := a.setupPath(e, s)
-	if none != "" {
-		return Item{Kind: Hook, State: Unsupported}
+	var items []Item
+	var d *hookDoc
+	var err error
+	if none == "" {
+		d, err = readHooks(path)
 	}
-	d, err := readHooks(path)
-	if err != nil {
-		return item(Hook, path, Unreadable, err)
+	for _, k := range hookKinds {
+		switch {
+		case none != "":
+			items = append(items, Item{Kind: Hook, State: Unsupported})
+		case err != nil:
+			items = append(items, item(Hook, path, Unreadable, err))
+		default:
+			items = append(items, Item{Kind: Hook, Path: path, State: d.state(k, a, naming)})
+		}
 	}
-	return Item{Kind: Hook, Path: path, State: d.state(a, naming)}
+	return items
 }
 
 // Setup installs the skill and hook into the agents o names, else those
@@ -180,25 +190,31 @@ func Setup(e Env, o Options) (Result, error) {
 		if !hooks {
 			break
 		}
-		st := Step{Harnesses: []string{a.id}, Kind: Hook}
+		steps := make([]Step, len(hookKinds))
 		path, none := a.setupPath(e, s)
-		if none != "" {
-			st.Change, st.Reason = Skipped, none
-			r.Steps = append(r.Steps, st)
-			continue
+		var d *hookDoc
+		var err error
+		if none == "" {
+			d, err = readHooks(path)
 		}
-		st.Path = path
-		d, err := readHooks(path)
-		if err == nil {
-			st.Change, err = d.install(a, naming[a.id])
+		for i, k := range hookKinds {
+			steps[i] = Step{Harnesses: []string{a.id}, Kind: Hook, Path: path}
+			switch {
+			case none != "":
+				steps[i].Change, steps[i].Reason = Skipped, none
+			case err == nil:
+				steps[i].Change, err = d.install(k, a, naming[a.id])
+			}
 		}
-		if err == nil && !o.DryRun && st.Change != Unchanged {
+		if err == nil && none == "" && !o.DryRun && slices.ContainsFunc(steps, func(st Step) bool { return st.Change != Unchanged }) {
 			err = d.write()
 		}
-		if err != nil {
-			st.Change, st.Error = Failed, err.Error()
+		for i := range steps {
+			if err != nil {
+				steps[i].Change, steps[i].Error = Failed, err.Error()
+			}
 		}
-		r.Steps = append(r.Steps, st)
+		r.Steps = append(r.Steps, steps...)
 	}
 	return r, nil
 }
@@ -238,26 +254,34 @@ func Remove(e Env, o Options) (Result, error) {
 		r.Steps = append(r.Steps, st)
 	}
 	for _, a := range targets {
-		st := Step{Harnesses: []string{a.id}, Kind: Hook}
+		steps := make([]Step, len(hookKinds))
 		path, none := a.hookPath(e, s)
-		if none != "" {
-			st.Change, st.Reason = Skipped, none
-			r.Steps = append(r.Steps, st)
-			continue
+		var d *hookDoc
+		var err error
+		if none == "" {
+			d, err = readHooks(path)
 		}
-		st.Path, st.Change = path, Absent
-		d, err := readHooks(path)
-		if err == nil && len(d.owned) > 0 {
-			st.Change = Removed
-			err = d.uninstall()
-			if err == nil && !o.DryRun {
+		found := false
+		for i, k := range hookKinds {
+			steps[i] = Step{Harnesses: []string{a.id}, Kind: Hook, Path: path, Change: Absent}
+			switch {
+			case none != "":
+				steps[i].Change, steps[i].Reason = Skipped, none
+			case err == nil && len(d.owned[k]) > 0:
+				steps[i].Change, found = Removed, true
+			}
+		}
+		if found {
+			if err = d.uninstall(); err == nil && !o.DryRun {
 				err = d.write()
 			}
 		}
-		if err != nil {
-			st.Change, st.Error = Failed, err.Error()
+		for i := range steps {
+			if err != nil {
+				steps[i].Change, steps[i].Error = Failed, err.Error()
+			}
 		}
-		r.Steps = append(r.Steps, st)
+		r.Steps = append(r.Steps, steps...)
 	}
 	return r, nil
 }
