@@ -211,6 +211,6 @@ func (a *App) makeQuickWindow() {
 		}
 		a.winMu.Unlock()
 	})
-	a.win, a.closeWindow = win, win.Close
+	a.setWindow(win)
 	win.OnClosed(a.closed)
 }

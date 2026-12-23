@@ -169,7 +169,7 @@ func (a *App) makeWindow() {
 		opts.TitleBarStyle, opts.Frameless = mygo.TitleBarDefault, true
 	}
 	win := mygo.NewWindow(opts)
-	a.win, a.closeWindow = win, win.Close
+	a.setWindow(win)
 	win.OnClosed(a.closed)
 }
 

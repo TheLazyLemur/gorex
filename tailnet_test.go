@@ -156,6 +156,36 @@ func TestTailscaleFailure(t *testing.T) {
 	}
 }
 
+// TestTailscaleNoticeRows checks that Tailscale's notification rows,
+// turned off while a status arrives on the goroutine that follows
+// Tailscale, are off for the next status, and that -race finds the two
+// in step.
+func TestTailscaleNoticeRows(t *testing.T) {
+	// given
+	// ... the app, and Settings' Tailscale notification rows
+	keepPrefs(t)
+	a, _ := newTestApp(t)
+	_, notices, _ := tailscaleSettings()
+	lost := func() { a.tailnetNotices(tsStatus{State: "running"}, tsStatus{State: "needs_login"}) }
+
+	// when
+	// ... the device loses its sign-in on another goroutine while the rows are turned off, then loses it again
+	done := make(chan struct{})
+	go func() { lost(); close(done) }()
+	for _, st := range notices {
+		a.change(st, false)
+	}
+	<-done
+	before := len(shownNow())
+	lost()
+
+	// then
+	// ... the second loss raised no notification
+	if shown := shownNow(); len(shown) != before {
+		t.Errorf("notifications %q, want none after the first %d", shown, before)
+	}
+}
+
 // TestConnectThroughServerTailscale checks Rex 2304's outbound route:
 // with Connect through this server's Tailscale on, the app reaches a
 // saved host on the tailnet through dial tunnels of this machine's

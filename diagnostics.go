@@ -226,7 +226,7 @@ func (s *shared) reconnect(h *hostConn, c *rex.Client) {
 		w.showSession(w.freeSession([]string{was[w]}))
 	}
 	if w := s.front(); w != nil && h.remote == nil {
-		go w.loadKeymap()
+		go w.loadKeymap(keymapArgs())
 	}
 }
 

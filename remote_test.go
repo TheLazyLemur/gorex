@@ -561,6 +561,30 @@ func TestLastWindowLetsHostsGo(t *testing.T) {
 	}
 }
 
+// TestCloseWhileUpdated checks that a window closing while a host's
+// goroutine updates it, as watch does, runs the update in the next frame,
+// and that -race finds the two in step.
+func TestCloseWhileUpdated(t *testing.T) {
+	// given
+	// ... the app, and a goroutine updating it
+	a, _ := newTestApp(t)
+	ran := false
+	updated := make(chan struct{})
+	go func() { a.update(func() { ran = true }); close(updated) }()
+
+	// when
+	// ... its window closes, and the next frame runs what was posted
+	a.closed()
+	<-updated
+	a.runPosted()
+
+	// then
+	// ... the update ran
+	if !ran {
+		t.Error("the update did not run")
+	}
+}
+
 // TestNewSessionOnHost checks that New Session on Host… makes a session
 // on a host and shows it, while the sidebar keeps listing this machine's
 // sessions with the host's, and a tab of this machine's chosen there

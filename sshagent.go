@@ -66,8 +66,9 @@ func sshAgentSettings() []*setting {
 // checkAgent checks the agent again, for its status row.
 func (w *settingsWindow) checkAgent() {
 	hosts := w.hosts
+	g, sock := chosenAgent()
 	go func() {
-		note := agentStatus(hosts)
+		note := agentStatus(g, sock, hosts)
 		w.post(func() { w.agentNote = note })
 	}()
 }
@@ -125,9 +126,10 @@ func agentEnv() []string {
 
 // agentStatus is SSH agent status, in Rex's words: whether the agent
 // chosen answers and how many keys it holds, and the hosts of those
-// saved whose ~/.ssh/config gives them an agent of their own.
-func agentStatus(hosts []hostEntry) string {
-	note := agentNote()
+// saved whose ~/.ssh/config gives them an agent of their own. It runs off
+// the main thread, so the agent chosen (chosenAgent) is taken on it.
+func agentStatus(g sshAgent, sock string, hosts []hostEntry) string {
+	note := agentNote(g, sock)
 	if ownAgent := hostsWithAgent(hosts); len(ownAgent) == 1 {
 		note += " ~/.ssh/config sets IdentityAgent for " + ownAgent[0] + ", so ssh uses that agent for it."
 	} else if len(ownAgent) > 1 {
@@ -136,8 +138,7 @@ func agentStatus(hosts []hostEntry) string {
 	return note
 }
 
-func agentNote() string {
-	g, sock := chosenAgent()
+func agentNote(g sshAgent, sock string) string {
 	name := g.label
 	switch g.value {
 	case "system":

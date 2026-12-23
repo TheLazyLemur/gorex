@@ -57,7 +57,7 @@ func (a *App) setShortcut(name, key string) {
 		l.Bindings = append(l.Bindings, keyBinding{Keys: []string{key}, Action: name})
 	}
 	saveSettings()
-	go a.loadKeymap()
+	go a.loadKeymap(keymapArgs())
 }
 
 // shortcutLayer names the layer of recorded shortcuts.
