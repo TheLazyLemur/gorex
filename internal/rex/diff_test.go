@@ -858,13 +858,7 @@ func startRex(t *testing.T, flags ...string) string {
 // it, which also runs as the test ends.
 func runRex(t *testing.T, bin, dir string, flags ...string) (stop func()) {
 	t.Helper()
-	cmd := exec.Command(bin, append([]string{"server", "run", "--listen", Endpoint(socketIn(dir)),
-		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "init.lua")}, flags...)...)
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "REX_") && !strings.HasPrefix(kv, "OSC7577_TOKEN=") {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
+	cmd := rexServer(bin, dir, flags...)
 	log, err := os.OpenFile(filepath.Join(dir, "rex.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -906,6 +900,18 @@ func runRex(t *testing.T, bin, dir string, flags ...string) (stop func()) {
 	b, _ := os.ReadFile(filepath.Join(dir, "rex.log"))
 	t.Fatalf("Rex did not start:\n%s", b)
 	return stop
+}
+
+// rexServer is the command runRex runs.
+func rexServer(bin, dir string, flags ...string) *exec.Cmd {
+	cmd := exec.Command(bin, append([]string{"server", "run", "--listen", Endpoint(socketIn(dir)),
+		"--state-dir", filepath.Join(dir, "state"), "--restore=false", "--config", filepath.Join(dir, "init.lua")}, flags...)...)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "REX_") && !strings.HasPrefix(kv, "OSC7577_TOKEN=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	return cmd
 }
 
 // differences lists the JSON paths where two values differ.

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"unicode/utf16"
 	"unsafe"
 
@@ -335,6 +336,12 @@ func canEnter(dir string) bool {
 
 // setupCgroups is Linux's alone.
 func setupCgroups() {}
+
+// noWindow starts cmd without the console window Windows would open for a
+// console program of the server's, which has no console itself.
+func noWindow(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+}
 
 // ownGroup does nothing: Windows has no login shell to start.
 func ownGroup(*exec.Cmd) {}
