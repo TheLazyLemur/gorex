@@ -29,6 +29,7 @@ var serverScenarios = []scenario{
 	{"key bindings", bindingSteps()},
 	{"configuration actions", actionConfigSteps},
 	{"where each function works", whereSteps()},
+	{"configuration calls to any session", anySessionSteps()},
 }
 
 // whereSteps check Rex's "Where Each Function Works" table where a server
@@ -109,6 +110,27 @@ var actionConfigSteps = []call{
 	{stranger, "client.action", `{"action":"hello"}`},
 	{actor, "client.key", `{"session_id":"session#1","key":` + key("key_q", "ctrl", "", 113, "press") + `}`},
 	{actor, "client.key", `{"session_id":"session#1","key":` + key("key_g", "ctrl", "", 103, "press") + `}`},
+}
+
+// anySessionSteps are Rex 1.1.0-preview.2's: an action and a key function of the
+// configuration file call a session the actor is not attached to, as
+// they do a session it is, and what they cannot call as it is.
+func anySessionSteps() []call {
+	return []call{
+		{actor, "session.create", `{"label":"elsewhere"}`},
+		{actor, "session.attach", `{"session_id":"session#2"}`},
+		{actor, "session.new_window", `{"session_id":"session#2","layout":` + sh + `}`},
+		{actor, "session.detach", `{"session_id":"session#2"}`},
+		{actor, "config.use", `{"init.lua":"anysession.lua"}`},
+		{actor, "server.config_reload words", `{}`},
+		{actor, "client.action", `{"action":"anyview","session_id":"session#1","args":{"s":"session#2"}}`},
+		{actor, "client.action", `{"action":"anyview","args":{"s":"session#2"}}`},
+		{stranger, "client.action", `{"action":"anyview","args":{"s":"session#2"}}`},
+		{actor, "client.action", `{"action":"anyview","args":{"s":"session:01a23af2-0000-7000-8000-000000000000"}}`},
+		{actor, "client.action", `{"action":"anyneeds","session_id":"session#1","args":{"s":"session#2","missing":"session:01a23af2-0000-7000-8000-000000000000"}}`},
+		{actor, "client.key", `{"session_id":"session#1","key":` + key("key_q", "ctrl", "", 113, "press") + `}`},
+		{actor, "session.view", `{"session_id":"session#2"}`},
+	}
 }
 
 // bindingSteps are unit 3.3's: each configuration file of keys loaded, and
