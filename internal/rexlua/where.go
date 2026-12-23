@@ -236,7 +236,7 @@ func (r *run) state() *lua.LState {
 		// A client's scripts run in the server, with none of what reaches
 		// its files, programs or the Lua state itself.
 		for _, name := range []string{"print", "require", "io", "os", "dofile", "loadfile", "loadstring", "load", "coroutine",
-			"debug", "package", "module", "collectgarbage", "newproxy", "gcinfo"} {
+			"debug", "package", "module", "collectgarbage", "newproxy", "gcinfo", "channel", "_printregs"} {
 			L.SetGlobal(name, lua.LNil)
 		}
 	}

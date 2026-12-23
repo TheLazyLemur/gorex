@@ -80,6 +80,26 @@ func TestExtensionsWorkWhereLuaRuns(t *testing.T) {
 	})
 }
 
+// TestClientScriptsLackGlobalsRexRemoved pins what Rex 1.1.0-preview.3 gave a
+// client script, found by listing its globals: no channel and no _printregs,
+// which a script run by the CLI keeps.
+func TestClientScriptsLackGlobalsRexRemoved(t *testing.T) {
+	// given
+	// ... a client's script that fails if either global is there
+	scripts := []Source{{Name: "client.lua", Source: `assert(channel == nil and _printregs == nil, tostring(type(channel)) .. " " .. type(_printregs))`}}
+
+	// when
+	// ... it loads
+	c, err := LoadScripts(scripts, benchHost{}, nil)
+
+	// then
+	// ... it loads, as it does in Rex
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+}
+
 // TestLibrariesPrintWhatRexPrinted runs the probe scripts of testdata/libs,
 // each line of which prints what one call gave, and compares the text with
 // what Rex 1.1.0-preview.3 printed for the same script (the .out files):
