@@ -78,6 +78,7 @@ func goValue(v lua.LValue, seen ...*lua.LTable) (any, error) {
 			}
 		}
 		seen = append(seen, v)
+		v = v.Strong()
 		if isEmptyArray(v) {
 			return []any{}, nil
 		}
@@ -245,6 +246,7 @@ func (e *jsonEncoder) write(v lua.LValue, indent bool, depth int) {
 			e.buf = appendJSONString(e.buf, v.Value.(*blockHandle).block)
 		}
 	case *lua.LTable:
+		v = v.Strong()
 		if isEmptyArray(v) {
 			e.buf = append(e.buf, "[]"...)
 			return

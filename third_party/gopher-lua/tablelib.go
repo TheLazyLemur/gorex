@@ -111,6 +111,7 @@ func tableInsert(L *LState) int {
 	if nargs == 1 {
 		L.RaiseError("wrong number of arguments")
 	}
+	L.applyMode(tbl)
 
 	if L.GetTop() == 2 {
 		tbl.Append(L.Get(2))

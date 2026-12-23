@@ -1,6 +1,7 @@
 package lua
 
 import (
+	"slices"
 	"strings"
 	"unsafe"
 	"weak"
@@ -11,12 +12,13 @@ import (
 // storage, which stays nil. So an ordinary table reads LTable.weak only
 // where its own storage is nil or a lookup has missed it, and as Next and
 // ForEach start. An entry whose weak key or value Go's collector has taken
-// is gone: lookups and next skip it at once, and compact frees its slot.
-// collectgarbage's runtime.GC is all it takes to remove one.
+// is gone: lookups and next skip it at once, collectgarbage lets go of its
+// other half (see purge), and compact frees its slot.
 //
-// shortcut: the mode is read when setmetatable is called, so setting
-// __mode in a metatable that is already in use changes nothing (Rex reads
-// it later too); track the tables a metatable serves if a script needs it.
+// shortcut: the mode is read when setmetatable is called and when a script
+// adds a key, so setting __mode in a metatable already in use changes
+// nothing until the table's next new key (Rex sees it at once); track the
+// tables a metatable serves if a script needs it.
 
 const (
 	weakKeys = 1 << iota
@@ -35,6 +37,14 @@ type weakTable struct {
 }
 
 const minWeakBudget = 64
+
+// maxPurges is how often one collectgarbage collects again for what dead
+// entries held.
+//
+// shortcut: a chain of more entries than this, each holding the key of the
+// next, takes more than one call (Rex takes one); mark through the tables
+// if a script needs it.
+const maxPurges = 10
 
 // Weak references to the four kinds of value that can be collected.
 // Strings, numbers and booleans are kept as they are.
@@ -75,9 +85,9 @@ func modeOf(mt LValue) int {
 }
 
 // applyMode makes tb weak, strong or weak in another way, as the __mode of
-// its metatable mt says, keeping its entries in their order.
-func (tb *LTable) applyMode(mt LValue) {
-	mode := modeOf(mt)
+// its metatable says, keeping its entries in their order.
+func (ls *LState) applyMode(tb *LTable) {
+	mode := modeOf(tb.Metatable)
 	if tb.weak == nil && mode == 0 || tb.weak != nil && tb.weak.mode == mode {
 		return
 	}
@@ -89,10 +99,55 @@ func (tb *LTable) applyMode(mt LValue) {
 	*tb = LTable{Metatable: tb.Metatable}
 	if mode != 0 {
 		tb.weak = &weakTable{mode: mode, inner: LTable{Metatable: LNil}, budget: minWeakBudget}
+		ls.G.addWeak(tb.weak)
 	}
 	for i, k := range keys {
 		tb.RawSet(k, values[i])
 	}
+}
+
+// addWeak notes a new weak table for purgeWeak, dropping those that are
+// collected each time the list has doubled.
+func (g *Global) addWeak(w *weakTable) {
+	if len(g.weakTables) >= g.weakLimit {
+		g.weakTables = slices.DeleteFunc(g.weakTables, func(p weak.Pointer[weakTable]) bool { return p.Value() == nil })
+		g.weakLimit = max(minWeakBudget, 2*len(g.weakTables))
+	}
+	g.weakTables = append(g.weakTables, weak.Make(w))
+}
+
+// purgeWeak purges every weak table, and reports whether that let go of
+// anything the collector may now take.
+func (g *Global) purgeWeak() bool {
+	freed := false
+	for _, p := range g.weakTables {
+		if w := p.Value(); w != nil && w.purge() {
+			freed = true
+		}
+	}
+	return freed
+}
+
+// Strong is tb, or for a weak table an ordinary copy of its live entries,
+// for a caller that reads it more than once: a weak table can lose entries
+// between two reads.
+func (tb *LTable) Strong() *LTable {
+	if tb.weak == nil {
+		return tb
+	}
+	s := &LTable{Metatable: tb.Metatable}
+	for k, v := tb.Next(LNil); k != LNil; k, v = tb.Next(k) {
+		s.RawSet(k, v)
+	}
+	return s
+}
+
+func collectable(v LValue) bool {
+	switch v.(type) {
+	case *LTable, *LFunction, *LUserData, *LState:
+		return true
+	}
+	return false
 }
 
 func makeWeakRef(v LValue) LValue {
@@ -129,16 +184,17 @@ func unwrap(v LValue) (LValue, bool) {
 	return v, true
 }
 
-// addrKey files a collectable key of a weak-keyed table in inner by its
-// address, which keeps nothing alive. A lookup never makes a weak.Pointer,
-// whose argument escapes, so the key of RawGet and Next stays on the
-// caller's stack, as for an ordinary table. Go's collector moves nothing,
-// so the address is the key's until it is collected.
+// addrKey files a collectable key of a weak table in inner by its address,
+// which keeps nothing alive, not even once the entry is purged. A lookup
+// never makes a weak.Pointer, whose argument escapes, so the key of RawGet
+// and Next stays on the caller's stack, as for an ordinary table. Go's
+// collector moves nothing, so the address is the key's until it is
+// collected.
 type addrKey uintptr
 
-// keyedEntry is the value filed under an addrKey: a weak reference to the
-// key, which tells it from a later object at the same address, and the
-// value as wrapValue made it.
+// keyedEntry is the value filed under an addrKey: the key, a weak reference
+// if the keys are weak, which tells it from a later object at the same
+// address, and the value as wrapValue made it.
 type keyedEntry struct{ key, value LValue }
 
 func (addrKey) String() string      { return "weak key" }
@@ -148,9 +204,6 @@ func (keyedEntry) Type() LValueType { return LTNil }
 
 // innerKey is the key k is filed under in inner.
 func (w *weakTable) innerKey(k LValue) LValue {
-	if w.mode&weakKeys == 0 {
-		return k
-	}
 	switch p := k.(type) {
 	case *LTable:
 		return addrKey(uintptr(unsafe.Pointer(p)))
@@ -198,7 +251,10 @@ func (w *weakTable) set(k, v LValue) {
 	if v != LNil {
 		iv = w.wrapValue(v)
 		if _, ok := ik.(addrKey); ok {
-			iv = keyedEntry{makeWeakRef(k), iv}
+			if w.mode&weakKeys != 0 {
+				k = makeWeakRef(k)
+			}
+			iv = keyedEntry{k, iv}
 		}
 		if w.inner.RawGet(ik) == LNil {
 			if w.added++; w.added >= w.budget {
@@ -223,6 +279,23 @@ func (w *weakTable) compact() {
 	w.added, w.budget = 0, max(minWeakBudget, len(w.inner.array)+len(w.inner.keys))
 }
 
+// purge empties the slots of dead entries, letting go of the half that was
+// not weak, and reports whether that half can be collected. The slots
+// stay, so a pairs loop that is under way goes on.
+func (w *weakTable) purge() bool {
+	freed := false
+	for ik, iv := w.inner.next(LNil); ik != LNil; ik, iv = w.inner.next(ik) {
+		if _, _, ok := entry(ik, iv); ok {
+			continue
+		}
+		if e, ok := iv.(keyedEntry); ok && (collectable(e.key) || collectable(e.value)) {
+			freed = true
+		}
+		w.inner.RawSet(ik, LNil)
+	}
+	return freed
+}
+
 // next is LTable.Next over the live entries.
 func (w *weakTable) next(key LValue) (LValue, LValue) {
 	ik := w.innerKey(key)
@@ -239,14 +312,19 @@ func (w *weakTable) next(key LValue) (LValue, LValue) {
 }
 
 // length is LTable.Len over the live entries: the last one of the array.
+// It cuts the dead ones after that off, so that a list appended to after a
+// collection does not pass them again each time.
 func (w *weakTable) length() int {
 	a := w.inner.array
-	for i := len(a) - 1; i >= 0; i-- {
-		if v, ok := unwrap(a[i]); ok && v != LNil {
-			return i + 1
+	n := len(a)
+	for ; n > 0; n-- {
+		if v, ok := unwrap(a[n-1]); ok && v != LNil {
+			break
 		}
 	}
-	return 0
+	clear(a[n:])
+	w.inner.array = a[:n]
+	return n
 }
 
 // insert and remove are LTable.Insert and LTable.Remove over 1 to length.

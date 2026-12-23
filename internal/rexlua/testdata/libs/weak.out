@@ -21,3 +21,11 @@ next while clearing -> 4
 next bad key !! invalid key to 'next'
 next table key -> true, "s", 2
 many -> 100, 1000, 100000
+mode set later -> 1, 2
+mode set later, list -> 0, nil, nil, 0
+mode set later, rawset -> nil, 0
+mode removed later -> "table", "table", 2
+other half k -> 0
+other half v -> 0
+chain -> 0
+collect while iterating -> "k1 z"

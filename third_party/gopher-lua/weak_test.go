@@ -50,3 +50,26 @@ func TestWeakTableFilledInALoopKeepsMemoryFlat(t *testing.T) {
 		})
 	}
 }
+
+func TestWeakListDropsItsCollectedTail(t *testing.T) {
+	// given
+	// ... a weak list whose entries have all been collected
+	L := NewState()
+	defer L.Close()
+	if err := L.DoString(`t = setmetatable({}, {__mode = "v"})
+for i = 1, 1000 do t[i] = {} end
+collectgarbage()`); err != nil {
+		t.Fatal(err)
+	}
+	list := L.GetGlobal("t").(*LTable)
+
+	// when
+	// ... its length is read, as each append reads it
+	n := list.Len()
+
+	// then
+	// ... it is empty, and the next append has no dead slots to pass again
+	if slots := len(list.weak.inner.array); n != 0 || slots != 0 {
+		t.Fatalf("length %d with %d slots, want 0 with 0", n, slots)
+	}
+}

@@ -133,3 +133,60 @@ p("many", function()
   collectgarbage()
   return count(w), w[kept[1]], w[kept[100]]
 end)
+p("mode set later", function()
+  local a, b = {}, {}
+  setmetatable(a, b)
+  b.__mode = "k"
+  local key = {}
+  a[key] = 1
+  key = {}
+  a[key] = 2
+  collectgarbage()
+  return count(a), a[key]
+end)
+p("mode set later, list", function()
+  local mt = {}
+  local t = setmetatable({}, mt)
+  mt.__mode = "v"
+  table.insert(t, {}); table.insert(t, 1, {}); rawset(t, "x", {}); t.y = {}
+  collectgarbage()
+  return #t, t.x, t.y, count(t)
+end)
+p("mode set later, rawset", function()
+  local mt = {}
+  local t = setmetatable({}, mt)
+  mt.__mode = "v"
+  rawset(t, "x", {})
+  collectgarbage()
+  return t.x, count(t)
+end)
+p("mode removed later", function()
+  local mt = {__mode = "v"}
+  local t = setmetatable({}, mt)
+  mt.__mode = nil
+  t[1] = {}; t.x = {}
+  collectgarbage()
+  return type(t[1]), type(t.x), count(t)
+end)
+for _, mode in ipairs({"k", "v"}) do
+  p("other half " .. mode, function()
+    local t, w = setmetatable({}, {__mode = mode}), setmetatable({}, {__mode = "v"})
+    do local o = {} if mode == "k" then t[{}] = o else t[o] = {} end w[1] = o end
+    collectgarbage()
+    return count(t), w[1]
+  end)
+end
+p("chain", function()
+  local t, w = setmetatable({}, {__mode = "k"}), setmetatable({}, {__mode = "v"})
+  do local a, b, c = {}, {}, {} t[a] = b; t[b] = c; w[1] = a; w[2] = b; w[3] = c end
+  collectgarbage()
+  return count(t), w[1], w[2], w[3]
+end)
+p("collect while iterating", function()
+  local t = setmetatable({}, {__mode = "v"})
+  for i = 1, 5 do t["k" .. i] = {}; t[{}] = {} end
+  t.z = 1
+  local s = {}
+  for k in pairs(t) do s[#s+1] = tostring(k); collectgarbage() end
+  return table.concat(s, " ")
+end)

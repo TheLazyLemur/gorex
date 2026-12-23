@@ -65,6 +65,9 @@ func baseAssert(L *LState) int {
 
 func baseCollectGarbage(L *LState) int {
 	runtime.GC()
+	for i := 0; i < maxPurges && L.G.purgeWeak(); i++ {
+		runtime.GC()
+	}
 	return 0
 }
 
@@ -321,7 +324,9 @@ func baseRawGet(L *LState) int {
 }
 
 func baseRawSet(L *LState) int {
-	L.RawSet(L.CheckTable(1), L.CheckAny(2), L.CheckAny(3))
+	tb, key, value := L.CheckTable(1), L.CheckAny(2), L.CheckAny(3)
+	L.applyMode(tb)
+	L.RawSet(tb, key, value)
 	return 0
 }
 

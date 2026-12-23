@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -160,5 +161,43 @@ func TestLibrariesPrintWhatRexPrinted(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Go's collector runs beside a script, so it can take a weak list's
+// entries while the list is being encoded.
+func TestWeakListEncodesNoNulls(t *testing.T) {
+	// given
+	// ... a script that encodes weak lists whose entries nothing else holds,
+	// and a collector that never rests
+	s := NewScript(ScriptOptions{Source: []byte(`
+for _ = 1, 2000 do
+  local t = setmetatable({}, {__mode = "v"})
+  for i = 1, 300 do t[i] = {i} end
+  local s = rex.json.encode(t)
+  assert(not s:find("null", 1, true), s)
+end`), Name: "weak.lua", Host: benchHost{}, Err: io.Discard})
+	defer s.Close()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				runtime.GC()
+			}
+		}
+	}()
+
+	// when
+	// ... it runs
+	_, err := s.Run()
+
+	// then
+	// ... no entry that went was written as null
+	if err != nil {
+		t.Fatal(err)
 	}
 }

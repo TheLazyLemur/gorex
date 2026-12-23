@@ -1366,6 +1366,7 @@ func (ls *LState) setField(obj LValue, key LValue, value LValue) {
 			if !istable {
 				ls.RaiseError("attempt to index a non-table object(%v) with key '%s'", curobj.Type().String(), key.String())
 			}
+			ls.applyMode(tb)
 			ls.RawSet(tb, key, value)
 			return
 		}
@@ -1398,6 +1399,7 @@ func (ls *LState) setFieldString(obj LValue, key string, value LValue) {
 			if !istable {
 				ls.RaiseError("attempt to index a non-table object(%v) with key '%s'", curobj.Type().String(), key)
 			}
+			ls.applyMode(tb)
 			tb.RawSetString(key, value)
 			return
 		}
@@ -2167,7 +2169,7 @@ func (ls *LState) SetMetatable(obj LValue, mt LValue) {
 	switch v := obj.(type) {
 	case *LTable:
 		v.Metatable = mt
-		v.applyMode(mt)
+		ls.applyMode(v)
 	case *LUserData:
 		v.Metatable = mt
 	default:

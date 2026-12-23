@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"strconv"
+	"weak"
 )
 
 type LValueType int
@@ -236,6 +237,10 @@ type Global struct {
 	random *rand.Rand
 	// profile is the profile that runs, nil for none.
 	profile *profiler
+	// weakTables are the state's weak tables, for collectgarbage; the list
+	// is pruned when it reaches weakLimit.
+	weakTables []weak.Pointer[weakTable]
+	weakLimit  int
 }
 
 type LState struct {
