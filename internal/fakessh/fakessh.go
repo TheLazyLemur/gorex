@@ -70,8 +70,9 @@ func Run() (code int, ok bool) {
 // stranger asks once whether to trust its host key, as ssh asks of a
 // host it does not know,
 // slow never finishes logging in, and flaky's first forward ends after
-// its first connection. ssh -G, which connects nowhere, is ssh's own,
-// reading the configuration in HOME alone.
+// its first connection, saying so as ssh does when the host closes it.
+// ssh -G, which connects nowhere, is ssh's own, reading the
+// configuration in HOME alone.
 func Main(remote, log string, args []string) int {
 	if f, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 		fmt.Fprintln(f, strings.Join(args, " "))
@@ -184,6 +185,7 @@ options:
 			if _, err := os.Stat(dropped); host == "flaky" && err != nil {
 				relay()
 				os.WriteFile(dropped, nil, 0o600)
+				fmt.Fprintf(os.Stderr, "Connection to %s closed by remote host.\n", host)
 				return 0
 			}
 			go relay()

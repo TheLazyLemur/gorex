@@ -278,6 +278,61 @@ func TestSSHForwardEndsWithItsCommand(t *testing.T) {
 	}
 }
 
+// TestSSHDialStdioEndsWithItsClient checks that the dial-stdio a command
+// runs on a host ends when the command is killed, as Rex's helper on the
+// host does.
+func TestSSHDialStdioEndsWithItsClient(t *testing.T) {
+	// given
+	// ... rex events reaching a host that refuses forwarding through dial-stdio
+	env, remote, _ := fakeSSH(t, true)
+	events := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "-S", "ssh://noforward", "events")
+	if err := events.Start(); err != nil {
+		t.Fatal(err)
+	}
+	untilDialStdio(t, remote)
+
+	// when
+	// ... it is killed
+	events.Process.Kill()
+	events.Wait()
+
+	// then
+	// ... no dial-stdio of its runs on the host
+	if left := dialStdios(remote, 5*time.Second); len(left) > 0 {
+		t.Errorf("killed rex events left dial-stdio running on the host: %q", left)
+	}
+}
+
+// dialStdios are the dial-stdio processes GoRex's rex in the home remote
+// runs, once those ending have had up to wait to.
+func dialStdios(remote string, wait time.Duration) []string {
+	for deadline := time.Now().Add(wait); ; time.Sleep(50 * time.Millisecond) {
+		out, _ := exec.Command("ps", "-A", "-o", "command=").Output()
+		var left []string
+		for _, l := range strings.Split(string(out), "\n") {
+			if strings.HasPrefix(strings.TrimSpace(l), remote) && strings.Contains(l, "__internal dial-stdio") {
+				left = append(left, l)
+			}
+		}
+		if len(left) == 0 || time.Now().After(deadline) {
+			return left
+		}
+	}
+}
+
+// untilDialStdio waits until GoRex's rex in the home remote runs a
+// dial-stdio.
+func untilDialStdio(t *testing.T, remote string) {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		if len(dialStdios(remote, 0)) > 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("no dial-stdio ran on the host")
+}
+
 // forwardSockets are the sockets here that the forwards logged to log
 // listen on, in the order they were made.
 func forwardSockets(log string) []string {
@@ -439,7 +494,8 @@ func TestSSHTunnelWithoutPrompts(t *testing.T) {
 }
 
 // TestSSHTunnelReconnects checks that the helper makes a forward that
-// drops again, as Rex's does, saying so in state lines.
+// drops again, as Rex's does, saying so in state lines with what ssh
+// printed.
 func TestSSHTunnelReconnects(t *testing.T) {
 	// given
 	// ... a host whose first forward drops after its first connection, and the helper started for it
@@ -469,12 +525,48 @@ func TestSSHTunnelReconnects(t *testing.T) {
 
 	// then
 	// ... it said why it reconnects, and its socket leads to the host's server again
-	if !strings.Contains(ready, `"type":"ready"`) || reconnecting != `{"type":"state","state":"reconnecting","mode":"forward","reason":"ssh tunnel failed (ssh://flaky): exit status 0","error_kind":"other"}` ||
+	if !strings.Contains(ready, `"type":"ready"`) || reconnecting != `{"type":"state","state":"reconnecting","mode":"forward","reason":"ssh tunnel failed (ssh://flaky): Connection to flaky closed by remote host.","error_kind":"other"}` ||
 		again != `{"type":"state","state":"ready","mode":"forward"}` || dialErr != nil {
 		t.Errorf("the helper said %s, %s and %s; dialling its socket: %v", ready, reconnecting, again, dialErr)
 	}
 	if c != nil {
 		c.Close()
+	}
+}
+
+// TestSSHTunnelDialStdioEndsWithTheConnection checks that the dial-stdio
+// the helper runs on a host for one of the app's connections ends when
+// that connection closes, as Rex's helper on the host does.
+func TestSSHTunnelDialStdioEndsWithTheConnection(t *testing.T) {
+	// given
+	// ... the helper reaching a host that refuses forwarding through dial-stdio, and a connection through it
+	env, remote, _ := fakeSSH(t, true)
+	cmd := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "__internal", "ssh-tunnel", "--no-prompt", "ssh://noforward")
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { in.Close(); cmd.Wait() }()
+	defer time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() }).Stop()
+	lines := bufio.NewScanner(out)
+	lines.Scan()
+	var ready struct{ Socket string }
+	json.Unmarshal(lines.Bytes(), &ready)
+	c, err := DialCLI(context.Background(), ready.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	untilDialStdio(t, remote)
+
+	// when
+	// ... the connection closes, the helper still running
+	c.Close()
+
+	// then
+	// ... no dial-stdio of the helper's runs on the host
+	if left := dialStdios(remote, 5*time.Second); len(left) > 0 {
+		t.Errorf("a closed connection left dial-stdio running on the host: %q", left)
 	}
 }
 

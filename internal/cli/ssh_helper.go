@@ -266,15 +266,20 @@ func (r *sshRoute) hold(ctx context.Context) error {
 }
 
 // dropped is why the forward ended: ssh's failure when it printed one,
-// else how it ended, as Rex's words it.
+// else the last line it printed, or how it ended, as Rex's words it.
 func (r *sshRoute) dropped() error {
 	r.mu.Lock()
 	fwd, out := r.forward, r.fwdErr.String()
 	r.mu.Unlock()
-	if e := r.failure(out); e.kind != "other" {
+	e := r.failure(out)
+	if e.kind != "other" {
 		return e
 	}
-	return &sshError{kind: "other", msg: fmt.Sprintf("ssh tunnel failed (%s): %s", r.dest, fwd.ProcessState)}
+	why := strings.TrimPrefix(e.detail, "ssh: ")
+	if why == "" {
+		why = fwd.ProcessState.String()
+	}
+	return &sshError{kind: "other", msg: fmt.Sprintf("ssh tunnel failed (%s): %s", r.dest, why)}
 }
 
 // reconnect makes the dropped forward again, as Rex's does, and checks
