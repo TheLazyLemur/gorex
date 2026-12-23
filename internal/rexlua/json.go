@@ -43,10 +43,11 @@ func isNull(v *lua.LUserData) bool {
 // marks it as an array, as rex.json.array does. Only the metatable's own
 // fields count, as in Rex.
 func isEmptyArray(t *lua.LTable) bool {
-	if k, _ := t.Next(lua.LNil); k != lua.LNil {
+	if !isArrayMeta(t.Metatable) { // first: almost no table has a metatable, and Next boxes an array's first key
 		return false
 	}
-	return isArrayMeta(t.Metatable)
+	k, _ := t.Next(lua.LNil)
+	return k == lua.LNil
 }
 
 func isArrayMeta(mt lua.LValue) bool {
