@@ -558,8 +558,8 @@ func TestPluginsEndWithTheServer(t *testing.T) {
 	}
 }
 
-// TestPluginsBeforeRevision44 checks that a connection at the newest
-// revision GoRex speaks, 43, sees nothing of the plugins.
+// TestPluginsBeforeRevision44 checks that a connection at revision 43 sees
+// nothing of the plugins.
 func TestPluginsBeforeRevision44(t *testing.T) {
 	// given
 	// ... a server with a plugin, and such a connection
@@ -573,11 +573,7 @@ func TestPluginsBeforeRevision44(t *testing.T) {
 	_, err := c.call(t, "server.plugin_restart", `{"name":"p"}`)
 
 	// then
-	// ... the one has no plugins, and the other is not there yet, nor in
-	// the server's help
-	if slices.ContainsFunc(helpAll(nil).Methods, func(m MethodHelp) bool { return m.Name == "server.plugin_restart" }) {
-		t.Error("the help offers a method that no connection can call")
-	}
+	// ... the one has no plugins, and the other is not there
 	if strings.Contains(string(status), "plugins") {
 		t.Errorf("the status shows plugins: %s", status)
 	}

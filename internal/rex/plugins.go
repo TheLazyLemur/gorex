@@ -848,7 +848,7 @@ func (sv *supervisor) runDir() string {
 // hello makes a plugin's directories, and is the first line it reads.
 func (sv *supervisor) hello(p *plugin, e rexlua.DeclaredPlugin) (blockplugin.Hello, error) {
 	h := blockplugin.Hello{
-		APIRevision: newestRevision, RexVersion: Version, Name: e.Name, HostID: sv.s.hostID, SessionsSaved: sv.s.opts.Restore, Settings: e.Settings,
+		APIRevision: apiRevision, RexVersion: Version, Name: e.Name, HostID: sv.s.hostID, SessionsSaved: sv.s.opts.Restore, Settings: e.Settings,
 		StateDir:     filepath.Join(sv.dir(), "state", e.Name),
 		ScratchDir:   filepath.Join(sv.runDir(), "scratch", e.Name),
 		DataEndpoint: filepath.Join(sv.socketDir(), strconv.Itoa(p.number)+".sock"),

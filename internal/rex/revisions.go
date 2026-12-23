@@ -212,19 +212,15 @@ func (n *revisionNumber) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// newestRevision is what a server speaks: apiRevision, but in the tests of a
-// revision that is not all in yet.
-var newestRevision = apiRevision
-
 // negotiate picks a hello's revision as Rex does: the client's newest, or
 // the server's when that is older. It returns the reason to close with
 // when the client's oldest is newer than the server's newest.
 func negotiate(h hello) (int, string) {
-	if int(h.APIMinRevision) > newestRevision {
+	if int(h.APIMinRevision) > apiRevision {
 		return 0, fmt.Sprintf("no common API revision: server speaks %d to %d, client needs %d to %d; update the server",
-			apiMinRevision, newestRevision, h.APIMinRevision, h.APIRevision)
+			apiMinRevision, apiRevision, h.APIMinRevision, h.APIRevision)
 	}
-	return min(int(h.APIRevision), newestRevision), ""
+	return min(int(h.APIRevision), apiRevision), ""
 }
 
 // compatName is the name revisions know a request by: a block method
@@ -248,7 +244,7 @@ func (s *Server) compatName(method string, payload json.RawMessage) string {
 func tooLow(method, name string, rev int) error {
 	if n := since[name]; n > rev {
 		return apiErr(CodeRevisionTooLow, "method %q needs API revision %d, but this connection uses revision %d (the server supports %d to %d)",
-			method, n, rev, apiMinRevision, newestRevision)
+			method, n, rev, apiMinRevision, apiRevision)
 	}
 	return nil
 }
