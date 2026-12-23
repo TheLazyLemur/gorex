@@ -69,6 +69,7 @@ type Runtime struct {
 // made the one of later, in context later.
 func newRuntime(L *lua.LState, r *run, later context) *Runtime {
 	r.ctx = later
+	r.releaseHeld()
 	L.SetGlobal("rex", r.rexTable(L))
 	rt := &Runtime{L: L, r: r, loaded: map[string]bool{}, closed: make(chan struct{})}
 	for _, b := range r.keys.bindings {
@@ -197,6 +198,8 @@ func (k *Runtime) Act(ctx gocontext.Context, limit time.Duration, name string, a
 			return nil, nil, &LuaError{Message: "attempt to yield from outside a coroutine"}
 		}
 		w = r.save()
+		// The locks it holds stay with it, past the work that runs meanwhile.
+		r.held = nil
 		k.mu.Unlock()
 		ans := k.ask(ctx, host, name, q)
 		k.mu.Lock()
@@ -243,15 +246,16 @@ type work struct {
 	queued  *[]Queued
 	depth   int
 	started []*command
+	held    []*lockHandle
 	thread  *lua.LState
 }
 
 func (r *run) save() work {
-	return work{r.host, r.scope, r.origin, r.queued, r.depth, r.started, r.thread}
+	return work{r.host, r.scope, r.origin, r.queued, r.depth, r.started, r.held, r.thread}
 }
 
 func (w work) restore(r *run) {
-	r.host, r.scope, r.origin, r.queued, r.depth, r.started, r.thread = w.host, w.scope, w.origin, w.queued, w.depth, w.started, w.thread
+	r.host, r.scope, r.origin, r.queued, r.depth, r.started, r.held, r.thread = w.host, w.scope, w.origin, w.queued, w.depth, w.started, w.held, w.thread
 }
 
 // actResult is an action's result as JSON, nil for nothing or true.

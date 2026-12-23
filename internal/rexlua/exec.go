@@ -470,8 +470,9 @@ func handleMeta(L *lua.LState, c *command) *lua.LTable {
 }
 
 // endWork stops the programs started since the work began, at mark,
-// but those started with detach.
+// but those started with detach, and frees the locks it took.
 func (r *run) endWork(mark int) {
+	r.releaseHeld()
 	for _, c := range r.started[mark:] {
 		c.stop()
 	}
