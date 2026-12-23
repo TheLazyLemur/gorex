@@ -128,8 +128,11 @@ func (nm LNumber) String() string {
 	return string(appendLNumber(a[:0], nm))
 }
 
-// appendLNumber appends nm as String spells it: any other number as
-// fmt.Sprint writes a float64, the shortest that reads back the same.
+// appendLNumber appends nm as String spells it: any other number as the
+// shortest digits that read back the same, in fixed notation from 1e-4 up
+// to below 1e21 (padded with zeros) and with an exponent outside that, as
+// Rex does. strconv's 'g' with the shortest digits turns to an exponent at
+// 1e6 instead.
 func appendLNumber(b []byte, nm LNumber) []byte {
 	f := float64(nm)
 	switch {
@@ -144,7 +147,10 @@ func appendLNumber(b []byte, nm LNumber) []byte {
 	case isInteger(nm):
 		return strconv.AppendInt(b, int64(nm), 10)
 	}
-	return strconv.AppendFloat(b, f, 'g', -1, 64)
+	if abs := math.Abs(f); abs < 1e-4 || abs >= 1e21 {
+		return strconv.AppendFloat(b, f, 'e', -1, 64)
+	}
+	return strconv.AppendFloat(b, f, 'f', -1, 64)
 }
 
 func (nm LNumber) Type() LValueType { return LTNumber }
