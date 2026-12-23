@@ -520,6 +520,16 @@ var scenarios = []scenario{
 		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":["true"],"size":{"columns":5}}}`},
 		{actor, "session.list_blocks", `{"session_id":"session#1"}`},
 	}},
+	// An error in a session's initial windows is worded with the window's
+	// place first, however deep in its layout the block is.
+	{"initial windows refused", []call{
+		{actor, "session.create message", `{"initial_windows":[{"layout":` + sh + `},{"layout":{"block":{"flavor":"com.example.nope.thing"}}}]}`},
+		{actor, "session.create message", `{"initial_windows":[{"layout":` + sh + `},{"layout":{"block":{"flavor":"com.superlogical.terminal.nope"}}}]}`},
+		{actor, "session.create message", `{"initial_windows":[{"layout":{"split":{"direction":"horizontal","before":` + sh + `,"after":{"split":{"direction":"vertical","before":` + sh + `,"after":{"block":{"flavor":"com.example.nope.thing"}}}}}}}]}`},
+		{actor, "session.create message", `{"initial_windows":[{"layout":` + sh + `},{"layout":{"block":{"flavor":""}}}]}`},
+		{actor, "session.create message", `{"initial_windows":[{"layout":` + sh + `},{"layout":{"block":{"flavor":"com.superlogical.fs.fs","options":{"working_dir":"relative"}}}}]}`},
+		{actor, "session.list", `{}`},
+	}},
 	{"creators", []call{
 		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.example.nope.thing"}`},
 		{actor, "session.new_block", `{"session_id":"session#1","flavor":"com.superlogical.terminal.nope"}`},
