@@ -57,8 +57,8 @@ func main() {
 		s.placeAppIcon()
 	})
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
-		if !hasVisibleWindows && s.front() == nil {
-			s.open()
+		if !hasVisibleWindows {
+			s.activate()
 		}
 	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
@@ -88,6 +88,18 @@ func binDir() string {
 		return ""
 	}
 	return filepath.Join(res, "bin")
+}
+
+// activate opens a window for a click on the Dock icon when none but the
+// quick terminal, hidden, is open, connecting anew only when the last
+// window's closing let the connection go.
+func (s *shared) activate() {
+	switch w := s.front(); {
+	case w == nil:
+		s.open()
+	case w.quick:
+		s.restoreWindows()
+	}
 }
 
 // open connects to this machine's session server, starting one when none
