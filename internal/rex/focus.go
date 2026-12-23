@@ -130,13 +130,15 @@ func nearest(rs *rsession, w *windowModel, dir string, wrap bool) string {
 			walk(n.Split.After, after)
 		}
 	}
-	// Front to back, as the first of two as near wins.
-	for _, f := range slices.Backward(w.Floats) {
+	walk(w.Layout, [4]float64{0, 0, 1, 1})
+	for _, f := range w.Floats {
 		if !f.Minimized {
 			walk(f.Layout, f.Bounds)
 		}
 	}
-	walk(w.Layout, [4]float64{0, 0, 1, 1})
+	// Front to back, as the first of two as near wins: a front layer's blocks,
+	// and of one layer's the later in layout order.
+	slices.Reverse(order)
 	from := rects[w.Focus]
 	// axis is the coordinate the direction moves along, sign which way.
 	axis, sign := 0, 1.0

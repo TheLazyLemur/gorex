@@ -108,6 +108,15 @@ const listDirScript = `d="$HOME/list-dir"; chmod -R u+rwx "$d" 2>/dev/null; rm -
 mkdir -p "$d/sub1" "$d/Sub2" "$d/.hid" "$d/noperm" && cd "$d" && touch f1 .hf && chmod 000 noperm
 ln -s sub1 lnd; ln -s f1 lnf; ln -s nowhere broken; printf READY; exec sleep 600`
 
+// hsplit and vsplit are layouts of two side by side and one above the
+// other, the first taking the ratio given.
+func hsplit(ratio, before, after string) string { return split("horizontal", ratio, before, after) }
+func vsplit(ratio, before, after string) string { return split("vertical", ratio, before, after) }
+
+func split(direction, ratio, before, after string) string {
+	return `{"split":{"direction":"` + direction + `","ratio":` + ratio + `,"before":` + before + `,"after":` + after + `}}`
+}
+
 // floatsWindow makes a window of one tiled block with a floating layer of
 // each bounds on it, in front of the one before.
 func floatsWindow(bounds ...string) []call {
@@ -339,6 +348,12 @@ var scenarios = []scenario{
 	// A block that lies beside no part of the focused one, wholly on that
 	// side, is taken when no block does: the one whose top-left corner is
 	// nearest the focused block's, not the one whose centre is.
+	// Blocks still tied, in one layer: the later in layout order.
+	{"focus_direction between tied blocks of one layer", slices.Concat(
+		[]call{{actor, "session.new_window", `{"session_id":"session#1","layout":` + vsplit("0.25", vsplit("0.5", sh, sh), sh) + `}`}},
+		focusFrom(2, "left", true),
+		[]call{{actor, "session.new_window", `{"session_id":"session#1","layout":` + hsplit("0.5", vsplit("0.25", sh, vsplit("0.6666666666666666", sh, sh)), vsplit("0.5", sh, sh)) + `}`}},
+		focusFrom(5, "right", false))},
 	{"focus_direction to a block beside no part of the focused one", slices.Concat(
 		floatsWindow("[0.9375,0.0625,0.0625,0.25]", "[0.25,0.625,0.25,0.3125]", "[0.5625,0.875,0.1875,0.125]", "[0.0625,0.5,0.0625,0.125]"),
 		focusFrom(2, "left", false), focusFrom(2, "down", false), focusFrom(2, "up", false), focusFrom(2, "right", false),
