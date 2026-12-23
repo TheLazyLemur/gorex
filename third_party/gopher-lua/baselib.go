@@ -65,6 +65,9 @@ func baseAssert(L *LState) int {
 
 func baseCollectGarbage(L *LState) int {
 	runtime.GC()
+	for i := 0; i < maxPurges && L.G.purgeWeak(); i++ {
+		runtime.GC()
+	}
 	return 0
 }
 
@@ -228,7 +231,7 @@ func baseNext(L *LState) int {
 	// As Rex: a key past the array part starts the hash part, and any
 	// other key not in the table is an error.
 	if n, ok := index.(LNumber); index != LNil && !(ok && isInteger(n) && n >= 1 && n < LNumber(MaxArrayIndex)) {
-		if _, ok := tb.k2i[index]; !ok {
+		if !tb.hasHashKey(index) {
 			L.RaiseError("invalid key to 'next'")
 		}
 	}
@@ -321,7 +324,9 @@ func baseRawGet(L *LState) int {
 }
 
 func baseRawSet(L *LState) int {
-	L.RawSet(L.CheckTable(1), L.CheckAny(2), L.CheckAny(3))
+	tb, key, value := L.CheckTable(1), L.CheckAny(2), L.CheckAny(3)
+	L.applyMode(tb)
+	L.RawSet(tb, key, value)
 	return 0
 }
 

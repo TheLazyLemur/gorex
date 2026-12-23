@@ -49,6 +49,9 @@ func newLTable(acap int, hcap int) *LTable {
 // Len returns length of this LTable without using __len.
 func (tb *LTable) Len() int {
 	if tb.array == nil {
+		if tb.weak != nil {
+			return tb.weak.length()
+		}
 		return 0
 	}
 	var prev LValue = LNil
@@ -68,6 +71,10 @@ func (tb *LTable) Append(value LValue) {
 		return
 	}
 	if tb.array == nil {
+		if tb.weak != nil {
+			tb.weak.set(LNumber(tb.weak.length()+1), value)
+			return
+		}
 		tb.array = make([]LValue, 0, defaultArrayCap)
 	}
 	if len(tb.array) == 0 || tb.array[len(tb.array)-1] != LNil {
@@ -86,6 +93,10 @@ func (tb *LTable) Append(value LValue) {
 // Insert inserts a given LValue at position `i` in this table.
 func (tb *LTable) Insert(i int, value LValue) {
 	if tb.array == nil {
+		if tb.weak != nil {
+			tb.weak.insert(i, value)
+			return
+		}
 		tb.array = make([]LValue, 0, defaultArrayCap)
 	}
 	if i > len(tb.array) {
@@ -105,6 +116,9 @@ func (tb *LTable) Insert(i int, value LValue) {
 // MaxN returns a maximum number key that nil value does not exist before it.
 func (tb *LTable) MaxN() int {
 	if tb.array == nil {
+		if tb.weak != nil {
+			return tb.weak.length()
+		}
 		return 0
 	}
 	for i := len(tb.array) - 1; i >= 0; i-- {
@@ -118,6 +132,9 @@ func (tb *LTable) MaxN() int {
 // Remove removes from this table the element at a given position.
 func (tb *LTable) Remove(pos int) LValue {
 	if tb.array == nil {
+		if tb.weak != nil {
+			return tb.weak.remove(pos)
+		}
 		return LNil
 	}
 	larray := len(tb.array)
@@ -149,6 +166,10 @@ func (tb *LTable) RawSet(key LValue, value LValue) {
 	case LNumber:
 		if isArrayKey(v) {
 			if tb.array == nil {
+				if tb.weak != nil {
+					tb.weak.set(key, value)
+					return
+				}
 				tb.array = make([]LValue, 0, defaultArrayCap)
 			}
 			index := int(v) - 1
@@ -181,6 +202,10 @@ func (tb *LTable) RawSetInt(key int, value LValue) {
 		return
 	}
 	if tb.array == nil {
+		if tb.weak != nil {
+			tb.weak.set(LNumber(key), value)
+			return
+		}
 		tb.array = make([]LValue, 0, 32)
 	}
 	index := key - 1
@@ -201,6 +226,10 @@ func (tb *LTable) RawSetInt(key int, value LValue) {
 // RawSetString sets a given LValue to a given string index without the __newindex metamethod.
 func (tb *LTable) RawSetString(key string, value LValue) {
 	if tb.strdict == nil {
+		if tb.weak != nil {
+			tb.weak.set(LString(key), value)
+			return
+		}
 		tb.strdict = make(map[string]LValue, defaultHashCap)
 	}
 	if tb.keys == nil {
@@ -213,8 +242,10 @@ func (tb *LTable) RawSetString(key string, value LValue) {
 		delete(tb.strdict, key)
 	} else {
 		tb.strdict[key] = value
-		lkey := LString(key)
-		if _, ok := tb.k2i[lkey]; !ok {
+		if _, ok := tb.k2i[LString(key)]; !ok {
+			// Boxed once for both: this function is too big to inline, where
+			// a constant key's box would cost nothing.
+			var lkey LValue = LString(key)
 			tb.k2i[lkey] = len(tb.keys)
 			tb.keys = append(tb.keys, lkey)
 		}
@@ -228,6 +259,10 @@ func (tb *LTable) RawSetH(key LValue, value LValue) {
 		return
 	}
 	if tb.dict == nil {
+		if tb.weak != nil {
+			tb.weak.set(key, value)
+			return
+		}
 		tb.dict = make(map[LValue]LValue, len(tb.strdict))
 	}
 	if tb.keys == nil {
@@ -253,7 +288,7 @@ func (tb *LTable) RawGet(key LValue) LValue {
 	case LNumber:
 		if isArrayKey(v) {
 			if tb.array == nil {
-				return LNil
+				return tb.weakGet(key)
 			}
 			index := int(v) - 1
 			if index >= len(tb.array) {
@@ -263,7 +298,7 @@ func (tb *LTable) RawGet(key LValue) LValue {
 		}
 	case LString:
 		if tb.strdict == nil {
-			return LNil
+			return tb.weakGet(key)
 		}
 		if ret, ok := tb.strdict[string(v)]; ok {
 			return ret
@@ -271,7 +306,7 @@ func (tb *LTable) RawGet(key LValue) LValue {
 		return LNil
 	}
 	if tb.dict == nil {
-		return LNil
+		return tb.weakGet(key)
 	}
 	if v, ok := tb.dict[key]; ok {
 		return v
@@ -290,6 +325,9 @@ func (tb *LTable) RawGetInt(key int) LValue {
 	if key < 1 || key >= MaxArrayIndex {
 		return tb.RawGetH(LNumber(key))
 	}
+	if tb.weak != nil {
+		return tb.weak.get(LNumber(key))
+	}
 	return LNil
 }
 
@@ -297,7 +335,7 @@ func (tb *LTable) RawGetInt(key int) LValue {
 func (tb *LTable) RawGetH(key LValue) LValue {
 	if s, sok := key.(LString); sok {
 		if tb.strdict == nil {
-			return LNil
+			return tb.weakGet(key)
 		}
 		if v, vok := tb.strdict[string(s)]; vok {
 			return v
@@ -305,7 +343,7 @@ func (tb *LTable) RawGetH(key LValue) LValue {
 		return LNil
 	}
 	if tb.dict == nil {
-		return LNil
+		return tb.weakGet(key)
 	}
 	if v, ok := tb.dict[key]; ok {
 		return v
@@ -316,6 +354,9 @@ func (tb *LTable) RawGetH(key LValue) LValue {
 // RawGetString returns an LValue associated with a given key without __index metamethod.
 func (tb *LTable) RawGetString(key string) LValue {
 	if tb.strdict == nil {
+		if tb.weak != nil {
+			return tb.weak.get(LString(key))
+		}
 		return LNil
 	}
 	if v, vok := tb.strdict[string(key)]; vok {
@@ -326,6 +367,12 @@ func (tb *LTable) RawGetString(key string) LValue {
 
 // ForEach iterates over this table of elements, yielding each in turn to a given function.
 func (tb *LTable) ForEach(cb func(LValue, LValue)) {
+	if tb.weak != nil {
+		for k, v := tb.weak.next(LNil); k != LNil; k, v = tb.weak.next(k) {
+			cb(k, v)
+		}
+		return
+	}
 	if tb.array != nil {
 		for i, v := range tb.array {
 			if v != LNil {
@@ -351,6 +398,14 @@ func (tb *LTable) ForEach(cb func(LValue, LValue)) {
 
 // This function is equivalent to lua_next ( http://www.lua.org/manual/5.1/manual.html#lua_next ).
 func (tb *LTable) Next(key LValue) (LValue, LValue) {
+	if tb.weak != nil {
+		return tb.weak.next(key)
+	}
+	return tb.next(key)
+}
+
+// next is Next for a table that is not weak.
+func (tb *LTable) next(key LValue) (LValue, LValue) {
 	init := false
 	if key == LNil {
 		key = LNumber(0)
@@ -386,4 +441,23 @@ func (tb *LTable) Next(key LValue) (LValue, LValue) {
 		}
 	}
 	return LNil, LNil
+}
+
+// weakGet is what a lookup that misses tb's own storage gives: nil, or for
+// a weak table, whose own storage is nil, its entry. Callers with a Go key
+// test tb.weak first, so that an ordinary table's miss boxes nothing.
+func (tb *LTable) weakGet(key LValue) LValue {
+	if tb.weak == nil {
+		return LNil
+	}
+	return tb.weak.get(key)
+}
+
+// hasHashKey reports whether key is in the hash part's order for next.
+func (tb *LTable) hasHashKey(key LValue) bool {
+	if tb.weak != nil {
+		return tb.weak.inner.hasHashKey(tb.weak.innerKey(key))
+	}
+	_, ok := tb.k2i[key]
+	return ok
 }

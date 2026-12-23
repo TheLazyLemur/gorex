@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"strconv"
+	"weak"
 )
 
 type LValueType int
@@ -202,6 +203,9 @@ type LTable struct {
 	strdict map[string]LValue
 	keys    []LValue
 	k2i     map[LValue]int
+	// weak holds the entries of a table whose metatable sets __mode; its
+	// own storage above is then nil (see weak.go).
+	weak *weakTable
 }
 
 func (tb *LTable) String() string   { return fmt.Sprintf("table: %p", tb) }
@@ -233,6 +237,10 @@ type Global struct {
 	random *rand.Rand
 	// profile is the profile that runs, nil for none.
 	profile *profiler
+	// weakTables are the state's weak tables, for collectgarbage; the list
+	// is pruned when it reaches weakLimit.
+	weakTables []weak.Pointer[weakTable]
+	weakLimit  int
 }
 
 type LState struct {
