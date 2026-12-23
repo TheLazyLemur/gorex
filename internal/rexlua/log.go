@@ -93,7 +93,8 @@ func messageLines(msg string) []string {
 	return strings.Split(strings.TrimSuffix(strings.ReplaceAll(msg, "\r\n", "\n"), "\n"), "\n")
 }
 
-// logLine is a line as written: a carriage return and what is not text
+// logLine is a line as written, as Rex writes it: a tab as four spaces, a
+// carriage return and what is not text
 // written out, so that it cannot spoil the log, and one over 4 KiB cut,
 // with a note of the bytes left out.
 func logLine(line string) string {
@@ -103,7 +104,7 @@ func logLine(line string) string {
 		start := b.Len()
 		switch {
 		case r == '\t':
-			b.WriteByte('\t')
+			b.WriteString("    ")
 		case r == '\r':
 			b.WriteString(`\r`)
 		case r == utf8.RuneError && !strings.HasPrefix(line[i:], string(utf8.RuneError)):

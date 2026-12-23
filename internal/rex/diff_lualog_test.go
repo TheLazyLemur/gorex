@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -95,16 +96,6 @@ func rexConfigLog(dir string) []string {
 	return out
 }
 
-// asAny is lines as differences takes them. Rex draws a tab as four
-// spaces, where GoRex's message keeps the tab.
-func asAny(lines []string) []any {
-	out := make([]any, len(lines))
-	for i, l := range lines {
-		out[i] = strings.ReplaceAll(l, "\t", "    ")
-	}
-	return out
-}
-
 // TestLuaLogDifferential checks that rex.log in the configuration file
 // writes to the server's log as Rex's does: each level, the source line of
 // the call, the arguments joined, a long line cut, and the burst of lines
@@ -143,8 +134,8 @@ for i = 1, 300 do rex.log("loop " .. i) end
 	if len(theirs) != 201 {
 		t.Fatalf("Rex logged %d lines, not 200 and the dropped, the last %q", len(theirs), theirs[len(theirs)-1])
 	}
-	if d := differences("", asAny(theirs), asAny(logged)); len(d) > 0 {
-		t.Errorf("Rex %q\nGoRex %q\n%s", theirs, logged, strings.Join(d, "\n"))
+	if !slices.Equal(theirs, logged) {
+		t.Errorf("Rex %q\nGoRex %q", theirs, logged)
 	}
 }
 
@@ -189,7 +180,7 @@ rex.log(string.rep("\1", 3000))
 		`INFO init.lua:8 c\x01d`,
 		"INFO init.lua:9 " + strings.Repeat(`\x01`, 1018) + "… (1982 more bytes)",
 	}
-	if d := differences("", asAny(want), asAny(got.lines("more bytes"))); len(d) > 0 {
-		t.Errorf("%s", strings.Join(d, "\n"))
+	if logged := got.lines("more bytes"); !slices.Equal(want, logged) {
+		t.Errorf("logged %q, want %q", logged, want)
 	}
 }
