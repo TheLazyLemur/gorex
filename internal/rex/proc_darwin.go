@@ -86,6 +86,9 @@ func inspect(pid int) (p procInfo) {
 // overwritten its arguments with the title and NULs: the padding that
 // follows is skipped, and the arguments it blanked are left out.
 func parseProcargs(b []byte) (exe string, args, env []string) {
+	if len(b) < 4 {
+		return "", nil, nil
+	}
 	argc := int(binary.LittleEndian.Uint32(b))
 	b = b[4:]
 	end := bytes.IndexByte(b, 0)
