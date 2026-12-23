@@ -1,0 +1,51 @@
+# A block plugin session recorded from Rex 1.1.0-preview.2 (API revision 64)
+# through a logging pass-through around its Lua module plugin (rex __internal
+# lua-plugin). Each line is exactly what crossed the wire; request ids are
+# renumbered in the order this session sends them, and the token and
+# data_endpoint differ from run to run.
+#   > LINE   Rex to the plugin, on the plugin's fd 3
+#   < LINE   the plugin to Rex, on the plugin's fd 4
+#   >d HEX   Rex to the plugin, on the terminal's data connection
+#   <d HEX   the plugin to Rex, on the terminal's data connection
+#   <dial    the plugin connects to data_endpoint and sends 0x01 and the token
+
+> {"type":"hello","api_revision":64,"rex_version":"1.1.0-preview.2","name":"counter","state_dir":"/tmp/r311/st/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/state/counter","scratch_dir":"/tmp/r311/st/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/run/83259/scratch/counter","host_id":"969ac9e2-149d-46da-ab71-ff6d11fc336a","data_endpoint":"/tmp/r311/h/Library/Application Support/rex/plugins/c312ca4f/83259/0.sock"}
+< {"type":"welcome","api_revision":64,"version":"v0.0.0-20261221201302-be7e4dfeaaa3","creators":[{"name":"com.example.counter","title":"Counter","description":"Counts presses of j.","flavors":[{"name":"counter","title":"Counter","description":"Counts presses of j.","ui":["terminal"]}],"api":{"events":{"changed":{"type":"object","properties":{"n":{"type":"number"}},"required":["n"],"additionalProperties":false}},"methods":{"bump":{"description":"Add one.","actions":[{"name":"bump","title":"Bump Counter","description":"Add one."}]},"get":{"description":"Get the count."}}}}]}
+> {"type":"ping","id":1,"timeout_ms":10000}
+< {"type":"reply","id":1}
+> {"type":"block.restore","id":2,"timeout_ms":30000,"session_id":"session:01a2a221-2b76-77a5-8ea9-7aa63ff18be6","block_id":"block:01a2a221-2d0c-7a00-ba31-7b01295843d3","creator":"com.example.counter","flavor":"counter","dir":"/tmp/r311/st2/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/run/34450/scratch/counter/restore-166264813"}
+< {"type":"reply","id":2}
+> {"type":"block.create","id":3,"timeout_ms":30000,"session_id":"session:01a2a21b-8fa6-7018-b45f-43f774a12c05","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","creator":"com.example.counter","flavor":"counter","caller":{"client_id":"client:01a2a21b-9035-7137-80be-fabab51c73ad","principal":{"kind":"peer","transport":"unix","display":"uid 501","uid":501,"gid":20,"pid":92042}}}
+< {"type":"reply","id":3}
+> {"type":"block.event","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":1,"event":{"type":"session_attached","payload":{"session_id":"session:01a2a21b-8fa6-7018-b45f-43f774a12c05","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5"}}}
+< {"type":"ack","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":1}
+> {"type":"block.call","id":4,"block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","method":"bump","args":{},"caller":{"client_id":"client:01a2a21b-90e7-787a-a46b-5d1a92d28fc0","principal":{"kind":"peer","transport":"unix","display":"uid 501","uid":501,"gid":20,"pid":92048}}}
+< {"type":"reply","id":4}
+> {"type":"block.call","id":5,"block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","method":"get","args":{},"caller":{"client_id":"client:01a2a21b-911e-709f-8b64-bc9bb26ecca5","principal":{"kind":"peer","transport":"unix","display":"uid 501","uid":501,"gid":20,"pid":92069}}}
+< {"type":"reply","id":5,"result":{"n":1}}
+> {"type":"terminal.open","id":6,"timeout_ms":5000,"block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","stream_id":4,"token":"ddMB0ZgQPH6OSY7_tm5_4w","size":{"columns":80,"rows":24,"cell_width":8,"cell_height":16},"env":["TERM=xterm-256color","COLORTERM=truecolor"]}
+< {"type":"reply","id":6}
+<dial
+<d 1b5b3f313034393b323030343b32303331681b5b3f32353b376c1b5b3d313b3175
+>d 01000000016a
+<d 1b5b3f32303236681b5b3f313034393b323030343b32303331681b5b3f32353b376c1b5b3d313b31751b5b3f3939366e1b5b481b5b324a1b5f47613d642c643d522c783d312c793d343239343936373239352c713d321b5c1b5b313b3148636f756e7420311b5b3f323032366c
+<d 1b5b3f32303236681b5b313b3148636f756e7420321b5b4b1b5b3f323032366c
+< {"type":"block.action","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":1,"action":{"type":"event","payload":{"name":"changed","payload":{"n":2}}}}
+>d 01000000091b5b3f3939373b316e
+> {"type":"ack","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":1}
+> {"type":"block.event","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":16,"event":{"type":"block_event","payload":{"block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","creator_name":"com.example.counter","name":"changed","payload":{"n":2}}}}
+< {"type":"ack","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":16}
+>d 0200000010000000640000001e0000000800000010
+<d 1b5b3f32303236681b5b3f313034393b323030343b32303331681b5b3f32353b376c1b5b3d313b31751b5b3f3939366e1b5b481b5b324a1b5b313b3148636f756e7420321b5b3f323032366c
+>d 010000000f1b5b3230307e68691b5b3230317e0d
+> {"type":"block.call","id":7,"block_id":"block:01a2a220-b46d-7b74-a508-a1b78f4c9c4d","method":"boom","args":{},"caller":{"client_id":"client:01a2a220-b484-714f-83fa-7aaf709cf418","principal":{"kind":"peer","transport":"unix","display":"uid 501","uid":501,"gid":20,"pid":30631}}}
+< {"type":"reply","id":7,"error":{"code":"internal","message":"counter_mod.lua:13: boom"}}
+> {"type":"block.snapshot","id":8,"timeout_ms":10000,"block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","dir":"/tmp/r311/st/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/run/83259/scratch/counter/snapshot-443101771"}
+< {"type":"reply","id":8}
+> {"type":"data.cancel","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","stream_id":4,"cause":"other"}
+< {"type":"data.closed","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","stream_id":4,"code":1,"count":250,"message":"context canceled","terminal_result":"failed"}
+> {"type":"block.close","id":9,"timeout_ms":3000,"block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5"}
+< {"type":"reply","id":9}
+> {"type":"stopping"}
+> {"type":"shutdown","grace_ms":1000}
+< {"type":"bye","reason":"shutdown"}
