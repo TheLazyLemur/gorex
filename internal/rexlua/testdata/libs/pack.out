@@ -1,0 +1,528 @@
+size b -> 1
+size B -> 1
+size h -> 2
+size H -> 2
+size l -> 8
+size L -> 8
+size j -> 8
+size J -> 8
+size T -> 8
+size n -> 8
+size i -> 4
+size I -> 4
+size i3 -> 3
+size I3 -> 3
+size i16 -> 16
+size I16 -> 16
+size i17 !! integral size (17) out of limits [1,16]
+size i0 !! integral size (0) out of limits [1,16]
+size I0 !! integral size (0) out of limits [1,16]
+size i9 -> 9
+size f -> 4
+size d -> 8
+size x -> 1
+size X !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+size Xi4 -> 0
+size c !! missing size for format option 'c'
+size c0 -> 0
+size c3 -> 3
+size s !! bad argument #1 to (anonymous) (variable-length format)
+size s0 !! integral size (0) out of limits [1,16]
+size s17 !! integral size (17) out of limits [1,16]
+size s2 !! bad argument #1 to (anonymous) (variable-length format)
+size z !! bad argument #1 to (anonymous) (variable-length format)
+size < -> 0
+size > -> 0
+size = -> 0
+size ! -> 0
+size !4 -> 0
+size !3 -> 0
+size !17 !! integral size (17) out of limits [1,16]
+size !16 -> 0
+size !0 !! integral size (0) out of limits [1,16]
+size   -> 0
+size q !! invalid format option 'q'
+size y !! invalid format option 'y'
+size s1 !! bad argument #1 to (anonymous) (variable-length format)
+size i1 -> 1
+size sum -> 66
+size i4 i8 -> 12
+size ! -> 16
+size ! 2 -> 12
+size ! 3 -> 10
+size Xi8 -> 1
+size !Xi8 -> 8
+size c1000000000 -> 1000000000
+size c2147483647 !! invalid format option '7'
+size c2147483648 !! invalid format option '8'
+size c99999999999 !! invalid format option '9'
+size 2 c !! bad argument #1 to (anonymous) (format result too large)
+size x big -> 100
+size num !! invalid format option '5'
+size tbl !! bad argument #1 to (anonymous) (string expected, got table)
+size empty -> 0
+size spaces -> 0
+pack none !! bad argument #1 to (anonymous) (string expected, got nil)
+pack empty -> ""
+pack empty extra -> ""
+pack b -> xff
+pack B -> xff
+pack h -> xfeff
+pack H -> xffff
+pack l -> xfdffffffffffffff
+pack L -> x0300000000000000
+pack j -> xfcffffffffffffff
+pack J -> x0400000000000000
+pack T -> x0500000000000000
+pack n -> x000000000000f83f
+pack f -> x0000c03f
+pack d -> x000000000000f83f
+pack > f -> x3fc00000
+pack > d -> x3ff8000000000000
+pack = d -> x000000000000f83f
+pack f inf -> x0000807f
+pack f -inf -> x000080ff
+pack f big -> x0000807f
+pack f small -> x00000000
+pack f round -> xcdcccc3d
+pack d 0.1 -> x9a9999999999b93f
+pack d -0 -> x0000000000000080
+pack f str -> x00000040
+pack f strbad !! bad argument #2 to (anonymous) (number expected, got string)
+pack f nil !! bad argument #2 to (anonymous) (number expected, got nil)
+pack i4 max -> xffffff7f
+pack i4 over !! bad argument #2 to (anonymous) (integer overflow)
+pack i4 min -> x00000080
+pack i4 under !! bad argument #2 to (anonymous) (integer overflow)
+pack I4 max -> xffffffff
+pack I4 over !! bad argument #2 to (anonymous) (unsigned overflow)
+pack I4 neg !! bad argument #2 to (anonymous) (unsigned overflow)
+pack I1 neg !! bad argument #2 to (anonymous) (unsigned overflow)
+pack i1 min -> x80
+pack i1 under !! bad argument #2 to (anonymous) (integer overflow)
+pack I1 256 !! bad argument #2 to (anonymous) (unsigned overflow)
+pack i1 frac !! bad argument #2 to (anonymous) (number has no integer representation)
+pack i1 str -> x0c
+pack i1 strbad !! bad argument #2 to (anonymous) (number expected, got string)
+pack i1 nan !! bad argument #2 to (anonymous) (number has no integer representation)
+pack i1 inf !! bad argument #2 to (anonymous) (number has no integer representation)
+pack i1 nil !! bad argument #2 to (anonymous) (number expected, got nil)
+pack i1 -0 -> x00
+pack i1 1e100 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack i8 2^53 -> x0000000000002000
+pack i8 2^53+2 -> x0200000000002000
+pack i8 2^62 -> x0000000000000040
+pack i8 2^63 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack i8 -2^63 -> x0000000000000080
+pack i8 -2^63-1025 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack I8 2^63 -> x0000000000000080
+pack I8 2^64 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack I8 2^64-2048 -> x00f8ffffffffffff
+pack I8 -1 -> xffffffffffffffff
+pack i16 -1 -> xffffffffffffffffffffffffffffffff
+pack I16 -1 -> xffffffffffffffff0000000000000000
+pack I16 2^64 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack i16 1e30 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack i16 2^100 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack I9 2^53 -> x000000000000200000
+pack i9 -1 -> xffffffffffffffffff
+pack >i9 -1 -> xffffffffffffffffff
+pack >I3 -> x010203
+pack <I3 -> x030201
+pack >i3 neg -> xfffffe
+pack i3 over !! bad argument #2 to (anonymous) (integer overflow)
+pack i3 max -> xffff7f
+pack I3 over !! bad argument #2 to (anonymous) (unsigned overflow)
+pack I3 max -> xffffff
+pack I3 -1 !! bad argument #2 to (anonymous) (unsigned overflow)
+pack I4 2^63 !! bad argument #2 to (anonymous) (unsigned overflow)
+pack I4 2^64-2048 !! bad argument #2 to (anonymous) (unsigned overflow)
+pack I4 -2^63 !! bad argument #2 to (anonymous) (unsigned overflow)
+pack i4 2^63 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack I8 -2^63 -> x0000000000000080
+pack I8 -2^63-2048 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack i1 0x10 -> x10
+pack i1 ' 5 ' -> x05
+pack i1 1e1 -> x0a
+pack i1 1.5s !! bad argument #2 to (anonymous) (number has no integer representation)
+pack i1 tbl !! bad argument #2 to (anonymous) (number expected, got table)
+pack i1 bool !! bad argument #2 to (anonymous) (number expected, got boolean)
+pack s1 -> x03616263
+pack s1 255 -> xff616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161
+pack s1 256 !! bad argument #2 to (anonymous) (string length does not fit in given size)
+pack s2 num -> x02003132
+pack s1 nil !! bad argument #2 to (anonymous) (string expected, got nil)
+pack s1 tbl !! bad argument #2 to (anonymous) (string expected, got table)
+pack >s2 -> x00026162
+pack s3 -> x0200006162
+pack z -> x616200
+pack z zero !! bad argument #2 to (anonymous) (string contains zeros)
+pack z empty -> x00
+pack c3 -> x616200
+pack c3 exact -> "abc"
+pack c3 long !! bad argument #2 to (anonymous) (string longer than given size)
+pack c0 -> ""
+pack c0 long !! bad argument #2 to (anonymous) (string longer than given size)
+pack c3 nil !! bad argument #2 to (anonymous) (string expected, got nil)
+pack c3 num -> x313200
+pack x -> x00
+pack xxb -> x000001
+pack b too few !! bad argument #3 to (anonymous) (number expected, got nil)
+pack extra -> x01
+pack ' b ' -> x0102
+pack !4 b i4 -> x0100000002000000
+pack !4 b >i4 -> x0100000000000002
+pack !4 b i2 b -> x0100020003
+pack ! b j -> x01000000000000000200000000000000
+pack b j -> x010200000000000000
+pack !2 b d -> x01000000000000000040
+pack !8 b d -> x01000000000000000000000000000040
+pack !16 b i16 -> x0100000000000000000000000000000002000000000000000000000000000000
+pack !8 b i16 -> x010000000000000002000000000000000000000000000000
+pack !3 b i3 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !4 b i3 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !4 b i4 -> x0100000002000000
+pack !4 b c3 i4 -> x0161626302000000
+pack !4 b s4 -> x01000000020000006162
+pack !4 b z i4 -> x0161620002000000
+pack !4 b Xi4 b -> x0100000002
+pack !4 b Xi2 b -> x010002
+pack !4 b X !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+pack !4 b Xc3 !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+pack !4 b Xz !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+pack !4 b Xs1 -> x0102
+pack !4 b Xx -> x0102
+pack !4 b X<i4 !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+pack !4 b Xi3 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !4 b X! !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+pack !4 b Xb -> x0102
+pack !4 b Xf -> x0100000002
+pack !4 b Xd -> x0100000002
+pack ! f -> x0100000000000040
+pack !2 b d -> x01000000000000000040
+pack b < ! 8 -> x01000000000000000000000000000040
+pack = -> x0100
+pack > then < -> x00010100
+pack > then = -> x00010100
+pack i2 i2 mixed -> x010000020300
+pack n in -> x0000000000004043
+pack d str -> x000000000000e03f
+pack d 0x -> x0000000000003040
+pack d inf -> x7ff0000000000000
+pack f 2^128 -> x0000807f
+pack f 2^127 -> x0000007f
+pack f 3.4028235e38 -> x0000807f
+pack f 3.4028236e38 -> x0000807f
+pack f 1e-45 -> x01000000
+pack f 7e-46 -> x00000000
+pack f 6e-46 -> x00000000
+pack f 1e-46 -> x00000000
+pack f 16777217 -> x0000804b
+pack f 16777219 -> x0200804b
+pack f 1.00000011920928955 -> x0100803f
+pack f 1.000000059604644775 -> x0000803f
+pack unknown !! invalid format option 'y'
+pack bad size big !! integral size (999999999) out of limits [1,16]
+pack c big !! invalid format option '9'
+pack s big !! integral size (999999999) out of limits [1,16]
+pack i digits !! integral size (214748364) out of limits [1,16]
+pack i010 -> x01000000000000000000
+pack i08 -> x0100000000000000
+pack c010 -> x61000000000000000000
+pack z extra -> x61006200
+pack s1 s1 -> x0161026263
+pack >I2 s1 -> x0102026162
+pack s16 -> x0100000000000000000000000000000061
+pack >s16 -> x0000000000000000000000000000000161
+pack s9 -> x01000000000000000061
+pack >s9 -> x00000000000000000161
+pack s8 maxalign -> x0100000000000000010000000000000061
+pack ! s2 -> x0100010061
+pack ! s2 >  -> x0100000161
+pack ! s3 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !4 s16  -> x010000000100000000000000000000000000000061
+pack ! i16 neg -> x01000000000000000000000000000000fffffffffffffffffffffffffffffffe
+pack !5  !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !6  !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !12  !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !16 i12  !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !16 i16  -> x0100000000000000000000000000000002000000000000000000000000000000
+pack !7 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !4 i7 -> x0100000002000000000000
+pack !4 i6 -> x01000000020000000000
+pack !8 i6 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !8 i6 pow2 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !8 Xi6 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !8 Xi5 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !8 Xi3 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+pack !8 Xc6 !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+pack !8 Xc4 !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+pack !8 Xc8  !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+size !8 i6 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+size !8 Xi6 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+size !8 Xi3 !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+size !8 X! !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+size !8 Xc2 !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+size !8 Xc8 !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+size X  !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+size X tail !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+size Xs -> 1
+size Xz !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+size Xx -> 1
+size Xspace !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+size XX !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+size Xc0 !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+unpack none !! bad argument #1 to (anonymous) (string expected, got nil)
+unpack fmt only !! bad argument #2 to (anonymous) (string expected, got nil)
+unpack empty -> 1
+unpack empty abc -> 1
+unpack empty pos -> 2
+unpack empty pos end -> 4
+unpack empty pos past !! bad argument #3 to (anonymous) (initial position out of string)
+unpack empty pos 0 !! bad argument #3 to (anonymous) (initial position out of string)
+unpack empty pos -1 -> 3
+unpack empty pos -3 -> 1
+unpack empty pos -4 !! bad argument #3 to (anonymous) (initial position out of string)
+unpack empty pos -100 !! bad argument #3 to (anonymous) (initial position out of string)
+unpack b pos 1 -> -1, 2
+unpack B -> 255, 2
+unpack b pos 2 -> 2, 3
+unpack b pos -1 -> 2, 3
+unpack b pos 3 !! bad argument #2 to (anonymous) (data string too short)
+unpack b pos 4 !! bad argument #3 to (anonymous) (initial position out of string)
+unpack b pos 1.5 !! bad argument #3 to (anonymous) (number has no integer representation)
+unpack b pos str -> 2, 3
+unpack b pos nil -> 1, 2
+unpack b pos tbl !! bad argument #3 to (anonymous) (number expected, got table)
+unpack b pos 2^53 !! bad argument #3 to (anonymous) (number has no integer representation)
+unpack b pos 2^31 !! bad argument #3 to (anonymous) (initial position out of string)
+unpack b pos -2^31 !! bad argument #3 to (anonymous) (initial position out of string)
+unpack b pos nan !! bad argument #3 to (anonymous) (number has no integer representation)
+unpack b pos inf !! bad argument #3 to (anonymous) (number has no integer representation)
+unpack b pos 1e100 !! bad argument #3 to (anonymous) (number has no integer representation)
+unpack b pos 2^63 !! bad argument #3 to (anonymous) (number has no integer representation)
+unpack b pos 2^64 !! bad argument #3 to (anonymous) (number has no integer representation)
+unpack s num -> 54, 2
+unpack s num2 -> 12849, 3
+unpack s nil !! bad argument #2 to (anonymous) (string expected, got nil)
+unpack fmt num !! invalid format option '5'
+unpack h -> -2, 3
+unpack >h -> -2, 3
+unpack H -> 65534, 3
+unpack i3 neg -> -2, 4
+unpack i3 pos -> 197121, 4
+unpack >i3 pos -> 66051, 4
+unpack I3 -> 16777214, 4
+unpack i4 -> -2147483648, 5
+unpack I4 -> 4294967295, 5
+unpack i5 -> -1, 6
+unpack I5 -> 1099511627775, 6
+unpack i6 -> -140737488355328, 7
+unpack i7 -> 1976943448883713, 8
+unpack I7 -> 283686952306183, 8
+unpack i8 small -> 6618611909121, 9
+unpack i8 2^53-1 -> 9007199254740991, 9
+unpack i8 2^53 -> 9007199254740992, 9
+unpack i8 -2^53 -> -9007199254740992, 9
+unpack i8 -2^53-1 !! 8-byte integer does not fit into a Lua number
+unpack i8 -1 -> -1, 9
+unpack i8 -2^63 -> -9223372036854775808, 9
+unpack I8 -1 !! 8-byte integer does not fit into a Lua number
+unpack I8 2^53-1 -> 9007199254740991, 9
+unpack I8 2^53 -> 9007199254740992, 9
+unpack I8 2^63 -> 9223372036854776000, 9
+unpack I8 hi -> 256, 9
+unpack j -> 1, 9
+unpack J -> 1, 9
+unpack l -> -1, 9
+unpack T -> 1, 9
+unpack i9 ok -> 1, 10
+unpack i9 neg ok -> -1, 10
+unpack i9 bad !! 9-byte integer does not fit into a Lua number
+unpack i9 bad2 !! 9-byte integer does not fit into a Lua number
+unpack I9 ok -> 5, 10
+unpack I9 bad !! 9-byte integer does not fit into a Lua number
+unpack I9 neg !! 9-byte integer does not fit into a Lua number
+unpack I9 ff !! 9-byte integer does not fit into a Lua number
+unpack i16 -1 -> -1, 17
+unpack i16 hi !! 16-byte integer does not fit into a Lua number
+unpack >i16 -> -1, 17
+unpack >i16 5 -> 5, 17
+unpack >I16 5 -> 5, 17
+unpack I16 2^53 -> 9007199254740992, 17
+unpack f -> 1.5, 5
+unpack >f -> 1.5, 5
+unpack f inf -> inf, 5
+unpack f 0.1 -> 0.10000000149011612, 5
+unpack d -> 1.5, 9
+unpack >d -> 1.5, 9
+unpack n -> 1.5, 9
+unpack d short !! bad argument #2 to (anonymous) (data string too short)
+unpack s1 -> "abc", 5
+unpack s1 short !! bad argument #2 to (anonymous) (data string too short)
+unpack s1 empty -> "", 2
+unpack s1 nolen !! bad argument #2 to (anonymous) (data string too short)
+unpack s2 -> "abc", 6
+unpack >s2 -> "abc", 6
+unpack s2 big !! bad argument #2 to (anonymous) (data string too short)
+unpack s4 big !! bad argument #2 to (anonymous) (data string too short)
+unpack s4 huge !! bad argument #2 to (anonymous) (data string too short)
+unpack s8 huge !! bad argument #2 to (anonymous) (data string too short)
+unpack s8 huge2 !! bad argument #2 to (anonymous) (data string too short)
+unpack s9 huge !! bad argument #2 to (anonymous) (data string too short)
+unpack s9 ok -> "abc", 13
+unpack s9 big !! bad argument #2 to (anonymous) (data string too short)
+unpack s16 ok -> "abc", 20
+unpack s16 big !! bad argument #2 to (anonymous) (data string too short)
+unpack s1 twice -> "a", "bc", 6
+unpack z -> "abc", 5
+unpack z second -> "abc", "def", 9
+unpack z none !! bad argument #2 to (anonymous) (unfinished string for format 'z')
+unpack z empty -> "", 2
+unpack z pos -> "def", 9
+unpack z pos end !! bad argument #2 to (anonymous) (unfinished string for format 'z')
+unpack c3 -> "abc", 4
+unpack c3 short !! bad argument #2 to (anonymous) (data string too short)
+unpack c0 -> "", 1
+unpack c0 abc -> "", 1
+unpack c3 pos -> "def", 7
+unpack c3 pos short !! bad argument #2 to (anonymous) (data string too short)
+unpack c3 z -> x616200, 4
+unpack x -> 2
+unpack x short !! bad argument #2 to (anonymous) (data string too short)
+unpack x b -> 5, 3
+unpack !4 b i4 -> 1, 2, 9
+unpack !4 b i4 short !! bad argument #2 to (anonymous) (data string too short)
+unpack !4 b i4 nopad !! bad argument #2 to (anonymous) (data string too short)
+unpack !4 b i4 pos !! bad argument #2 to (anonymous) (data string too short)
+unpack !4 b i4 pos2 -> 2, 9
+unpack !4 pos align from start -> 1, 512, 9
+unpack !4 Xi4 -> 1, 2, 6
+unpack !4 Xi4 short !! bad argument #2 to (anonymous) (data string too short)
+unpack !4 Xi4 short2 !! bad argument #2 to (anonymous) (data string too short)
+unpack b b b -> 1, 2, 3, 4
+unpack b b b extra -> 1, 2, 3, 4
+unpack b b b short !! bad argument #2 to (anonymous) (data string too short)
+unpack b <b >b -> 1, 1, 1, 7
+unpack bad !! invalid format option 'q'
+unpack bad size !! integral size (17) out of limits [1,16]
+unpack bad c !! missing size for format option 'c'
+unpack ! b !! 8-byte integer does not fit into a Lua number
+unpack j hi !! 8-byte integer does not fit into a Lua number
+unpack n inf -> inf, 9
+unpack many3 -> 2
+size many -> 100000
+pack 1e6 -> 1000000
+size x 1e9 + x -> 2000000001
+size 2147483647 -> 2147483647
+size 2147483648 !! bad argument #1 to (anonymous) (format result too large)
+size 2147483647 ok -> 2147483647
+size 2147483647 over !! bad argument #1 to (anonymous) (format result too large)
+unpack ret pos -> "abc", 4
+I8 2^63+2048 -> 9223372036854778000, 9
+I8 2^64-2048 -> 18446744073709550000, 9
+I8 2^63+1 !! 8-byte integer does not fit into a Lua number
+i8 2^62 -> 4611686018427387904, 9
+i8 2^62+1 !! 8-byte integer does not fit into a Lua number
+i8 -2^62-1 !! 8-byte integer does not fit into a Lua number
+i8 -2^63+2048 -> -9223372036854773760, 9
+j max !! 8-byte integer does not fit into a Lua number
+pack d hex -> x0000000000004040
+pack i1 hex neg -> xf0
+pack i1 ' 0x10 ' -> x10
+pack i1 1e !! bad argument #2 to (anonymous) (number expected, got string)
+pack i1 empty !! bad argument #2 to (anonymous) (number expected, got string)
+pack i1 inf str !! bad argument #2 to (anonymous) (number expected, got string)
+pack i1 nan str !! bad argument #2 to (anonymous) (number expected, got string)
+pack i1 0x !! bad argument #2 to (anonymous) (number expected, got string)
+pack i1 .5e1 -> x05
+pack i1 5. -> x05
+pack i2 1e2 -> x6400
+pack i1 -0.0 -> x00
+pack i1 1e-320 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack I8 1e19 -> x0000e8890423c78a
+pack I8 1.8e19 -> x000008c5a1d8ccf9
+pack I8 -1e19 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack i8 -1e19 !! bad argument #2 to (anonymous) (number has no integer representation)
+pack i8 -9.2e18 -> x00006862be085380
+pack I1 255.0 -> xff
+pack I2 -2 !! bad argument #2 to (anonymous) (unsigned overflow)
+pack I16 big -> x000008c5a1d8ccf90000000000000000
+pack I16 -2 -> xfeffffffffffffff0000000000000000
+pack >I16 -2 -> x0000000000000000fffffffffffffffe
+pack s1 mid -> x03610062
+pack c3 zeros -> x610062
+pack z end !! bad argument #2 to (anonymous) (string contains zeros)
+unpack s1 zeros -> x610062, 5
+unpack z unicode -> x68c3a9, 5
+roundtrip -> -5, 70000, "xy", "zed", x61620000, 2.5, 26
+roundtrip align -> 1, 2, 3, 4.5, 21
+roundtrip nan -> true
+roundtrip f nan -> true
+roundtrip f -0 -> -inf
+pack in string method -> x0100
+unpack method -> 1, 3
+packsize method -> 2
+png -> 64, 32, 25
+type string.pack -> "function"
+tostring pack -> "function:"
+table.pack fmt -> 2
+unpack fmt arg order !! invalid format option 'a'
+pack ' ' only !! invalid format option '	'
+pack tab !! invalid format option '	'
+c digits spaces !! missing size for format option 'c'
+c digits then letter -> x61620001
+i then digit space !! invalid format option '3'
+s then space !! invalid format option '1'
+!then digit space !! invalid format option '4'
+X then spaces !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+X at end !! bad argument #1 to (anonymous) (invalid next option for option 'X')
+unpack Xi2 pos !! bad argument #2 to (anonymous) (data string too short)
+unpack ! only -> 1
+size ! only -> 0
+size >!4 -> 8
+size !4> -> 8
+size ! mid -> 16
+size ! change -> 18
+size =  -> 1
+size c0 align -> 4
+size c3 align -> 8
+size x align -> 8
+size s1 align !! bad argument #1 to (anonymous) (variable-length format)
+size f align -> 6
+size d align -> 12
+size Xd -> 8
+size i16 align -> 24
+size 4 aligned i5 -> 9
+size 8 i5  !! bad argument #1 to (anonymous) (format asks for alignment not power of 2)
+size 8 i4 b i2 -> 8
+sunpack pad then !! bad argument #2 to unpack (data string too short)
+sunpack pad end -> 5
+sunpack pad end2 -> 5
+sunpack x end !! bad argument #2 to unpack (data string too short)
+sunpack c0 end -> "", 2
+sunpack c0 past !! bad argument #3 to unpack (initial position out of string)
+sunpack i4 past !! bad argument #2 to unpack (data string too short)
+sunpack pos float int -> 98, 3
+sunpack pos -2^53 !! bad argument #3 to unpack (initial position out of string)
+sunpack pos -2^53-2 !! bad argument #3 to unpack (number has no integer representation)
+sunpack pos 2^53-1 !! bad argument #3 to unpack (initial position out of string)
+spack args shift !! bad argument #3 to pack (integer overflow)
+spack args shift 2 !! bad argument #4 to pack (number expected, got nil)
+spack s1 arg !! bad argument #3 to pack (string expected, got table)
+spack c arg !! bad argument #3 to pack (string expected, got table)
+spack z arg !! bad argument #3 to pack (string expected, got nil)
+spack s too long !! bad argument #3 to pack (string length does not fit in given size)
+spack s2 ok -> 302
+spack s3 big -> 70003
+sunpack s2 300 -> 300
+size 2147483647 -> 2147483647
+size 2147483648 !! bad argument #1 to (anonymous) (format result too large)
+size 2147483647 b -> 2147483647
+size 2147483647 bb !! bad argument #1 to (anonymous) (format result too large)
+size 3e9 !! bad argument #1 to (anonymous) (format result too large)
+pack too large !! resulting string too large
+pack x too large !! resulting string too large
+size high byte -> x696e76616c696420666f726d6174206f7074696f6e2027e927
+pack high byte -> x696e76616c696420666f726d6174206f7074696f6e20278027
+unpack utf8 byte -> x696e76616c696420666f726d6174206f7074696f6e2027c327
