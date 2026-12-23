@@ -41,7 +41,7 @@ type renamed struct{ method, from, to string }
 
 // revisions are Rex's API revisions after 0, in order. Those to 24 are
 // Rex.app 1.0.0's published list; 25 to 31 follow Rex 1.0.1's notes,
-// 32 to 38 Rex 1.0.2's, 39 Rex 1.1.0's, and 40 and 41 Rex 1.1.0-preview.3's.
+// 32 to 38 Rex 1.0.2's, 39 Rex 1.1.0's, and those from 40 Rex 1.1.0-preview.3's.
 var revisions = []revision{
 	{at: 1, renamed: &renamed{"session.new_split", "/anchor_block_id", "/anchor_id"}},
 	{at: 2, hidden: map[string][]string{
@@ -153,6 +153,9 @@ var revisions = []revision{
 	// 42 also made a call to an unavailable block fail with
 	// block_unavailable, where an older connection gets conflict.
 	{at: 42, added: []string{"block_availability_changed"}, hidden: blockMember("availability", nil)},
+	{at: 43, added: []string{"block_creators_changed"}, hidden: map[string][]string{
+		"block_creator.list": {"/generation", "/creators/-/plugin", "/creators/-/availability"},
+	}},
 	{at: 47, hidden: blockMember("ui", map[string][]string{
 		"block_created":      {"/ui"},
 		"block_creator.list": {"/creators/-/flavors/-/ui"},

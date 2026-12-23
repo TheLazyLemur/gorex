@@ -318,7 +318,7 @@ func (s *Server) sessionNewLayer(c *ctrl, in newLayerIn) (newLayerOut, error) {
 	if err := in.Bounds.check(); err != nil {
 		return newLayerOut{}, err
 	}
-	if err := validating(checkLayout(in.Layout)); err != nil {
+	if err := validating(s.checkLayout(in.Layout)); err != nil {
 		return newLayerOut{}, err
 	}
 	n := len(in.Layout.Blocks())

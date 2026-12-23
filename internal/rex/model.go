@@ -792,8 +792,9 @@ func checkFlavor(name string) error {
 
 // checkLayout checks a layout a request gives before any block starts,
 // in Rex's words, as checkLabel does; a flavor no creator offers is an
-// *APIError, not_found.
-func checkLayout(n *LayoutNode) error {
+// *APIError, not_found, and one whose creator can't make blocks now,
+// block_unavailable.
+func (s *Server) checkLayout(n *LayoutNode) error {
 	switch {
 	case n == nil:
 		return errors.New("layout is required")
@@ -803,7 +804,7 @@ func checkLayout(n *LayoutNode) error {
 		if err := checkFlavor(n.Block.Flavor); err != nil {
 			return err
 		}
-		_, err := creatorOf(n.Block.Flavor)
+		_, err := s.creatable(n.Block.Flavor)
 		return err
 	}
 	sp := n.Split
@@ -818,7 +819,7 @@ func checkLayout(n *LayoutNode) error {
 		n    *LayoutNode
 	}{{"before", sp.Before}, {"after", sp.After}} {
 		var ae *APIError
-		switch err := checkLayout(c.n); {
+		switch err := s.checkLayout(c.n); {
 		case c.n == nil:
 			return fmt.Errorf("layout split %s child is required", c.side)
 		case errors.As(err, &ae):

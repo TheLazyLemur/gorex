@@ -5,6 +5,7 @@ package rex
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -123,5 +124,102 @@ session_view_changed {"revision":2}`; got != want {
 	if got, want := heard(now), `block_availability_changed {"block_id":"block:X"}
 session_view_changed {"revision":3}`; got != want {
 		t.Errorf("revision 47 heard:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// creatorOut is what TestCreatorAvailability reads of a listed creator.
+type creatorOut struct {
+	Name         string        `json:"name"`
+	Plugin       string        `json:"plugin"`
+	Availability *Availability `json:"availability"`
+}
+
+// TestCreatorAvailability checks a plugin's creators as Rex's API
+// revision 43 has them: listed with plugin, availability and the list's
+// generation, a burst of changes told as one block_creators_changed to
+// every connected client, and a block from an unavailable creator
+// refused with block_unavailable; an older connection sees none of it.
+func TestCreatorAvailability(t *testing.T) {
+	// given
+	// ... a GoRex server and connections at revisions 43 and 42 attached
+	// to no session
+	testHome(t)
+	dir := testDir(t)
+	started := make(chan *Server, 1)
+	serving = func(s *Server) {
+		if s.dir == dir {
+			started <- s
+		}
+	}
+	t.Cleanup(func() { serving = nil })
+	c, _ := serveAt(t, dir)
+	c.Close()
+	defer func() {
+		if sc, err := dialSocket(socketIn(dir)); err == nil {
+			sc.Shutdown()
+		}
+	}()
+	srv := <-started
+	now, _ := dialRevision(t, socketIn(dir), `{"type":"hello","api_revision":43}`)
+	old, _ := dialRevision(t, socketIn(dir), `{"type":"hello","api_revision":42}`)
+	res, _ := now.call(t, "session.create", `{}`)
+	var created struct {
+		SessionID string `json:"session_id"`
+	}
+	json.Unmarshal(res, &created)
+	newBlock := `{"session_id":"` + created.SessionID + `","flavor":"com.example.notes.page"}`
+	now.call(t, "session.attach", `{"session_id":"`+created.SessionID+`"}`)
+	old.call(t, "session.attach", `{"session_id":"`+created.SessionID+`"}`)
+
+	// when
+	// ... a plugin brings a creator and crashes at once, and each
+	// connection lists the creators and makes a block from it
+	srv.setPluginCreators("notes", []*blockCreator{{name: "com.example.notes", title: "Notes", plugin: "notes",
+		flavors: []flavor{{Name: "page", Flavor: "com.example.notes.page", Title: "Page"}}}})
+	srv.setCreatorAvailability("com.example.notes", &Availability{State: "unavailable", Reason: "plugin_crashed", Message: "the plugin crashed"})
+	var e Event
+	for e.Type != "block_creators_changed" {
+		json.Unmarshal(mustRead(t, now.ws), &struct{ Payload *Event }{&e})
+	}
+	nowList, _ := now.call(t, "block_creator.list", `{}`)
+	oldList, _ := old.call(t, "block_creator.list", `{}`)
+	_, nowErr := now.call(t, "session.new_block", newBlock)
+	_, oldErr := old.call(t, "session.new_block", newBlock)
+	_, splitErr := now.call(t, "session.new_window", `{"session_id":"`+created.SessionID+`","layout":{"block":{"flavor":"com.example.notes.page"}}}`)
+
+	// then
+	// ... the newer connection heard both changes as one, and lists the
+	// creator with its plugin and why; the older one heard nothing and
+	// lists it bare; both are refused the block
+	if got := string(e.Payload); got != `{"generation":2}` {
+		t.Errorf("block_creators_changed %s, want generation 2", got)
+	}
+	var list struct {
+		Generation int          `json:"generation"`
+		Creators   []creatorOut `json:"creators"`
+	}
+	json.Unmarshal(nowList, &list)
+	notes := list.Creators[slices.IndexFunc(list.Creators, func(c creatorOut) bool { return c.Name == "com.example.notes" })]
+	if got, want := fmt.Sprintf("%d %s %+v", list.Generation, notes.Plugin, notes.Availability), fmt.Sprintf("2 notes %+v", &Availability{State: "unavailable", Reason: "plugin_crashed", Message: "the plugin crashed"}); got != want {
+		t.Errorf("revision 43 lists %s, want %s", got, want)
+	}
+	var bare struct {
+		Creators []json.RawMessage `json:"creators"`
+	}
+	json.Unmarshal(oldList, &bare)
+	// The creators sort by name, the plugin's first.
+	if got, want := memberNames(oldList)+"; "+memberNames(bare.Creators[0]), "creators; api,description,flavors,host_id,name,title"; got != want {
+		t.Errorf("revision 42 lists members %s, want %s", got, want)
+	}
+	for _, raw := range old.events {
+		if strings.Contains(string(raw), "block_creators_changed") {
+			t.Errorf("revision 42 heard %s", raw)
+		}
+	}
+	want := `block_unavailable: block flavor "com.example.notes.page" is unavailable: the plugin crashed 409`
+	for what, err := range map[string]*wireError{"revision 43's new_block": nowErr, "revision 42's new_block": oldErr, "revision 43's new_window": splitErr} {
+		if got := fmt.Sprint(err.Code, ": ", err.Message, " ", err.Status); got != want {
+			t.Errorf("%s: %s, want %s", what, got, want)
+		}
 	}
 }

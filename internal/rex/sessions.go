@@ -257,7 +257,7 @@ func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 			return createOut{}, apiErr(CodeInternal, "initial_windows[%d]: %v", i, err)
 		}
 		var ae *APIError
-		if err := checkLayout(w.Layout); errors.As(err, &ae) {
+		if err := s.checkLayout(w.Layout); errors.As(err, &ae) {
 			return createOut{}, err
 		} else if err != nil {
 			return createOut{}, apiErr(CodeBadRequest, "initial_windows[%d]: %v", i, err)
@@ -348,7 +348,7 @@ func (s *Server) sessionNewWindow(c *ctrl, in newWindowIn) (newWindowOut, error)
 	if err := validating(checkLabel(label)); err != nil {
 		return newWindowOut{}, err
 	}
-	if err := validating(checkLayout(in.Layout)); err != nil {
+	if err := validating(s.checkLayout(in.Layout)); err != nil {
 		return newWindowOut{}, err
 	}
 	n := len(in.Layout.Blocks())
@@ -407,7 +407,7 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	if in.Ratio < 0 || in.Ratio >= 1 {
 		return newSplitOut{}, apiErr(CodeBadRequest, "input: validating: split ratio must be greater than 0 and less than 1")
 	}
-	if err := validating(checkLayout(in.Layout)); err != nil {
+	if err := validating(s.checkLayout(in.Layout)); err != nil {
 		return newSplitOut{}, err
 	}
 	// The anchor is chosen before the blocks start, so that a change of

@@ -298,15 +298,21 @@ func blockTypesCmd(g *globals) *cobra.Command {
 						Title       string `json:"title"`
 						Description string `json:"description"`
 					} `json:"flavors"`
+					// Availability is left out while the creator can make blocks.
+					Availability *rex.Availability `json:"availability"`
 				} `json:"creators"`
 			}
 			if err := json.Unmarshal(raw, &list); err != nil {
 				return fail(exitFailed, "block_creator.list's result: %v", err)
 			}
-			rows := [][]string{{"FLAVOR", "TITLE", "DESCRIPTION"}}
+			rows := [][]string{{"FLAVOR", "TITLE", "STATE", "DESCRIPTION"}}
 			for _, c := range list.Creators {
+				state := "available"
+				if a := c.Availability; a != nil {
+					state = a.State + ": " + a.Reason
+				}
 				for _, f := range c.Flavors {
-					rows = append(rows, []string{f.Flavor, f.Title, f.Description})
+					rows = append(rows, []string{f.Flavor, f.Title, state, f.Description})
 				}
 			}
 			return table(out, rows)

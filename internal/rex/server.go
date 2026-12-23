@@ -65,6 +65,7 @@ type Server struct {
 	tickets     map[string]*ticket
 	focusSeq    uint64
 	configGen   uint64
+	plugins     pluginCreators // its own lock, taken after mu
 	config      *rexlua.Config
 	keyConfig   *rexlua.Config // the load whose key bindings the keymap has
 	configMu    sync.Mutex     // one config load at a time

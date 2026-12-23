@@ -3,9 +3,12 @@
 package rex
 
 import (
+	"fmt"
 	"gorex/internal/programresume"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 )
 
 // blockCreator is a creator GoRex has: the flavors it makes blocks from,
@@ -13,33 +16,163 @@ import (
 // what block_creator.list and help.all's block_types say of it.
 type blockCreator struct {
 	name, title, description string
-	flavors                  []flavor
-	methods                  map[string]*blockMethod
-	events                   map[string]any
+	// plugin is the block plugin that offers the creator, empty for one
+	// built into GoRex.
+	plugin  string
+	flavors []flavor
+	methods map[string]*blockMethod
+	events  map[string]any
 	// actions are the methods a key may run as they are, with no
 	// arguments, which client.keymap lists by their titles.
 	actions []clientAction
 }
 
-// creators are the creators GoRex has, sorted by name.
+// creators are the creators built into GoRex, sorted by name.
 var creators = []*blockCreator{audio, fsCreator, onboarding, terminal, tunnel}
 
-// offered are the creators the server offers: all but the fs block's
-// with NoFS, as Rex's with --no-fs.
+// pluginCreators is what of the creators changes while the server runs,
+// as Rex's API revision 43 has it: those block plugins offer, why any of
+// them can't make blocks now, and the list's generation.
+type pluginCreators struct {
+	mu          sync.Mutex
+	offered     []*blockCreator
+	unavailable map[string]*Availability // by creator name
+	generation  uint64
+	due         bool // block_creators_changed is on its way
+}
+
+// creatorsDelay is how long the server waits after the list of creators
+// changes before it tells the clients, so a burst arrives as one event and
+// at most one comes a second, as Rex's.
+const creatorsDelay = time.Second
+
+// offered are the creators the server offers, sorted by name: the built-in
+// ones, but the fs block's with NoFS, as Rex's with --no-fs, and the
+// plugins'.
 func (s *Server) offered() []*blockCreator {
+	out := slices.Clone(creators)
 	if s.opts.NoFS {
-		return slices.DeleteFunc(slices.Clone(creators), func(c *blockCreator) bool { return c == fsCreator })
+		out = slices.DeleteFunc(out, func(c *blockCreator) bool { return c == fsCreator })
 	}
-	return creators
+	s.plugins.mu.Lock()
+	out = append(out, s.plugins.offered...)
+	s.plugins.mu.Unlock()
+	slices.SortFunc(out, func(a, b *blockCreator) int { return strings.Compare(a.name, b.name) })
+	return out
 }
 
 // creatorOf returns the creator that provides a flavor the server offers.
 func (s *Server) creatorOf(name string) (*blockCreator, error) {
-	c, err := creatorOf(name)
-	if c == fsCreator && s.opts.NoFS {
-		return nil, apiErr(CodeNotFound, "block flavor not found: %q", name)
+	if name == "" {
+		return nil, apiErr(CodeBadRequest, "a block needs a flavor")
 	}
-	return c, err
+	for _, c := range s.offered() {
+		if slices.ContainsFunc(c.flavors, func(f flavor) bool { return f.Flavor == name }) {
+			return c, nil
+		}
+	}
+	return nil, apiErr(CodeNotFound, "block flavor not found: %q", name)
+}
+
+// creatable returns the creator that provides a flavor for a new block:
+// one that can't make blocks now fails with block_unavailable, as Rex's.
+func (s *Server) creatable(name string) (*blockCreator, error) {
+	c, err := s.creatorOf(name)
+	if err != nil {
+		return nil, err
+	}
+	if a := s.creatorAvailability(c); a != nil {
+		why := a.Message
+		if why == "" {
+			why = a.Reason
+		}
+		return nil, apiErr(CodeBlockUnavailable, "block flavor %q is unavailable: %s", name, why)
+	}
+	return c, nil
+}
+
+// creatorAvailability is why a creator can't make blocks now, nil while
+// it can.
+func (s *Server) creatorAvailability(c *blockCreator) *Availability {
+	s.plugins.mu.Lock()
+	defer s.plugins.mu.Unlock()
+	return s.plugins.unavailable[c.name]
+}
+
+// setPluginCreators makes a block plugin's creators cs, none taking them
+// away, as the account's configuration adds or removes the plugin; the
+// plugin issues call it.
+func (s *Server) setPluginCreators(plugin string, cs []*blockCreator) {
+	if plugin == "" {
+		panic("rex: a plugin needs a name")
+	}
+	s.plugins.mu.Lock()
+	defer s.plugins.mu.Unlock()
+	s.plugins.offered = slices.DeleteFunc(s.plugins.offered, func(c *blockCreator) bool {
+		if c.plugin == plugin {
+			delete(s.plugins.unavailable, c.name)
+			return true
+		}
+		return false
+	})
+	for _, c := range cs {
+		if c.plugin != plugin {
+			panic(fmt.Sprintf("rex: creator %s is plugin %q's, not %q's", c.name, c.plugin, plugin))
+		}
+		s.plugins.offered = append(s.plugins.offered, c)
+	}
+	s.creatorsChanged()
+}
+
+// setCreatorAvailability says why a plugin's creator can't make blocks
+// now, nil once it can; the plugin issues call it. A creator built into
+// GoRex never has one.
+func (s *Server) setCreatorAvailability(name string, a *Availability) {
+	if a != nil && a.State != "unavailable" {
+		panic("rex: a creator's availability is always unavailable, not " + a.State)
+	}
+	s.plugins.mu.Lock()
+	defer s.plugins.mu.Unlock()
+	if !slices.ContainsFunc(s.plugins.offered, func(c *blockCreator) bool { return c.name == name }) {
+		panic("rex: no plugin offers creator " + name)
+	}
+	if old := s.plugins.unavailable[name]; old == a || old != nil && a != nil && *old == *a {
+		return
+	}
+	if a == nil {
+		delete(s.plugins.unavailable, name)
+	} else {
+		if s.plugins.unavailable == nil {
+			s.plugins.unavailable = map[string]*Availability{}
+		}
+		s.plugins.unavailable[name] = a
+	}
+	s.creatorsChanged()
+}
+
+// creatorsChanged counts a change to the list of creators and, a moment
+// later, tells every connected client, as Rex's block_creators_changed;
+// under plugins.mu.
+func (s *Server) creatorsChanged() {
+	s.plugins.generation++
+	if s.plugins.due {
+		return
+	}
+	s.plugins.due = true
+	time.AfterFunc(creatorsDelay, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.plugins.mu.Lock()
+		gen := s.plugins.generation
+		s.plugins.due = false
+		s.plugins.mu.Unlock()
+		s.serverEvent("block_creators_changed", creatorsChangedEvent{Generation: gen}, "", "session", "all")
+	})
+}
+
+// creatorsChangedEvent is the payload of block_creators_changed.
+type creatorsChangedEvent struct {
+	Generation uint64 `json:"generation"`
 }
 
 var terminal = &blockCreator{
@@ -53,19 +186,6 @@ var terminal = &blockCreator{
 		{Name: "reset", Title: "Reset Terminal", Description: "Put the terminal back as it started, clearing the screen and the scrollback.",
 			Category: "Pane", Keywords: "terminal reset clear scrollback emulator can ris"},
 	},
-}
-
-// creatorOf returns the creator that provides a flavor.
-func creatorOf(name string) (*blockCreator, error) {
-	if name == "" {
-		return nil, apiErr(CodeBadRequest, "a block needs a flavor")
-	}
-	for _, c := range creators {
-		if slices.ContainsFunc(c.flavors, func(f flavor) bool { return f.Flavor == name }) {
-			return c, nil
-		}
-	}
-	return nil, apiErr(CodeNotFound, "block flavor not found: %q", name)
 }
 
 // creatorCalled returns the creator a block method's full name names,
@@ -97,6 +217,9 @@ func (s *Server) startBlock(id, session, flavor string, o BlockOptions) (*block,
 	}
 	if c == audio {
 		return s.startAudio(id, flavor), nil
+	}
+	if c.plugin != "" {
+		return nil, fmt.Errorf("plugin %s's blocks can't start in GoRex yet", c.plugin)
 	}
 	if o.Shell == "" {
 		o.Shell = s.opts.Shell
