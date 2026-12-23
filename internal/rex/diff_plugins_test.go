@@ -105,6 +105,7 @@ func saidPlugins(r *rand.Rand) []saidPlugin {
 			creatorJSON("com.x.space", `,"title":" "`), creatorJSON("com.x.dspace", `,"description":" "`),
 			creatorJSON("com.x.dup", `,"title":"One"`), creatorJSON("com.x.dup", `,"title":"Two"`),
 			creatorJSON("com.x.dupfl", flavors(flavor("")+","+flavor(`,"title":"B"`))),
+			creatorJSON("com.x.order", flavors(flavor(`,"name":"b"`)+","+flavor(`,"name":"_x"`)+","+flavor(`,"name":"B"`)+","+flavor(`,"name":"a-b"`)+","+flavor(`,"name":"a"`)+","+flavor(`,"name":"a_b"`))),
 			creatorJSON("com.x.apiempty", `,"api":{}`), creatorJSON("com.x.apinull", `,"api":null`),
 			creatorJSON("com.x.api", `,"api":{"methods":{"get":{}},"events":{"changed":{"type":"object"}}}`), creatorJSON("com.x.apibad", `,"api":{"methods":{"Bad Name":{"description":"x"}}}`),
 			creatorJSON("com.x.optobj", flavors(flavor(`,"options_schema":{"type":"object"},"ui":["terminal"]`))), creatorJSON("com.x.optfalse", flavors(flavor(`,"options_schema":false`))),
