@@ -3,9 +3,8 @@
 package rex
 
 import (
+	"sync"
 	"time"
-
-	"github.com/google/jsonschema-go/jsonschema"
 )
 
 // An onboarding block runs no program: it keeps the step of a walkthrough
@@ -36,17 +35,19 @@ var onboarding = &blockCreator{
 	name: OnboardingCreator, title: "Onboarding", description: "Keeps the step of a walkthrough that sets up the app, which its clients draw.",
 	flavors: []flavor{{Name: "onboarding", Flavor: OnboardingFlavor, Title: "Onboarding",
 		Description: "A walkthrough's step, which runs no program.", OptionsSchema: schemaOf[onboardingOptions]()}},
-	methods: map[string]*blockMethod{
-		"state":    stateful(bdef("state", "Tell the step the walkthrough is on.", (*Server).onboardingStateOf)),
-		"set_step": stateful(bdef("set_step", "Go to another step of the walkthrough, sending step_changed when it changes.", (*Server).onboardingSetStep)),
-	},
-	events: map[string]any{"step_changed": func() *jsonschema.Schema {
+	methods: sync.OnceValue(func() map[string]*blockMethod {
+		return map[string]*blockMethod{
+			"state":    stateful(bdef("state", "Tell the step the walkthrough is on.", (*Server).onboardingStateOf)),
+			"set_step": stateful(bdef("set_step", "Go to another step of the walkthrough, sending step_changed when it changes.", (*Server).onboardingSetStep)),
+		}
+	}),
+	events: sync.OnceValue(func() map[string]any {
 		s := schemaOf[onboardingState]()
 		zero := 0.0
 		s.Properties["generation"].Minimum = &zero
 		s.Description = "Sent as the walkthrough goes to another step; one whose generation is no newer than the state a client holds is stale."
-		return s
-	}()},
+		return map[string]any{"step_changed": s}
+	}),
 }
 
 // stateful gives a method's result Rex's bound on its generation.

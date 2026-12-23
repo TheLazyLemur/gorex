@@ -155,7 +155,7 @@ func (s *Server) clientAction(c *ctrl, in actionIn) (actionOut, error) {
 		return actionOut{}, apiErr(CodeNotFound, "the server cannot perform %q because no block type is named %q (client actions are performed by the client)", in.Action, crName)
 	}
 	_, isAction := cr.action(short)
-	if cr.methods[short] == nil {
+	if cr.methodSet()[short] == nil {
 		return actionOut{}, apiErr(CodeNotFound, "block type %q has no action or method named %q", crName, short)
 	}
 	if in.SessionID == "" {

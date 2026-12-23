@@ -6,10 +6,10 @@ import (
 	"context"
 	"os/exec"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/google/jsonschema-go/jsonschema"
 )
 
 // An audio block carries a client's microphone into Rex Microphone, a
@@ -72,14 +72,16 @@ var audio = &blockCreator{
 		{Name: "speaker", Flavor: SpeakerFlavor, Title: "Speaker", OptionsSchema: schemaOf[struct{}](),
 			Description: "Sends what programs play into Rex Speaker, a speaker of this machine, to its owner."},
 	},
-	methods: map[string]*blockMethod{
-		"status": bdef("status", "Tell whether the device is ready, whether a program uses it, and who owns the block.", (*Server).audioStatusOf),
-	},
-	events: map[string]any{"status_changed": func() *jsonschema.Schema {
+	methods: sync.OnceValue(func() map[string]*blockMethod {
+		return map[string]*blockMethod{
+			"status": bdef("status", "Tell whether the device is ready, whether a program uses it, and who owns the block.", (*Server).audioStatusOf),
+		}
+	}),
+	events: sync.OnceValue(func() map[string]any {
 		s := schemaOf[audioStatus]()
 		s.Description = "Sent as the block's status changes, as status gives it."
-		return s
-	}()},
+		return map[string]any{"status_changed": s}
+	}),
 }
 
 // startAudio makes an audio block of a flavor.

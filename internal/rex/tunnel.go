@@ -85,14 +85,16 @@ var tunnel = &blockCreator{
 		{Name: "listen", Flavor: ListenFlavor, Title: "Listen tunnel", OptionsSchema: portRange(schemaOf[listenOptions]()),
 			Description: "Listens on an address or a Unix socket, and has its owner connect each connection it takes onward, like ssh -R."},
 	},
-	methods: map[string]*blockMethod{
-		"info": bdef("info", "Tell what the tunnel forwards and how many connections it relays.", (*Server).tunnelInfo),
-	},
-	events: map[string]any{"connection_requested": func() *jsonschema.Schema {
+	methods: sync.OnceValue(func() map[string]*blockMethod {
+		return map[string]*blockMethod{
+			"info": bdef("info", "Tell what the tunnel forwards and how many connections it relays.", (*Server).tunnelInfo),
+		}
+	}),
+	events: sync.OnceValue(func() map[string]any {
 		s := schemaOf[connectionRequested]()
 		s.Description = "Sent as a listen tunnel takes a connection, for its owner to open the connection's stream."
-		return s
-	}()},
+		return map[string]any{"connection_requested": s}
+	}),
 }
 
 // tun is a tunnel block's own state.

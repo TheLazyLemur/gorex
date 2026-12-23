@@ -153,10 +153,10 @@ func TestDescribeBlock(t *testing.T) {
 
 	// then
 	// ... both list the terminal's methods, the creators the audio blocks, the fs block, the onboarding block and the tunnel too, and a block not in the session is not found
-	if d.Block.BlockID != ID(blocks[0]) || d.Block.Placement != "placed" || len(d.API.Methods) != len(terminalMethods) || d.API.Methods["write"].InputSchema == nil {
+	if d.Block.BlockID != ID(blocks[0]) || d.Block.Placement != "placed" || len(d.API.Methods) != len(terminalMethods()) || d.API.Methods["write"].InputSchema == nil {
 		t.Errorf("described %+v", d)
 	}
-	if len(cl.Creators) != 5 || cl.Creators[0].Name != AudioCreator || cl.Creators[1].Name != FSCreator || cl.Creators[2].Name != OnboardingCreator || cl.Creators[4].Name != TunnelCreator || cl.Creators[3].Name != TerminalCreator || cl.Creators[3].Flavors[0].Flavor != ShellFlavor || len(cl.Creators[3].API.Methods) != len(terminalMethods) || missing != CodeNotFound {
+	if len(cl.Creators) != 5 || cl.Creators[0].Name != AudioCreator || cl.Creators[1].Name != FSCreator || cl.Creators[2].Name != OnboardingCreator || cl.Creators[4].Name != TunnelCreator || cl.Creators[3].Name != TerminalCreator || cl.Creators[3].Flavors[0].Flavor != ShellFlavor || len(cl.Creators[3].API.Methods) != len(terminalMethods()) || missing != CodeNotFound {
 		t.Errorf("creators %+v; a missing block %q", cl, missing)
 	}
 }

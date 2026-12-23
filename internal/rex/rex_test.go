@@ -653,14 +653,14 @@ func TestHelp(t *testing.T) {
 		return m.Description == "" || m.Invoke.Method != m.Name || len(m.ValidationNotes) == 0 || schemas == (m.Name == "help.all" || m.Name == "block.method" || m.Name == "session.help")
 	})
 	sorted := slices.IsSortedFunc(help.Methods, func(a, b MethodHelp) int { return strings.Compare(a.Name, b.Name) })
-	if err != nil || len(help.Methods) != len(methods) || undocumented || !sorted {
+	if err != nil || len(help.Methods) != len(methods()) || undocumented || !sorted {
 		t.Errorf("help %+v: %v", help, err)
 	}
-	if len(help.BlockTypes) != 5 || help.BlockTypes[0].Creator != AudioCreator || len(help.BlockTypes[0].Methods) != len(audio.methods) ||
-		help.BlockTypes[1].Creator != FSCreator || len(help.BlockTypes[1].Methods) != len(fsCreator.methods) ||
-		help.BlockTypes[2].Creator != OnboardingCreator || len(help.BlockTypes[2].Methods) != len(onboarding.methods) ||
-		help.BlockTypes[3].Creator != TerminalCreator || len(help.BlockTypes[3].Methods) != len(terminalMethods) ||
-		help.BlockTypes[4].Creator != TunnelCreator || len(help.BlockTypes[4].Methods) != len(tunnel.methods) {
+	if len(help.BlockTypes) != 5 || help.BlockTypes[0].Creator != AudioCreator || len(help.BlockTypes[0].Methods) != len(audio.methods()) ||
+		help.BlockTypes[1].Creator != FSCreator || len(help.BlockTypes[1].Methods) != len(fsCreator.methods()) ||
+		help.BlockTypes[2].Creator != OnboardingCreator || len(help.BlockTypes[2].Methods) != len(onboarding.methods()) ||
+		help.BlockTypes[3].Creator != TerminalCreator || len(help.BlockTypes[3].Methods) != len(terminalMethods()) ||
+		help.BlockTypes[4].Creator != TunnelCreator || len(help.BlockTypes[4].Methods) != len(tunnel.methods()) {
 		t.Errorf("block types %+v", help.BlockTypes)
 	}
 }

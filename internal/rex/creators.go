@@ -20,8 +20,8 @@ type blockCreator struct {
 	// built into GoRex.
 	plugin  string
 	flavors []flavor
-	methods map[string]*blockMethod
-	events  map[string]any
+	methods func() map[string]*blockMethod
+	events  func() map[string]any
 	// actions are the methods a key may run as they are, with no
 	// arguments, which client.keymap lists by their titles.
 	actions []clientAction
@@ -239,10 +239,28 @@ func (s *Server) startBlock(id, session, flavor string, o BlockOptions) (*block,
 	return b, nil
 }
 
+// methodSet and eventSet are the methods and the event schemas of the
+// creator's blocks, made when first asked for; a creator with none, as
+// the fs creator has no events and a plugin's has no methods, has nil.
+func (c *blockCreator) methodSet() map[string]*blockMethod {
+	if c.methods == nil {
+		return nil
+	}
+	return c.methods()
+}
+
+func (c *blockCreator) eventSet() map[string]any {
+	if c.events == nil {
+		return nil
+	}
+	return c.events()
+}
+
 // api is the methods and events of the creator's blocks.
 func (c *blockCreator) api() blockAPI {
-	api := blockAPI{Methods: map[string]apiMethod{}, Events: c.events}
-	for _, m := range c.methods {
+	api := blockAPI{Methods: map[string]apiMethod{}}
+	api.Events = c.eventSet()
+	for _, m := range c.methodSet() {
 		am := apiMethod{Description: m.description, InputSchema: m.args, OutputSchema: m.output}
 		for _, a := range c.actions {
 			if a.Name == m.name {
@@ -261,7 +279,7 @@ func (c *blockCreator) blockType() blockType {
 	for _, f := range c.flavors {
 		t.Flavors = append(t.Flavors, f.Flavor)
 	}
-	for _, m := range c.methods {
+	for _, m := range c.methodSet() {
 		full := c.name + "." + m.name
 		t.Methods = append(t.Methods, blockMethodHelp{
 			Name: m.name, Description: m.description, Invoke: Invoke{full}, ArgsSchema: m.args, OutputSchema: m.output,

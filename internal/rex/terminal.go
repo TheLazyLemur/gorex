@@ -59,7 +59,7 @@ func bdef[In, Out any](name, description string, fn func(*Server, *ctrl, *block,
 var terminalInputs = map[string]string{"set_theme": "term.DefaultColors"}
 
 // terminalMethods are the terminal blocks' methods, by short name.
-var terminalMethods = func() map[string]*blockMethod {
+var terminalMethods = sync.OnceValue(func() map[string]*blockMethod {
 	out := map[string]*blockMethod{}
 	for _, m := range []*blockMethod{
 		bdef("write", "Type text into the terminal, as a person at its keyboard would. The call returns once the text is queued for the program.", (*Server).terminalWrite),
@@ -91,7 +91,7 @@ var terminalMethods = func() map[string]*blockMethod {
 		out[m.name] = m
 	}
 	return out
-}()
+})
 
 // sizeMethod is size, whose desired is never null and whose times are
 // date-times, as in Rex, which its Go types cannot say.
@@ -435,7 +435,7 @@ func (s *Server) callBlock(c *ctrl, sessionID, blockID string, cr *blockCreator,
 	if cr != nil && cr != b.creator {
 		return nil, apiErr(CodeConflict, "block %s is not a %s block", blockID, cr.name)
 	}
-	m := b.creator.methods[name]
+	m := b.creator.methodSet()[name]
 	if m == nil {
 		return nil, apiErr(CodeMethodNotFound, "method not found: %q", name)
 	}
