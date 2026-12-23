@@ -1,0 +1,32 @@
+# One recorded line of each message shape Rex 1.1.0-preview.2 and its Lua
+# module plugin exchanged (both directions), for the codec test. The last
+# hello is from a command plugin declared with settings. One caller's user
+# name is replaced with "me".
+{"type":"hello","api_revision":64,"rex_version":"1.1.0-preview.2","name":"counter","state_dir":"/tmp/r311/st/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/state/counter","scratch_dir":"/tmp/r311/st/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/run/83259/scratch/counter","host_id":"969ac9e2-149d-46da-ab71-ff6d11fc336a","data_endpoint":"/tmp/r311/h/Library/Application Support/rex/plugins/c312ca4f/83259/0.sock"}
+{"type":"welcome","api_revision":64,"version":"v0.0.0-20261221201302-be7e4dfeaaa3","creators":[{"name":"com.example.counter","title":"Counter","description":"Counts presses of j.","flavors":[{"name":"counter","title":"Counter","description":"Counts presses of j.","ui":["terminal"]}],"api":{"events":{"changed":{"type":"object","properties":{"n":{"type":"number"}},"required":["n"],"additionalProperties":false}},"methods":{"bump":{"description":"Add one.","actions":[{"name":"bump","title":"Bump Counter","description":"Add one."}]},"get":{"description":"Get the count."}}}}]}
+{"type":"ping","id":1,"timeout_ms":10000}
+{"type":"reply","id":1}
+{"type":"block.create","id":3,"timeout_ms":30000,"session_id":"session:01a2a21b-8fa6-7018-b45f-43f774a12c05","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","creator":"com.example.counter","flavor":"counter","caller":{"client_id":"client:01a2a21b-9035-7137-80be-fabab51c73ad","principal":{"kind":"peer","transport":"unix","display":"uid 501","uid":501,"gid":20,"pid":92042}}}
+{"type":"block.event","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":1,"event":{"type":"session_attached","payload":{"session_id":"session:01a2a21b-8fa6-7018-b45f-43f774a12c05","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5"}}}
+{"type":"block.event","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":2,"event":{"type":"owner_changed","payload":{"block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","owner":"client:01a2a21b-9035-7137-80be-fabab51c73ad","reason":"create"}}}
+{"type":"block.event","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":3,"event":{"type":"session_view_changed","payload":{}}}
+{"type":"block.event","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":6,"event":{"type":"client_disconnected","payload":{"client_id":"client:01a2a21b-9035-7137-80be-fabab51c73ad"}}}
+{"type":"ack","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":6}
+{"type":"block.event","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":7,"event":{"type":"block_event","payload":{"block_id":"block:01a2a21b-8fb6-7543-8e82-e799dae36dc6","creator_name":"com.superlogical.terminal","name":"process_changed","payload":{"generation":2,"foreground":{"pid":92041,"user_id":501,"user":"me","name":"sleep","path":"/bin/sleep","invoked_path":"/bin/sleep","argv0":"/bin/sleep","cwd":"/private/tmp/r311/h"}}}}}
+{"type":"block.event","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":8,"event":{"type":"client_connected","payload":{"client_id":"client:01a2a21b-90e7-787a-a46b-5d1a92d28fc0"}}}
+{"type":"block.call","id":4,"block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","method":"bump","args":{},"caller":{"client_id":"client:01a2a21b-90e7-787a-a46b-5d1a92d28fc0","principal":{"kind":"peer","transport":"unix","display":"uid 501","uid":501,"gid":20,"pid":92048}}}
+{"type":"reply","id":5,"result":{"n":1}}
+{"type":"terminal.open","id":9,"timeout_ms":5000,"block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","stream_id":4,"token":"ddMB0ZgQPH6OSY7_tm5_4w","size":{"columns":80,"rows":24,"cell_width":8,"cell_height":16},"env":["TERM=xterm-256color","COLORTERM=truecolor"]}
+{"type":"block.action","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","seq":1,"action":{"type":"event","payload":{"name":"changed","payload":{"n":2}}}}
+{"type":"block.snapshot","id":29,"timeout_ms":10000,"block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","dir":"/tmp/r311/st/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/run/83259/scratch/counter/snapshot-443101771"}
+{"type":"shutdown","grace_ms":5000}
+{"type":"data.cancel","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","stream_id":4,"cause":"other"}
+{"type":"data.closed","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","stream_id":4,"code":1,"count":250,"message":"context canceled","terminal_result":"failed"}
+{"type":"bye","reason":"shutdown"}
+{"type":"block.restore","id":1,"timeout_ms":30000,"session_id":"session:01a2a21b-8fa6-7018-b45f-43f774a12c05","block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5","creator":"com.example.counter","flavor":"counter","dir":"/tmp/r311/st/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/run/83259/scratch/counter/restore-486476675"}
+{"type":"block.close","id":3,"timeout_ms":3000,"block_id":"block:01a2a21b-9037-7683-a16b-164c7b065de5"}
+{"type":"reply","id":5,"error":{"code":"internal","message":"counter_mod.lua:13: boom"}}
+{"type":"stopping"}
+{"type":"hello","api_revision":64,"rex_version":"1.1.0-preview.2","name":"counter","state_dir":"/tmp/r311/st2/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/state/counter","scratch_dir":"/tmp/r311/st2/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/run/33798/scratch/counter","host_id":"6c151697-e64c-4d5e-9b93-0003d77902cf","sessions_saved":true,"data_endpoint":"/tmp/r311/h/Library/Application Support/rex/plugins/c312ca4f/33798/0.sock"}
+{"type":"block.event","block_id":"block:01a2a222-3351-7f64-bf17-54abae01f778","seq":9,"event":{"type":"client_connection_changed","payload":{"client_id":"client:01a2a222-c5a8-745a-b24f-4ab680d98082","connection_state":"lost"}}}
+{"type":"hello","api_revision":64,"rex_version":"1.1.0-preview.2","name":"notes","state_dir":"/tmp/rxp/st/servers/bea30b9d5702b62fd5de2a14e25b9452889555b31d4e580b6439ad2ac53d47b6/plugins/state/notes","scratch_dir":"/tmp/rxp/st/servers/bea30b9d5702b62fd5de2a14e25b9452889555b31d4e580b6439ad2ac53d47b6/plugins/run/79410/scratch/notes","host_id":"21259657-9fd1-4e6e-b557-ec840e7d7fbd","sessions_saved":true,"settings":{"a":1},"data_endpoint":"/tmp/rxp/h/Library/Application Support/rex/plugins/bea30b9d/79410/1.sock"}
