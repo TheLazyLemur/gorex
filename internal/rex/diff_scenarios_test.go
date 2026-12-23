@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -106,6 +107,34 @@ time.sleep(1.5); print("READY", flush=True); time.sleep(600)`
 const listDirScript = `d="$HOME/list-dir"; chmod -R u+rwx "$d" 2>/dev/null; rm -rf "$d"
 mkdir -p "$d/sub1" "$d/Sub2" "$d/.hid" "$d/noperm" && cd "$d" && touch f1 .hf && chmod 000 noperm
 ln -s sub1 lnd; ln -s f1 lnf; ln -s nowhere broken; printf READY; exec sleep 600`
+
+// hsplit and vsplit are layouts of two side by side and one above the
+// other, the first taking the ratio given.
+func hsplit(ratio, before, after string) string { return split("horizontal", ratio, before, after) }
+func vsplit(ratio, before, after string) string { return split("vertical", ratio, before, after) }
+
+func split(direction, ratio, before, after string) string {
+	return `{"split":{"direction":"` + direction + `","ratio":` + ratio + `,"before":` + before + `,"after":` + after + `}}`
+}
+
+// floatsWindow makes a window of one tiled block with a floating layer of
+// each bounds on it, in front of the one before.
+func floatsWindow(bounds ...string) []call {
+	steps := []call{{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`}}
+	for _, b := range bounds {
+		steps = append(steps, call{actor, "session.new_layer", `{"session_id":"session#1","bounds":` + b + `,"layout":` + sh + `}`})
+	}
+	return steps
+}
+
+// focusFrom moves the focus from a block in a direction, and views the result.
+func focusFrom(block int, dir string, wrap bool) []call {
+	return []call{
+		{actor, "session.focus_block", fmt.Sprintf(`{"session_id":"session#1","block_id":"block#%d"}`, block)},
+		{actor, "session.focus_direction", fmt.Sprintf(`{"session_id":"session#1","direction":%q,"wrap":%t}`, dir, wrap)},
+		{actor, "session.view", `{"session_id":"session#1"}`},
+	}
+}
 
 // tm is a terminal method's full name.
 func tm(name string) string { return TerminalCreator + "." + name }
@@ -316,6 +345,49 @@ var scenarios = []scenario{
 		{actor, "session.focus_direction", `{"session_id":"session#1","direction":"right"}`},
 		{actor, "session.view", `{"session_id":"session#1"}`},
 	}},
+	// A block that lies beside no part of the focused one, wholly on that
+	// side, is taken when no block does: the one whose top-left corner is
+	// nearest the focused block's, not the one whose centre is.
+	// Blocks still tied, in one layer: the later in layout order.
+	{"focus_direction between tied blocks of one layer", slices.Concat(
+		[]call{{actor, "session.new_window", `{"session_id":"session#1","layout":` + vsplit("0.25", vsplit("0.5", sh, sh), sh) + `}`}},
+		focusFrom(2, "left", true),
+		[]call{{actor, "session.new_window", `{"session_id":"session#1","layout":` + hsplit("0.5", vsplit("0.25", sh, vsplit("0.6666666666666666", sh, sh)), vsplit("0.5", sh, sh)) + `}`}},
+		focusFrom(5, "right", false))},
+	{"focus_direction to a block beside no part of the focused one", slices.Concat(
+		floatsWindow("[0.9375,0.0625,0.0625,0.25]", "[0.25,0.625,0.25,0.3125]", "[0.5625,0.875,0.1875,0.125]", "[0.0625,0.5,0.0625,0.125]"),
+		focusFrom(2, "left", false), focusFrom(2, "down", false), focusFrom(2, "up", false), focusFrom(2, "right", false),
+		focusFrom(5, "right", false), focusFrom(3, "up", false))},
+	// A block that only meets the focused one at a corner is wholly on that
+	// side; one that crosses its edge is not.
+	{"focus_direction needs a block wholly on that side", slices.Concat(
+		floatsWindow("[0.5,0.5,0.125,0.125]", "[0.375,0.25,0.25,0.125]", "[0.375,0,0.125,0.125]"),
+		focusFrom(2, "left", false), focusFrom(2, "right", false), focusFrom(3, "down", false), focusFrom(4, "right", false))},
+	// A block beside part of the focused one, however far, is taken before
+	// one that is not, however near.
+	{"focus_direction prefers a block beside the focused one", slices.Concat(
+		floatsWindow("[0.75,0.5,0.125,0.125]", "[0,0.5,0.125,0.125]", "[0.5,0.125,0.125,0.125]"),
+		focusFrom(2, "left", false), focusFrom(4, "left", false), focusFrom(4, "down", false), focusFrom(3, "down", false))},
+	// Blocks as near tie: of those at the least gap, the one the focus was on
+	// last wins, then the one whose top-left corner is nearest; of those
+	// beside no part of the focused one, the one whose corner is nearest, then
+	// the one in front.
+	{"focus_direction ties beside no part of the focused one", slices.Concat(
+		floatsWindow("[0.5,0.5,0.125,0.125]", "[0.125,0.125,0.125,0.125]", "[0.125,0.875,0.125,0.125]"),
+		focusFrom(2, "left", false),
+		floatsWindow("[0.125,0.875,0.125,0.125]", "[0.125,0.125,0.125,0.125]", "[0.5,0.5,0.125,0.125]"),
+		focusFrom(8, "left", false),
+		floatsWindow("[0.0625,0.5,0.1875,0.25]", "[0.125,0.25,0.125,0.25]", "[0.75,0.375,0.125,0.25]"),
+		focusFrom(12, "left", false),
+		[]call{{actor, "session.focus_block", `{"session_id":"session#1","block_id":"block#10"}`}},
+		focusFrom(12, "left", false))},
+	// With wrap, a search from beyond the other edge takes a block beside no
+	// part of the focused one as well.
+	{"focus_direction wraps to a block beside no part of the focused one", slices.Concat(
+		[]call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + sh + `}`},
+			{actor, "session.new_split", `{"session_id":"session#1","direction":"vertical","side":"after","layout":` + sh + `}`}},
+		focusFrom(1, "left", true), focusFrom(2, "right", true), focusFrom(1, "left", false))},
 	// A block given no directory starts in the home directory, whatever
 	// directory the block it splits, or the focused one, started in, moved
 	// to or reported.
