@@ -37,10 +37,6 @@ type blockHost struct {
 const probeLua = `rex.plugin{ name = "probe", command = { %q, %q } }`
 
 func newBlockHost(t *testing.T, rex string) *blockHost {
-	if rex == "" && newestRevision < 44 {
-		newestRevision = 44 // shortcut: GoRex advertises 43 until what 44 needs was checked, #477
-		t.Cleanup(func() { newestRevision = apiRevision })
-	}
 	h := &blockHost{t: t, rex: rex, dir: testDir(t), names: map[string]string{}, seq: map[string]float64{}}
 	h.conf(h.lua())
 	h.start()
