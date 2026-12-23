@@ -20,7 +20,7 @@ func blockCmd(g *globals) *cobra.Command {
 		Use:   "block",
 		Short: "List, inspect, drive and arrange blocks",
 	}
-	cmd.AddCommand(notMade("new FLAVOR"), blockLsCmd(g), blockInspectCmd(g), blockFocusCmd(g), blockTypesCmd(g),
+	cmd.AddCommand(notMade("new [flags] FLAVOR [OPTIONS]"), blockLsCmd(g), blockInspectCmd(g), blockFocusCmd(g), blockTypesCmd(g),
 		sendCmd(g), sendKeyCmd(g), captureCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g),
 		notMade("stream BLOCK [DATA_REF]"), blockCallCmd(g), blockRenameCmd(g), blockCloseCmd(g))
 	return cmd
