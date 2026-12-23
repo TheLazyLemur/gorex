@@ -373,7 +373,16 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 		if o.Interactive {
 			args = append(args, "-i")
 		}
-		path, argv, _, err = shellCommand(append(append(args, "-c", `exec "$@"`, "rex"), o.Command...))
+		if filepath.Base(args[0]) == "fish" {
+			path, argv, _, err = shellCommand(append(append(args, "-c", `exec "$@"`, "rex"), o.Command...))
+		} else {
+			// The program is set as the arguments after the startup files run, which may themselves set --.
+			set := make([]string, len(o.Command))
+			for i, w := range o.Command {
+				set[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+			}
+			path, argv, _, err = shellCommand(append(args, "-c", `\builtin \set -- `+strings.Join(set, " ")+`; \exec "$@"`, "rex"))
+		}
 		return path, argv, filepath.Base(o.Command[0]), err
 	case len(o.Command) > 0:
 		// On Windows a command starts itself, not through the shell, as in Rex.
