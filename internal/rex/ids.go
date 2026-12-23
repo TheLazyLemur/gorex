@@ -2,12 +2,13 @@ package rex
 
 import (
 	"bytes"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+
+	"gorex/internal/rexlua"
 )
 
 // idKinds are the kinds of ID the fields of a request name, which Rex
@@ -69,7 +70,7 @@ func canonicalIDs(m *method, params json.RawMessage) json.RawMessage {
 			delete(fields, f)
 			changed = true
 		case err == nil:
-			if c := canonicalID(kind, *id); c != *id {
+			if c := rexlua.CanonicalID(kind, *id); c != *id {
 				fields[f], _ = json.Marshal(c)
 				changed = true
 			}
@@ -79,7 +80,7 @@ func canonicalIDs(m *method, params json.RawMessage) json.RawMessage {
 				if id == nil {
 					out[i] = zeroID(kind)
 				} else {
-					out[i] = canonicalID(kind, *id)
+					out[i] = rexlua.CanonicalID(kind, *id)
 				}
 			}
 			if b, _ := json.Marshal(out); !bytes.Equal(b, raw) {
@@ -93,26 +94,6 @@ func canonicalIDs(m *method, params json.RawMessage) json.RawMessage {
 	}
 	b, _ := json.Marshal(fields)
 	return b
-}
-
-// canonicalID is id as Rex spells an ID of a kind it decodes, or id
-// itself when it is not one.
-func canonicalID(kind, id string) string {
-	k, u, _ := strings.Cut(id, ":")
-	if kind == "anchor" {
-		kind = k
-	}
-	if idError(kind, id) != "" {
-		return id
-	}
-	switch len(u) {
-	case 36 + 2:
-		u = u[1:37]
-	case 36 + 9:
-		u = u[9:]
-	}
-	u = strings.ToLower(strings.ReplaceAll(u, "-", ""))
-	return k + ":" + u[:8] + "-" + u[8:12] + "-" + u[12:16] + "-" + u[16:20] + "-" + u[20:]
 }
 
 // zeroID is the ID of a kind Rex decodes an absent or null one as, and
@@ -165,7 +146,7 @@ func checkIDs(m *method, name string, params json.RawMessage) error {
 			} else if err != nil {
 				msg = err.Error() // Go's, as Rex's typed ID gives it
 			} else if id != nil {
-				msg = idError(idKinds[f], *id)
+				msg = rexlua.IDError(idKinds[f], *id)
 				malformed = true
 			}
 			if msg == "" {
@@ -185,57 +166,6 @@ func checkIDs(m *method, name string, params json.RawMessage) error {
 		}
 	}
 	return nil
-}
-
-// idError is why id is not an ID of a kind, as Rex words it, or "" when
-// it is one; an anchor is a block's ID or a split's.
-func idError(kind, id string) string {
-	k, u, ok := strings.Cut(id, ":")
-	if kind == "anchor" {
-		if !ok || k != "block" && k != "split" {
-			return fmt.Sprintf("anchor ID must start with \"block:\" or \"split:\": %q", id)
-		}
-		kind = k
-	}
-	if !ok || k != kind {
-		return fmt.Sprintf("%s ID must start with %q: %q", kind, kind+":", id)
-	}
-	if err := uuidError(u); err != "" {
-		return fmt.Sprintf("invalid %s ID UUID: %s", kind, err)
-	}
-	return ""
-}
-
-// uuidError is why Rex 1.0.2-preview.2 refuses u as an ID's UUID, or ""
-// when it takes it: hex digits in groups of 8, 4, 4, 4 and 12, braced
-// (it looks at neither brace) or after urn:uuid: or not, or 32 hex digits
-// alone. It names only a missing urn:uuid: prefix; preview.1 said more.
-func uuidError(u string) string {
-	const invalid = "invalid uuid"
-	switch len(u) {
-	case 32:
-		if _, err := hex.DecodeString(u); err != nil {
-			return invalid
-		}
-		return ""
-	case 36:
-	case 36 + 2:
-		u = u[1:]
-	case 36 + 9:
-		if !strings.EqualFold(u[:9], "urn:uuid:") {
-			return "invalid UUID: missing urn:uuid: prefix"
-		}
-		u = u[9:]
-	default:
-		return invalid
-	}
-	if u[8] != '-' || u[13] != '-' || u[18] != '-' || u[23] != '-' {
-		return invalid
-	}
-	if _, err := hex.DecodeString(u[:8] + u[9:13] + u[14:18] + u[19:23] + u[24:36]); err != nil {
-		return invalid
-	}
-	return ""
 }
 
 // callerRequest is how Rex names the request of a method that acts as

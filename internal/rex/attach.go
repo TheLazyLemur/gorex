@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"slices"
 	"time"
+
+	"gorex/internal/rexlua"
 )
 
 // attachFree are the methods a connection may call with a session_id of
@@ -26,7 +28,7 @@ func (s *Server) checkAttached(c *ctrl, name string, params json.RawMessage) err
 	}
 	// A client.action for another server's session names none of this
 	// one's; a malformed session_id fails as the request is decoded.
-	if attachFree[name] || json.Unmarshal(params, &p) != nil || idError("session", p.SessionID) != "" || name == "client.action" && p.Server != "" {
+	if attachFree[name] || json.Unmarshal(params, &p) != nil || rexlua.IDError("session", p.SessionID) != "" || name == "client.action" && p.Server != "" {
 		return nil
 	}
 	s.mu.Lock()

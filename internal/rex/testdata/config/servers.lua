@@ -42,3 +42,42 @@ end }
 rex.action{ name = "exectimeout", title = "Exec timeout", run = function()
   return enc(rex.exec.session({ "sh", "-c", "echo started; sleep 5" }, { timeout = 0.5 }))
 end }
+rex.action{ name = "execmax", title = "Exec max_bytes", run = function()
+  return enc(rex.exec.session({ "sh", "-c", "echo 0123456789abcdef" }, { max_bytes = 8 }))
+end }
+rex.action{ name = "execinteractive", title = "Exec interactive", run = function()
+  return enc(rex.exec.session({ "sh", "-c", "echo hi" }, { interactive = true }))
+end }
+rex.action{ name = "execblock", title = "Exec block", run = function(ctx)
+  return enc(rex.exec.session({ "pwd" }, { block = ctx.block_id }))
+end }
+rex.action{ name = "execblocktable", title = "Exec block table", run = function(ctx)
+  return enc(rex.exec.session({ "pwd" }, { block = { id = ctx.block_id } }))
+end }
+rex.action{ name = "execblockcwd", title = "Exec block and cwd", run = function(ctx)
+  return enc(rex.exec.session({ "pwd" }, { block = ctx.block_id, cwd = "/" }))
+end }
+rex.action{ name = "execbadblock", title = "Exec bad block", run = function()
+  local function why(o) return select(2, rex.exec.session({ "pwd" }, o)) end
+  return enc(why{ block = 5 }, why{ block = {} }, why{ block = { id = 5 } }, why{ block = true }, why{ block = print },
+    why{ block = "nolabel" }, why{ block = "" }, why{ block = "block:garbage" }, why{ block = "BLOCK:00000000" },
+    why{ block = 5, cwd = 1 }, why{ block = 5, interactive = "x" }, why{ block = 5, max_bytes = "y" }, why{ block = 5, timeout = "z" },
+    rex.exec.session({ "pwd" }, { block = "block:00000000-0000-0000-0000-000000000000" }),
+    rex.exec.session({ "pwd" }, { block = "block:01a24600-0000-7000-8000-000000000001" }))
+end }
+rex.action{ name = "execbadopts", title = "Exec bad options", run = function()
+  local function why(o) return select(2, rex.exec.session({ "pwd" }, o)) end
+  return enc(why{ interactive = "x" }, why{ interactive = 1 }, why{ interactive = {} }, why{ max_bytes = "x" }, why{ max_bytes = "8" },
+    why{ max_bytes = 0 }, why{ max_bytes = -1 }, why{ max_bytes = 1.5 }, why{ max_bytes = 2^31 }, why{ max_bytes = 1e100 },
+    why{ max_bytes = 0/0 }, why{ max_bytes = math.huge }, why{ interactive = "x", max_bytes = "y" },
+    why{ interactive = "x", timeout = "z" }, why{ max_bytes = "y", timeout = "z" }, why{ env = 5, interactive = "x" })
+end }
+rex.action{ name = "execmaxcuts", title = "Exec max_bytes cuts", run = function()
+  local function go(out, n) return rex.exec.session({ "sh", "-c", "printf '" .. out .. "'" }, { max_bytes = n }) end
+  return enc(go("01234567", 8), go("012345678", 8), go("abc", 1), go("ab   cd", 4), go("ab\\n\\n\\ncd", 4),
+    go("\\303\\251\\303\\251\\303\\251", 3), go("a\\360\\237\\230\\200b", 3), go("hi", 983040), go("hi", 983041),
+    go("hi", 2^31 - 1), go("hi", 2^20), go("hi", 1.0))
+end }
+rex.action{ name = "execinteractivefalse", title = "Exec interactive false", run = function()
+  return enc(rex.exec.session({ "sh", "-c", "echo hi" }, { interactive = false }))
+end }

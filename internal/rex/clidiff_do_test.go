@@ -227,6 +227,8 @@ func doCases() []cliCase {
 		e("local h = rex.exec.start(" + argv("sleep", "5") + ") return {h:kill('SIGBOGUS') == nil}"),
 		e("return {type(rex.exec), getmetatable(rex.exec) ~= nil, type(rex.exec.start), type(rex.exec.session)}"),
 		e("local function why(...) return select(2, rex.exec.session(...)) end return {why('x'), why({}), why({n=1}), why({'echo', {}}), why({'echo'}, 5), why({'echo'}, {cwd=1}), why({'echo'}, {env=5}), why({'echo'}, {env={['A=B']='x'}}), why({'echo'}, {env={A=true}}), why({'echo'}, {timeout='x'}), why({'echo'}, {timeout=0}), why({'echo', 1}, {bogus=1, env={A=false, B=2}})}"),
+		// rex.exec.session's interactive, max_bytes and block, from Rex 1.1.0-preview.2 (#346): each refused before there is a session to ask
+		e("local function why(...) return select(2, rex.exec.session(...)) end return {why({'echo'}, {interactive=1}), why({'echo'}, {max_bytes='x'}), why({'echo'}, {max_bytes=0}), why({'echo'}, {max_bytes=1.5}), why({'echo'}, {block=5}), why({'echo'}, {block='x'}), why({'echo'}, {block={id=5}}), why({'echo'}, {block='block:garbage'}), why({'echo'}, {block='block:00000000-0000-0000-0000-000000000000', interactive=true, max_bytes=5})}"),
 		// the wording of what Lua's calls refuse, from Rex 1.1.0-preview.2
 		// (#344), which a script sees as a message
 		e("local function why(f, ...) local ok, a, b = pcall(f, ...) if ok then return b end return a end return {why(rex.exec, {'nonexistent-prog-xyz'}), why(rex.exec, {}), why(rex.exec, 'ls'), why(rex.exec, {'ls'}, {timeout=0}), why(rex.json.decode, '{bad'), why(io.popen, 'ls'), why(os.execute, 'ls')}"),
