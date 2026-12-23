@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -217,6 +218,86 @@ func detectScenarios(bin string) []scenario {
 	}
 }
 
+// matcherRules are trust rules that use the matchers' options: claude
+// takes a prefixed UUID, codex a name, and vim a path inside /usr.
+const matcherRules = `rex.set("resume.trust.claude", {command = {"claude", "--resume", rex.match.uuid {prefix = "T-"}}})
+rex.set("resume.trust.codex", {command = {"codex", "--name", rex.match.name}})
+rex.set("resume.trust.vim", {command = {"vim", rex.match.under("/usr")}})
+`
+
+// matcherDetectRules are detect rules of under and of an id with a
+// prefix; the programs run in /usr, where /tmp's symlink does not show.
+const matcherDetectRules = `rex.set("resume.trust.vim", {command = {"vim", rex.match.under("/usr/local")}, detect = true})
+rex.set("resume.trust.codex", {command = {"codex", "--id", rex.match.id {prefix = "ses_"}}, detect = true})
+`
+
+// matcherScenarios are the differential test's scenarios of the matchers
+// of resume rules: which words a prefix, name, id or under matches, in a
+// command a program reports and in a launch line a rule detects.
+func matcherScenarios(bin string) []scenario {
+	type word struct{ name, word string }
+	run := func(rules, name, cwd, prog string, env string) scenario {
+		return withRules(rules, resumeScript("program resume matcher "+name, "cd "+cwd+"; QUIET=1 "+env+" exec "+filepath.Join(bin, prog)))
+	}
+	reported := func(rules, name, prog string, ws ...string) scenario {
+		return run(rules, name, "/tmp", prog, "REPORT_ARGV='"+strings.Join(append([]string{prog}, ws...), "|")+"'")
+	}
+	detect := func(name, prog, args string) scenario {
+		return withRules(matcherDetectRules, scenario{"program resume matcher detected " + name, []call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram("cd /usr; NO_REPORT=1 exec "+filepath.Join(bin, prog)+" "+args, "") + `}`},
+			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+		}})
+	}
+	long := func(n int) string { return strings.Repeat("a", n) }
+	var out []scenario
+	for _, w := range []word{
+		{"prefix", "T-" + resumeSession}, {"no prefix", resumeSession}, {"prefix case", "t-" + resumeSession},
+		{"prefix twice", "T-T-" + resumeSession}, {"prefix and name", "T-x"},
+	} {
+		out = append(out, reported(matcherRules, "uuid "+w.name, "claude", "--resume", w.word))
+	}
+	for _, w := range []word{
+		{"plain", "my-proj"}, {"dots", "1234.tty.host"}, {"slash", "deploy/web"}, {"all marks", "a_b.c-d@e:f/g"},
+		{"underscore start", "_x"}, {"dot start", ".x"}, {"dash start", "-x"}, {"absolute", "/x"}, {"relative", "./x"}, {"parent", "../x"},
+		{"slash dot", "a/.b"}, {"slash slash", "a//b"}, {"slash end", "a/"}, {"space", "a b"}, {"accent", "café"}, {"digit start", "9"},
+		{"255", long(255)}, {"256", long(256)},
+	} {
+		out = append(out, reported(matcherRules, "name "+w.name, "codex", "--name", w.word))
+	}
+	for _, w := range []word{
+		{"plain", "/usr/bin/x"}, {"dir", "/usr"}, {"dir slash", "/usr/"}, {"sibling", "/usr2/x"}, {"parent", "/usr/../etc/x"},
+		{"dot", "/usr/./x"}, {"back out", "/usr/bin/../x"}, {"back out of it", "/usr/bin/../../x"}, {"double slash", "/usr//x"},
+		{"trailing slash", "/usr/x/"}, {"hidden", "/usr/.x"}, {"dots name", "/usr/..x"},
+		{"relative", "x"}, {"relative dot", "./usr/x"}, {"deep", "/usr/a/b/c"}, {"root", "/"},
+	} {
+		out = append(out, reported(matcherRules, "under "+w.name, "vim", w.word))
+	}
+	slash := `rex.set("resume.trust.vim", {command = {"vim", rex.match.under("/usr/")}})`
+	for _, w := range []word{{"inside", "/usr/bin/x"}, {"dir", "/usr"}, {"dir slash", "/usr/"}} {
+		out = append(out, reported(slash, "under slash dir "+w.name, "vim", w.word))
+	}
+	// A detect rule's under, with a path reported as well.
+	for _, w := range []word{{"relative", "local/x"}, {"absolute", "/usr/local/x"}, {"outside", "x"}} {
+		out = append(out, run(matcherDetectRules, "under detect rule reports "+w.name, "/usr", "vim", "REPORT_ARGV='vim|"+w.word+"'"))
+	}
+	for _, w := range []word{
+		{"relative", "local/x"}, {"absolute", "/usr/local/x"}, {"dir", "local"}, {"dot slash", "./local/x"}, {"parent", "../usr/local/x"},
+		{"back out", "local/../x"}, {"back out in", "local/../local/x"}, {"dot", "local/./x"}, {"double slash", "local//x"}, {"trailing slash", "local/x/"},
+		{"outside", "x"}, {"absolute outside", "/usr/x"}, {"absolute dir", "/usr/local"}, {"cwd", "."},
+		{"absolute dot", "/usr/local/./x"}, {"absolute back out", "/usr/local/../local/x"}, {"absolute double slash", "/usr/local//x"},
+	} {
+		out = append(out, detect("under "+w.name, "vim", w.word))
+	}
+	for _, w := range []word{
+		{"prefix", "ses_a1"}, {"prefix only", "ses_"}, {"no prefix", "a1"}, {"dot", "ses_a.b"}, {"128 after", "ses_" + long(128)},
+		{"129 after", "ses_" + long(129)}, {"128 in all", "ses_" + long(124)},
+	} {
+		out = append(out, detect("id "+w.name, "codex", "--id "+w.word))
+	}
+	return out
+}
+
 // TestDifferentialResume runs the Program Resume scenarios against a
 // throwaway Rex that keeps its sessions, as Rex gives its terminals a
 // token only then, and a GoRex server.
@@ -225,7 +306,7 @@ func TestDifferentialResume(t *testing.T) {
 		t.Skip("its scenarios run stand-ins from /bin/sh in /tmp, and its rules name Unix directories; TestDifferentialResumeWindows runs Program Resume in cmd.exe and PowerShell")
 	}
 	testHome(t)
-	for _, sc := range append(resumeScenarios(resumer(t)), detectScenarios(resumer(t))...) {
+	for _, sc := range slices.Concat(resumeScenarios(resumer(t)), detectScenarios(resumer(t)), matcherScenarios(resumer(t))) {
 		t.Run(sc.name, func(t *testing.T) {
 			t.Parallel()
 			differ(t, sc, "--restore=true")

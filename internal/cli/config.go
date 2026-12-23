@@ -233,7 +233,9 @@ func commandWords(command []json.RawMessage) string {
 	for _, raw := range command {
 		var word string
 		var matcher struct {
-			Match string `json:"match"`
+			Match  string `json:"match"`
+			Prefix string `json:"prefix"`
+			Dir    string `json:"dir"`
 		}
 		var anyOf []string
 		if json.Unmarshal(raw, &anyOf) == nil {
@@ -246,8 +248,15 @@ func commandWords(command []json.RawMessage) string {
 		if json.Unmarshal(raw, &word) != nil {
 			json.Unmarshal(raw, &matcher)
 			word = "<" + matcher.Match + ">"
-			if matcher.Match == "any" {
+			switch matcher.Match {
+			case "any":
 				word = "<any argument>"
+			case "under":
+				word = "<path under " + ruleWord(matcher.Dir) + ">"
+			default:
+				if matcher.Prefix != "" {
+					word = ruleWord(matcher.Prefix) + word
+				}
 			}
 			words = append(words, word)
 			continue

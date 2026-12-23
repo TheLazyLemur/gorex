@@ -72,7 +72,7 @@ var ruleMembers = []string{"command", "flags", "except", "env", "dir", "detect",
 // matchers are the words of rex.match, flagActions what a rule may do
 // with a flag, and flagValues the values a flag may take.
 var (
-	matchers    = []string{"uuid", "id", "any"}
+	matchers    = []string{"uuid", "id", "name", "any", "under"}
 	flagActions = []string{"keep", "drop", "refuse"}
 	flagValues  = []string{"none", "optional", "many"}
 )
@@ -174,15 +174,67 @@ func kind(v any) string {
 	return "table"
 }
 
-// matchTable is rex.match: the words a rule's command can match.
-func matchTable(L *lua.LState) *lua.LTable {
+// matchTable is rex.match, as Rex's: any word is a matcher, a table of
+// its name, made afresh each time and called with a table of options,
+// and under(dir) makes the one that matches inside dir. Mistakes in
+// the options are told once the rule is checked, as the rule is left out.
+func (r *run) matchTable(L *lua.LState) *lua.LTable {
 	t := L.NewTable()
-	for _, m := range matchers {
-		w := L.NewTable()
-		L.SetField(w, "match", lua.LString(m))
-		L.SetField(t, m, w)
-	}
+	mt := L.NewTable()
+	L.SetField(mt, "__index", L.NewFunction(func(L *lua.LState) int {
+		name := L.CheckString(2)
+		if name == "under" {
+			L.Push(L.NewFunction(r.under))
+		} else {
+			L.Push(matcher(L, name))
+		}
+		return 1
+	}))
+	L.SetMetatable(t, mt)
 	return t
+}
+
+// matcher is the table of the matcher name, which a call with a table of
+// options, for a matcher Rex knows, copies the options into, and any
+// other call keeps its arguments in, for the rule check to find wrong.
+func matcher(L *lua.LState, name string) *lua.LTable {
+	m := L.NewTable()
+	L.SetField(m, "match", lua.LString(name))
+	mt := L.NewTable()
+	L.SetField(mt, "__call", L.NewFunction(func(L *lua.LState) int {
+		out := L.NewTable()
+		opts, _ := L.Get(2).(*lua.LTable)
+		switch {
+		case L.GetTop() == 1:
+		case L.GetTop() == 2 && opts != nil && slices.Contains(matchers[:4], name):
+			opts.ForEach(out.RawSet)
+		default:
+			args := L.NewTable()
+			for i := 2; i <= L.GetTop(); i++ {
+				args.RawSetInt(i-1, L.Get(i))
+			}
+			L.SetField(out, "args", args)
+		}
+		L.SetField(out, "match", lua.LString(name))
+		L.Push(out)
+		return 1
+	}))
+	L.SetMetatable(m, mt)
+	return m
+}
+
+// under is rex.match.under(dir).
+func (r *run) under(L *lua.LState) int {
+	m := L.NewTable()
+	L.SetField(m, "match", lua.LString("under"))
+	switch dir := L.Get(1).(type) {
+	case lua.LString:
+		L.SetField(m, "dir", dir)
+	default:
+		r.fail(L, "rex.match.under: expected a directory as a string, got "+dir.Type().String(), "")
+	}
+	L.Push(m)
+	return 1
 }
 
 // ruleEntry is a rule as the file's settings leave it.
@@ -389,8 +441,14 @@ func ruleMistake(key string, e *ruleEntry) (string, string) {
 		return ignored("command", "command must start with the program's name or path, or a list of them")
 	}
 	for i, w := range words {
-		if m, _ := w.(map[string]any); m["match"] == "any" && v["detect"] != true {
+		m, _ := w.(map[string]any)
+		switch {
+		case m["match"] == "any" && v["detect"] != true:
 			return ignored("command", fmt.Sprintf("command element %d: rex.match.any needs detect = true, because a program that reports could put anything in its place", i+1))
+		case m["match"] == "under":
+			if msg := dirMistake(m["dir"]); msg != "" {
+				return ignored("command", fmt.Sprintf("command element %d: rex.match.under: %s", i+1, msg))
+			}
 		}
 	}
 	flags, _ := v["flags"].(map[string]any)
@@ -516,9 +574,33 @@ func wordMistake(w any) string {
 		if !slices.Contains(matchers, m) {
 			return fmt.Sprintf("unknown matcher %q (the rule may be written for a newer Rex)", m)
 		}
-		return ""
+		return matcherMistake(m, w)
 	}
 	return "must be a string, a list of strings or a rex.match matcher"
+}
+
+// matcherMistake is what is wrong with the options of the matcher m, a
+// table w: a member it does not have, a call that was not one table of
+// options, a prefix that is not text, or an under with no directory.
+func matcherMistake(m string, w map[string]any) string {
+	// own is the one option the matcher has.
+	own := map[string]string{"uuid": "prefix", "id": "prefix", "name": "prefix", "under": "dir"}[m]
+	for _, k := range slices.Sorted(maps.Keys(w)) {
+		if k != "match" && k != "args" && k != own {
+			return fmt.Sprintf("rex.match.%s has unknown member %q (the rule may be written for a newer Rex)", m, k)
+		}
+	}
+	if _, ok := w["args"]; ok {
+		return fmt.Sprintf("rex.match.%s takes one table of options, such as { prefix = \"T-\" }", m)
+	}
+	v, set := w[own]
+	switch s, _ := v.(string); {
+	case m == "under" && s == "":
+		return "rex.match.under needs a directory"
+	case set && s == "":
+		return fmt.Sprintf("rex.match.%s: prefix must be a non-empty string", m)
+	}
+	return ""
 }
 
 // valueMistake is what is wrong with the value of a rule's member k, once
@@ -666,8 +748,8 @@ func ruleWarnings(key string, e *ruleEntry) []Diagnostic {
 	var out []Diagnostic
 	words, _ := rule["command"].([]any)
 	for i, w := range words {
-		if m, _ := w.(map[string]any); m["match"] == "any" {
-			out = append(out, Diagnostic{Source: e.at(key, "run"), Message: fmt.Sprintf("setting: %s: command element %d is rex.match.any, but run is fixed, so every command line that it matches starts the same command: %s", key, i+1, strings.Join(quoted, ", "))})
+		if m, ok := w.(map[string]any); ok {
+			out = append(out, Diagnostic{Source: e.at(key, "run"), Message: fmt.Sprintf("setting: %s: command element %d is %s, but run is fixed, so every command line that it matches starts the same command: %s", key, i+1, matcherCall(m), strings.Join(quoted, ", "))})
 		}
 	}
 	flags, _ := rule["flags"].(map[string]any)
@@ -681,6 +763,18 @@ func ruleWarnings(key string, e *ruleEntry) []Diagnostic {
 		out = append(out, Diagnostic{Source: e.at(key, "flags"), Message: fmt.Sprintf(`setting: %s: flags: %s set to "keep", but a rule with run keeps no flags. Rex starts run as written. To allow a flag in the command line without keeping it, set it to "drop"`, key, listed(kept))})
 	}
 	return out
+}
+
+// matcherCall is a sound matcher m as it is written in a rule.
+func matcherCall(m map[string]any) string {
+	switch name := m["match"].(string); {
+	case name == "under":
+		return fmt.Sprintf("rex.match.under(%s)", strconv.Quote(m["dir"].(string)))
+	case m["prefix"] != nil:
+		return fmt.Sprintf("rex.match.%s { prefix = %s }", name, strconv.Quote(m["prefix"].(string)))
+	default:
+		return "rex.match." + name
+	}
 }
 
 // reportedRule is a sound rule as Rex reports it: with no member set to

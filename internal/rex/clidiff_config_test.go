@@ -41,6 +41,8 @@ func checkCases() []cliCase {
 		check(fixture("members.lua")), check(fixture("members.lua"), "--json"),
 		check(fixture("rules.lua")), check(fixture("rules.lua"), "--json"),
 		check(fixture("resumedirs.lua")), check(fixture("resumedirs.lua"), "--json"),
+		check(fixture("matchers.lua")), check(fixture("matchers.lua"), "--json"),
+		checkWords(fixture("matcherflaws.lua")), checkWords(fixture("matcherflaws.lua"), "--json"),
 		check(fixture("nosuch.lua")),
 		check(fixture("")),
 		check(fixture("syntax.lua")), check(fixture("syntax.lua"), "--json"),

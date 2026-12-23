@@ -48,9 +48,10 @@ type Rule struct {
 	Run     []string
 }
 
-// Word is a word of a rule's command: the word itself, or a match.
+// Word is a word of a rule's command: the word itself, or a match. A
+// match may need Prefix before it, or, for under, lie inside Dir.
 type Word struct {
-	Lit, Match string
+	Lit, Match, Prefix, Dir string
 }
 
 // Flag is what a rule does with a flag of the launch line: keep or drop
@@ -81,11 +82,11 @@ func ParseRule(name string, raw json.RawMessage) (Rule, error) {
 	}
 	for _, w := range in.Command {
 		var lit string
-		var m struct{ Match string }
+		var m struct{ Match, Prefix, Dir string }
 		if json.Unmarshal(w, &lit) == nil {
 			r.Command = append(r.Command, Word{Lit: lit})
-		} else if err := json.Unmarshal(w, &m); err == nil && matches[m.Match] != nil {
-			r.Command = append(r.Command, Word{Match: m.Match})
+		} else if err := json.Unmarshal(w, &m); err == nil && (matches[m.Match] != nil || m.Match == "under" && m.Dir != "") {
+			r.Command = append(r.Command, Word{Match: m.Match, Prefix: m.Prefix, Dir: m.Dir})
 		} else {
 			return r, fmt.Errorf("command: %s is no word", w)
 		}
@@ -136,11 +137,32 @@ func (r Rule) KeptEnv() []string {
 	return out
 }
 
+// matches are the patterns of the matchers that match text; a name also
+// never holds "/.". under is not one: it looks at where a path is.
 var matches = map[string]*regexp.Regexp{
 	"uuid": regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`),
-	// shortcut: Rex's id and any patterns are unpublished; an id is a word of letters, digits, '.', '_' and '-', any a word that is not empty.
-	"id":  regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`),
-	"any": regexp.MustCompile(`^.+$`),
+	"id":   regexp.MustCompile(`^[A-Za-z0-9_]{1,128}$`),
+	"name": regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.@:/-]{0,254}$`),
+	"any":  regexp.MustCompile(`^.+$`),
+}
+
+// matchWord reports whether the argument a is what the match word w
+// matches, home being the account's. under takes a path relative to
+// cwd, the working directory of a program detected; none for one
+// reported, which may give only an absolute path in plain form.
+func (w Word) matchWord(a, cwd, home string) bool {
+	if w.Match == "under" {
+		dir := filepath.Clean(expand(w.Dir, home))
+		if !filepath.IsAbs(a) {
+			if !filepath.IsAbs(cwd) {
+				return false
+			}
+			a = filepath.Join(cwd, a)
+		}
+		return a != dir && within(a, dir) && !slices.ContainsFunc(strings.Split(filepath.ToSlash(a)[1:], "/"), func(seg string) bool { return seg == "" || seg == "." || seg == ".." })
+	}
+	rest, ok := strings.CutPrefix(a, w.Prefix)
+	return ok && matches[w.Match].MatchString(rest) && !(w.Match == "name" && strings.Contains(rest, "/."))
 }
 
 // Launch is what the server read of a record's process: the command
@@ -173,14 +195,14 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 	if incomplete {
 		return Verdict{Reason: ConfigIncomplete}
 	}
-	rule := naming(rules, argv)
+	rule := naming(rules, argv, home)
 	// A report that starts with a path no rule names is the program its
 	// name is, if the path leads to the running program.
 	reported := ""
 	if rule == nil && filepath.IsAbs(argv[0]) {
 		path := argv[0]
 		argv = append([]string{filepath.Base(path)}, argv[1:]...)
-		if rule = naming(rules, argv); rule != nil {
+		if rule = naming(rules, argv, home); rule != nil {
 			reported = path
 		}
 	}
@@ -239,9 +261,9 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 // naming is the first rule that names the reported command argv; a rule
 // with an any word names detected programs alone, as a report could put
 // anything in its place.
-func naming(rules []Rule, argv []string) *Rule {
+func naming(rules []Rule, argv []string, home string) *Rule {
 	for i := range rules {
-		if !rules[i].anyWord() && rules[i].names(argv) {
+		if !rules[i].anyWord() && rules[i].names(argv, home) {
 			return &rules[i]
 		}
 	}
@@ -336,12 +358,12 @@ func (r Rule) anyWord() bool {
 }
 
 // names reports whether the rule's command is the start of argv.
-func (r Rule) names(argv []string) bool {
+func (r Rule) names(argv []string, home string) bool {
 	if len(argv) < len(r.Command) {
 		return false
 	}
 	for i, w := range r.Command {
-		if w.Lit != "" && argv[i] != w.Lit || w.Match != "" && !matches[w.Match].MatchString(argv[i]) {
+		if w.Lit != "" && argv[i] != w.Lit || w.Match != "" && !w.matchWord(argv[i], "", home) {
 			return false
 		}
 	}
@@ -455,7 +477,7 @@ func (r Rule) detect(l Launch, cwd, home string) (Verdict, bool) {
 		a := args[i]
 		if next < len(r.Command) {
 			w := r.Command[next]
-			if w.Lit == a || w.Match != "" && !dash(a) && matches[w.Match].MatchString(a) {
+			if w.Lit == a || w.Match != "" && !dash(a) && w.matchWord(a, cwd, home) {
 				cmd = append(cmd, a)
 				next++
 				continue
@@ -549,5 +571,5 @@ func expand(dir, home string) string {
 // within reports whether path is dir or lies in it.
 func within(path, dir string) bool {
 	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(path))
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
