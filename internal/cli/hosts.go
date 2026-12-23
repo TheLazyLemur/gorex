@@ -263,19 +263,11 @@ func (g *globals) machineHosts() ([]listedHost, error) {
 		return nil, err
 	}
 	defer s.Close()
-	var out struct {
-		Hosts []json.RawMessage `json:"hosts"`
+	hosts, err := s.hosts()
+	for i := range hosts {
+		hosts[i].from = "this_machine"
 	}
-	if err := s.call("hosts.list", map[string]any{}, &out); err != nil {
-		return nil, err
-	}
-	var hosts []listedHost
-	for _, raw := range out.Hosts {
-		x := readHost(raw)
-		x.from = "this_machine"
-		hosts = append(hosts, x)
-	}
-	return hosts, nil
+	return hosts, err
 }
 
 // sendHeld sends the changes held for a home, now reached, and forgets
@@ -343,6 +335,9 @@ type endpointsMemo struct {
 	SSHForwardRefused map[string]time.Time `json:"ssh_forward_refused,omitempty"`
 }
 
+// memoMu is held from a load to its save: a server has links to several hosts.
+var memoMu sync.Mutex
+
 func loadMemo() endpointsMemo {
 	m := endpointsMemo{Version: 1}
 	b, _ := os.ReadFile(endpointsFile())
@@ -362,7 +357,10 @@ func loadMemo() endpointsMemo {
 func (m endpointsMemo) save() {
 	b, _ := json.MarshalIndent(m, "", "  ")
 	os.MkdirAll(filepath.Dir(endpointsFile()), 0o700)
-	os.WriteFile(endpointsFile(), append(b, '\n'), 0o600)
+	tmp := fmt.Sprintf("%s.%d", endpointsFile(), os.Getpid())
+	if os.WriteFile(tmp, append(b, '\n'), 0o600) != nil || os.Rename(tmp, endpointsFile()) != nil {
+		os.Remove(tmp)
+	}
 }
 
 func rememberedFirst(h listedHost) []string {
@@ -375,6 +373,8 @@ func rememberedFirst(h listedHost) []string {
 }
 
 func remember(id, endpoint string) {
+	memoMu.Lock()
+	defer memoMu.Unlock()
 	m := loadMemo()
 	if m.Hosts[id] == endpoint {
 		return
@@ -393,6 +393,8 @@ func forwardRefused(dest string) bool {
 // rememberForward keeps the server's socket a forward to dest led to, and
 // whether dest's host refused it: a forward that works forgets a refusal.
 func rememberForward(dest, sock string, refused bool) {
+	memoMu.Lock()
+	defer memoMu.Unlock()
 	m := loadMemo()
 	_, wasRefused := m.SSHForwardRefused[dest]
 	if m.SSHSockets[dest] == sock && !refused && !wasRefused {

@@ -144,11 +144,18 @@ func (s *Server) blockEvent(c *ctrl, in blockEventIn) (struct{}, error) {
 		return struct{}{}, apiErr(CodeNotFound, "block not found: %s", quotedID("block", in.BlockID))
 	}
 	tui := b.tui // which a plugin's block may get when its plugin starts again
+	away := b.availability
 	s.mu.Unlock()
-	if b.plug != nil && tui == nil {
+	if (b.plug != nil || b.far != nil) && tui == nil {
 		v, err := decodeEvent(e.Type, payload)
 		if err != nil {
 			return struct{}{}, apiErr(CodeBadRequest, "netapi: decoding args for \"block.event\": decoding %s event payload: %v", e.Type, err)
+		}
+		if b.far != nil {
+			if !completeEvent(v) {
+				return struct{}{}, nil
+			}
+			return struct{}{}, s.eventFar(b, away, e.Type, v)
 		}
 		return struct{}{}, s.typeToPlugin(b, e.Type, v)
 	}

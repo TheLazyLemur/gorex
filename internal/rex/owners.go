@@ -103,6 +103,9 @@ func (s *Server) setOwner(rs *rsession, b *block, c *ctrl, reason string) bool {
 		}
 	}
 	s.emit(rs, "block_owner_changed", ev)
+	if b.far != nil {
+		b.far.follow(ev.Owner, ev.Previous)
+	}
 	if b.creator == audio {
 		b.send("status_changed", s.audioStatus(b))
 	}
@@ -204,7 +207,10 @@ func (s *Server) sessionOwnBlock(c *ctrl, in ownIn) (ownersOut, error) {
 		return ownersOut{}, err
 	}
 	return s.owners(rs, ids, func(b *block) bool {
-		b.inLine(c, mode == "take")
+		c := b.actor(s, c)
+		if c.via == nil { // another server's client is never next
+			b.inLine(c, mode == "take")
+		}
 		if mode == "take" || b.owner == nil {
 			return s.setOwner(rs, b, c, mode)
 		}
@@ -223,5 +229,5 @@ func (s *Server) sessionDisownBlock(c *ctrl, in disownIn) (ownersOut, error) {
 	if err != nil {
 		return ownersOut{}, err
 	}
-	return s.owners(rs, ids, func(b *block) bool { return s.release(rs, b, c, "disown") }), nil
+	return s.owners(rs, ids, func(b *block) bool { return s.release(rs, b, b.actor(s, c), "disown") }), nil
 }

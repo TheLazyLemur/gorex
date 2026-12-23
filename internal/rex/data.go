@@ -28,13 +28,34 @@ var rejectStatus = map[byte]websocket.StatusCode{
 // ticket is what data.connect issued: a data connection's HELLO uses it
 // once.
 type ticket struct {
-	client      *ctrl
+	client *ctrl
+	// via is the client whose connection asked for it, when that is another
+	// server's and client one of that server's own.
+	via         *ctrl
 	who         string
 	session     string
 	block       string
 	ref         string
 	subprotocol string
+	nonce       uint64 // the stream's
 	expires     time.Time
+	// host marks one a host of the list issued: it opens the data connection
+	// there.
+	host bool
+}
+
+// isFor reports whether a stream is the one a ticket would open again: of the
+// same source, for the same client, by way of the same server.
+func (st *stream) isFor(t *ticket) bool {
+	return st.client.id == t.client.id && st.via == t.via && st.ref == t.ref
+}
+
+// asker is the client on whose connection the ticket was asked for.
+func (t *ticket) asker() *ctrl {
+	if t.via != nil {
+		return t.via
+	}
+	return t.client
 }
 
 // key tells principals apart, for what only the same one may use.
@@ -45,6 +66,9 @@ type dataConnectIn struct {
 	BlockID     string `json:"block_id" jsonschema:"The block whose data to stream."`
 	DataRefID   string `json:"data_ref_id" jsonschema:"The block's data source, terminal for a terminal's output." rex:"data.Ref"`
 	Subprotocol string `json:"subprotocol,omitempty" jsonschema:"The subprotocol the data connection will ask for; the ticket then works with that one only."`
+	// ChannelNonce is for a server that opens the stream for a client of its
+	// own, which it has told the nonce.
+	ChannelNonce string `json:"channel_nonce,omitempty" jsonschema:"The nonce the stream's messages and its WELCOME carry, a decimal number from 1 to 18446744073709551615; the server draws one when left out."`
 }
 
 type dataConnectOut struct {
@@ -72,6 +96,10 @@ func (s *Server) dataConnect(c *ctrl, in dataConnectIn) (dataConnectOut, error) 
 	if err != nil {
 		return dataConnectOut{}, err
 	}
+	nonce, err := channelNonce(in.ChannelNonce)
+	if err != nil {
+		return dataConnectOut{}, err
+	}
 	if in.DataRefID == "" {
 		return dataConnectOut{}, apiErr(CodeBadRequest, "invalid data reference: reference is empty")
 	}
@@ -81,24 +109,34 @@ func (s *Server) dataConnect(c *ctrl, in dataConnectIn) (dataConnectOut, error) 
 	if !rs.hasBlock(in.BlockID) || s.blocks[in.BlockID] == nil {
 		return dataConnectOut{}, apiErr(CodeNotFound, "block not found: %s", quotedID("block", in.BlockID))
 	}
-	if a := s.blocks[in.BlockID].availability; a != nil {
+	b := s.blocks[in.BlockID]
+	if a := b.availability; a != nil {
 		return dataConnectOut{}, a.refusal(in.BlockID)
 	}
-	return s.issueTicket(c, in.SessionID, in.BlockID, in.DataRefID, in.Subprotocol), nil
+	return s.issueTicket(c, in.SessionID, in.BlockID, in.DataRefID, in.Subprotocol, nonce), nil
 }
 
-// issueTicket issues a ticket for a data connection to a block.
-func (s *Server) issueTicket(c *ctrl, session, block, ref, sub string) dataConnectOut {
+// dropTickets forgets the tickets that have expired; s.mu is held.
+func (s *Server) dropTickets() {
 	now := time.Now()
 	for k, t := range s.tickets {
 		if now.After(t.expires) {
 			delete(s.tickets, k)
 		}
 	}
+}
+
+// issueTicket issues a ticket for a data connection to a block, of a stream
+// with a nonce, drawn here when it is 0.
+func (s *Server) issueTicket(c *ctrl, session, block, ref, sub string, nonce uint64) dataConnectOut {
+	s.dropTickets()
+	if nonce == 0 {
+		nonce = newNonce()
+	}
 	raw := newToken()
 	s.tickets[string(raw)] = &ticket{
-		client: c, who: c.principal.key(), session: session, block: block,
-		ref: ref, subprotocol: sub, expires: now.Add(ticketLife),
+		client: c, via: c.via, nonce: nonce, who: c.principal.key(), session: session, block: block,
+		ref: ref, subprotocol: sub, expires: time.Now().Add(ticketLife),
 	}
 	return dataConnectOut{Ticket: b64(raw), ExpiresInMS: uint32(ticketLife / time.Millisecond)}
 }
@@ -109,6 +147,7 @@ func (s *Server) issueTicket(c *ctrl, session, block, ref, sub string) dataConne
 type stream struct {
 	b      *block
 	client *ctrl
+	via    *ctrl // as a ticket's
 	who    string
 	ref    string
 	sub    string
@@ -132,6 +171,9 @@ type stream struct {
 	code   websocket.StatusCode
 	reason string
 	expire *time.Timer
+	// hangUp ends the data connection to the host that fills it, for a block
+	// that runs on one.
+	hangUp func()
 }
 
 func (st *stream) end() uint64 { return st.start + uint64(len(st.buf)) }
@@ -192,6 +234,9 @@ func (st *stream) finish(code websocket.StatusCode, reason string, drain bool) {
 		st.expire.Stop()
 	}
 	delete(st.b.streams, st)
+	if st.hangUp != nil {
+		st.hangUp()
+	}
 	st.poke()
 }
 
@@ -221,15 +266,19 @@ func (b *block) endStreams(match func(*stream) bool, code websocket.StatusCode, 
 	}
 }
 
+// dataProtocols are the subprotocols of data connections.
+var dataProtocols = []string{terminalProtocol, bytesProtocol, microphoneProtocol, speakerProtocol, speaker24kProtocol}
+
 // serveData serves a data connection: its handshake, then its stream.
 func (s *Server) serveData(w http.ResponseWriter, r *http.Request) {
 	who := peer(r).key()
 	// Compressed for a client that asks, as Rex compresses terminal data,
 	// though its guide says data connections never are.
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{terminalProtocol, bytesProtocol, microphoneProtocol, speakerProtocol, speaker24kProtocol}, CompressionMode: websocket.CompressionNoContextTakeover})
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: dataProtocols, CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
 		return
 	}
+	defer ws.CloseNow() // as serveControl does; the writer may end before it has
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	reject := func(reason byte) {
@@ -244,10 +293,11 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request) {
 	}
 	var st *stream
 	var p pipe
+	nonce := newNonce()
 	var reason byte
 	switch {
 	case typ == websocket.MessageBinary && len(msg) >= 17 && msg[0] == msgHello:
-		st, p, reason = s.hello(string(msg[1:17]), who, ws)
+		st, p, nonce, reason = s.hello(string(msg[1:17]), who, ws)
 	case typ == websocket.MessageBinary && len(msg) >= 25 && msg[0] == msgResume:
 		st, reason = s.resume(string(msg[1:17]), binary.LittleEndian.Uint64(msg[17:25]), who, ws)
 	default:
@@ -259,9 +309,8 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request) {
 	}
 	if p != nil {
 		// shortcut: a byte stream cannot be resumed, though its WELCOME says how long it would wait, as Rex's does; keep one for a resume when a client needs it.
-		if ws.Write(ctx, websocket.MessageBinary, welcomeOf(newToken(), binary.LittleEndian.Uint64(newToken())|1)) != nil {
-			ws.CloseNow()
-			return
+		if ws.Write(ctx, websocket.MessageBinary, welcomeOf(newToken(), nonce)) != nil {
+			ws.CloseNow() // as p finds, and ends what it has open
 		}
 		go keepalive(ctx, ws)
 		p(ctx, ws)
@@ -269,7 +318,7 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request) {
 	}
 	if st == nil {
 		// A source the block lacks: a WELCOME, as Rex sends it, then the close.
-		ws.Write(ctx, websocket.MessageBinary, welcomeOf(newToken(), 1))
+		ws.Write(ctx, websocket.MessageBinary, welcomeOf(newToken(), nonce))
 		ws.Close(websocket.StatusPolicyViolation, "data provider unavailable")
 		return
 	}
@@ -278,17 +327,14 @@ func (s *Server) serveData(w http.ResponseWriter, r *http.Request) {
 	welcome := welcomeOf([]byte(st.token), st.nonce)
 	wake := st.wake
 	b.mu.Unlock()
-	if ws.Write(ctx, websocket.MessageBinary, welcome) != nil {
-		ws.CloseNow()
-		return
+	// A client that has given up, as a host kept it waiting, may ask again.
+	if err = ws.Write(ctx, websocket.MessageBinary, welcome); err == nil {
+		go keepalive(ctx, ws)
+		go st.write(ctx, ws, wake)
 	}
-	go keepalive(ctx, ws)
-	go st.write(ctx, ws, wake)
 	// What the client sends after the WELCOME is ignored.
-	for {
-		if _, _, err = ws.Read(ctx); err != nil {
-			break
-		}
+	for err == nil {
+		_, _, err = ws.Read(ctx)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -319,65 +365,71 @@ func welcomeOf(token []byte, nonce uint64) []byte {
 }
 
 // hello starts a stream from a ticket, or returns the pipe of a byte
-// stream. Neither, with no reason, is a data source the block lacks.
-func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, pipe, byte) {
+// stream, and its nonce. Neither, with no reason, is a data source the block
+// lacks.
+func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, pipe, uint64, byte) {
 	s.mu.Lock()
 	t := s.tickets[key]
 	delete(s.tickets, key)
 	if t == nil || time.Now().After(t.expires) || t.who != who {
 		s.mu.Unlock()
-		return nil, nil, rejectUnknown
+		return nil, nil, 0, rejectUnknown
 	}
-	_, live := s.ctrls[t.client]
+	_, live := s.ctrls[t.asker()]
 	rs, err := s.rsession(t.session)
 	if !live || err != nil {
 		s.mu.Unlock()
-		return nil, nil, rejectUnknown
+		return nil, nil, 0, rejectUnknown
 	}
 	if t.subprotocol != "" && t.subprotocol != ws.Subprotocol() {
 		s.mu.Unlock()
-		return nil, nil, rejectSubprotocol
+		return nil, nil, 0, rejectSubprotocol
 	}
 	b := s.blocks[t.block]
 	inSession := rs.hasBlock(t.block)
-	owned := b != nil && b.owner == t.client
+	owned := b != nil && b.owner != nil && b.owner.id == t.client.id
 	s.mu.Unlock()
 	if b == nil || !inSession {
-		return nil, nil, rejectUnavailable
+		return nil, nil, 0, rejectUnavailable
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for o := range b.streams {
-		if o.client == t.client && o.ref == t.ref {
+		if o.isFor(t) {
 			if o.conn != nil {
-				return nil, nil, rejectConnected
+				return nil, nil, 0, rejectConnected
 			}
 			o.finish(websocket.StatusGoingAway, "data provider canceled", false)
 		}
 	}
 	if b.closed {
-		return nil, nil, rejectUnavailable
+		return nil, nil, 0, rejectUnavailable
+	}
+	if b.far != nil {
+		b.mu.Unlock() // its host is asked, which may take long
+		st, p, reason := s.helloFar(b, t, key, ws)
+		b.mu.Lock()
+		return st, p, t.nonce, reason
 	}
 	if ws.Subprotocol() == bytesProtocol {
-		return nil, b.takePipe(t.ref), 0
+		return nil, b.takePipe(t.ref), t.nonce, 0
 	}
 	if b.creator == audio {
 		if t.ref != audioDataRef || ws.Subprotocol() != audioProtocol(b.flavor) {
-			return nil, nil, 0
+			return nil, nil, t.nonce, 0
 		}
-		return nil, audioPipe(owned), 0
+		return nil, audioPipe(owned), t.nonce, 0
 	}
 	if b.vt == nil || t.ref != terminalDataRef || ws.Subprotocol() != terminalProtocol {
-		return nil, nil, 0
+		return nil, nil, t.nonce, 0
 	}
-	nonce := binary.LittleEndian.Uint64(newToken()) | 1
-	st := &stream{b: b, client: t.client, who: who, ref: t.ref, sub: ws.Subprotocol(), nonce: nonce,
+	st := &stream{b: b, client: t.client, via: t.via, who: who, ref: t.ref, sub: ws.Subprotocol(), nonce: t.nonce,
 		token: string(newToken()), conn: ws, wake: make(chan struct{}, 1)}
 	// The stream starts with libghostty's snapshot of the terminal, as
 	// Rex's does; one taken inside an escape sequence carries its start.
 	snap, err := b.vt.Snapshot()
 	if err != nil {
-		return nil, nil, rejectFailed
+		return nil, nil, 0, rejectFailed
 	}
 	st.push(snap)
 	st.message(b.resizeMsg())
@@ -392,7 +444,7 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, pipe, byte
 	if b.tui != nil {
 		b.tui.revive()
 	}
-	return st, nil, 0
+	return st, nil, t.nonce, 0
 }
 
 // resume continues a stream on a new connection, from the byte the

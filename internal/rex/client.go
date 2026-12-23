@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -31,10 +32,15 @@ type Client struct {
 	token string       // the last welcome's reconnect token
 	info  clientInfo   // what the hello said
 	ID    string       // the client's ID, from the welcome
-	local bool         // the server is this machine's own, reached by Dial
+	// Revision is the API revision the connection speaks.
+	Revision int
+	local    bool // the server is this machine's own, reached by Dial
 
 	// Features are the optional features the server's welcome listed.
 	Features []string
+
+	// unanswered counts the requests post sent.
+	unanswered atomic.Int32
 
 	mu       sync.Mutex
 	nextID   int64 // the last request ID issued
@@ -122,9 +128,16 @@ func DialCLIAnyRevision(ctx context.Context, sock string) (*Client, error) {
 // DialCLIVia connects as DialCLI does, through dial, which opens a new
 // connection to the server each time it is called: through an ssh
 // forward, say. It takes a server whose API revision is oldest or newer.
-func DialCLIVia(ctx context.Context, oldest int, dial func(context.Context) (net.Conn, error)) (*Client, error) {
-	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}}
-	return sayHelloFrom(ctx, hc, socketBase, cliInfo(), "", oldest)
+func DialCLIVia(ctx context.Context, oldest int, dial DialFunc) (*Client, error) {
+	return sayHelloFrom(ctx, clientThrough(dial), socketBase, cliInfo(), "", oldest)
+}
+
+// DialFunc opens a connection to a server.
+type DialFunc func(context.Context) (net.Conn, error)
+
+// clientThrough reaches the server dial connects to.
+func clientThrough(dial DialFunc) *http.Client {
+	return &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}}
 }
 
 // DialURL connects, as DialCLI does, to the server whose TCP endpoint is
@@ -132,6 +145,13 @@ func DialCLIVia(ctx context.Context, oldest int, dial func(context.Context) (net
 // one on the tailnet through DialTailnet on the server at this machine's
 // socket sock first, then, whatever that answers, directly.
 func DialURL(ctx context.Context, base, sock string) (*Client, error) {
+	hc, base := urlClient(base, sock)
+	return sayHello(ctx, hc, base, cliInfo(), "")
+}
+
+// urlClient reaches the server at base as DialURL says; the URL it returns is
+// base without what is not sent there.
+func urlClient(base, sock string) (*http.Client, string) {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if host, port, err := net.SplitHostPort(addr); err == nil && tailnetHost(host) {
@@ -146,7 +166,7 @@ func DialURL(ctx context.Context, base, sock string) (*Client, error) {
 		u.User = nil
 		base = u.String()
 	}
-	return sayHello(ctx, &http.Client{Transport: tr}, base, cliInfo(), "")
+	return &http.Client{Transport: tr}, base
 }
 
 // socketBase is the URL of a server over its socket, as Rex names it,
@@ -251,7 +271,7 @@ func sayHelloFrom(ctx context.Context, hc *http.Client, base string, info client
 		ws.CloseNow()
 		return nil, fmt.Errorf("rex: the server's welcome %.200s", reply)
 	}
-	c := &Client{ws: ws, hc: hc, base: base, token: w.Client.ReconnectToken, info: info, ID: w.Client.ID, Features: w.Features,
+	c := &Client{ws: ws, hc: hc, base: base, Revision: w.APIRevision, token: w.Client.ReconnectToken, info: info, ID: w.Client.ID, Features: w.Features,
 		pending: map[string]chan response{}, closed: make(chan struct{})}
 	go c.read()
 	return c, nil
@@ -329,7 +349,7 @@ func (c *Client) read() {
 			c.mu.Lock()
 			c.err = err
 			for id, ch := range c.pending {
-				ch <- response{ID: id, Error: &wireError{Message: "connection to the server lost"}}
+				ch <- response{} // which no server's is, having a type
 				delete(c.pending, id)
 			}
 			c.mu.Unlock()
@@ -454,32 +474,9 @@ func (c *Client) call(ctx context.Context, method string, params any, out any, b
 			return fmt.Errorf("rex: %s timed out before it was sent: %w", method, ctx.Err())
 		}
 	}
-	c.mu.Lock()
-	if c.err != nil {
-		c.mu.Unlock()
-		return errors.New("rex: connection to the server lost")
-	}
-	c.nextID++
-	id := strconv.FormatInt(c.nextID, 10)
-	ch := make(chan response, 1)
-	c.pending[id] = ch
-	c.mu.Unlock()
-	msg, err := json.Marshal(request{Type: "request", ID: id, Method: method, Payload: payload})
+	r, err := c.exchange(ctx, request{Method: method, Payload: payload}, markSent)
 	if err != nil {
 		return err
-	}
-	if err := c.ws.Write(ctx, websocket.MessageText, msg); err != nil {
-		return err
-	}
-	markSent()
-	var r response
-	select {
-	case r = <-ch:
-	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return fmt.Errorf("rex: %s timed out: %w", method, ctx.Err())
 	}
 	if e := r.Error; e != nil {
 		if e.Code == "" {
@@ -492,6 +489,48 @@ func (c *Client) call(ctx context.Context, method string, params any, out any, b
 	}
 	return nil
 }
+
+// exchange sends a request, of the next ID, calls sent once it is written,
+// and waits for its response.
+func (c *Client) exchange(ctx context.Context, req request, sent func()) (response, error) {
+	c.mu.Lock()
+	if c.err != nil {
+		c.mu.Unlock()
+		return response{}, errConnectionLost
+	}
+	c.nextID++
+	req.Type, req.ID = "request", strconv.FormatInt(c.nextID, 10)
+	ch := make(chan response, 1)
+	c.pending[req.ID] = ch
+	c.mu.Unlock()
+	msg, err := json.Marshal(req)
+	if err == nil {
+		err = c.ws.Write(ctx, websocket.MessageText, msg)
+	}
+	if err != nil {
+		return response{}, err
+	}
+	sent()
+	select {
+	case r := <-ch:
+		if r.Type == "" {
+			return r, errAnswerLost
+		}
+		return r, nil
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, req.ID)
+		c.mu.Unlock()
+		return response{}, fmt.Errorf("rex: %s timed out: %w", req.Method, ctx.Err())
+	}
+}
+
+// errConnectionLost is a request's that was not sent, and errAnswerLost one's
+// that was, as the connection ended.
+var (
+	errConnectionLost = errors.New("rex: connection to the server lost")
+	errAnswerLost     = errors.New("connection to the server lost")
+)
 
 // CheckCall, when set, is given each request before it is sent, and a
 // request it fails is not sent. Tests set it, so that nothing they run

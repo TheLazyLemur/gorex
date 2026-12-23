@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"time"
 
@@ -177,12 +176,9 @@ func exitedWith(w io.Writer, payload json.RawMessage, asJSON bool) error {
 	if e.ExitCode == 0 {
 		return nil
 	}
-	if e.Error == "" {
-		e.Error = fmt.Sprintf("exit status %d", e.ExitCode)
-	}
 	code := e.ExitCode % 256
 	if e.ExitCode < 0 {
 		code = exitFailed
 	}
-	return fail(code, "%s", e.Error)
+	return fail(code, "%s", e.text())
 }

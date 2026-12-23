@@ -384,6 +384,9 @@ func (b *block) method(cr *blockCreator, name string) (m *blockMethod, ui bool) 
 // api is the methods and events a block has: its creator's own, and its
 // terminal UI's.
 func (b *block) api() blockAPI {
+	if b.far != nil {
+		return *b.far.api
+	}
 	if b.plug == nil {
 		return b.creator.api()
 	}
@@ -391,6 +394,22 @@ func (b *block) api() blockAPI {
 	if b.tui == nil {
 		return api
 	}
+	return withTerminalUI(api)
+}
+
+// farAPI is the api of a block of a flavor of c's on a host, whose creators'
+// APIs leave out what a terminal UI adds.
+func (c *blockCreator) farAPI(name string) *blockAPI {
+	i := slices.IndexFunc(c.flavors, func(f flavor) bool { return f.Flavor == name })
+	if c.name == terminal.name || !slices.Contains(c.flavors[i].UI, "terminal") {
+		return c.declared
+	}
+	api := withTerminalUI(*c.declared)
+	return &api
+}
+
+// withTerminalUI is the api of a creator's blocks that have a terminal UI.
+func withTerminalUI(api blockAPI) blockAPI {
 	ui, out := terminal.api(), blockAPI{Methods: map[string]apiMethod{}, Events: map[string]any{}}
 	maps.Copy(out.Methods, api.Methods) // which a plugin may leave out
 	maps.Copy(out.Events, api.Events)

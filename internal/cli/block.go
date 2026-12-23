@@ -40,9 +40,15 @@ flavor's own options as a JSON object: as it is, @ and a file holding one, or -
 for one piped in. Left out, the flavor's defaults are used.
 
 For a terminal, use rex split: it starts the shell in this directory and has a
-terminal's flags, such as --cwd and --env.`,
+terminal's flags, such as --cwd and --env.
+
+--host runs the block on another of the server's hosts, which has to offer
+FLAVOR: rex -S HOST block types lists what it does.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := p.on.check(cmd); err != nil {
+				return err
+			}
 			block := map[string]any{"flavor": args[0]}
 			if len(args) == 2 {
 				o, err := callArgs(args[1], cmd.InOrStdin())
@@ -63,6 +69,7 @@ terminal's flags, such as --cwd and --env.`,
 	f.StringVarP(&p.block, "block", "b", "", "split `BLOCK`; the focused one when left out")
 	f.StringVarP(&p.session, "session", "s", "", "work in `SESSION`")
 	f.StringVarP(&p.window, "window", "w", "", "work in `WINDOW`")
+	p.on.flag(f, "run the block on")
 	f.StringVar(&p.label, "label", "", "label the new block `TEXT`")
 	f.BoolVar(&p.focus, "focus", true, "focus the new block")
 	f.BoolVar(&p.asJSON, "json", false, "print what was made as JSON")
@@ -76,6 +83,7 @@ type listedBlock struct {
 	Flavor    string `json:"flavor"`
 	Placement string `json:"placement"`
 	WindowID  string `json:"window_id"`
+	Host      string `json:"host"`
 	Owner     string `json:"owner"`
 	// Availability is left out while the block is available.
 	Availability *rex.Availability `json:"availability"`
@@ -92,13 +100,17 @@ func (b listedBlock) state() string {
 
 func blockLsCmd(g *globals) *cobra.Command {
 	var w where
-	var all, asJSON, quiet, short bool
+	var on onHost
+	var local, all, asJSON, quiet, short bool
 	cmd := &cobra.Command{
 		Use:     "ls",
 		Aliases: []string{"list"},
 		Short:   "Show a session's blocks, or every session's, placed in a window or not",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := on.check(cmd); err != nil {
+				return err
+			}
 			if all && asJSON {
 				return errJSONOneSession(cmd)
 			}
@@ -107,6 +119,9 @@ func blockLsCmd(g *globals) *cobra.Command {
 				return err
 			}
 			defer s.Close()
+			if err := on.find(s); err != nil {
+				return err
+			}
 			var only string
 			if w.window != "" {
 				t, err := s.resolve([]string{"window"}, where{session: w.session}.scope(), w.window)
@@ -124,8 +139,10 @@ func blockLsCmd(g *globals) *cobra.Command {
 			}
 			rows := [][]string{}
 			if !quiet {
-				rows = append(rows, withSession(len(sessions) > 1, "SESSION", []string{"WINDOW", "ID", "FLAVOR", "LABEL", "PLACEMENT", "STATE", "OWNER"}))
+				rows = append(rows, withSession(len(sessions) > 1, "SESSION", []string{"WINDOW", "ID", "FLAVOR", "LABEL", "HOST", "PLACEMENT", "STATE", "OWNER"}))
 			}
+			var hosts []listedHost
+			far := false // a block runs on another host
 			for _, t := range sessions {
 				if err := s.attach(t.SessionID); err != nil {
 					return err
@@ -150,7 +167,7 @@ func blockLsCmd(g *globals) *cobra.Command {
 					if err := json.Unmarshal(raw, &b); err != nil {
 						return fail(exitFailed, "session.list_blocks's result: %v", err)
 					}
-					if only != "" && b.WindowID != only {
+					if only != "" && b.WindowID != only || local && b.Host != "" || on.id != "" && b.Host != on.id {
 						continue
 					}
 					kept = append(kept, raw)
@@ -159,16 +176,35 @@ func blockLsCmd(g *globals) *cobra.Command {
 						id = shortID(id)
 					}
 					if b.Owner != "" {
-						owner = shortID(b.Owner)
+						owner = b.Owner
+						if short {
+							owner = shortID(owner)
+						}
+					}
+					host := "-"
+					if b.Host != "" {
+						if !far {
+							far = true
+							hosts, _ = s.hosts() // without the list, a host goes by its ID, as Rex has it
+						}
+						if host = hostName(hosts, b.Host); short && host == b.Host {
+							host = shortID(host)
+						}
 					}
 					if quiet {
 						rows = append(rows, []string{b.BlockID})
 					} else {
-						rows = append(rows, withSession(len(sessions) > 1, t.Label, []string{position[b.WindowID], id, b.Flavor, b.Label, b.Placement, b.state(), owner}))
+						rows = append(rows, withSession(len(sessions) > 1, t.Label, []string{position[b.WindowID], id, b.Flavor, b.Label, host, b.Placement, b.state(), owner}))
 					}
 				}
 				if asJSON {
 					return printJSON(cmd.OutOrStdout(), map[string]any{"blocks": kept})
+				}
+			}
+			if !far && !quiet {
+				at := slices.Index(rows[0], "HOST")
+				for i := range rows {
+					rows[i] = slices.Delete(rows[i], at, at+1)
 				}
 			}
 			return table(cmd.OutOrStdout(), rows)
@@ -177,6 +213,9 @@ func blockLsCmd(g *globals) *cobra.Command {
 	f := cmd.Flags()
 	w.flags(f, false)
 	f.BoolVarP(&all, "all", "A", false, "show every session's blocks")
+	on.flag(f, "show only the blocks that run on")
+	f.BoolVar(&local, "local", false, "show only the blocks that run on the server itself")
+	cmd.MarkFlagsMutuallyExclusive("host", "local")
 	f.BoolVar(&asJSON, "json", false, "print the session's blocks as JSON")
 	f.BoolVarP(&quiet, "quiet", "q", false, "print only the blocks' full IDs, a line each")
 	f.BoolVar(&short, "short", true, "show the end of each ID; --short=false shows the whole ID")
@@ -246,8 +285,18 @@ func blockInspectCmd(g *globals) *cobra.Command {
 			if b.Owner != "" {
 				owner = "…" + shortID(b.Owner)
 			}
+			host := b.HostID
+			if b.Host != "" {
+				hosts, _ := s.hosts()
+				if host = hostName(hosts, b.Host); host == b.Host {
+					host += " (not in the server's host list)"
+				} else {
+					host += " (" + b.Host + ")"
+				}
+				host += "\nhost_id: " + b.HostID
+			}
 			fmt.Fprintf(out, "block: %s\nsession: %s\nlabel: %s\ncreator: %s\nflavor: %s\nhost: %s\nplacement: %s\nowner: %s\nwindow: %s\nmethods: %d\nevents: %d\n\n",
-				b.BlockID, t[0].SessionID, b.Label, b.CreatorName, b.Flavor, b.HostID, b.Placement, owner, orDash(b.WindowID), len(d.API.Methods), len(d.API.Events))
+				b.BlockID, t[0].SessionID, b.Label, b.CreatorName, b.Flavor, host, b.Placement, owner, orDash(b.WindowID), len(d.API.Methods), len(d.API.Events))
 			rows := [][]string{{"METHOD", "DESCRIPTION"}}
 			for _, name := range slices.Sorted(maps.Keys(d.API.Methods)) {
 				m := d.API.Methods[name]

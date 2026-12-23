@@ -75,6 +75,7 @@ func (s *Server) terminalSetTheme(c *ctrl, b *block, in setThemeIn) (struct{}, e
 	if b.themes == nil {
 		b.themes = map[*ctrl]Theme{}
 	}
+	c = b.actor(s, c)
 	b.themes[c] = in
 	apply := b.owner == nil || b.owner == c
 	s.mu.Unlock()

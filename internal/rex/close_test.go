@@ -144,14 +144,20 @@ func TestDataProviderUnavailable(t *testing.T) {
 	}
 
 	// when
-	// ... a client opens a data connection to a source it lacks
-	ws := openData(t, c, session, blocks[0].ID, "bogus")
+	// ... a client opens a data connection to a source it lacks, naming its nonce
+	var out dataConnectOut
+	must(t, c, "data.connect", map[string]any{"session_id": session, "block_id": blocks[0].ID, "data_ref_id": "bogus", "subprotocol": terminalProtocol, "channel_nonce": "7"}, &out)
+	raw, _ := base64.RawURLEncoding.DecodeString(out.Ticket)
+	ws, _, nonce, err := c.dialData(append([]byte{msgHello}, raw...))
+	if err != nil {
+		t.Fatal(err)
+	}
 	ce := closeOf(t, ws)
 
 	// then
-	// ... it closes with 1008 data provider unavailable
-	if ce.Code != websocket.StatusPolicyViolation || ce.Reason != "data provider unavailable" {
-		t.Errorf("closed with %v", ce)
+	// ... its welcome has the nonce, and it closes with 1008 data provider unavailable
+	if nonce != 7 || ce.Code != websocket.StatusPolicyViolation || ce.Reason != "data provider unavailable" {
+		t.Errorf("nonce %d, closed with %v", nonce, ce)
 	}
 }
 

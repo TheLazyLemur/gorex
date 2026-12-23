@@ -32,7 +32,7 @@ const (
 	controlProtocol  = "rex.control.v1"
 	terminalProtocol = "rex.data.terminal.v1"
 	bytesProtocol    = "rex.data.bytes.v1"
-	apiRevision      = 44
+	apiRevision      = 48
 )
 
 // The limits of the control connection, as Rex's.
@@ -237,6 +237,9 @@ type request struct {
 	ID      string          `json:"id"`
 	Method  string          `json:"method"`
 	Payload json.RawMessage `json:"payload,omitempty"`
+	// ForwardedFor is the client of another server the request is made
+	// for: that server sends it, for a block it runs here.
+	ForwardedFor string `json:"forwarded_for,omitempty"`
 }
 
 type response struct {
@@ -245,6 +248,10 @@ type response struct {
 	Seq     uint64          `json:"seq"`
 	Payload json.RawMessage `json:"payload,omitempty"`
 	Error   *wireError      `json:"error,omitempty"`
+	// IssuedTickets are the tickets of an answer to a request forwarded for
+	// another server's client, as []hostTicket: for that server, which has
+	// them work for its client and passes the answer on without them.
+	IssuedTickets json.RawMessage `json:"issued_tickets,omitempty"`
 }
 
 type wireError struct {
