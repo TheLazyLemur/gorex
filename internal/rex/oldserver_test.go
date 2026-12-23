@@ -18,17 +18,16 @@ import (
 // olderServer is olderServerAt API revision 31.
 func olderServer(t *testing.T) (string, chan struct{}) {
 	t.Helper()
-	return olderServerAt(t, 31)
+	sock := socketIn(testDir(t))
+	return sock, olderServerAt(t, sock, 31)
 }
 
-// olderServerAt listens on a socket in a directory of the test's own as a
-// server of an older build that speaks API revision rev alone: it refuses
-// a hello that needs a newer one, with that build's reason, and stops
-// once asked to. It returns the socket, and a channel closed once it has
-// stopped.
-func olderServerAt(t *testing.T, rev int) (string, chan struct{}) {
+// olderServerAt listens on sock as a server of an older build that speaks
+// API revision rev alone: it refuses a hello that needs a newer one, with
+// that build's reason, and stops once asked to. It returns a channel
+// closed once it has stopped.
+func olderServerAt(t *testing.T, sock string, rev int) chan struct{} {
 	t.Helper()
-	sock := socketIn(testDir(t))
 	ln, err := listenLocal(sock)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +66,7 @@ func olderServerAt(t *testing.T, rev int) (string, chan struct{}) {
 			}
 		}
 	}))
-	return sock, stopped
+	return stopped
 }
 
 // TestCLINamesAnOlderServersRevisions checks that a command reaching a
@@ -147,8 +146,9 @@ func TestServerStartReportsAnOlderServer(t *testing.T) {
 func TestAppTakesAnOlderServer(t *testing.T) {
 	// given
 	// ... a server at Rex 1.0.2's API revision, and an older one
-	sock, _ := olderServerAt(t, 37)
-	older, _ := olderServerAt(t, 36)
+	sock, older := socketIn(testDir(t)), socketIn(testDir(t))
+	olderServerAt(t, sock, 37)
+	olderServerAt(t, older, 36)
 
 	// when
 	// ... the app connects to each, and to the first again

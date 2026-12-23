@@ -104,6 +104,13 @@ func DialCLI(ctx context.Context, sock string) (*Client, error) {
 	return sayHello(ctx, socketClient(sock), socketBase, cliInfo(), "")
 }
 
+// DialCLIForApp connects as DialCLI does, for the connections GoRex's app
+// makes to this machine's server beside its own: it takes a server as old
+// as the app does.
+func DialCLIForApp(ctx context.Context, sock string) (*Client, error) {
+	return sayHelloFrom(ctx, socketClient(sock), socketBase, cliInfo(), "", AppOldestRevision)
+}
+
 // DialCLIAnyRevision connects as DialCLI does, but at whichever API
 // revision the server speaks, however old: for rex server stop, whose
 // server.stop every revision since 4 has, to stop a server of an older
