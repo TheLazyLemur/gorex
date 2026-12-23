@@ -245,21 +245,63 @@ func (r *run) fsWrite(L *lua.LState) int {
 	// A link is written through, but not one that leads nowhere, which
 	// would make its target.
 	info, err := os.Stat(path)
+	exists := err == nil
+	target, perm := path, fs.FileMode(0o644)
 	switch {
 	case err == nil && info.IsDir():
 		return fsRefuse(L, path, "is a directory")
 	case err == nil && !info.Mode().IsRegular():
 		return fsRefuse(L, path, "not a regular file")
+	case err == nil:
+		// The file is replaced, as Rex does, not written over: a hard link
+		// to it keeps its text, and a failed write loses none of it. Its
+		// mode stays, but for the bits that set a user or group.
+		perm = info.Mode().Perm()
+		if target, err = filepath.EvalSymlinks(path); err != nil {
+			return fsFail(L, path, err)
+		}
+		// Refused as a file that cannot be written is, first.
+		f, err := os.OpenFile(target, os.O_WRONLY, 0)
+		if err != nil {
+			return fsFail(L, path, err)
+		}
+		f.Close()
 	case errors.Is(err, fs.ErrNotExist):
 		if _, lerr := os.Lstat(path); lerr == nil {
 			return fsRefuse(L, path, "is a link that leads nowhere")
 		}
+	default:
+		return fsFail(L, path, err)
 	}
-	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+	if err := replaceFile(target, []byte(data), perm, exists); err != nil {
 		return fsFail(L, path, err)
 	}
 	L.Push(lua.LTrue)
 	return 1
+}
+
+// replaceFile writes data to a new file beside path and renames it over
+// path, which is made with mode perm exactly when it is there already,
+// and otherwise under the umask.
+func replaceFile(path string, data []byte, perm fs.FileMode, exists bool) error {
+	tmp := fmt.Sprintf("%s.%d.tmp", path, time.Now().UnixNano())
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err == nil && exists {
+		err = f.Chmod(perm)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
 }
 
 func (r *run) fsRealpath(L *lua.LState) int {
