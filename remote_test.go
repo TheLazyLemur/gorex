@@ -589,6 +589,34 @@ func TestReopenLastWindow(t *testing.T) {
 	}
 }
 
+// TestReopenBesideQuickTerminal checks that a click on the Dock icon opens
+// a window when only the hidden quick terminal is left, on the connection
+// it keeps.
+func TestReopenBesideQuickTerminal(t *testing.T) {
+	// given
+	// ... the app with its quick terminal, the main window closed
+	a, _ := newTestApp(t)
+	s, client := a.shared, a.local().client
+	q := &App{shared: s, hostConn: s.local(), quick: true}
+	s.quickWin = q
+	s.openWindow(q, "")
+	t.Cleanup(q.closed)
+	a.closed()
+
+	// when
+	// ... the Dock icon is clicked, then clicked again
+	s.activate()
+	b := s.front()
+	t.Cleanup(b.closed)
+	s.activate()
+
+	// then
+	// ... one window beside the quick terminal, on the same connection
+	if b == q || len(s.windows) != 2 || s.local().client != client || b.err != "" || b.session == "" {
+		t.Errorf("%d windows, the front one quick %v on session %q saying %q", len(s.windows), b.quick, b.session, b.err)
+	}
+}
+
 // TestCloseWhileUpdated checks that a window closing while a host's
 // goroutine updates it, as watch does, runs the update in the next frame,
 // and that -race finds the two in step.
