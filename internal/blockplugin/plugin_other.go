@@ -22,6 +22,7 @@ func Start(context.Context, Config) (*Plugin, error) {
 
 func (*Plugin) Welcome() Welcome                                          { panic("no plugin") }
 func (*Plugin) Done() <-chan struct{}                                     { panic("no plugin") }
+func (*Plugin) Left() <-chan struct{}                                     { panic("no plugin") }
 func (*Plugin) Err() error                                                { panic("no plugin") }
 func (*Plugin) Exit() (state, reason string)                              { panic("no plugin") }
 func (*Plugin) Send(Message) error                                        { panic("no plugin") }

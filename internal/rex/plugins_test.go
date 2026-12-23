@@ -21,21 +21,26 @@ import (
 // and what it does. It adds each process it starts to the file NAME.pids
 // beside it.
 const pluginProgram = `#!/bin/sh
+cwd=$PWD
 cd "$(dirname "$0")" || exit 9
 echo $$ >> "$1.pids"
 say() { printf '%s\n' "$1" >&4; }
 case $2 in
 exit3) exit 3 ;;
+slow) sleep 1 ;;
 refuse) say '{"type":"bye","reason":"bad\nsettings"}'; exit 0 ;;
 newer) say '{"type":"welcome","api_revision":999,"creators":[]}' ;;
 hang) exec sleep 60 ;;
 esac
 printf '%s' '{"type":"welcome","api_revision":1,"version":"v1\u0007","creators":[
-{"name":"com.example.'$1'","title":"T","description":"D.","flavors":[{"name":"page","title":"Page"}]},
-{"name":"com.superlogical.'$1'","title":"T","description":"D.","flavors":[{"name":"page","title":"Page"}]}]}' | tr -d '\n' >&4
+{"name":"com.example.'$1'","title":"T","description":"D.","flavors":[{"name":"page","title":"Page","description":"P."}]},
+{"name":"com.superlogical.'$1'","title":"T","description":"D.","flavors":[{"name":"page","title":"Page","description":"P."}]}]}' | tr -d '\n' >&4
 say ''
 case $2 in
 leave) say '{"type":"bye","reason":"done"}'; exit 0 ;;
+stay) say '{"type":"bye","reason":"done"}'; exec sleep 60 ;;
+flood) i=0; while [ $i -lt 20 ]; do say junk; i=$((i + 1)); done ;;
+env) env > env; echo "$cwd" > cwd ;;
 mute) exec sleep 60 ;;
 child) sleep 60 3<&- 4>&- & echo $! >> "$1.pids" ;;
 esac
@@ -88,12 +93,13 @@ func servePlugins(t *testing.T, lua string, times func(*pluginTimes)) *pluginSer
 // write writes the configuration file.
 func (ps *pluginServer) write(lua string) {
 	ps.t.Helper()
-	declare := fmt.Sprintf(`local function plugin(name, what, more)
+	declare := fmt.Sprintf(`local rex_dir = %q
+local function plugin(name, what, more)
   local e = { name = name, command = { %q, name, what } }
   for k, v in pairs(more or {}) do e[k] = v end
   rex.plugin(e)
 end
-`, filepath.Join(ps.dir, "plugin"))
+`, ps.dir, filepath.Join(ps.dir, "plugin"))
 	if err := os.WriteFile(filepath.Join(ps.dir, "init.lua"), []byte(declare+lua), 0o600); err != nil {
 		ps.t.Fatal(err)
 	}
@@ -180,6 +186,7 @@ func TestPluginStates(t *testing.T) {
 		{"runs", `plugin("p", "ok")`, up("p", 0)},
 		{"crashes", `plugin("p", "exit3")`, `{"name":"p",` + failed + `"restarts":5,"last_error":{"message":"the plugin crashed (exit status 3)` + gaveUp + `","at":"X"}}`},
 		{"stops answering", `plugin("p", "mute")`, `{"name":"p",` + failed + `"version":"v1","restarts":5,"last_error":{"message":"the plugin stopped answering, so the server stopped it` + gaveUp + `","at":"X"},"creators":["com.example.p"]}`},
+		{"floods", `plugin("p", "flood")`, `{"name":"p",` + failed + `"version":"v1","restarts":5,"last_error":{"message":"the plugin sent more than the server accepts, so the server stopped it` + gaveUp + `","at":"X"},"creators":["com.example.p"]}`},
 		{"is missing", `rex.plugin { name = "p", command = { "/no/such/program" } }`, `{"name":"p",` + failed + `"restarts":5,"last_error":{"message":"the plugin's program could not be started, because it is missing` + gaveUp + `","at":"X"}}`},
 		{"refuses", `plugin("p", "refuse")`, `{"name":"p",` + failed + `"last_error":{"message":"the plugin refused to start","plugin_message":"bad settings","at":"X"}}`},
 		{"is too new", `plugin("p", "newer")`, `{"name":"p",` + failed + `"last_error":{"message":"the plugin asked for an API revision that this server does not support, so the plugin and Rex are probably different versions","at":"X"}}`},
@@ -217,6 +224,24 @@ func TestPluginReload(t *testing.T) {
 	disabled := `{"name":"a","availability":{"state":"unavailable","reason":"plugin_disabled","message":"the plugin is disabled"},"version":"v1","restarts":1,"creators":["com.example.a"]}`
 
 	// when
+	// ... the file is loaded again as it is
+	due := func() bool {
+		ps.supervisor.mu.Lock()
+		defer ps.supervisor.mu.Unlock()
+		return ps.supervisor.due != nil
+	}
+	for due() { // what came before
+		time.Sleep(5 * time.Millisecond)
+	}
+	ps.reload(`plugin("a", "ok") plugin("b", "child")`)
+
+	// then
+	// ... no client is told of a change, as Rex tells none
+	if due() {
+		t.Error("a reload that changes nothing is told as a change")
+	}
+
+	// when
 	// ... the file only orders them anew, then fails, then has a mistake
 	// in one's entry
 	ps.reload(`plugin("b", "child") plugin("a", "ok")`)
@@ -250,19 +275,23 @@ func TestPluginReload(t *testing.T) {
 
 	// when
 	// ... the other's entry disables it, and then enables it
-	ps.reload(`plugin("a", "ok", { enabled = false })`)
-	ps.await(disabled)
+	ps.reload(`plugin("a", "ok", { enabled = false }) plugin("new", "slow", { enabled = false })`)
+	ps.await(disabled, `{"name":"new","availability":{"state":"unavailable","reason":"plugin_disabled","message":"the plugin is disabled"}}`)
 	ps.awaitAlive("a", 0)
 	why := ps.creatorAvailability(creators[0])
-	ps.reload(`plugin("a", "ok") plugin("b", "ok")`)
+	ps.reload(`plugin("a", "ok") plugin("new", "slow") plugin("b", "ok")`)
+	first := ps.states()
 
 	// then
-	// ... its creators said why meanwhile, it runs again, and an entry
-	// that is back is a new plugin
+	// ... its creators said why meanwhile, it runs again, an entry that is
+	// back is a new plugin, and one enabled for the first time starts
 	if why == nil || why.Reason != "plugin_disabled" {
 		t.Errorf("the disabled plugin's creator is unavailable for %+v", why)
 	}
-	ps.await(up("a", 2), up("b", 0))
+	if !strings.Contains(first, `{"name":"new","availability":{"state":"starting","reason":"plugin_starting"`) {
+		t.Errorf("a plugin enabled for the first time is not starting: %s", first)
+	}
+	ps.await(up("a", 2), up("new", 0), up("b", 0))
 }
 
 // TestPluginRestart checks server.plugin_restart: how it fails, and that
@@ -344,24 +373,186 @@ func TestPluginRestartRaces(t *testing.T) {
 	ps.awaitAlive("p", 1)
 }
 
-// TestPluginNewProgram checks that a plugin restarts once its program
-// changes on disk.
+// TestPluginNewProgram checks that a plugin starts again once its program
+// changes on disk, whatever state it is in, as recorded from Rex.
 func TestPluginNewProgram(t *testing.T) {
 	// given
-	// ... a server that looks at the programs often, with a plugin
-	ps := servePlugins(t, `plugin("p", "ok")`, func(pt *pluginTimes) { pt.programs = 20 * time.Millisecond })
-	ps.await(up("p", 0))
+	// ... a server that looks at the programs often, with a plugin that
+	// runs, one that refused, one that left, one given up, one whose
+	// program is missing and one that has yet to answer hello
+	ps := servePlugins(t, `for _, what in ipairs { "ok", "refuse", "leave", "exit3", "hang" } do plugin(what, what) end
+rex.plugin { name = "missing", command = { rex_dir .. "/missing", "missing", "ok" } }`,
+		func(pt *pluginTimes) { pt.programs, pt.backoff = 100*time.Millisecond, time.Millisecond })
+	for ps.awaitAlive("hang", 1); strings.Count(ps.states(), "plugin_failed") < 3 || !strings.Contains(ps.states(), "plugin_exited") || !strings.Contains(ps.states(), `{"name":"ok","pid"`); {
+		time.Sleep(5 * time.Millisecond)
+	}
 
 	// when
-	// ... an update puts another file in the program's place
+	// ... an update puts another file in each program's place
 	path := filepath.Join(ps.dir, "plugin")
-	os.WriteFile(path+".new", []byte(strings.Replace(pluginProgram, "v1", "v2", 1)), 0o700)
+	fixed := regexp.MustCompile(`(?m)^(refuse|leave|exit3|hang)\) .*\n`).ReplaceAllString(strings.Replace(pluginProgram, "v1", "v2", 1), "")
+	os.WriteFile(path+".new", []byte(fixed), 0o700)
+	os.Link(path+".new", filepath.Join(ps.dir, "missing"))
 	os.Rename(path+".new", path)
 
 	// then
-	// ... the new one runs
-	ps.await(strings.Replace(up("p", 1), "v1", "v2", 1))
+	// ... the new one runs for all of them
+	for deadline := time.Now().Add(10 * time.Second); strings.Count(ps.states(), `"version":"v2"`) < 6 || strings.Contains(ps.states(), "availability"); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the plugins are\n%s", ps.states())
+		}
+	}
+	for _, name := range []string{"ok", "refuse", "leave", "exit3", "hang", "missing"} {
+		ps.awaitAlive(name, 1)
+	}
+}
+
+// TestPluginEnvironment checks where a plugin runs, and that it inherits
+// what a terminal's Rex variables say but not what is meant for the server
+// alone, as recorded from Rex.
+func TestPluginEnvironment(t *testing.T) {
+	// given
+	// ... a server started with variables of its own and of a terminal
+	t.Setenv("REX_SERVER_LOG_PATH", "/x")
+	t.Setenv("REX_TEST_RECONNECT_GRACE", "5s")
+	t.Setenv("OSC7577_TOKEN", "secret")
+	t.Setenv("LISTEN_FDS", "1")
+	t.Setenv("REX_BIN_DIR", "/y")
+
+	// when
+	// ... it runs a plugin whose entry sets one more
+	ps := servePlugins(t, `plugin("p", "env", { env = { FOO = "bar" } })`, nil)
+	cwd := ""
+	for deadline := time.Now().Add(10 * time.Second); cwd == "" && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(ps.dir, "cwd"))
+		cwd = string(b)
+	}
+
+	// then
+	// ... the plugin has them but the server's own, and runs in its state
+	// directory
+	env, _ := os.ReadFile(filepath.Join(ps.dir, "env"))
+	for name, want := range map[string]bool{"FOO=bar": true, "REX_BIN_DIR=/y": true, "REX_SERVER=" + Endpoint(socketIn(ps.dir)): true, "REX_PLUGIN_PIPES=3,4": true,
+		"REX_SERVER_LOG_PATH=/x": false, "REX_TEST_RECONNECT_GRACE=5s": false, "OSC7577_TOKEN=secret": false, "LISTEN_FDS=1": false} {
+		if got := slices.Contains(strings.Split(string(env), "\n"), name); got != want {
+			t.Errorf("the plugin has %s: %v, want %v", name, got, want)
+		}
+	}
+	if !strings.HasSuffix(cwd, "/plugins/state/p\n") {
+		t.Errorf("the plugin runs in %s", cwd)
+	}
+}
+
+// TestPluginLeaves checks that a plugin which says goodbye but stays has
+// exited for everybody else at once, as recorded from Rex.
+func TestPluginLeaves(t *testing.T) {
+	// given
+	// ... a server with a plugin that says goodbye once it runs
+
+	// when
+	// ... the plugin goes on running
+	ps := servePlugins(t, `plugin("p", "stay")`, nil)
+
+	// then
+	// ... it is listed as exited, with no process
+	ps.await(`{"name":"p","availability":{"state":"unavailable","reason":"plugin_exited","message":"the plugin exited"},"version":"v1","creators":["com.example.p"]}`)
 	ps.awaitAlive("p", 1)
+}
+
+// TestPluginMakesNoBlocks checks that the creators of a plugin that runs
+// say that GoRex can't make their blocks, and that a layout with one is
+// refused before anything of it starts.
+func TestPluginMakesNoBlocks(t *testing.T) {
+	// given
+	// ... a session on a server with a plugin that runs
+	ps := servePlugins(t, `plugin("p", "ok")`, nil)
+	ps.await(up("p", 0))
+	c, _ := dialRevision(t, socketIn(ps.dir), `{"type":"hello","api_revision":43}`)
+	res, _ := c.call(t, "session.create", `{}`)
+	var created struct {
+		SessionID string `json:"session_id"`
+	}
+	json.Unmarshal(res, &created)
+	c.call(t, "session.attach", `{"session_id":"`+created.SessionID+`"}`)
+	blocks := func() int {
+		ps.mu.Lock()
+		defer ps.mu.Unlock()
+		return len(ps.blocks)
+	}
+	before := blocks()
+
+	// when
+	// ... a client lists the creators, asks for a block of the plugin's,
+	// and for a window with a shell beside one
+	list, _ := c.call(t, "block_creator.list", `{}`)
+	_, blockErr := c.call(t, "session.new_block", `{"session_id":"`+created.SessionID+`","flavor":"com.example.p.page"}`)
+	_, windowErr := c.call(t, "session.new_window", `{"session_id":"`+created.SessionID+`","layout":{"split":{"direction":"horizontal","before":{"block":{"flavor":"com.superlogical.terminal.shell"}},"after":{"block":{"flavor":"com.example.p.page"}}}}}`)
+
+	// then
+	// ... the list says why not, both are refused for it, and no block came
+	// of them
+	if !strings.Contains(string(list), `"reason":"plugin_blocks_unsupported","state":"unavailable"`) {
+		t.Errorf("the creators are %s", list)
+	}
+	for _, err := range []*wireError{blockErr, windowErr} {
+		if err == nil || err.Code != CodeBlockUnavailable {
+			t.Errorf("a block of the plugin's gives %+v, want %s", err, CodeBlockUnavailable)
+		}
+	}
+	if after := blocks(); after != before {
+		t.Errorf("%d blocks run, want %d", after, before)
+	}
+}
+
+// TestPluginsStopSlowly checks that while a plugin takes its time to stop
+// with the server, a block that ends stays among the saved ones, and that
+// the socket goes only once another server can start.
+func TestPluginsStopSlowly(t *testing.T) {
+	// given
+	// ... a server with a plugin that ignores shutdown, and a session with
+	// one program
+	ps := servePlugins(t, `plugin("p", "mute")`, func(pt *pluginTimes) { pt.stopGrace = 700 * time.Millisecond })
+	ps.await(up("p", 0))
+	attachedTo(t, ps.client, "readline")
+	ps.mu.Lock()
+	var program *block
+	for _, b := range ps.blocks {
+		program = b
+	}
+	ps.mu.Unlock()
+	state := func() string { b, _ := os.ReadFile(filepath.Join(ps.dir, "state.json")); return string(b) }
+
+	// when
+	// ... the server stops, and the program ends meanwhile
+	ps.shutdown()
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(state(), `"readline"`) && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	_, socketErr := os.Stat(socketIn(ps.dir))
+	program.input([]byte("\r"))
+	for _, err := os.Stat(socketIn(ps.dir)); err == nil; _, err = os.Stat(socketIn(ps.dir)) {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond) // the lock goes right after the socket
+	lock, err := os.OpenFile(filepath.Join(ps.dir, "server.lock"), os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+
+	// then
+	// ... the socket was there while the plugin stopped, the lock went with
+	// it, and the program's block is saved
+	if socketErr != nil {
+		t.Errorf("the socket went before the plugin: %v", socketErr)
+	}
+	if err := LockFile(lock); err != nil {
+		t.Errorf("another server cannot start once the socket is gone: %v", err)
+	}
+	if !strings.Contains(state(), `"readline"`) {
+		t.Errorf("the saved sessions lost the block: %s", state())
+	}
 }
 
 // TestPluginsEndWithTheServer checks that no process of a plugin, and no
@@ -423,7 +614,11 @@ func TestPluginsBeforeRevision44(t *testing.T) {
 	_, err := c.call(t, "server.plugin_restart", `{"name":"p"}`)
 
 	// then
-	// ... the one has no plugins, and the other is not there yet
+	// ... the one has no plugins, and the other is not there yet, nor in
+	// the server's help
+	if slices.ContainsFunc(helpAll(nil).Methods, func(m MethodHelp) bool { return m.Name == "server.plugin_restart" }) {
+		t.Error("the help offers a method that no connection can call")
+	}
 	if strings.Contains(string(status), "plugins") {
 		t.Errorf("the status shows plugins: %s", status)
 	}
@@ -437,7 +632,8 @@ func TestPluginsBeforeRevision44(t *testing.T) {
 func TestPluginLine(t *testing.T) {
 	tests := []struct{ in, want string }{
 		{"v1\n2\x07", "v1 2"},
-		{"red\x1b[31m\u0085\u2028x", "red [31m  x"},
+		{"red\x1b[31m\u0085\u2028x", "red [31m \u2028x"},
+		{strings.Repeat("x", 255) + " y", strings.Repeat("x", 255)},
 		{"a\xffb", "a\uFFFDb"},
 		{"x" + strings.Repeat("é", 200), "x" + strings.Repeat("é", 127)},
 	}

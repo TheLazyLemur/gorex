@@ -99,8 +99,16 @@ func (s *Server) creatable(name string) (*blockCreator, error) {
 func (s *Server) creatorAvailability(c *blockCreator) *Availability {
 	s.plugins.mu.Lock()
 	defer s.plugins.mu.Unlock()
-	return s.plugins.unavailable[c.name]
+	if a := s.plugins.unavailable[c.name]; a != nil || c.plugin == "" {
+		return a
+	}
+	return &noPluginBlocks
 }
+
+// noPluginBlocks is why the creators of a plugin that runs make no blocks.
+//
+// shortcut: GoRex can't run plugins' blocks yet; drop this once startBlock can.
+var noPluginBlocks = Availability{State: "unavailable", Reason: "plugin_blocks_unsupported", Message: "GoRex can't run the blocks of plugins yet"}
 
 // setPluginCreators makes a block plugin's creators cs, none taking them
 // away, as the account's configuration adds or removes the plugin.

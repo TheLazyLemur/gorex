@@ -76,3 +76,20 @@ rex.plugin{ name = "o1", command = { "/bin/sleep" } }
 rex.plugin{ name = "o20", command = { "/bin/sleep" }, ["a\nb"] = 1 }
 rex.plugin{ name = "o22", command = { "~user/x" } }
 rex.plugin{ name = "s8", command = { "/bin/sleep" }, settings = t }
+-- Modules by package.path, and what a module's text may be.
+local here = string.match(package.path, "([^;]*)%?%.lua")
+package.path = here .. "pluginmods/?.lua"
+for _, m in ipairs { "gotox", "manylocals", "shebang", "fine" } do rex.plugin{ name = "m-" .. m, module = m } end
+package.path = here .. "?/gotox.lua;" .. here .. "?.lua"
+rex.plugin{ name = "m-dir", module = "pluginmods" }
+rex.plugin{ name = "both", command = false, module = false }
+rex.plugin{ name = "Bad", command = { "/bin/sleep" } }
+for i, path in ipairs { "?.lua;;/nowhere/?.lua", ";/nowhere/?.lua;" .. here .. "?.lua", 5, "", here .. "keys.lua", here .. "ke?.lua" } do
+  package.path = path
+  rex.plugin{ name = "path" .. i, module = i == 6 and "ys" or "keys" }
+end
+package.path = nil
+rex.plugin{ name = "nopath", module = "keys" }
+package = nil
+rex.plugin{ name = "nopackage", module = "keys" }
+rex.plugin{ name = "last", command = { "/bin/sleep" } }

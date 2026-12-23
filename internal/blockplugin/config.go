@@ -6,10 +6,11 @@ import "fmt"
 type Config struct {
 	// Command is the program and its arguments.
 	Command []string
-	// Env is added to the server's environment, such as REX_SERVER.
+	// Env is its environment, to which Start adds REX_PLUGIN_PIPES.
 	Env []string
-	// Hello is the first line the plugin reads. Start listens on its
-	// DataEndpoint for the plugin's data connections.
+	// Hello is the first line the plugin reads. The program runs in its
+	// StateDir, and Start listens on its DataEndpoint for the plugin's data
+	// connections.
 	Hello Hello
 	// OnMessage gets, in order and on the reading goroutine, each line the
 	// plugin sends after its welcome that is not a reply: acks, block
@@ -44,3 +45,9 @@ type ExitError struct {
 }
 
 func (e *ExitError) Error() string { return e.Msg + " (" + e.State + ")" }
+
+// FloodError is a plugin that was killed for breaking the protocol too
+// often.
+type FloodError struct{}
+
+func (e *FloodError) Error() string { return "the plugin broke the protocol too often" }
