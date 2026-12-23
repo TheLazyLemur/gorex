@@ -47,8 +47,8 @@ func whereSteps() []call {
 	if err != nil {
 		panic(err)
 	}
-	// The probe is inlined, not required: Rex's hash of a file that
-	// requires a module is unmatched.
+	// The probe is inlined, not required: a client's scripts, which run it
+	// too, are sent as text.
 	inlined := "local probe = (function()\n" + string(probe) + "\nend)()\n"
 	config, _ := json.Marshal(map[string]any{"init.lua": map[string]any{"text": inlined + string(body)}})
 	// A client's scripts leave client.queue out: the actor performs
