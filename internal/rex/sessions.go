@@ -4,6 +4,7 @@ package rex
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -247,6 +248,16 @@ func sessionMethods() []*method {
 	}
 }
 
+// inWindow words an API error as Rex does one of initial window i, with
+// the window's place first; other errors pass as they are.
+func inWindow(i int, err error) error {
+	var ae *APIError
+	if !errors.As(err, &ae) {
+		return err
+	}
+	return &APIError{Code: ae.Code, Msg: fmt.Sprintf("initial_windows[%d]: %s", i, ae.Msg), Status: ae.Status}
+}
+
 func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 	if err := checkLabel(strings.TrimSpace(in.Label)); err != nil {
 		return createOut{}, apiErr(CodeBadRequest, "session setup: %v", err)
@@ -258,7 +269,7 @@ func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 		}
 		var ae *APIError
 		if err := s.checkLayout(w.Layout); errors.As(err, &ae) {
-			return createOut{}, err
+			return createOut{}, inWindow(i, err)
 		} else if err != nil {
 			return createOut{}, apiErr(CodeBadRequest, "initial_windows[%d]: %v", i, err)
 		}
@@ -291,11 +302,11 @@ func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 			kill(bs)
 		}
 	}
-	for _, w := range in.InitialWindows {
+	for i, w := range in.InitialWindows {
 		layout, bs, err := s.start(id, w.Layout, nil)
 		if err != nil {
 			killAll()
-			return createOut{}, err
+			return createOut{}, inWindow(i, err)
 		}
 		layouts, started = append(layouts, layout), append(started, bs)
 	}

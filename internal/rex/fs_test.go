@@ -36,7 +36,12 @@ func noFSTranscript(t *testing.T, c *Client) string {
 	must(t, c, "session.attach", map[string]any{"session_id": sid.ID}, nil)
 	var ae *APIError
 	errors.As(c.Call("session.new_block", map[string]any{"session_id": sid.ID, "flavor": FSFlavor}, nil), &ae)
-	return fmt.Sprintf("creators %+v\nblock types %+v\nnew fs block: %+v\n", listed.Creators, help.BlockTypes, ae)
+	// The same in a session's initial windows, worded with the window's place.
+	var inWindow *APIError
+	errors.As(c.Call("session.create", map[string]any{"initial_windows": []any{
+		map[string]any{"layout": map[string]any{"block": map[string]any{"flavor": FSFlavor}}},
+	}}, nil), &inWindow)
+	return fmt.Sprintf("creators %+v\nblock types %+v\nnew fs block: %+v\nfs block in a new session: %+v\n", listed.Creators, help.BlockTypes, ae, inWindow)
 }
 
 // TestNoFS checks that a server run with --no-fs offers no fs block, as
