@@ -85,11 +85,7 @@ func (s *Server) creatable(name string) (*blockCreator, error) {
 		return nil, err
 	}
 	if a := s.creatorAvailability(c); a != nil {
-		why := a.Message
-		if why == "" {
-			why = a.Reason
-		}
-		return nil, apiErr(CodeBlockUnavailable, "block flavor %q is unavailable: %s", name, why)
+		return nil, noBlock(name, newID("block"), a)
 	}
 	return c, nil
 }
@@ -99,16 +95,8 @@ func (s *Server) creatable(name string) (*blockCreator, error) {
 func (s *Server) creatorAvailability(c *blockCreator) *Availability {
 	s.plugins.mu.Lock()
 	defer s.plugins.mu.Unlock()
-	if a := s.plugins.unavailable[c.name]; a != nil || c.plugin == "" {
-		return a
-	}
-	return &noPluginBlocks
+	return s.plugins.unavailable[c.name]
 }
-
-// noPluginBlocks is why the creators of a plugin that runs make no blocks.
-//
-// shortcut: GoRex can't run plugins' blocks yet; drop this once startBlock can.
-var noPluginBlocks = Availability{State: "unavailable", Reason: "plugin_blocks_unsupported", Message: "GoRex can't run the blocks of plugins yet"}
 
 // setPluginCreators makes a block plugin's creators cs, none taking them
 // away, as the account's configuration adds or removes the plugin.
@@ -199,8 +187,8 @@ var terminal = &blockCreator{
 
 // creatorCalled returns the creator a block method's full name names,
 // and the method's short name; nil when the name is no creator's.
-func creatorCalled(name string) (*blockCreator, string) {
-	for _, c := range creators {
+func (s *Server) creatorCalled(name string) (*blockCreator, string) {
+	for _, c := range slices.Backward(s.offered()) { // a.b.c before a.b, which a plugin may offer beside it
 		if short, ok := strings.CutPrefix(name, c.name+"."); ok {
 			return c, short
 		}
@@ -209,26 +197,26 @@ func creatorCalled(name string) (*blockCreator, string) {
 }
 
 // startBlock starts a block of a flavor its creator provides, for a
-// session.
-func (s *Server) startBlock(id, session, flavor string, o BlockOptions) (*block, error) {
-	c, err := s.creatorOf(flavor)
+// session and the client c asking, nil when none does.
+func (s *Server) startBlock(id, session, flavor string, o BlockOptions, c *ctrl) (*block, error) {
+	cr, err := s.creatorOf(flavor)
 	if err != nil {
 		return nil, err
 	}
-	if c == onboarding {
+	if cr == onboarding {
 		return s.startOnboarding(id, o.Step), nil
 	}
-	if c == tunnel {
+	if cr == tunnel {
 		return s.startTunnel(id, session, flavor, o.raw)
 	}
-	if c == fsCreator {
+	if cr == fsCreator {
 		return s.startFS(id, o.raw)
 	}
-	if c == audio {
+	if cr == audio {
 		return s.startAudio(id, flavor), nil
 	}
-	if c.plugin != "" {
-		return nil, fmt.Errorf("plugin %s's blocks can't start in GoRex yet", c.plugin)
+	if cr.plugin != "" {
+		return s.startPluginBlock(id, session, flavor, cr, o.raw, c)
 	}
 	if o.Shell == "" {
 		o.Shell = s.opts.Shell
@@ -244,13 +232,13 @@ func (s *Server) startBlock(id, session, flavor string, o BlockOptions) (*block,
 		return nil, err
 	}
 	b.rules = &s.rules
-	b.creator, b.flavor = c, flavor
+	b.creator, b.flavor = cr, flavor
 	return b, nil
 }
 
 // methodSet and eventSet are the methods and the event schemas of the
 // creator's blocks, made when first asked for; a creator with none, as
-// the fs creator has no events and a plugin's has no methods, has nil.
+// the fs creator has no events and a plugin's lists none here, has nil.
 func (c *blockCreator) methodSet() map[string]*blockMethod {
 	if c.methods == nil {
 		return nil
@@ -312,6 +300,9 @@ func blockTypes(cs []*blockCreator) []blockType {
 
 // ui is the kinds of user interface a block presents: its flavor's.
 func (b *block) ui() []string {
+	if b.plug != nil {
+		return b.plug.ui
+	}
 	i := slices.IndexFunc(b.creator.flavors, func(f flavor) bool { return f.Flavor == b.flavor })
 	return b.creator.flavors[i].UI
 }
@@ -325,8 +316,7 @@ type availabilityChanged struct {
 // setAvailability says why a block of a session can't take calls or
 // input, nil once it can, and tells the session's clients, as Rex's
 // block_availability_changed; for a block in a window the view changes
-// too. GoRex's blocks are always available until a creator runs in a
-// plugin: the plugin issues call it.
+// too. The blocks of GoRex's own creators are always available.
 func (s *Server) setAvailability(rs *rsession, b *block, a *Availability) {
 	if !rs.hasBlock(b.id) {
 		panic("rex: block " + b.id + " is not in session " + rs.model.ID)

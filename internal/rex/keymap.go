@@ -131,11 +131,12 @@ func (s *Server) clientKeymap(c *ctrl, in keymapIn) (keymapOut, error) {
 			s.clientChanged(c)
 		}
 	}
-	server := slices.Concat(s.configActions(), serverActions())
+	creators := s.offered()
+	server := slices.Concat(s.configActions(), serverActions(creators))
 	out := keymapOut{Diagnostics: configDiagnostics(s.config), Config: keymapConfig{
 		Path: s.config.Path, Exists: s.config.Exists, Generation: s.configGen, InstanceID: s.instance, Hash: s.config.Hash,
 	}}
-	km := keymap{diags: &out.Diagnostics}
+	km := keymap{diags: &out.Diagnostics, creators: creators}
 	if len(in.Actions) > 0 {
 		km.known = map[string]bool{}
 		for _, a := range slices.Concat(in.Actions, server) {
@@ -230,6 +231,7 @@ func checkMode(mode string) error {
 type keymap struct {
 	bindings []keyBinding
 	modes    map[string]*keyMode
+	creators []*blockCreator // the server's
 	// declared are the modes a layer declares, by name, at the source of
 	// their latest declaration, in the order they came.
 	declared []declaredMode
@@ -332,7 +334,7 @@ func (km *keymap) layer(l keyLayer, isDefault bool) {
 		if km.known != nil && b.Action != rexlua.Forward && !km.known[b.Action] {
 			km.warn(b.Source, fmt.Sprintf("unknown action %q", b.Action), b)
 		} else if km.known != nil {
-			if msg := serverArgsProblem(b.Action, b.Args); msg != "" {
+			if msg := serverArgsProblem(km.creators, b.Action, b.Args); msg != "" {
 				km.warn(b.Source, msg, b)
 			}
 		}
@@ -459,7 +461,7 @@ func spellKeys(ks []string) ([]string, bool) {
 // of the server's actions, empty when nothing is or the action is not
 // the server's: a block action takes none, and a block method's must
 // match its input schema, none counting as {}.
-func serverArgsProblem(action string, args json.RawMessage) string {
+func serverArgsProblem(creators []*blockCreator, action string, args json.RawMessage) string {
 	dot := strings.LastIndexByte(action, '.')
 	if dot < 0 {
 		return ""
@@ -474,7 +476,11 @@ func serverArgsProblem(action string, args json.RawMessage) string {
 			}
 			return ""
 		}
-		resolved, err := cr.methodSet()[action[dot+1:]].args.Resolve(nil)
+		schema := cr.methodSet()[action[dot+1:]].args
+		if schema == nil { // a plugin's method that says nothing of its arguments
+			return ""
+		}
+		resolved, err := schema.CloneSchemas().Resolve(nil)
 		if err != nil {
 			return ""
 		}
@@ -491,7 +497,7 @@ func serverArgsProblem(action string, args json.RawMessage) string {
 
 // serverActions are the server's actions keys can be bound to: each
 // creator's block actions and methods, by creator then name.
-func serverActions() []clientAction {
+func serverActions(creators []*blockCreator) []clientAction {
 	var out []clientAction
 	for _, cr := range creators {
 		var mine []clientAction
@@ -500,7 +506,7 @@ func serverActions() []clientAction {
 			if i := slices.IndexFunc(cr.actions, func(a clientAction) bool { return a.Name == name }); i >= 0 {
 				a = cr.actions[i]
 				a.Name, a.Kind = cr.name+"."+name, "block"
-			} else {
+			} else if m.args != nil {
 				a.Args, _ = json.Marshal(m.args)
 			}
 			mine = append(mine, a)

@@ -216,9 +216,9 @@ func TestCreatorAvailability(t *testing.T) {
 			t.Errorf("revision 42 heard %s", raw)
 		}
 	}
-	want := `block_unavailable: block flavor "com.example.notes.page" is unavailable: the plugin crashed 409`
+	want := `block_unavailable: creating "com.example.notes.page": block block:X is unavailable: the plugin crashed 409`
 	for what, err := range map[string]*wireError{"revision 43's new_block": nowErr, "revision 42's new_block": oldErr, "revision 43's new_window": splitErr} {
-		if got := fmt.Sprint(err.Code, ": ", err.Message, " ", err.Status); got != want {
+		if got := fmt.Sprint(err.Code, ": ", anyID.ReplaceAllString(err.Message, "$1:X"), " ", err.Status); got != want {
 			t.Errorf("%s: %s, want %s", what, got, want)
 		}
 	}

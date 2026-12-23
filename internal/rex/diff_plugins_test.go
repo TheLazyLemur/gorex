@@ -171,7 +171,9 @@ func settled(t *testing.T, status, creators []byte) []string {
 			continue
 		}
 		delete(c, "host_id")
-		delete(c, "availability") // GoRex's plugins make no blocks yet
+		if a, ok := c["availability"].(map[string]any); ok {
+			delete(a, "retry_at")
+		}
 		b, _ := json.Marshal(c)
 		out = append(out, string(b))
 	}
@@ -181,8 +183,7 @@ func settled(t *testing.T, status, creators []byte) []string {
 // TestPluginsMatchRex runs the same plugins under a throwaway Rex and a
 // GoRex server, and compares what each says of them, the creators they
 // offer, and the directory and variables they run with. What is not
-// compared: process IDs, times, how often each restarted, and why GoRex's
-// plugins make no blocks.
+// compared: process IDs, times and how often each restarted.
 func TestPluginsMatchRex(t *testing.T) {
 	// given
 	// ... Rex and GoRex on the same configuration file of plugins

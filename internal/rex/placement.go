@@ -240,9 +240,9 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	if err != nil {
 		return newBlockOut{}, err
 	}
-	// A tunnel or fs block reads its own options as it starts.
+	// A tunnel, an fs block or a plugin reads its own options as it starts.
 	o := BlockOptions{raw: in.Options}
-	if len(in.Options) > 0 && string(in.Options) != "null" && cr != tunnel && cr != fsCreator {
+	if len(in.Options) > 0 && string(in.Options) != "null" && cr != tunnel && cr != fsCreator && cr.plugin == "" {
 		if err := json.Unmarshal(in.Options, &o); err != nil {
 			return newBlockOut{}, apiErr(CodeBadRequest, "options: %v", err)
 		}
@@ -426,7 +426,11 @@ func (s *Server) sessionDescribeBlock(_ *ctrl, in blockIn) (describeOut, error) 
 	}
 	blocks := s.listBlocks(rs)
 	i := slices.IndexFunc(blocks, func(b listedBlock) bool { return b.BlockID == in.BlockID })
-	return describeOut{Block: blocks[i], API: s.blocks[string(in.BlockID)].creator.api()}, nil
+	b := s.blocks[string(in.BlockID)]
+	if b.plug != nil {
+		return describeOut{Block: blocks[i], API: b.plug.creator.api()}, nil
+	}
+	return describeOut{Block: blocks[i], API: b.creator.api()}, nil
 }
 
 func (s *Server) sessionDestroy(c *ctrl, in destroyIn) (struct{}, error) {

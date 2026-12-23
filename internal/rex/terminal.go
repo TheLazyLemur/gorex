@@ -403,7 +403,7 @@ func (s *Server) callBlockByName(c *ctrl, name string, params json.RawMessage) (
 	if err := decode(&jsonschema.Schema{Required: []string{"block_id"}}, params, &in); err != nil {
 		return nil, err
 	}
-	cr, short := creatorCalled(name)
+	cr, short := s.creatorCalled(name)
 	return s.callBlock(c, in.SessionID, in.BlockID, cr, short, in.Args)
 }
 
@@ -421,9 +421,16 @@ func (s *Server) callBlock(c *ctrl, sessionID, blockID string, cr *blockCreator,
 		s.mu.Unlock()
 		return nil, apiErr(CodeNotFound, "block not found: %s", quotedID("block", blockID))
 	}
-	// shortcut: a starting block fails as an unavailable one, where Rex's
-	// call waits for it; wait once a plugin's block can be starting.
-	a := b.availability
+	if b.plug != nil && b.plug.settled != nil {
+		settled := b.plug.settled // it is being restored, for 30 s at most
+		s.mu.Unlock()
+		<-settled
+		return s.callBlock(c, sessionID, blockID, cr, name, args)
+	}
+	a, is := b.availability, b.creator
+	if b.plug != nil {
+		is = b.plug.creator
+	}
 	s.mu.Unlock()
 	if a != nil {
 		why := a.Message
@@ -432,10 +439,10 @@ func (s *Server) callBlock(c *ctrl, sessionID, blockID string, cr *blockCreator,
 		}
 		return nil, apiErr(CodeBlockUnavailable, "block %s is unavailable: %s", blockID, why)
 	}
-	if cr != nil && cr != b.creator {
+	if cr != nil && cr.name != is.name {
 		return nil, apiErr(CodeConflict, "block %s is not a %s block", blockID, cr.name)
 	}
-	m := b.creator.methodSet()[name]
+	m := is.methodSet()[name]
 	if m == nil {
 		return nil, apiErr(CodeMethodNotFound, "method not found: %q", name)
 	}

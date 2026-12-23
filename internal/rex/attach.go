@@ -193,7 +193,7 @@ func (s *Server) detach(c *ctrl, rs *rsession) []*block {
 // changed owner.
 func (s *Server) releaseAll(c *ctrl, rs *rsession) bool {
 	changed := false
-	for _, id := range rs.model.blockIDs() {
+	for _, id := range slices.Sorted(slices.Values(rs.model.blockIDs())) { // the order Rex tells of them in
 		if b := s.blocks[id]; b != nil {
 			delete(b.desired, c)
 			changed = s.release(rs, b, c, "disconnect") && rs.placedIn(id) != nil || changed

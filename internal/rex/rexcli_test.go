@@ -636,7 +636,7 @@ func TestMain(m *testing.M) {
 	if build {
 		// With the account's home, not the test's, so that the build finds
 		// the module and build caches.
-		cmd := exec.Command("go", "build", "-o", sshDir+string(filepath.Separator), "./testdata/ssh", "./testdata/standin")
+		cmd := exec.Command("go", "build", "-o", sshDir+string(filepath.Separator), "./testdata/ssh", "./testdata/standin", "./testdata/blocks")
 		cmd.Env = append(os.Environ(), "HOME="+accountHome, "USERPROFILE="+accountProfile)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			panic(fmt.Sprintf("building the tests' programs: %v\n%s", err, out))

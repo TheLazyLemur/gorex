@@ -4,6 +4,7 @@ package blockplugin
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -244,6 +245,8 @@ func (p *Plugin) write(ctx context.Context, line []byte) error {
 	case p.writing <- struct{}{}:
 		defer func() { <-p.writing }()
 	case <-ctx.Done():
+	}
+	if ctx.Err() != nil { // also when both were so: what ended it may have been written
 		return ctx.Err()
 	}
 	deadline, _ := ctx.Deadline()
@@ -271,10 +274,13 @@ func (p *Plugin) Request(ctx context.Context, r Request) (json.RawMessage, error
 	id := p.nextID
 	p.pending[id] = ch
 	p.mu.Unlock()
+	late := false // the reply may still come, and breaks no rule then
 	defer func() {
-		p.mu.Lock()
-		delete(p.pending, id)
-		p.mu.Unlock()
+		if !late {
+			p.mu.Lock()
+			delete(p.pending, id)
+			p.mu.Unlock()
+		}
 	}()
 	h.ID = id
 	line, err := Encode(r)
@@ -297,7 +303,12 @@ func (p *Plugin) Request(ctx context.Context, r Request) (json.RawMessage, error
 	case rep := <-ch:
 		return rep.outcome()
 	case <-ctx.Done():
-		// shortcut: the request is not cancelled with a cancel message; send one (cause "deadline") once plugins' blocks take calls.
+		cause := "abandoned"
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			cause = "deadline"
+		}
+		late = true
+		go p.Send(&Cancel{ID: id, Cause: cause}) // the plugin may not be reading
 		return nil, ctx.Err()
 	case <-p.done:
 		select { // it may have answered before it exited
@@ -426,7 +437,9 @@ func (p *Plugin) read(from *os.File) {
 		if tooLong {
 			err = fmt.Errorf("bad plugin protocol message: plugin protocol line too long: longer than %d bytes", maxLine)
 		} else {
-			m, err = Decode(line)
+			// As the values that Decode reads itself: what it passes on as
+			// JSON may go to clients, which end a connection for it.
+			m, err = Decode(bytes.ToValidUTF8(line, []byte("\uFFFD")))
 		}
 		if err != nil {
 			p.violation("skipping a line from the plugin that could not be read", "error", err)
@@ -503,10 +516,30 @@ func (p *Plugin) handle(m Message) {
 		p.violation("skipping a message the plugin should not have sent", "type", m.MessageType())
 		return
 	}
+	if id, ok := aboutBlock(m); ok && !blockID.MatchString(id) {
+		p.violation("skipping a line from the plugin that could not be read", "error", m.MessageType()+": the block ID is not one")
+		return
+	}
 	if welcomed && p.cfg.OnMessage != nil {
 		p.cfg.OnMessage(m)
 	}
 }
+
+// aboutBlock is the ID of the block a plugin's message is about, if it is
+// about one.
+func aboutBlock(m Message) (string, bool) {
+	switch m := m.(type) {
+	case *Ack:
+		return m.BlockID, true
+	case *BlockAction:
+		return m.BlockID, true
+	case *BlockFault:
+		return m.BlockID, true
+	}
+	return "", false
+}
+
+var blockID = regexp.MustCompile(`(?i)^block:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
 // escapes are the terminal control sequences in a plugin's output, whole
 // or cut short.

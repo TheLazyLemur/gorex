@@ -85,6 +85,7 @@ type supervisor struct {
 	running    bool
 	plugins    []*plugin                // in the order the file declares them
 	leaving    map[string]chan struct{} // removed plugins whose process may still run, by name
+	removed    map[string]*plugin       // those no longer declared, by name, listed while they have blocks
 	next       int                      // numbers the plugins, for their sockets
 	generation uint64
 	due        *time.Timer // plugins_changed is on its way
@@ -104,11 +105,14 @@ type plugin struct {
 	crashes []time.Time
 	cancel  context.CancelFunc // ends the run, nil while none runs
 	wake    chan struct{}      // something above changed
+	revive  bool               // the next run is asked for the blocks the plugin failed, too
+	run     *pluginRun         // the run blocks may join, nil while there is none
 
 	started  bool // it ran before, so the next start is a restart
 	status   pluginStatus
 	creators []*blockCreator
-	program  programFile // as it last started
+	offered  []*blockCreator // its creators as it was removed
+	program  programFile     // as it last started
 }
 
 // programFile is a plugin's program as it is on disk.
@@ -118,7 +122,7 @@ type programFile struct {
 }
 
 func newSupervisor(s *Server) *supervisor {
-	return &supervisor{s: s, endpoint: s.listeners[0].Endpoint, quit: make(chan struct{}), leaving: map[string]chan struct{}{}, times: pluginTimes{
+	return &supervisor{s: s, endpoint: s.listeners[0].Endpoint, quit: make(chan struct{}), leaving: map[string]chan struct{}{}, removed: map[string]*plugin{}, times: pluginTimes{
 		backoff: time.Second, ping: 15 * time.Second, pong: 10 * time.Second,
 		grace: 5 * time.Second, stopGrace: time.Second, stop: 5 * time.Second, programs: time.Minute,
 	}}
@@ -134,6 +138,7 @@ var (
 	pluginFailed     = Availability{State: "unavailable", Reason: "plugin_failed", Message: "the plugin failed to start"}
 	pluginFlooding   = Availability{State: "unavailable", Reason: "plugin_flooding", Message: "the plugin sent more than the server accepts"}
 	pluginExited     = Availability{State: "unavailable", Reason: "plugin_exited", Message: "the plugin exited"}
+	pluginRemoved    = Availability{State: "unavailable", Reason: "plugin_removed", Message: "the plugin was removed"}
 )
 
 // start begins to run plugins, those of c first; before it, and after
@@ -168,7 +173,10 @@ func (sv *supervisor) stop() {
 	select {
 	case <-ended:
 	case <-time.After(sv.times.stop):
+		// Its directories stay for the next start to remove: a snapshot that
+		// is still copied from them would be kept without what went missing.
 		slog.Warn("stopping without waiting any longer for the block plugins", "waited", sv.times.stop)
+		return
 	}
 	os.RemoveAll(sv.runDir())
 	os.RemoveAll(sv.socketDir())
@@ -200,6 +208,7 @@ func (p *plugin) startAgain() {
 // declared before the error then run. An entry with a mistake leaves its
 // plugin as it was, and one with no readable name keeps every plugin.
 func (sv *supervisor) apply(c *rexlua.Config, first bool) {
+	owners := sv.s.pluginsWithBlocks()
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
 	if !sv.running {
@@ -219,7 +228,19 @@ func (sv *supervisor) apply(c *rexlua.Config, first bool) {
 	for _, e := range c.Plugins {
 		i := slices.IndexFunc(sv.plugins, func(p *plugin) bool { return p.entry.Name == e.Name })
 		if i < 0 {
-			plugins = append(plugins, sv.add(e))
+			p := sv.add(e)
+			if old := sv.removed[e.Name]; old != nil && owners[e.Name] {
+				// As Rex: the same plugin, starting again.
+				p.status, p.started = old.status, true
+				p.status.PID = 0
+				if e.Enabled {
+					p.status.Restarts++
+				} else {
+					sv.offerAgain(p, old.offered)
+				}
+			}
+			delete(sv.removed, e.Name)
+			plugins = append(plugins, p)
 			continue
 		}
 		sv.update(sv.plugins[i], e)
@@ -236,14 +257,32 @@ func (sv *supervisor) apply(c *rexlua.Config, first bool) {
 		}
 		slog.Info("stopping a block plugin, because its entry was removed", "plugin", p.entry.Name)
 		p.removed = true
+		if p.entry.Enabled { // else it stays off, as in Rex
+			sv.unavailable(p, pluginRemoved)
+		}
+		p.offered, p.status.Creators, p.creators = p.creators, nil, nil
 		p.poke()
-		sv.leaving[p.entry.Name] = p.gone
+		sv.leaving[p.entry.Name], sv.removed[p.entry.Name] = p.gone, p
 		sv.s.setPluginCreators(p.entry.Name, nil)
 	}
 	sv.plugins = plugins
 	if !slices.Equal(was, plugins) {
 		sv.changed()
 	}
+}
+
+// offerAgain lists what a plugin offered before it was removed, now that it
+// is back but off, as Rex does; under mu.
+func (sv *supervisor) offerAgain(p *plugin, creators []*blockCreator) {
+	others := sv.s.offered()
+	for _, c := range creators {
+		if !slices.ContainsFunc(others, func(o *blockCreator) bool { return o.name == c.name }) {
+			p.creators, p.status.Creators = append(p.creators, c), append(p.status.Creators, c.name)
+		}
+	}
+	slices.Sort(p.status.Creators)
+	sv.s.setPluginCreators(p.entry.Name, p.creators)
+	sv.unavailable(p, pluginOff)
 }
 
 // add begins to keep a newly declared plugin; under mu.
@@ -317,17 +356,46 @@ func (sv *supervisor) restart(name string) error {
 	}
 	slog.Info("restarting a block plugin, because a restart was asked for", "plugin", name)
 	sv.unavailable(p, pluginRestarting)
+	p.revive = true
 	p.startAgain()
 	return nil
 }
 
-// list is the plugins as server.status gives them, and their generation.
+// runOf is the run of a plugin that new blocks may join, nil while there is
+// none.
+func (sv *supervisor) runOf(name string) *pluginRun {
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	for _, p := range sv.plugins {
+		if p.entry.Name == name {
+			return p.run
+		}
+	}
+	return nil
+}
+
+// rejoin brings back a new block whose plugin ended and ran again before
+// the block came to its session; under the server's mu.
+func (sv *supervisor) rejoin(b *block) {
+	if r := sv.runOf(b.plug.plugin); r != nil && b.plug.run == nil && !b.plug.waiting && !b.plug.blocked {
+		r.restore(b)
+	}
+}
+
+// list is the plugins as server.status gives them, those removed last, and
+// their generation.
 func (sv *supervisor) list() ([]pluginStatus, uint64) {
+	owners := sv.s.pluginsWithBlocks()
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
 	var out []pluginStatus
 	for _, p := range sv.plugins {
 		out = append(out, p.status)
+	}
+	for _, name := range slices.Sorted(maps.Keys(sv.removed)) {
+		if owners[name] {
+			out = append(out, sv.removed[name].status)
+		}
 	}
 	return out, sv.generation
 }
@@ -375,8 +443,18 @@ func (sv *supervisor) keep(p *plugin) {
 	}
 	for {
 		sv.mu.Lock()
+		removed := p.removed
+		if a := p.status.Availability; a != nil && a.State == "unavailable" {
+			name, revive := p.entry.Name, p.revive
+			sv.mu.Unlock()
+			sv.s.strand(name, *a, revive)
+			sv.mu.Lock()
+		}
 		if p.removed {
 			sv.mu.Unlock()
+			if !removed {
+				continue // its blocks were told something else
+			}
 			return
 		}
 		wait := time.Until(p.retryAt)
@@ -403,18 +481,24 @@ func (sv *supervisor) keep(p *plugin) {
 		sv.changed()
 		sv.mu.Unlock()
 
-		a, failure := sv.run(ctx, p, e)
+		r := &pluginRun{s: sv.s, name: e.Name, blocks: map[string]*block{}, acks: map[string]uint64{}, wake: make(chan struct{}, 1)}
+		a, failure := sv.run(ctx, p, e, r)
 
 		sv.mu.Lock()
 		// A run ended on purpose is no crash: whoever ended it said why.
 		onPurpose := ctx.Err() != nil
 		cancel()
-		p.cancel, p.status.PID = nil, 0
+		p.cancel, p.run, p.status.PID = nil, nil, 0
 		if !onPurpose {
 			sv.ended(p, a, failure)
 		}
 		sv.changed()
+		why := p.status.Availability
+		if why == nil { // the server stops
+			why = &pluginExited
+		}
 		sv.mu.Unlock()
+		sv.s.endRun(r, *why)
 	}
 }
 
@@ -439,7 +523,7 @@ func (sv *supervisor) ended(p *plugin, a Availability, failure pluginError) {
 
 // run runs a plugin until it ends, by itself or as ctx does, and says why
 // it then can't run blocks.
-func (sv *supervisor) run(ctx context.Context, p *plugin, e rexlua.DeclaredPlugin) (Availability, pluginError) {
+func (sv *supervisor) run(ctx context.Context, p *plugin, e rexlua.DeclaredPlugin, r *pluginRun) (Availability, pluginError) {
 	if e.Module != "" {
 		// shortcut: no runner for Lua block types; start `rex __internal lua-plugin` here once #313 adds it.
 		slog.Warn("the plugin failed to start", "plugin", e.Name, "error", "GoRex can't run block plugins written in Lua yet")
@@ -456,7 +540,7 @@ func (sv *supervisor) run(ctx context.Context, p *plugin, e rexlua.DeclaredPlugi
 		return pluginFailed, pluginError{Message: "the server could not make the plugin's directories"}
 	}
 	proc, err := blockplugin.Start(ctx, blockplugin.Config{
-		Command: e.Command, Env: slices.Concat(pluginBaseEnv(), []string{"REX_SERVER=" + sv.endpoint}, e.Env), Hello: hello,
+		Command: e.Command, Env: slices.Concat(pluginBaseEnv(), []string{"REX_SERVER=" + sv.endpoint}, e.Env), Hello: hello, OnMessage: r.hear,
 		OnStart: func(pid int) {
 			sv.mu.Lock()
 			defer sv.mu.Unlock()
@@ -466,17 +550,21 @@ func (sv *supervisor) run(ctx context.Context, p *plugin, e rexlua.DeclaredPlugi
 	})
 	if ctx.Err() != nil {
 		if err == nil {
-			sv.shutdown(proc, e.Name)
+			sv.shutdown(proc, p, nil)
 		}
 		return Availability{}, pluginError{}
 	}
 	if err != nil {
 		return startFailure(e.Name, err)
 	}
-	if !sv.up(ctx, p, proc.Welcome()) {
-		sv.shutdown(proc, e.Name)
+	r.proc, r.scratch = proc, hello.ScratchDir
+	go r.send()
+	revive, ok := sv.up(ctx, p, proc.Welcome(), r)
+	if !ok {
+		sv.shutdown(proc, p, nil)
 		return Availability{}, pluginError{}
 	}
+	r.bringBack(revive)
 
 	ping := time.NewTicker(sv.times.ping)
 	defer ping.Stop()
@@ -489,12 +577,13 @@ func (sv *supervisor) run(ctx context.Context, p *plugin, e rexlua.DeclaredPlugi
 			ping.Stop()
 			sv.mu.Lock()
 			if ctx.Err() == nil {
-				p.status.PID = 0
+				p.status.PID, p.run = 0, nil
 				sv.unavailable(p, pluginExited)
 			}
 			sv.mu.Unlock()
+			sv.s.endRun(r, pluginExited)
 		case <-ctx.Done():
-			sv.shutdown(proc, e.Name)
+			sv.shutdown(proc, p, r)
 			return Availability{}, pluginError{}
 		case <-ping.C:
 			go func(pinged chan<- error) {
@@ -518,6 +607,9 @@ func (sv *supervisor) run(ctx context.Context, p *plugin, e rexlua.DeclaredPlugi
 		case <-proc.Done():
 			state, reason := proc.Exit()
 			err := proc.Err()
+			if r.leftBehind() {
+				return pluginSilent, pluginError{Message: "the plugin stopped answering, so the server stopped it"}
+			}
 			var flood *blockplugin.FloodError
 			if errors.As(err, &flood) {
 				slog.Warn("the plugin broke the protocol too often, so it was killed", "plugin", e.Name)
@@ -570,17 +662,47 @@ func startFailure(name string, err error) (Availability, pluginError) {
 	return pluginCrashed, pluginError{Message: "the plugin's program could not be started"}
 }
 
-// shutdown asks a plugin to exit, and kills it when it does not in time,
-// sooner once the server stops.
-func (sv *supervisor) shutdown(proc *blockplugin.Plugin, name string) {
+// shutdown has a plugin save the blocks of its run r, if any, then asks it
+// to exit, and kills it when it does not in time, sooner once the server
+// stops. One that can't save them, but as the server stops, is killed at
+// once, as in Rex: they come back from what was saved before.
+func (sv *supervisor) shutdown(proc *blockplugin.Plugin, p *plugin, r *pluginRun) {
+	sv.mu.Lock()
+	name, why := p.entry.Name, p.status.Availability
+	p.run = nil
+	sv.mu.Unlock()
 	grace := sv.times.grace
 	select {
 	case <-sv.quit:
 		grace = sv.times.stopGrace
-		kill := time.AfterFunc(grace, proc.Kill) // also ends a write to a full pipe
+		within := time.Duration(0)
+		if r != nil && sv.s.opts.Restore {
+			within = pluginBlockSaveStop
+		}
+		kill := time.AfterFunc(within+grace, proc.Kill) // also ends a write to a full pipe
 		defer kill.Stop()
 		proc.Send(&blockplugin.Stopping{}) // it may be gone already
+		if within > 0 {
+			r.saveAll(context.Background(), nil, within)
+		}
 	default:
+		if r != nil {
+			ctx, cancel := context.WithCancel(context.Background())
+			go func() { // a stop meanwhile leaves them no longer than any other block
+				select {
+				case <-sv.quit:
+					time.AfterFunc(pluginBlockSaveStop, cancel)
+				case <-ctx.Done():
+				}
+			}()
+			saved := r.saveAll(ctx, why, pluginBlockSave)
+			cancel()
+			if !saved {
+				slog.Warn("a block plugin did not save its blocks in time, so it is killed, and its blocks come back from their last good snapshots", "plugin", name)
+				proc.Kill()
+				return
+			}
+		}
 		go func() { // a stop meanwhile leaves it no longer than any other plugin
 			select {
 			case <-sv.quit:
@@ -594,14 +716,16 @@ func (sv *supervisor) shutdown(proc *blockplugin.Plugin, name string) {
 	}
 }
 
-// up notes that a plugin runs, and offers its creators, unless the run was
-// ended meanwhile.
-func (sv *supervisor) up(ctx context.Context, p *plugin, w blockplugin.Welcome) bool {
+// up notes that a plugin runs in r, and offers its creators, unless the run
+// was ended meanwhile. It says whether the blocks the plugin failed are to
+// be tried again.
+func (sv *supervisor) up(ctx context.Context, p *plugin, w blockplugin.Welcome, r *pluginRun) (revive, ok bool) {
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
 	if ctx.Err() != nil {
-		return false
+		return false, false
 	}
+	revive, p.revive, p.run = p.revive, false, r
 	name := p.entry.Name
 	p.creators = nil
 	var names []string
@@ -626,7 +750,7 @@ func (sv *supervisor) up(ctx context.Context, p *plugin, w blockplugin.Welcome) 
 	sv.s.setPluginCreators(name, p.creators)
 	slog.Info("plugin is up", "plugin", name, "pid", p.status.PID, "version", p.status.Version, "revision", w.APIRevision, "creators", len(names))
 	sv.changed()
-	return true
+	return revive, true
 }
 
 var (
@@ -679,6 +803,11 @@ func pluginCreator(plugin string, w blockplugin.Creator) (*blockCreator, error) 
 		if err := json.Unmarshal(w.API, c.declared); err != nil {
 			return nil, fmt.Errorf("the creator's API: %w", err)
 		}
+		methods, actions, err := pluginMethods(c.declared)
+		if err != nil {
+			return nil, fmt.Errorf("the creator's API: %w", err)
+		}
+		c.methods, c.actions = func() map[string]*blockMethod { return methods }, actions
 	}
 	return c, nil
 }
@@ -718,7 +847,7 @@ func (sv *supervisor) runDir() string {
 // hello makes a plugin's directories, and is the first line it reads.
 func (sv *supervisor) hello(p *plugin, e rexlua.DeclaredPlugin) (blockplugin.Hello, error) {
 	h := blockplugin.Hello{
-		APIRevision: apiRevision, RexVersion: Version, Name: e.Name, HostID: sv.s.hostID, SessionsSaved: sv.s.opts.Restore, Settings: e.Settings,
+		APIRevision: newestRevision, RexVersion: Version, Name: e.Name, HostID: sv.s.hostID, SessionsSaved: sv.s.opts.Restore, Settings: e.Settings,
 		StateDir:     filepath.Join(sv.dir(), "state", e.Name),
 		ScratchDir:   filepath.Join(sv.runDir(), "scratch", e.Name),
 		DataEndpoint: filepath.Join(sv.socketDir(), strconv.Itoa(p.number)+".sock"),

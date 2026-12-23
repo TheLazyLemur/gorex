@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -30,6 +31,28 @@ type LayoutBlock struct {
 	Flavor  string        `json:"flavor,omitempty"`
 	Options *BlockOptions `json:"options,omitempty"`
 	Label   string        `json:"label,omitempty"`
+}
+
+// UnmarshalJSON reads a block's options as a terminal's, but for those of a
+// plugin's block, which can be any JSON, as its own creator reads them.
+func (l *LayoutBlock) UnmarshalJSON(b []byte) error {
+	type plain LayoutBlock
+	var own struct {
+		Flavor  string          `json:"flavor"`
+		Options json.RawMessage `json:"options"`
+	}
+	if json.Unmarshal(b, &own) != nil || own.Options == nil || own.Flavor == "" || strings.HasPrefix(own.Flavor, "com.superlogical.") {
+		return json.Unmarshal(b, (*plain)(l))
+	}
+	rest := struct {
+		*plain
+		Options json.RawMessage `json:"options"`
+	}{plain: (*plain)(l)}
+	if err := json.Unmarshal(b, &rest); err != nil {
+		return err
+	}
+	l.Options = &BlockOptions{raw: own.Options}
+	return nil
 }
 
 // LayoutSplit divides its space between Before and After: side by side
