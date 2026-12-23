@@ -53,6 +53,7 @@ local calls = {
   { "time.format", function(f) return f(0) end },
   { "lock", function(f) return f("probe") end },
   { "sleep", function(f) return f(0.01) end },
+  { "time_left", function(f) return f() end },
   { "wait", function(f) return f("probe_event", nil, 0.01) end },
   { "stop" },
   { "after", cancelled },

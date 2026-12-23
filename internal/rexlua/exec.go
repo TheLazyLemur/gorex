@@ -77,6 +77,12 @@ func (r *run) exec(L *lua.LState) int {
 	if c == nil {
 		return failed(L, msg)
 	}
+	// An action or key function waits for it paused, as for rex.sleep,
+	// where it can.
+	if r.ctx == configLater && r.thread != nil && r.whyNoPause(L) == "" {
+		r.paused = &pause{done: c.done, values: func(L *lua.LState) []lua.LValue { return []lua.LValue{c.result(L)} }}
+		return L.Yield()
+	}
 	select {
 	case <-c.done:
 	case <-cancelled(L):
