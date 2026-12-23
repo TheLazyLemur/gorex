@@ -349,6 +349,7 @@ func ServeWith(o ServeOptions) error {
 
 	log.Printf("rex: serving on %s (pid %d)", listeners[0].Endpoint, os.Getpid())
 	notifyReady()
+	s.startConfigTimers()
 	s.serve(lns)
 
 	s.save()

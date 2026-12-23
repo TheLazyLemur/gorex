@@ -325,6 +325,8 @@ func (r *run) queue(L *lua.LState) int {
 		*r.queued = append(*r.queued, Queued{Action: name, Args: args})
 	case r.ctx == clientLoad:
 		L.RaiseError("rex.client.queue: no client asks for anything while the scripts load, so %q has none to perform it", name)
+	case r.inTimer:
+		L.RaiseError("rex.client.queue: no client in scope to perform %q: no client started this callback", name)
 	default:
 		L.RaiseError("rex.client.queue: only an action queues client actions, which its result carries; a function bound to a key cannot")
 	}

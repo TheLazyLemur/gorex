@@ -210,6 +210,7 @@ func (s *Server) serverWhoami(c *ctrl, _ struct{}) (whoamiOut, error) {
 
 func (s *Server) serverConfigReload(*ctrl, struct{}) (configReloadOut, error) {
 	gen, c := s.loadConfig()
+	s.startConfigTimers()
 	return configReloadOut{Generation: gen, Diagnostics: configDiagnostics(c)}, nil
 }
 

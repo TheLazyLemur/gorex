@@ -82,7 +82,9 @@ var where = []struct {
 	{[]string{"exec", "exec.start", "exec.session", "fs.*"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"layout.*", "json.*", "log", "lock"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"time.*"}, [6]rule{works, works, works, works, missing, missing}},
-	{[]string{"sleep", "wait", "stop", "after", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
+	{[]string{"sleep", "wait", "stop", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
+	// Not in Rex's table, which calls it Missing in the configuration file.
+	{[]string{"after"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"args", "session_id", "block_id", "client_id"}, [6]rule{missing, missing, works, works, missing, missing}},
 	{[]string{"ui.*"}, [6]rule{works, works, works, works, missing, missing}},
 }
@@ -169,6 +171,12 @@ type run struct {
 	held  []*lockHandle
 	// script is the script rex do runs, nil for the others.
 	script *Script
+	// inTimer is whether a timer's callback runs.
+	inTimer bool
+	// timers are the rex.after timers of the configuration file, which its
+	// Runtime runs, and wake tells it of a new one.
+	timers []*timer
+	wake   chan struct{}
 	// listeners are the handlers rex.on set, by event name, in the order
 	// they came, nListen of them.
 	listeners map[string][]listener
@@ -489,7 +497,11 @@ func (r *run) ruled(L *lua.LState, name string, ru rule, body func(*run, *lua.LS
 		return L.NewFunction(func(L *lua.LState) int { return r.cannotCall(L, name) })
 	case raises:
 		return L.NewFunction(func(L *lua.LState) int {
-			L.RaiseError("%s: %s", name, raised[r.ctx])
+			why := raised[r.ctx]
+			if later, ok := raisedLater[name]; ok && r.ctx == configLater {
+				why = later
+			}
+			L.RaiseError("%s: %s", name, why)
 			return 0
 		})
 	}
@@ -512,6 +524,18 @@ var raised = [6]string{
 	configLater: "this works only while the file loads",
 	scriptLater: "this works only while the script first runs",
 	clientLater: "this works only while the scripts load",
+}
+
+// raisedLater is why those that raise do once the configuration file has
+// loaded, as Rex words each.
+var raisedLater = map[string]string{
+	"rex.mode":     "a mode is declared when the file loads and cannot be declared while it runs",
+	"rex.bindings": "bindings are listed while the file loads and cannot be listed while it runs",
+	"rex.modes":    "modes are listed while the file loads and cannot be listed while it runs",
+	"rex.action":   "an action is defined when the file loads and cannot be added while it runs",
+	"rex.host":     "hosts can only be declared while the file loads",
+	"rex.set":      "settings can only be set while the file loads",
+	"rex.on":       "handlers are registered while the script loads",
 }
 
 // warning is what a function that warns does: rex.on counts a handler

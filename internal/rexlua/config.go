@@ -133,6 +133,8 @@ func LoadConfig(path string, log *Logger) *Config {
 	}
 	if err != nil {
 		c.Failed = true
+		// A file that stopped has no timers: Rex runs those of a file that loaded to its end.
+		r.timers = nil
 		r.diags = append(r.diags, r.errorDiagnostic(err))
 	} else if r.handlers > 0 {
 		r.warn("", handlersWarning(r.handlers))
@@ -144,11 +146,11 @@ func LoadConfig(path string, log *Logger) *Config {
 		c.Actions = append(c.Actions, *a)
 	}
 	c.Hosts = r.hosts
-	if len(r.actions) == 0 && !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
+	if len(r.actions) == 0 && len(r.timers) == 0 && !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
 		L.Close()
 		return c
 	}
-	// The functions and actions run later, where the rex table is the
+	// The functions, actions and timers run later, where the rex table is the
 	// one of the configuration file once it has loaded.
 	c.Lua = newRuntime(L, r, configLater)
 	return c
