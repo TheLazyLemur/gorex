@@ -394,6 +394,7 @@ func baseSetFEnv(L *LState) int {
 }
 
 func baseSetMetatable(L *LState) int {
+	L.CheckTable(1)
 	L.CheckTypes(2, LTNil, LTTable)
 	obj := L.Get(1)
 	if obj == LNil {

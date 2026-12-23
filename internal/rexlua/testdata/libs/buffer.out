@@ -1,0 +1,380 @@
+type -> "userdata"
+tostring -> "buffer: ADDR"
+getmetatable -> "string"
+mt fields -> "buffer"
+mt index type -> "table"
+len -> 5
+len 0 -> 0
+# -> 7
+create none !! bad argument #1 to (anonymous) (number expected, got nil)
+create nil !! bad argument #1 to (anonymous) (number expected, got nil)
+create str bad !! bad argument #1 to (anonymous) (number expected, got string)
+create neg !! bad argument #1 to (anonymous) (size must be from 0 to 2147483647)
+create frac !! bad argument #1 to (anonymous) (number has no integer representation)
+create nan !! bad argument #1 to (anonymous) (number has no integer representation)
+create inf !! bad argument #1 to (anonymous) (size must be from 0 to 2147483647)
+create big !! bad argument #1 to (anonymous) (size must be from 0 to 2147483647)
+create huge !! bad argument #1 to (anonymous) (size must be from 0 to 2147483647)
+create 1e100 !! bad argument #1 to (anonymous) (size must be from 0 to 2147483647)
+create tbl !! bad argument #1 to (anonymous) (number expected, got table)
+create bool !! bad argument #1 to (anonymous) (number expected, got boolean)
+create zeros -> "00000000"
+create 0 tostring -> ""
+fromstring -> "616263"
+fromstring len -> 3
+fromstring empty -> 0
+fromstring num -> "3132"
+fromstring nil !! bad argument #1 to (anonymous) (string expected, got nil)
+fromstring tbl !! bad argument #1 to (anonymous) (string expected, got table)
+fromstring buf !! bad argument #1 to (anonymous) (string expected, got userdata)
+tostring buf nil !! bad argument #1 to (anonymous) (buffer expected, got nil)
+tostring str !! bad argument #1 to (anonymous) (buffer expected, got string)
+tostring num !! bad argument #1 to (anonymous) (buffer expected, got number)
+tostring tbl !! bad argument #1 to (anonymous) (buffer expected, got table)
+len str !! bad argument #1 to (anonymous) (buffer expected, got string)
+len nil !! bad argument #1 to (anonymous) (buffer expected, got nil)
+# str -> 3
+eq same -> true
+eq diff -> false
+eq str -> false
+lt !! attempt to compare userdata with userdata
+concat !! cannot perform concat operation between userdata and string
+add !! cannot perform add operation between userdata and number
+call !! attempt to call a non-function object
+index num -> 
+index str -> 
+newindex !! attempt to index a non-table object(userdata) with key 'x'
+newindex num !! attempt to index a non-table object(userdata) with key '1'
+method len -> 3
+method tostring -> "6869"
+method readu8 -> 105
+method pack -> 2, "02010000"
+method unpack -> 513, 2
+method fill -> "070707"
+method copy -> "616162"
+method create !! bad argument #1 to create (number expected, got userdata)
+method fromstring !! bad argument #1 to fromstring (string expected, got userdata)
+method readstring -> "bc"
+method writestring -> "616200"
+method bad !! attempt to call a non-function object
+tostring(b) fn -> "string"
+rawequal -> true
+table key -> 5
+setmetatable !! bad argument #1 to setmetatable (table expected, got userdata)
+next on !! bad argument #1 to next (table expected, got userdata)
+pairs !! bad argument #1 to pairs (table expected, got userdata)
+ipairs !! bad argument #1 to ipairs (table expected, got userdata)
+unpack(b) !! bad argument #1 to unpack (table expected, got userdata)
+format %s -> "userdata: ADDR"
+format %d !! bad argument #2 to format (number expected, got userdata)
+readu8 -> 1, 255, 252
+readi8 -> 1, -1, -4
+readu16 -> 513, 65279, 64765, 770
+readi16 -> 513, -257, -771
+readu32 -> 67305985, 4244504319, 117835012
+readi32 -> 67305985, -50462977, 117835012
+readf32 -> 1.5
+readf32 0.1 -> 0.10000000149011612
+readf64 -> 1.5
+readf64 off -> 1.5
+readf64 nan -> true
+readf32 inf -> inf
+readu8 end !! bad argument #2 to (anonymous) (out of bounds: offset 3, size 1, buffer length 3)
+readu16 end !! bad argument #2 to (anonymous) (out of bounds: offset 2, size 2, buffer length 3)
+readu16 end ok -> 25442
+readu32 end !! bad argument #2 to (anonymous) (out of bounds: offset 1, size 4, buffer length 4)
+readf64 end !! bad argument #2 to (anonymous) (out of bounds: offset 1, size 8, buffer length 8)
+readf64 small !! bad argument #2 to (anonymous) (out of bounds: offset 0, size 8, buffer length 3)
+readu8 empty !! bad argument #2 to (anonymous) (out of bounds: offset 0, size 1, buffer length 0)
+readu8 neg !! bad argument #2 to (anonymous) (out of bounds: offset -1, size 1, buffer length 3)
+readu8 frac !! bad argument #2 to (anonymous) (number has no integer representation)
+readu8 frac2 !! bad argument #2 to (anonymous) (number has no integer representation)
+readu8 floor? -> 98
+readu8 str -> 98
+readu8 strbad !! bad argument #2 to (anonymous) (number expected, got string)
+readu8 nil !! bad argument #2 to (anonymous) (number expected, got nil)
+readu8 none !! bad argument #2 to (anonymous) (number expected, got nil)
+readu8 nan !! bad argument #2 to (anonymous) (number has no integer representation)
+readu8 inf !! bad argument #2 to (anonymous) (out of bounds: offset inf, size 1, buffer length 3)
+readu8 2^31 !! bad argument #2 to (anonymous) (out of bounds: offset 2147483648, size 1, buffer length 3)
+readu8 2^53 !! bad argument #2 to (anonymous) (out of bounds: offset 9007199254740992, size 1, buffer length 3)
+readu8 1e100 !! bad argument #2 to (anonymous) (out of bounds: offset 1e+100, size 1, buffer length 3)
+readu8 -2^31 !! bad argument #2 to (anonymous) (out of bounds: offset -2147483648, size 1, buffer length 3)
+readu8 -2^31-1 !! bad argument #2 to (anonymous) (out of bounds: offset -2147483649, size 1, buffer length 3)
+readu8 2^31-1 !! bad argument #2 to (anonymous) (out of bounds: offset 2147483647, size 1, buffer length 3)
+readu32 2^31-1 !! bad argument #2 to (anonymous) (out of bounds: offset 2147483647, size 4, buffer length 3)
+readu8 tbl !! bad argument #2 to (anonymous) (number expected, got table)
+readu8 nobuf !! bad argument #1 to (anonymous) (buffer expected, got string)
+readu8 userdata !! bad argument #1 to (anonymous) (buffer expected, got userdata)
+readu8 num !! bad argument #1 to (anonymous) (buffer expected, got number)
+writeu8 -> "00ff0000"
+writeu8 256 -> "00000000"
+writeu8 257 -> "00010000"
+writeu8 -1 -> "00ff0000"
+writeu8 -129 -> "007f0000"
+writeu8 1.5 -> "00010000"
+writeu8 1.9 -> "00010000"
+writeu8 -1.5 -> "00ff0000"
+writeu8 2.5 -> "00020000"
+writeu8 3.5 -> "00030000"
+writeu8 2^32+5 -> "00050000"
+writeu8 2^53+2 -> "00020000"
+writeu8 2^63 -> "00000000"
+writeu8 2^64 -> "00000000"
+writeu8 1e100 -> "00000000"
+writeu8 -2^63 -> "00000000"
+writeu8 nan !! bad argument #3 to writeu8 (number has no integer representation)
+writeu8 inf !! bad argument #3 to writeu8 (number has no integer representation)
+writeu8 -inf !! bad argument #3 to writeu8 (number has no integer representation)
+writeu8 str -> "00070000"
+writeu8 strbad !! bad argument #3 to writeu8 (number expected, got string)
+writeu8 nil !! bad argument #3 to writeu8 (number expected, got nil)
+writeu8 none !! bad argument #3 to writeu8 (number expected, got nil)
+writeu8 oob !! bad argument #2 to writeu8 (out of bounds: offset 4, size 1, buffer length 4)
+writeu8 oob neg !! bad argument #2 to writeu8 (out of bounds: offset -1, size 1, buffer length 4)
+writeu8 ret -> 0
+writei8 -1 -> "ff000000"
+writei8 200 -> "c8000000"
+writei16 -> "00feff00"
+writei16 70000 -> "00701100"
+writeu16 -> "00003412"
+writeu16 oob !! bad argument #2 to writeu16 (out of bounds: offset 3, size 2, buffer length 4)
+writeu16 -1 -> "ffff0000"
+writei32 -> "00feffffff"
+writei32 2^31 -> "0000008000"
+writeu32 -> "00efbeadde"
+writeu32 2^32+1 -> "0100000000"
+writeu32 -1 -> "ffffffff00"
+writeu32 oob !! bad argument #2 to writeu32 (out of bounds: offset 2, size 4, buffer length 5)
+writef32 -> "000000c03f"
+writef32 0.1 -> "cdcccc3d00", 0.10000000149011612
+writef32 big -> "0000807f00"
+writef32 oob !! bad argument #2 to writef32 (out of bounds: offset 2, size 4, buffer length 5)
+writef32 str -> "0000004000"
+writef32 nan -> true
+writef64 -> "00000000000000f83f"
+writef64 oob !! bad argument #2 to writef64 (out of bounds: offset 2, size 8, buffer length 9)
+writef64 -0 -> "0000000000000080"
+writef64 str -> "000000000000e03f"
+writef64 tbl !! bad argument #3 to writef64 (number expected, got table)
+write on empty !! bad argument #2 to writeu8 (out of bounds: offset 0, size 1, buffer length 0)
+readstring -> "bcd"
+readstring all -> "abcdef"
+readstring 0 -> ""
+readstring 0 mid -> ""
+readstring 0 oob !! bad argument #2 to readstring (out of bounds: offset 7, size 0, buffer length 6)
+readstring over !! bad argument #2 to readstring (out of bounds: offset 4, size 3, buffer length 6)
+readstring neg off !! bad argument #2 to readstring (out of bounds: offset -1, size 1, buffer length 6)
+readstring neg count !! bad argument #2 to readstring (out of bounds: offset 0, size -1, buffer length 6)
+readstring nocount !! bad argument #3 to readstring (number expected, got nil)
+readstring frac !! bad argument #3 to readstring (number has no integer representation)
+readstring nan !! bad argument #3 to readstring (number has no integer representation)
+readstring huge !! bad argument #2 to readstring (out of bounds: offset 0, size 1099511627776, buffer length 6)
+readstring huge2 !! bad argument #2 to readstring (out of bounds: offset 0, size 9007199254740992, buffer length 6)
+readstring 2^31 !! bad argument #2 to readstring (out of bounds: offset 0, size 2147483648, buffer length 6)
+readstring zeros -> "610062"
+readstring nobuf !! bad argument #1 to readstring (buffer expected, got string)
+writestring -> "0061620000"
+writestring count -> "0061620000"
+writestring count 0 -> "0000000000"
+writestring count over !! bad argument #4 to writestring (count is not within the string)
+writestring count neg !! bad argument #4 to writestring (count is not within the string)
+writestring count nil -> "0061620000"
+writestring count frac !! bad argument #4 to writestring (number has no integer representation)
+writestring exact -> "006162"
+writestring over !! bad argument #2 to writestring (out of bounds: offset 2, size 2, buffer length 3)
+writestring over count -> "000061"
+writestring empty end -> "000000"
+writestring empty past !! bad argument #2 to writestring (out of bounds: offset 4, size 0, buffer length 3)
+writestring neg off !! bad argument #2 to writestring (out of bounds: offset -1, size 0, buffer length 3)
+writestring num -> "313200"
+writestring nil !! bad argument #3 to writestring (string expected, got nil)
+writestring tbl !! bad argument #3 to writestring (string expected, got table)
+writestring zeros -> "610062"
+writestring ret -> 0
+fill -> "0007070707"
+fill count -> "0007070000"
+fill count 0 -> "0000000000"
+fill count over !! bad argument #2 to fill (out of bounds: offset 1, size 5, buffer length 5)
+fill count neg !! bad argument #2 to fill (out of bounds: offset 1, size -1, buffer length 5)
+fill count nil -> "0007070707"
+fill off end -> "0000000000"
+fill off end count 0 -> "0000000000"
+fill off past !! bad argument #2 to fill (out of bounds: offset 6, size 0, buffer length 5)
+fill off past count 0 !! bad argument #2 to fill (out of bounds: offset 6, size 0, buffer length 5)
+fill 256 -> "0000"
+fill 257 -> "0101"
+fill -1 -> "ffff"
+fill 1.5 -> "0101"
+fill nil !! bad argument #3 to fill (number expected, got nil)
+fill str -> "0909"
+fill nan !! bad argument #3 to fill (number has no integer representation)
+fill 2^40+1 -> "0101"
+fill ret -> 0
+copy !! bad argument #2 to copy (out of bounds: offset 1, size 6, buffer length 6)
+copy from -> "636465660000"
+copy from count -> "636400000000"
+copy count 0 -> "000000000000"
+copy count nil -> "636465660000"
+copy from nil count -> "616200000000"
+copy overflow target !! bad argument #2 to copy (out of bounds: offset 0, size 6, buffer length 4)
+copy overflow target 2 !! bad argument #2 to copy (out of bounds: offset 2, size 3, buffer length 4)
+copy overflow source !! bad argument #4 to copy (out of bounds: offset 1, size 3, buffer length 3)
+copy from past !! bad argument #4 to copy (out of bounds: offset 4, size 0, buffer length 3)
+copy from end -> "000000000000"
+copy from end count 0 -> "000000000000"
+copy from past count 0 !! bad argument #4 to copy (out of bounds: offset 4, size 0, buffer length 3)
+copy off end -> "000000000000"
+copy off past !! bad argument #2 to copy (out of bounds: offset 7, size 0, buffer length 6)
+copy neg !! bad argument #2 to copy (out of bounds: offset -1, size 3, buffer length 6)
+copy neg from !! bad argument #4 to copy (out of bounds: offset -1, size 0, buffer length 3)
+copy neg count !! bad argument #4 to copy (out of bounds: offset 0, size -1, buffer length 3)
+copy self fwd -> "616261626364"
+copy self back -> "636465666566"
+copy self same -> "616263646566"
+copy self default !! bad argument #2 to copy (out of bounds: offset 1, size 6, buffer length 6)
+copy self default 2 -> "626364656666"
+copy src string !! bad argument #3 to copy (buffer expected, got string)
+copy dst string !! bad argument #1 to copy (buffer expected, got string)
+copy ret -> 0
+copy src empty -> "000000"
+copy src empty off -> "000000"
+copy src empty off past !! bad argument #2 to copy (out of bounds: offset 4, size 0, buffer length 3)
+copy count 2^31 !! bad argument #4 to copy (out of bounds: offset 0, size 2147483648, buffer length 3)
+fill -1 !! bad argument #2 to fill (out of bounds: offset -1, size 0, buffer length 5)
+fill -1 c1 !! bad argument #2 to fill (out of bounds: offset -1, size 0, buffer length 5)
+fill -9 !! bad argument #2 to fill (out of bounds: offset -9, size 0, buffer length 5)
+fill 7 !! bad argument #2 to fill (out of bounds: offset 7, size 0, buffer length 5)
+fill nan off !! bad argument #2 to fill (number has no integer representation)
+fill inf off !! bad argument #2 to fill (out of bounds: offset inf, size 0, buffer length 5)
+fill -inf off !! bad argument #2 to fill (out of bounds: offset -inf, size 0, buffer length 5)
+fill count inf !! bad argument #2 to fill (out of bounds: offset 0, size inf, buffer length 5)
+fill count nan !! bad argument #4 to fill (number has no integer representation)
+copy both bad !! bad argument #4 to copy (out of bounds: offset 5, size 0, buffer length 3)
+copy both bad 2 !! bad argument #4 to copy (out of bounds: offset 0, size 5, buffer length 3)
+copy both bad 3 !! bad argument #4 to copy (out of bounds: offset 5, size 0, buffer length 3)
+copy -from default !! bad argument #4 to copy (out of bounds: offset -2, size 0, buffer length 3)
+copy target neg default !! bad argument #2 to copy (out of bounds: offset -2, size 3, buffer length 9)
+copy from nan !! bad argument #4 to copy (number has no integer representation)
+copy off nan !! bad argument #2 to copy (number has no integer representation)
+copy off none !! bad argument #2 to copy (number expected, got nil)
+copy src none !! bad argument #3 to copy (buffer expected, got nil)
+copy off str -> "006162630000000000"
+writestring both !! bad argument #4 to writestring (count is not within the string)
+writestring count inf !! bad argument #4 to writestring (count is not within the string)
+writestring off nan !! bad argument #2 to writestring (number has no integer representation)
+readstring off nan !! bad argument #2 to readstring (number has no integer representation)
+readstring count inf !! bad argument #2 to readstring (out of bounds: offset 0, size inf, buffer length 3)
+readstring off none !! bad argument #2 to readstring (number expected, got nil)
+writeu8 off nan !! bad argument #2 to writeu8 (number has no integer representation)
+writeu8 order !! bad argument #3 to writeu8 (number expected, got string)
+writeu8 order2 !! bad argument #2 to writeu8 (number expected, got string)
+writeu8 order3 !! bad argument #1 to writeu8 (buffer expected, got nil)
+writeu8 order4 !! bad argument #2 to writeu8 (out of bounds: offset 9, size 1, buffer length 1)
+fill order !! bad argument #3 to fill (number expected, got string)
+copy order !! bad argument #4 to copy (number expected, got string)
+copy order2 !! bad argument #2 to copy (number expected, got string)
+buf pack -> 5, "0201026162000000"
+buf pack off -> 7, "0000000102030400"
+buf pack empty fmt -> 1
+buf pack empty fmt end -> 2
+buf pack empty fmt past !! bad argument #2 to pack (out of bounds: offset 3, size 0, buffer length 2)
+buf pack too big !! packed values do not fit in the buffer
+buf pack too big off !! packed values do not fit in the buffer
+buf pack exact -> 4, "01000000"
+buf pack neg off !! bad argument #2 to pack (out of bounds: offset -1, size 0, buffer length 4)
+buf pack s1 too big !! packed values do not fit in the buffer
+buf pack z -> 3, "61620000"
+buf pack z over !! packed values do not fit in the buffer
+buf pack fmt err !! invalid format option 'q'
+buf pack val err !! bad argument #4 to pack (integer overflow)
+buf pack val err partial -> "00000000"
+buf pack nobuf !! bad argument #1 to pack (buffer expected, got string)
+buf pack nofmt !! bad argument #3 to pack (string expected, got nil)
+buf pack nooff !! bad argument #2 to pack (number expected, got nil)
+buf pack fmt num !! invalid format option '5'
+buf pack missing val !! bad argument #5 to pack (number expected, got nil)
+buf pack extra val -> 1, "0100"
+buf pack align -> 8, "000100000200000000"
+buf pack align 2 -> 8, "010000000200000000"
+buf pack align 3 -> 8, "00000000070000000000000000000000"
+buf pack align 4 !! bad argument #3 to pack (invalid next option for option 'X')
+buf pack align 5 -> 5, "00000007080000000000000000000000"
+buf pack align 6 -> 5, "00070000080000000000000000000000"
+buf pack align 7 -> 9, "00070000000000000800000000000000"
+buf pack frac off !! bad argument #2 to pack (number has no integer representation)
+buf pack big off !! bad argument #2 to pack (out of bounds: offset 1099511627776, size 0, buffer length 4)
+buf pack f !! packed values do not fit in the buffer
+buf pack fmt too big !! packed values do not fit in the buffer
+buf pack fmt too big2 !! packed values do not fit in the buffer
+buf pack x -> 3, "ff0000ff"
+buf pack c -> 3, "610000ff"
+buf unpack -> 513, 772, 4
+buf unpack off -> 770, 3
+buf unpack none -> 1
+buf unpack none end -> 4
+buf unpack none past !! bad argument #2 to unpack (out of bounds: offset 5, size 0, buffer length 4)
+buf unpack neg !! bad argument #2 to unpack (out of bounds: offset -1, size 0, buffer length 4)
+buf unpack end !! bad argument #2 to unpack (format reads past the end of the buffer)
+buf unpack short !! bad argument #2 to unpack (format reads past the end of the buffer)
+buf unpack s1 -> "ab", 3
+buf unpack s1 short !! bad argument #2 to unpack (format reads past the end of the buffer)
+buf unpack z !! bad argument #2 to unpack (unfinished string for format 'z')
+buf unpack z none !! bad argument #2 to unpack (unfinished string for format 'z')
+buf unpack z off -> "cd", 6
+buf unpack c -> "bc", 3
+buf unpack c short !! bad argument #2 to unpack (format reads past the end of the buffer)
+buf unpack align -> 1, 2, 8
+buf unpack align off -> 1, 512, 8
+buf unpack align off 2 -> 1, 512, 8
+buf unpack align off 3 -> 1, 33554432, 8
+buf unpack align off 4 -> 131072, 8
+buf unpack i8 -> -1, 8
+buf unpack i8 big !! 8-byte integer does not fit into a Lua number
+buf unpack fmt err !! invalid format option 'q'
+buf unpack nofmt !! bad argument #3 to unpack (string expected, got nil)
+buf unpack nooff !! bad argument #2 to unpack (number expected, got nil)
+buf unpack str !! bad argument #1 to unpack (buffer expected, got string)
+buf unpack frac !! bad argument #2 to unpack (number has no integer representation)
+buf unpack nan !! bad argument #2 to unpack (number has no integer representation)
+buf unpack 2^40 !! bad argument #2 to unpack (out of bounds: offset 1099511627776, size 0, buffer length 3)
+buf unpack d -> 1.5, 8
+buf unpack empty buf -> 0
+buf unpack empty buf b !! bad argument #2 to unpack (format reads past the end of the buffer)
+buf unpack extra arg -> 97, 1
+buf unpack ret count -> 4
+buf unpack mid -> 3, 4, 4
+buf unpack x -> 4, 4
+buf roundtrip -> 29, -5, 70000, "xy", "zed", x61620000, 2.5, 29
+write read mix -> "04030201bbaa0000", 4, -21829
+fromstring tostring -> true
+tostring is copy -> "ab", "Ab"
+fromstring is copy -> "Ab"
+create is zero after fill -> "ffffff", "000000"
+create 0 ops -> 0, "", ""
+pack oob+badfmt !! bad argument #2 to pack (out of bounds: offset 99, size 0, buffer length 2)
+pack badfmt+val !! invalid format option 'q'
+pack too big + bad val !! packed values do not fit in the buffer
+pack too big + bad val 2 !! packed values do not fit in the buffer
+pack bad val + too big !! bad argument #4 to pack (integer overflow)
+pack too big then badfmt !! packed values do not fit in the buffer
+pack too big then val missing !! packed values do not fit in the buffer
+pack too big str missing !! packed values do not fit in the buffer
+pack align overwrites -> 8, "ff07000009000000ff"
+pack nopad -> 6, "ff0709000000ffffff"
+pack align exceeds !! packed values do not fit in the buffer
+pack align exact -> 8, "0007000009000000"
+pack unaligned start -> 8, "ff00000009000000"
+unpack oob+badfmt !! bad argument #2 to unpack (out of bounds: offset 99, size 0, buffer length 2)
+unpack badfmt !! invalid format option 'q'
+unpack badfmt+short !! bad argument #2 to unpack (format reads past the end of the buffer)
+unpack short+badfmt !! invalid format option 'q'
+unpack Xi3 !! bad argument #3 to unpack (format asks for alignment not power of 2)
+unpack pad beyond -> 4
+unpack pad beyond 2 -> 4
+unpack pad exact -> 4
+unpack pad then !! bad argument #2 to unpack (format reads past the end of the buffer)
+keys -> "copy create fill fromstring len pack readf32 readf64 readi16 readi32 readi8 readstring readu16 readu32 readu8 tostring unpack writef32 writef64 writei16 writei32 writei8 writestring writeu16 writeu32 writeu8"
+create str -> 3
+index len -> "function"
+buf pack too big first !! packed values do not fit in the buffer
