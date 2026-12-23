@@ -505,11 +505,11 @@ func msysBash(path string) bool {
 // gitBashJob is the -c script of an MSYS bash that runs argv with vars:
 // an interactive bash reads the user's startup files, runs the prompt's
 // hooks and becomes the program, and once that has ended the user's
-// shell starts. As in Rex, a word or variable MSYS could rewrite on its
-// way to a Windows program is unsupported: one with a / or \ (a variable
-// only with a /), and PATH.
+// shell starts. As in Rex, an argument or variable MSYS could rewrite on
+// its way to a Windows program is unsupported: one with a / or \ (a
+// variable only with a /), and PATH.
 func gitBashJob(argv, vars []string) (string, error) {
-	if slices.ContainsFunc(argv, func(w string) bool { return strings.ContainsAny(w, `/\`) }) {
+	if slices.ContainsFunc(argv[1:], func(w string) bool { return strings.ContainsAny(w, `/\`) }) {
 		return "", errShellUnsupported
 	}
 	if slices.ContainsFunc(vars, func(kv string) bool {
@@ -661,6 +661,9 @@ func cmdJob(path string, argv, vars []string) (string, error) {
 		words[i] = cmdPercent(winArg(w))
 	}
 	line := filepath.Base(path) + "/k@"
+	if strings.HasPrefix(words[0], `"`) {
+		line += " " // as Rex's
+	}
 	if len(vars) > 0 {
 		if strings.ContainsAny(path, " \t\"!%&()<>^|") {
 			return "", errEnvUnsupported

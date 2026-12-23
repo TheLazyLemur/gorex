@@ -520,7 +520,59 @@ sleep 600
 	}
 	claude := "claude|--resume|" + resumeSession
 	codex := func(first string) string { return first + "|resume|" + resumeSession }
+	// Scripts named otherwise than the program, or in no bin directory.
+	named := filepath.Join(other, "node_modules", "codex", "bin", "codex.js")
+	outside := filepath.Join(other, "l", "codex")
+	for _, p := range []string{named, outside} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(script, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vim, node := filepath.Join(bin, "vim"), filepath.Join(bin, "node")
+	elsewhere := filepath.Join(other, "vim")
+	if err := os.WriteFile(elsewhere, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Interpreters, and a program by a link of another name.
+	interpreter := func(name string) string {
+		p := filepath.Join(other, "interpreters", name)
+		writeMode(t, p, string(b), 0o755)
+		return p + " "
+	}
+	python, zsh := interpreter("python3"), interpreter("zsh")
+	renamed := filepath.Join(other, "renamed")
+	if err := os.Symlink(filepath.Join(bin, "codex"), renamed); err != nil {
+		t.Fatal(err)
+	}
+	byPath := `rex.set("resume.trust.vim", {command = {"` + vim + `", "-R"}})`
+	detectPath := `rex.set("resume.trust.vim", {command = {"` + vim + `"}, detect = true})`
 	for _, s := range []scenario{
+		withRules(byPath, sc("rule with a path", other, "/usr/bin:/bin", vim+"|-R", vim+" -R")),
+		withRules(byPath, sc("rule with a path, another file of its name", other, "/usr/bin:/bin", vim+"|-R", elsewhere+" -R")),
+		withRules(byPath, sc("rule with a path, another program", other, "/usr/bin:/bin", vim+"|-R", filepath.Join(bin, "codex")+" -R")),
+		withRules(detectPath, detectPathScenario("rule with a path", vim)),
+		withRules(detectPath, detectPathScenario("rule with a path, another file of its name", elsewhere)),
+		sc("script with an extension", bin, bin+":/usr/bin:/bin", codex("codex"), node+" "+named),
+		sc("script in no bin directory", bin, bin+":/usr/bin:/bin", codex("codex"), node+" "+outside),
+		// Only some flags may come before an interpreter's script, and any other word may be a flag's value.
+		sc("node flag with a value", bin, bin+":/usr/bin:/bin", codex("codex"), node+" -r codex "+named),
+		sc("node flag unknown", bin, bin+":/usr/bin:/bin", codex("codex"), node+" --import "+outside+" x"),
+		sc("node no more flags", bin, bin+":/usr/bin:/bin", codex("codex"), node+" -- "+outside),
+		sc("python module", bin, bin+":/usr/bin:/bin", codex("codex"), python+"-m codex"),
+		sc("python flags", bin, bin+":/usr/bin:/bin", codex("codex"), python+"-u -B -- "+outside),
+		sc("shell command", bin, bin+":/usr/bin:/bin", codex("codex"), zsh+"-lc codex"),
+		sc("shell flags", bin, bin+":/usr/bin:/bin", codex("codex"), zsh+"-xe "+outside),
+		sc("deno script", bin, bin+":/usr/bin:/bin", codex("codex"), interpreter("deno")+outside),
+		sc("link of another name", bin, bin+":/usr/bin:/bin", codex("codex"), renamed),
+		sc("login program", bin, bin+":/usr/bin:/bin", codex("codex"), "/bin/bash -c 'exec -a -codex "+filepath.Join(bin, "codex")+"' x"),
+		sc("reported relative path", bin, bin+":/usr/bin:/bin", codex("./codex"), "./codex"),
+		sc("reported link inside cwd", in, "/usr/bin:/bin", codex(launcher), launcher),
+		sc("no PATH", bin, "x; unset PATH", codex("codex"), node+" "+outside),
+		sc("no PATH, script of another name", bin, "x; unset PATH", codex("codex"), "/bin/bash -c 'exec -a codex "+node+" "+named+"' x"),
+		sc("reported path not clean", other, "/usr/bin:/bin", codex(bin+"/./codex"), filepath.Join(bin, "codex")),
 		sc("bare name", other, bin+":/usr/bin:/bin", claude, "claude"),
 		sc("found outside cwd", in, other+":/usr/bin:/bin", claude, filepath.Join(bin, "claude")),
 		sc("first found inside cwd", in, in+":"+other+":/usr/bin:/bin", claude, filepath.Join(bin, "claude")),
@@ -540,6 +592,16 @@ sleep 600
 			differ(t, s, "--restore=true")
 		})
 	}
+}
+
+// detectPathScenario runs prog, which never reports, and once the server
+// has made a record of it asks for its records.
+func detectPathScenario(name, prog string) scenario {
+	return scenario{"program resume detected " + name, []call{
+		{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram("cd /tmp; NO_REPORT=1 exec "+prog, "") + `}`},
+		{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+		{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+	}}
 }
 
 // TestDifferentialResumeRenamed runs a program that renames its process
