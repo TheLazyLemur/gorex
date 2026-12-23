@@ -241,6 +241,7 @@ func (r *run) send(L *lua.LState, server, fn, method string, args any) int {
 
 // reach calls method on a server, "" for this one, for the function fn.
 func (r *run) reach(server, fn, method string, args json.RawMessage) (json.RawMessage, error) {
+	defer r.L.PauseProfile()()
 	if sc, ok := r.host.(ServerCaller); ok && server != "" {
 		return sc.CallServer(server, method, args)
 	}
@@ -292,7 +293,9 @@ func (r *run) invoke(L *lua.LState) int {
 	if r.ctx == configLater {
 		return failed(L, fmt.Sprintf("unknown action %q", name))
 	}
+	resume := L.PauseProfile()
 	out, err := r.host.Invoke(name, raw, r.scope)
+	resume()
 	if err != nil {
 		return failed(L, err.Error())
 	}
@@ -318,7 +321,10 @@ func (r *run) queue(L *lua.LState) int {
 	}
 	switch {
 	case r.ctx == scriptLoad || r.ctx == scriptLater:
-		if err := r.host.Perform(name, args); err != nil {
+		resume := L.PauseProfile()
+		err := r.host.Perform(name, args)
+		resume()
+		if err != nil {
 			L.RaiseError("rex.client.queue: performing %q: %v", name, err)
 		}
 	case r.queued != nil:

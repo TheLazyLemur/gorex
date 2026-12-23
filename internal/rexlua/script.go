@@ -442,6 +442,7 @@ func (r *run) sleep(L *lua.LState) int {
 	if r.script != nil {
 		done = r.script.ctx.Done()
 	}
+	defer L.PauseProfile()()
 	select {
 	case <-time.After(d):
 	case <-done:
@@ -612,6 +613,7 @@ func (r *run) wait(L *lua.LState) int {
 		limit = time.After(seconds(L, "rex.wait", "timeout", timeoutAt))
 	}
 	s := r.script
+	defer L.PauseProfile()()
 	var kept []Event
 	defer func() {
 		s.mu.Lock()

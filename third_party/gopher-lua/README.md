@@ -8,7 +8,9 @@ The changes make its Lua 5.1 compute, print and fail as Rex's does
 1.1.0-preview.3 adds to Lua 5.1: `bit` (`bitlib.go`), `utf8` (`utf8lib.go`),
 `table.move`, `table.pack` and `table.unpack` (`tablelib.go`),
 `string.pack`, `string.unpack` and `string.packsize` (`packlib.go`) and
-`buffer` (`bufferlib.go`);
+`buffer` (`bufferlib.go`), and the sampling profiler behind `rex.profile`
+(`profile.go`, with the main loops of `vm.go` turning to `profiledLoop` only
+while a profile runs);
 `internal/rexlua/libs_test.go` checks them against what Rex printed for
 the scripts of `internal/rexlua/testdata/libs`. Upstream's tests, command,
 tools and the templates `vm.go` and `state.go` were generated from are left

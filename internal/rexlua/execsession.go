@@ -284,6 +284,7 @@ func (r *run) execSession(L *lua.LState) int {
 		deadline = time.After(timeout)
 	}
 	code, timedOut := 0, false
+	defer L.PauseProfile()()
 	for wait := firstPoll; ; wait = min(wait*3/2, longestPoll) {
 		select {
 		case <-time.After(wait):

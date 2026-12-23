@@ -24,12 +24,19 @@ func mainLoop(L *LState, baseframe *callFrame) {
 		callGFunction(L, false)
 		return
 	}
+	if L.G.profile != nil {
+		profiledLoop(L, baseframe)
+		return
+	}
 
 	for {
 		cf = L.currentFrame
 		inst = cf.Fn.Proto.Code[cf.Pc]
 		cf.Pc++
-		if jumpTable[int(inst>>26)](L, inst, baseframe) == 1 {
+		if r := jumpTable[int(inst>>26)](L, inst, baseframe); r != 0 {
+			if r == 2 {
+				profiledLoop(L, baseframe)
+			}
 			return
 		}
 	}
@@ -48,6 +55,10 @@ func mainLoopWithContext(L *LState, baseframe *callFrame) {
 		callGFunction(L, false)
 		return
 	}
+	if L.G.profile != nil {
+		profiledLoop(L, baseframe)
+		return
+	}
 
 	for {
 		cf = L.currentFrame
@@ -58,8 +69,49 @@ func mainLoopWithContext(L *LState, baseframe *callFrame) {
 			L.RaiseError(L.ctx.Err().Error())
 			return
 		default:
-			if jumpTable[int(inst>>26)](L, inst, baseframe) == 1 {
+			if r := jumpTable[int(inst>>26)](L, inst, baseframe); r != 0 {
+				if r == 2 {
+					profiledLoop(L, baseframe)
+				}
 				return
+			}
+		}
+	}
+}
+
+// profiledLoop is the main loop, with or without a context, while a
+// profile runs: it records the samples due before each instruction. An
+// instruction returns 2 where it may have started a profile, so that the
+// loops without this check turn to it.
+// shortcut: a loop whose metamethod or iterator starts a profile turns to
+// this one at its next call of a Go function; check after callR as well if
+// a script needs it sooner.
+func profiledLoop(L *LState, baseframe *callFrame) {
+	p := L.G.profile
+	p.enter()
+	defer func() { p.leave() }()
+	for {
+		if p != nil && p.flag.Load() {
+			p.check(L)
+		}
+		cf := L.currentFrame
+		inst := cf.Fn.Proto.Code[cf.Pc]
+		cf.Pc++
+		select {
+		case <-L.done:
+			L.RaiseError(L.ctx.Err().Error())
+			return
+		default:
+		}
+		switch jumpTable[int(inst>>26)](L, inst, baseframe) {
+		case 1:
+			return
+		case 2:
+			// A profile stopped and another started.
+			if q := L.G.profile; q != p {
+				p.leave()
+				p = q
+				p.enter()
 			}
 		}
 	}
@@ -1310,8 +1362,13 @@ func init() {
 				}
 				ls.currentFrame = newcf
 			}
-			if callable.IsG && callGFunction(L, false) {
-				return 1
+			if callable.IsG {
+				if callGFunction(L, false) {
+					return 1
+				}
+				if L.G.profile != nil {
+					return 2
+				}
 			}
 			return 0
 		},
@@ -1396,6 +1453,9 @@ func init() {
 				}
 				if L.currentFrame == nil || L.currentFrame.Fn.IsG || luaframe == baseframe {
 					return 1
+				}
+				if L.G.profile != nil {
+					return 2
 				}
 			} else {
 				base := cf.Base

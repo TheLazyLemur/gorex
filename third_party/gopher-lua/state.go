@@ -1456,6 +1456,10 @@ func (ls *LState) IsClosed() bool {
 
 func (ls *LState) Close() {
 	atomic.AddInt32(&ls.stop, 1)
+	if p := ls.G.profile; p != nil {
+		ls.G.profile = nil
+		p.close()
+	}
 	for _, file := range ls.G.tempFiles {
 		// ignore errors in these operations
 		file.Close()

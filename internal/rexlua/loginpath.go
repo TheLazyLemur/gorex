@@ -31,6 +31,7 @@ const (
 // execLoginPath is rex.exec.login_path(): the PATH, or nil and why there
 // is none.
 func (r *run) execLoginPath(L *lua.LState) int {
+	defer L.PauseProfile()()
 	var path string
 	var err error
 	switch {
