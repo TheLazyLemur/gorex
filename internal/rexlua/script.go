@@ -127,16 +127,18 @@ func NewScript(opts ScriptOptions) *Script {
 	return s
 }
 
-// Close lets the script's Lua go.
+// Close stops the programs the script started without detach, waits for
+// them to end, and lets the script's Lua go.
 func (s *Script) Close() {
+	s.r.endWork(0)
 	s.end()
 	s.L.Close()
 }
 
 // Run runs the script's top level and returns what it returned, as JSON,
 // nil when it returned nothing, nil or true. It fails with a *LuaError,
-// or a *Stopped when the script stopped. Programs it started without
-// detach end as it returns.
+// or a *Stopped when the script stopped. Programs it started run until
+// Close.
 func (s *Script) Run() (json.RawMessage, error) {
 	fn, err := s.L.Load(bytes.NewReader(s.opts.Source), s.opts.Name)
 	if err != nil {
@@ -148,7 +150,7 @@ func (s *Script) Run() (json.RawMessage, error) {
 	}
 	s.L.Push(fn)
 	err = s.L.PCall(0, 1, nil)
-	s.r.endWork(0)
+	s.r.releaseHeld()
 	if err := s.ended(err); err != nil {
 		return nil, err
 	}
@@ -315,11 +317,11 @@ func (s *Script) handle(e Event) (int, bool) {
 // work runs a handler or a timer's function for scope; a failure is
 // printed, and ends the script with FailFast.
 func (s *Script) work(fn *lua.LFunction, scope Scope, args ...lua.LValue) (int, bool) {
-	saved := s.r.scope
+	saved, mark := s.r.scope, len(s.r.started)
 	s.r.scope = scope
 	err := s.L.CallByParam(lua.P{Fn: fn, Protect: true}, args...)
 	s.r.scope = saved
-	s.r.endWork(0)
+	s.r.endWork(mark)
 	var stopped *Stopped
 	switch err := s.ended(err); {
 	case errors.As(err, &stopped):
@@ -343,8 +345,9 @@ func (s *Script) Act(name string, args json.RawMessage, origin string) (json.Raw
 	if a == nil {
 		return nil, fmt.Errorf("no action %q", name)
 	}
+	mark := len(s.r.started)
 	res, _, err := s.r.act(s.L, a, args, s.r.scope, origin)
-	s.r.endWork(0)
+	s.r.endWork(mark)
 	if err := s.ended(err); err != nil {
 		return nil, err
 	}
