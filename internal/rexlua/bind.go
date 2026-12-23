@@ -283,7 +283,7 @@ func (r *run) mode(L *lua.LState) int {
 	}
 	if i := slices.IndexFunc(r.keys.modes, func(o *Mode) bool { return o.Name == m.Name }); i >= 0 {
 		r.report(Diagnostic{Severity: "warning", Source: m.Source, Mode: m.Name,
-			Message: fmt.Sprintf("mode %q was declared before, at %s; these options replace those", m.Name, r.keys.modes[i].where)})
+			Message: fmt.Sprintf("mode %q is already declared at %s, so this declaration replaces its options", m.Name, r.keys.modes[i].where)})
 		r.keys.modes = slices.Delete(r.keys.modes, i, i+1)
 	}
 	r.keys.modes = append(r.keys.modes, m)

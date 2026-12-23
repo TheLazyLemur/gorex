@@ -284,8 +284,10 @@ func (r *run) invoke(L *lua.LState) int {
 		if r.queued != nil {
 			*r.queued = append(*r.queued, queued...)
 		}
+		// As a call that succeeded: the result, and no error.
 		L.Push(res)
-		return 1
+		L.Push(lua.LNil)
+		return 2
 	}
 	if r.ctx == configLater {
 		return failed(L, fmt.Sprintf("unknown action %q", name))

@@ -83,6 +83,7 @@ func (f *doFlags) run(g *globals, cmd *cobra.Command, args []string) error {
 	}
 	var src []byte
 	name := "-e"
+	typed := ""
 	switch {
 	case f.eval != "":
 		src = []byte(f.eval)
@@ -90,7 +91,9 @@ func (f *doFlags) run(g *globals, cmd *cobra.Command, args []string) error {
 		name = "-"
 		src, err = io.ReadAll(os.Stdin)
 	case isScript:
-		// Its places named by its absolute path, as Rex names them.
+		// Its places named by its absolute path, as Rex names them, but
+		// for a warning and the last error, which give it as typed.
+		typed = what
 		name, err = filepath.Abs(what)
 		if err == nil {
 			src, err = os.ReadFile(what)
@@ -113,7 +116,7 @@ func (f *doFlags) run(g *globals, cmd *cobra.Command, args []string) error {
 	if !isScript {
 		return f.runAction(s, cmd.OutOrStdout(), what, values)
 	}
-	return f.runScript(s, cmd, name, src, values)
+	return f.runScript(s, cmd, name, typed, src, values)
 }
 
 // argValues are the arguments, from --args or KEY=VALUE, as raw JSON
@@ -438,7 +441,7 @@ func (s *conn) performQueued(name string, queued []rexlua.Queued, scope rexlua.S
 
 // runScript runs a script here, as this client: its top level, then
 // its handlers and timers, or with --action one of its actions.
-func (f *doFlags) runScript(s *conn, cmd *cobra.Command, name string, src []byte, values map[string]json.RawMessage) error {
+func (f *doFlags) runScript(s *conn, cmd *cobra.Command, name, typed string, src []byte, values map[string]json.RawMessage) error {
 	scope, err := f.place(s)
 	if err != nil {
 		return err
@@ -471,7 +474,7 @@ func (f *doFlags) runScript(s *conn, cmd *cobra.Command, name string, src []byte
 		dir = filepath.Dir(name)
 	}
 	host := &cliHost{s: s, scope: scope, origin: f.origin}
-	sc := rexlua.NewScript(rexlua.ScriptOptions{Source: src, Name: name, Dir: dir, Args: args, SessionID: scope.SessionID, BlockID: scope.BlockID,
+	sc := rexlua.NewScript(rexlua.ScriptOptions{Source: src, Name: name, Typed: typed, Dir: dir, Args: args, SessionID: scope.SessionID, BlockID: scope.BlockID,
 		Host: host, Err: cmd.ErrOrStderr(), FailFast: f.failFast})
 	defer sc.Close()
 	s.OnEvent(func(e rex.Event) {

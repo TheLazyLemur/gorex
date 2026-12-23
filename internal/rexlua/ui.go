@@ -76,12 +76,16 @@ type asked struct {
 // resumes it with what the person answered.
 func (r *run) prompt(L *lua.LState, kind string) int {
 	name := "rex.ui." + kind
-	if r.ctx == scriptLoad || r.ctx == scriptLater {
-		return failed(L, "unsupported")
-	}
 	p, timeout, err := promptOptions(L.Get(1), kind)
 	if err != "" {
 		L.RaiseError("%s: %s", name, err)
+	}
+	// A script has no client to ask, and says so as an answer does: no text, why, no message.
+	if r.ctx == scriptLoad || r.ctx == scriptLater {
+		L.Push(lua.LNil)
+		L.Push(lua.LString("unsupported"))
+		L.Push(lua.LNil)
+		return 3
 	}
 	if !r.inActionBody(L) {
 		msg := name + ": only the body of an action asks: not a function bound to a key, an event handler, pcall, xpcall, " +

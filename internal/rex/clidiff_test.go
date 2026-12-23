@@ -62,6 +62,9 @@ type cliCase struct {
 	interrupted bool
 	during      func(t *testing.T, c *Client)
 	until       string
+	// stderr compares stderr as printed, the words of its errors and
+	// warnings too.
+	stderr bool
 	// closedStdout has the command write to a pipe no one reads, as rex
 	// ls | head does once head has gone.
 	closedStdout bool
@@ -319,6 +322,9 @@ func (cc cliCase) compared(m *placeholders, stdout, stderr string, err error) cl
 		lines = append(lines, l)
 	}
 	o.Stderr = strings.Join(lines, "\n")
+	if cc.stderr {
+		o.Stderr = cliText(m, stderr)
+	}
 	if cc.prose != nil {
 		o.Stderr = cc.prose(o.Stderr)
 	}

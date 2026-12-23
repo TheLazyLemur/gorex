@@ -120,14 +120,14 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 	}()
 	argvT, ok := L.Get(1).(*lua.LTable)
 	if !ok {
-		return nil, fmt.Sprintf("%s: argv is a table of strings, not %s", fn, L.Get(1).Type())
+		return nil, fmt.Sprintf("%s: argv must be a table of strings, got %s", fn, L.Get(1).Type())
 	}
 	var argv []string
 	for i := 1; i <= argvT.Len(); i++ {
 		argv = append(argv, lua.LVAsString(argvT.RawGetInt(i)))
 	}
 	if len(argv) == 0 {
-		return nil, fn + ": argv is empty: it needs the program to run at least"
+		return nil, fn + ": argv is empty, but it needs at least the program to run"
 	}
 	opts := L.NewTable()
 	if v := L.Get(2); v != lua.LNil {
@@ -149,7 +149,7 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 	})
 	slices.Sort(unknown)
 	for _, u := range unknown {
-		r.warn(r.where(L), fmt.Sprintf("%s: GoRex has no option %q, so it is left out", fn, u))
+		r.warn(r.where(L), fmt.Sprintf("%s: option %q is not supported by this version of Rex and was ignored", fn, u))
 	}
 	c = &command{done: make(chan struct{}), more: make(chan struct{}, 1), text: runtime.GOOS == "windows"}
 	cmd := exec.Command(argv[0], argv[1:]...)
@@ -203,7 +203,7 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 		case !ok:
 			return nil, fmt.Sprintf("%s: timeout is a number, not %s", fn, t.Type())
 		case !(n > 0):
-			return nil, fmt.Sprintf("%s: timeout is a number of seconds more than zero, not %v", fn, n)
+			return nil, fmt.Sprintf("%s: timeout must be more than zero, got %v", fn, n)
 		}
 		timeout = duration(n)
 	}
@@ -268,7 +268,7 @@ func lookPath(name string, env []string) (string, error) {
 			}
 		}
 	}
-	return "", fmt.Errorf("%s: no program of that name is in PATH", name)
+	return "", fmt.Errorf("%s: executable file not found in PATH", name)
 }
 
 // writer is where output i goes: kept, given to a function, or dropped.
@@ -439,7 +439,7 @@ func handleMeta(L *lua.LState, c *command) *lua.LTable {
 				}
 			}
 			if !found {
-				return failed(L, fmt.Sprintf("h:kill: no signal is named %q", string(v)))
+				return failed(L, fmt.Sprintf("h:kill: unknown signal %q", string(v)))
 			}
 		}
 		if err := c.cmd.Process.Signal(sig); err != nil && !errors.Is(err, os.ErrProcessDone) {

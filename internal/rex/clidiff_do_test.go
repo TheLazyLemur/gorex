@@ -208,6 +208,21 @@ func doCases() []cliCase {
 		e("local h = rex.exec.start(" + argv("sleep", "5") + ") return {h:kill('SIGBOGUS') == nil}"),
 		e("return {type(rex.exec), getmetatable(rex.exec) ~= nil, type(rex.exec.start), type(rex.exec.session)}"),
 		e("local function why(...) return select(2, rex.exec.session(...)) end return {why('x'), why({}), why({n=1}), why({'echo', {}}), why({'echo'}, 5), why({'echo'}, {cwd=1}), why({'echo'}, {env=5}), why({'echo'}, {env={['A=B']='x'}}), why({'echo'}, {env={A=true}}), why({'echo'}, {timeout='x'}), why({'echo'}, {timeout=0}), why({'echo', 1}, {bogus=1, env={A=false, B=2}})}"),
+		// the wording of what Lua's calls refuse, from Rex 1.1.0-preview.2
+		// (#344), which a script sees as a message
+		e("local function why(f, ...) local ok, a, b = pcall(f, ...) if ok then return b end return a end return {why(rex.exec, {'nonexistent-prog-xyz'}), why(rex.exec, {}), why(rex.exec, 'ls'), why(rex.exec, {'ls'}, {timeout=0}), why(rex.json.decode, '{bad'), why(io.popen, 'ls'), why(os.execute, 'ls')}"),
+		e("local function why(f, ...) local ok, a, b = pcall(f, ...) if ok then return b end return a end local h = rex.exec.start(" + argv("sleep", "5") + ") local r = why(h.kill, h, 'NOPE') h:kill() return r"),
+		e("local function why(f, ...) local ok, a, b = pcall(f, ...) if ok then return b end return a end return {why(rex.sleep, -1), why(rex.after, -1, function() end), why(rex.every, 0, function() end)}"),
+		{args: []string{"do", "-e", "rex.action{name='A-1', title='t', run=function() end} rex.action{title='t', run=function() end}"}, stderr: true},
+		e("local function why(f, ...) local ok, a, b = pcall(f, ...) if ok then return b end return a end return {why(rex.ui.input, {}), select('#', rex.ui.input{title='x'}), {rex.ui.input{title='x'}}}"),
+		e("rex.action{name='a1', title='t', run=function() return 1 end} return {select('#', rex.invoke('a1')), {rex.invoke('a1')}}"),
+		{args: []string{"do", "-e", "for i = 1, 1025 do rex.every(100, function() end) end"}, stderr: true},
+		// what a script's errors and warnings call it: the path as typed
+		{args: []string{"do", "testdata/scripts/warns.lua"}, stderr: true},
+		{args: []string{"do", "testdata/scripts/needs.lua"}},
+		{args: []string{"do", "testdata/scripts/boom.lua"}, stderr: true},
+		{args: []string{"do", "./testdata/scripts/boom.lua"}, stderr: true},
+		{args: []string{"do", "../rex/testdata/scripts/boom.lua"}, stderr: true},
 		// sleeping and timers
 		e("rex.sleep(0.2) return 'slept'"),
 		e("rex.sleep()"), e("rex.sleep(-1)"), e("rex.sleep('x')"),
