@@ -471,20 +471,31 @@ func baseType(L *LState) int {
 	return 1
 }
 
+// optIntNotNaN is argument n as OptInt takes it, but NaN is no number for
+// unpack to count by, as in Rex.
+func optIntNotNaN(L *LState, n, d int) int {
+	if L.Get(n) != LNil && L.CheckNumber(n) != L.CheckNumber(n) {
+		L.ArgError(n, "number has no integer representation")
+	}
+	return L.OptInt(n, d)
+}
+
 func baseUnpack(L *LState) int {
 	tb := L.CheckTable(1)
-	start := L.OptInt(2, 1)
-	end := L.OptInt(3, tb.Len())
+	start := optIntNotNaN(L, 2, 1)
+	end := optIntNotNaN(L, 3, tb.Len())
 	if start > end {
 		return 0
 	}
 	if end-start >= L.reg.room() || end-start < 0 {
 		L.RaiseError("too many results to unpack")
 	}
-	for i := start; i <= end; i++ {
-		L.Push(tb.RawGetInt(i))
+	// Count rather than compare with end, which may be MaxInt64.
+	n := end - start + 1
+	for i := range n {
+		L.Push(tb.RawGetInt(start + i))
 	}
-	return end - start + 1
+	return n
 }
 
 func baseXPCall(L *LState) int {

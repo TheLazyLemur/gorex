@@ -1,0 +1,149 @@
+same fn -> true, "function", "function"
+pack -> 3, 3, 1, 3
+pack none -> 0, 0, "n", 0
+pack nils -> 2, 0
+pack mixed -> 4, 1, nil, 3
+pack dump -> "{1=a 2=b n=3}"
+pack one nil -> 1
+pack many -> 200
+pack fn result -> 3
+pack fresh -> true
+unpack -> 1, 2, 3
+table.unpack -> 1, 2, 3
+unpack i -> 2, 3
+unpack i j -> 2, 3
+unpack j past -> 2, 3
+unpack i<1 -> nil, 1, 2
+unpack neg -> "a", "b", "c"
+unpack i>j -> 
+unpack i=j -> 2
+unpack empty -> 
+unpack n field -> 
+unpack pack -> 1, nil, 3
+unpack pack n -> 1, nil, 3
+unpack pack n trailing -> 
+unpack hole -> 1, nil, 3
+unpack hole j -> 1, nil, 3
+unpack hole end -> 1, 2
+unpack hole start -> nil, 2, 3
+unpack hole start j -> nil, 2, 3
+unpack nil i -> 1, 2
+unpack nil j -> 1, 2
+unpack float i -> 1, 2, 3
+unpack float j -> 1, 2
+unpack str i -> 2, 3
+unpack str j -> 1, 2
+unpack bad i !! bad argument #2 to (anonymous) (number expected, got string)
+unpack bad j !! bad argument #3 to (anonymous) (number expected, got table)
+unpack bool j !! bad argument #3 to (anonymous) (number expected, got boolean)
+unpack nan !! bad argument #3 to (anonymous) (number has no integer representation)
+unpack inf !! too many results to unpack
+unpack -inf i !! too many results to unpack
+unpack 2^63 -> 
+unpack to 2^63 -> 2048
+unpack none !! bad argument #1 to (anonymous) (table expected, got nil)
+unpack nil !! bad argument #1 to (anonymous) (table expected, got nil)
+unpack str !! bad argument #1 to (anonymous) (table expected, got string)
+unpack num !! bad argument #1 to (anonymous) (table expected, got number)
+unpack fn !! bad argument #1 to (anonymous) (table expected, got function)
+unpack huge range !! too many results to unpack
+unpack big range !! too many results to unpack
+unpack 100k !! too many results to unpack
+unpack neg range -> 21
+unpack 2^53 -> 3
+unpack i huge neg -> 3
+unpack extra -> 1, 2
+unpack rawget -> 
+unpack len meta -> 
+unpack len meta 2 -> 1, 2, 3, 4
+unpack string-keys -> 10, 20
+unpack float keys -> "a", "b"
+unpack i 2^31 -> 
+unpack i 1e15 -> 
+unpack 1e300 !! too many results to unpack
+move -> true, "{1=1 2=1 3=2 4=3}"
+move new -> true, "{1=1 2=2 3=3}", "{1=1 2=2 3=3}"
+move right overlap -> "{1=1 2=2 3=1 4=2 5=3}"
+move left overlap -> "{1=3 2=4 3=5 4=4 5=5}"
+move same -> "{1=1 2=2 3=3}"
+move 1 right -> "{1=1 2=1 3=2 4=3}"
+move 1 left -> "{1=2 2=3 3=3}"
+move different with overlap in b -> "{1=1 2=2 3=3}", "{1=9 2=1 3=2 4=3}"
+move empty range -> "{1=1 2=2 3=3}"
+move empty range ret -> true
+move empty range bad to !! bad argument #4 to move (number expected, got string)
+move 1 elem -> "{1=1 2=2 3=2}"
+move holes -> "{1=1 2=1 4=3}"
+move holes clears -> "{1=1 3=3}"
+move neg -> "{-1=b -2=a 0=c 1=a 2=b 3=c}"
+move to neg -> "{-3=3 -4=2 -5=1 1=1 2=2 3=3}"
+move from 0 -> "{0=z 1=1 2=2 5=z 6=1 7=2}"
+move strings keys untouched -> "{1=1 2=2 3=1 4=2 x=5}"
+move f=1 -> "{4=a 5=b}"
+move target nil -> "{1=1 2=1 3=2 4=3}"
+move target false !! bad argument #5 to move (table expected, got boolean)
+move target str !! bad argument #5 to move (table expected, got string)
+move target num !! bad argument #5 to move (table expected, got number)
+move a str !! bad argument #1 to (anonymous) (table expected, got string)
+move a nil !! bad argument #1 to (anonymous) (table expected, got nil)
+move none !! bad argument #2 to (anonymous) (number expected, got nil)
+move 1 arg !! bad argument #2 to (anonymous) (number expected, got nil)
+move 2 args !! bad argument #3 to (anonymous) (number expected, got nil)
+move 3 args !! bad argument #4 to (anonymous) (number expected, got nil)
+move f str !! bad argument #2 to (anonymous) (number expected, got string)
+move e str !! bad argument #3 to (anonymous) (number expected, got string)
+move t str !! bad argument #4 to (anonymous) (number expected, got string)
+move f float !! bad argument #2 to (anonymous) (number has no integer representation)
+move e float !! bad argument #3 to (anonymous) (number has no integer representation)
+move t float !! bad argument #4 to (anonymous) (number has no integer representation)
+move f numstr -> "{1=1 2=2 3=1 4=2}"
+move f nil !! bad argument #2 to (anonymous) (number expected, got nil)
+move t nil !! bad argument #4 to (anonymous) (number expected, got nil)
+move f nan !! bad argument #2 to (anonymous) (number has no integer representation)
+move e inf !! bad argument #3 to (anonymous) (number has no integer representation)
+move too many !! bad argument #3 to (anonymous) (too many elements to move)
+move too many 3 !! bad argument #4 to (anonymous) (destination wrap around)
+move wrap !! bad argument #4 to (anonymous) (destination wrap around)
+move wrap 2 !! bad argument #4 to (anonymous) (destination wrap around)
+move wrap 3 !! bad argument #4 to (anonymous) (destination wrap around)
+move to big ok -> "{1=1 9007199254740991=1}"
+move f=-2^53 -> "{}"
+move 2^31 -> "{1=1 2147483648=1}"
+move 2^31 f -> "{1=x 2147483648=x}"
+move 1e6 elems -> 
+move extra -> "{1=1 2=1 3=2 4=3}"
+move returns -> 1, true
+move index meta -> "get1 set1=10 get2 set2=20 get3 set3=30"
+move index meta order right -> "get3 set4 get2 set3 get1 set2"
+move index meta order left -> "get2 set1 get3 set2 get4 set3"
+move same table diff arg -> "{1=1 2=1 3=2 4=3}"
+move alias -> "{1=1 2=1 3=2 4=3}"
+move big array -> 1, 50, 100, 150
+move string number values -> "{1=1 2=1 3=2}"
+names -> "concat getn insert maxn move pack remove sort unpack"
+getn still -> 3, 7
+unpack global still -> "function", "function"
+move nil early !! bad argument #1 to (anonymous) (table expected, got nil)
+move str early !! bad argument #1 to (anonymous) (table expected, got string)
+move bad a2 early !! bad argument #5 to (anonymous) (table expected, got string)
+move bad a2 nontable n !! bad argument #5 to (anonymous) (table expected, got number)
+move too many before table !! bad argument #1 to (anonymous) (table expected, got nil)
+move wrap before table !! bad argument #1 to (anonymous) (table expected, got nil)
+move f e order !! bad argument #2 to (anonymous) (number expected, got string)
+move a2 meta -> "1 2"
+move err in index !! boom 1
+pack meta -> 
+pack n type -> nil, "number"
+pack nil args n -> 0, 1, 3
+pack arg limit -> 200
+pack 5000 -> 5000
+unpack 5000 -> 5000
+unpack 70k !! too many results to unpack
+unpack tostring fn -> "true", "true"
+unpack nan i !! bad argument #2 to (anonymous) (number has no integer representation)
+unpack nan i j !! bad argument #2 to (anonymous) (number has no integer representation)
+unpack nan str !! bad argument #2 to (anonymous) (number expected, got string)
+unpack nan j neg !! bad argument #3 to (anonymous) (number has no integer representation)
+unpack raw 0 -> "z"
+unpack raw -5 -> "y"
+unpack raw meta -> 

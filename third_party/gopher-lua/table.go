@@ -281,14 +281,16 @@ func (tb *LTable) RawGet(key LValue) LValue {
 
 // RawGetInt returns an LValue at position `key` without __index metamethod.
 func (tb *LTable) RawGetInt(key int) LValue {
-	if tb.array == nil {
-		return LNil
+	index := key - 1
+	if index >= 0 && index < len(tb.array) {
+		return tb.array[index]
 	}
-	index := int(key) - 1
-	if index >= len(tb.array) || index < 0 {
-		return LNil
+	// Keys the array does not hold are in the hash, which RawSetInt puts
+	// the keys below 1 and from MaxArrayIndex up in.
+	if key < 1 || key >= MaxArrayIndex {
+		return tb.RawGetH(LNumber(key))
 	}
-	return tb.array[index]
+	return LNil
 }
 
 // RawGet returns an LValue associated with a given key without __index metamethod.

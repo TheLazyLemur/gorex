@@ -39,6 +39,8 @@ var luaLibs = []luaLib{
 	luaLib{DebugLibName, OpenDebug},
 	luaLib{ChannelLibName, OpenChannel},
 	luaLib{CoroutineLibName, OpenCoroutine},
+	luaLib{BitLibName, OpenBit},
+	luaLib{Utf8LibName, OpenUtf8},
 }
 
 // OpenLibs loads the built-in libraries. It is equivalent to running OpenLoad,

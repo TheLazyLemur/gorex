@@ -1,0 +1,243 @@
+type -> "table"
+band -> 2
+band one -> 255
+band three -> 12
+band none !! bad argument #1 to (anonymous) (number expected, got nil)
+bor -> 7
+bor none !! bad argument #1 to (anonymous) (number expected, got nil)
+bxor -> 7
+bxor none !! bad argument #1 to (anonymous) (number expected, got nil)
+bnot 0 -> -1
+bnot -1 -> 0
+bnot 0xffffffff -> 0
+bnot none !! bad argument #1 to (anonymous) (number expected, got nil)
+doc example -> 18
+neg band -> 255
+neg bor -> -255
+neg bxor -> -2
+0xffffffff -> -1
+0x80000000 -> -2147483648
+0x7fffffff -> 2147483647
+2^32 -> 0
+2^32+1 -> 1
+2^32-1 -> -1
+2^31 -> -2147483648
+-2^31 -> -2147483648
+-2^31-1 -> 2147483647
+2^51 -> 0
+2^51+5 -> 5
+2^52+3 -> 3
+2^53 -> 0
+2^53+2 -> 2
+2^63 -> 0
+-2^63 -> 0
+2^64 -> 0
+1e15 -> -1530494976
+1e100 -> 0
+-1e100 -> 0
+1.5 -> 2
+2.5 -> 2
+-1.5 -> -2
+-2.5 -> -2
+0.49 -> 0
+0.5 -> 0
+0.51 -> 1
+3.5 -> 4
+2^32+0.5 -> 0
+-0 -> 0
+inf -> 0
+-inf -> 0
+nan -> 0
+band inf -> 0
+band nan -> 0
+band 2^32+1 -> 1
+band 2^40+3 -> 3
+band 1.5 -> 2
+band 2.5 -> 2
+str -> 10
+str hex -> 16
+str float -> 2
+str space -> 7
+str bad !! bad argument #1 to (anonymous) (number expected, got string)
+str empty !! bad argument #1 to (anonymous) (number expected, got string)
+nil !! bad argument #1 to (anonymous) (number expected, got nil)
+none !! bad argument #1 to (anonymous) (number expected, got nil)
+bool !! bad argument #1 to (anonymous) (number expected, got boolean)
+table !! bad argument #1 to (anonymous) (number expected, got table)
+fn !! bad argument #1 to (anonymous) (number expected, got function)
+band str bad !! bad argument #2 to (anonymous) (number expected, got string)
+band arg2 nil !! bad argument #2 to (anonymous) (number expected, got nil)
+band arg3 table !! bad argument #3 to (anonymous) (number expected, got table)
+bor arg2 bool !! bad argument #2 to (anonymous) (number expected, got boolean)
+bnot str -> -6
+bnot bool !! bad argument #1 to (anonymous) (number expected, got boolean)
+lshift -> 16
+lshift 31 -> -2147483648
+lshift 32 -> 1
+lshift 33 -> 2
+lshift 63 -> -2147483648
+lshift 64 -> 1
+lshift -1 -> -2147483648
+lshift -31 -> 2
+lshift -32 -> 1
+lshift 1.5 -> 4
+lshift 2.5 -> 4
+lshift 2^32+1 -> 2
+lshift neg -> -16
+lshift big -> -16
+lshift 1 arg !! bad argument #2 to (anonymous) (number expected, got nil)
+lshift nil n !! bad argument #2 to (anonymous) (number expected, got nil)
+lshift str n -> 8
+rshift -> 255
+rshift neg -> 2147483647
+rshift neg 28 -> 15
+rshift neg 31 -> 1
+rshift 32 -> -2147483648
+rshift 33 -> 2147483647
+rshift -1 -> 1
+rshift 0 -> -1
+rshift 0x12abcd -> 18
+rshift 2^32 -> 1
+arshift -> -16
+arshift pos -> 16
+arshift 31 -> -1
+arshift 31 pos -> 0
+arshift 32 -> -1
+arshift 32 pos -> 1073741824
+arshift 33 -> -4
+arshift -1 -> -1
+arshift 0x80000000 -> -134217728
+rol -> 878082066
+rol 0 -> 305419896
+rol 32 -> 305419896
+rol 36 -> 591751041
+rol -8 -> 2014458966
+rol neg -> -1
+rol hi -> 3
+ror -> 2014458966
+ror 0 -> 305419896
+ror 32 -> 305419896
+ror 36 -> -2128394905
+ror -8 -> 878082066
+ror 1 -> -2147483648
+bswap -> 2018915346
+bswap neg -> -1
+bswap 1 -> 16777216
+bswap 0xdeadbeef -> -272716322
+bswap 2^32+1 -> 16777216
+tohex -> "000000ff"
+tohex neg -> "ffffffff"
+tohex 0 -> "00000000"
+tohex n -> "00ff"
+tohex n 1 -> "d"
+tohex n 2 -> "cd"
+tohex n 0 -> ""
+tohex n 8 -> "000000ff"
+tohex n 9 -> "0000000ff"
+tohex n 100 -> "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ff"
+tohex n -4 -> "CDEF"
+tohex n -8 -> "00ABCDEF"
+tohex n -9 -> "000ABCDEF"
+tohex n -100 -> "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ABCDEF"
+tohex n -1 -> "F"
+tohex n 1.5 -> "ef"
+tohex n 2.5 -> "ef"
+tohex n str -> "cdef"
+tohex n nil -> "00abcdef"
+tohex n bad !! bad argument #2 to (anonymous) (number expected, got string)
+tohex n bool !! bad argument #2 to (anonymous) (number expected, got boolean)
+tohex n 2^32 -> ""
+tohex 2^32+255 -> "000000ff"
+tohex str -> "000000ff"
+tohex nan n -> ""
+tohex none !! bad argument #1 to (anonymous) (number expected, got nil)
+tohex 0x80000000 -> "80000000"
+tohex 3 digits neg -> "fff"
+tohex 3 digits neg caps -> "FFF"
+tohex inf -> "00000000"
+tobit extra args -> 1
+bnot extra args -> -2
+bswap none !! bad argument #1 to (anonymous) (number expected, got nil)
+bswap nil !! bad argument #1 to (anonymous) (number expected, got nil)
+rol one arg !! bad argument #2 to (anonymous) (number expected, got nil)
+ror nil !! bad argument #2 to (anonymous) (number expected, got nil)
+arshift one arg !! bad argument #2 to (anonymous) (number expected, got nil)
+rshift bad !! bad argument #1 to (anonymous) (number expected, got string)
+rshift bad n !! bad argument #2 to (anonymous) (number expected, got string)
+rol 1.5 -> 4
+rol 2^33+1 -> 2
+bit.version -> "nil"
+names -> "arshift band bnot bor bswap bxor lshift rol ror rshift tobit tohex"
+global -> "table", true, true
+fn type -> "function", "function"
+fn name err -> false
+in expr -> 170
+direct !! bad argument #2 to band (number expected, got table)
+direct2 !! bad argument #1 to t (number expected, got nil)
+direct3 !! bad argument #2 to tohex (number expected, got string)
+direct4 !! bad argument #1 to bnot (number expected, got nil)
+-0.5 -> 0
+-0.51 -> -1
+2^31+0.5 -> -2147483648
+2^31-0.5 -> -2147483648
+-2^31-0.5 -> -2147483648
+2^32+1.5 -> 2
+2^32+2.5 -> 2
+2^40+0.5 -> 0
+-2^40-3 -> -3
+1e10 -> 1410065408
+-1e10 -> -1410065408
+1e19 -> -1981284352
+-1e19 -> 1981284352
+123456789012 -> -1097262572
+-123456789012 -> 1097262572
+2^62+2^33+7 -> 0
+2^100+1 -> 0
+1e300 -> 0
+5e-324 -> 0
+0x1p31 -> -2147483648
+str 1e3 -> 1000
+str neg -> -1
+str inf !! bad argument #1 to (anonymous) (number expected, got string)
+str nan !! bad argument #1 to (anonymous) (number expected, got string)
+str 2^32 -> 0
+str 0x ffffffff -> -1
+tohex 1000 -> "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ff"
+tohex 1e5 len -> 254
+tohex 1e6 len -> 254
+tohex 1e7 len -> 254
+tohex -1e5 len -> 254
+tohex 2^31-1 len -> 254
+tohex 2^31 -> "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000FF"
+tohex -2^31 -> 254
+tohex 2^31+1 -> 254
+tohex neg -0 -> ""
+tohex 5 -5 -> "def12", "DEF12"
+tohex 7 neg -> "ffffffb", "0fffffffb", "0FFFFFFFB"
+tohex bool as n false !! bad argument #2 to (anonymous) (number expected, got boolean)
+tohex 3 args -> "00ff"
+band 10 args -> 1
+band bad late !! bad argument #4 to (anonymous) (number expected, got string)
+bor neg hi -> -1
+bxor same -> 0
+band big floats -> 240
+shift fractional x -> 4
+shift neg zero -> 0
+shift 0 -> 5
+shift huge n -> 8
+shift inf n -> 1
+shift nan n -> 1
+shift 1e19 n -> 1
+rol huge -> 2
+rshift 0xffffffff 1 -> 2147483647
+rshift 0x80000000 31 -> 1
+arshift huge -> -134217728
+bswap float -> 33554432
+bswap str -> 67305985
+bit tostring neg zero -> "0", "0"
+bit return type -> nil, 2
+bit mixed -> 305419896
+bit hex literal -> -65536
+bit hex lit 2 -> "fffffff0"
+bit neg hex -> "80000000", "7fffffff"
+tobit str -> -1, 2147483647, 1

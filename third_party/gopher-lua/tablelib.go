@@ -6,7 +6,13 @@ import (
 )
 
 func OpenTable(L *LState) int {
-	tabmod := L.RegisterModule(TabLibName, tableFuncs)
+	tabmod := L.RegisterModule(TabLibName, tableFuncs).(*LTable)
+	// table.unpack is unpack itself, which OpenBase has set.
+	unpack := L.GetGlobal("unpack")
+	if _, ok := unpack.(*LFunction); !ok {
+		L.RaiseError("table.unpack: open the base library before the table library")
+	}
+	tabmod.RawSetString("unpack", unpack)
 	L.Push(tabmod)
 	return 1
 }
@@ -16,6 +22,8 @@ var tableFuncs = map[string]LGFunction{
 	"concat": tableConcat,
 	"insert": tableInsert,
 	"maxn":   tableMaxN,
+	"move":   tableMove,
+	"pack":   tablePack,
 	"remove": tableRemove,
 	"sort":   tableSort,
 }
@@ -99,4 +107,48 @@ func tableInsert(L *LState) int {
 	return 0
 }
 
-//
+// tablePack is table.pack(...): its arguments as a list, with their number
+// in n, so that nil ones are counted.
+func tablePack(L *LState) int {
+	top := L.GetTop()
+	tbl := L.CreateTable(top, 1)
+	for i := 1; i <= top; i++ {
+		tbl.RawSetInt(i, L.Get(i))
+	}
+	tbl.RawSetString("n", LNumber(top))
+	L.Push(tbl)
+	return 1
+}
+
+// tableMove is table.move(a1, f, e, t[, a2]): a1[f] to a1[e] copied to
+// a2[t] on, a2 being a1 by default, through __index and __newindex. The
+// numbers are checked before the tables, and a range that is empty moves
+// nothing.
+func tableMove(L *LState) int {
+	f := checkInteger(L, 2)
+	e := checkInteger(L, 3)
+	t := checkInteger(L, 4)
+	a1 := L.CheckTable(1)
+	a2 := L.OptTable(5, a1)
+	if e >= f {
+		if !(f > 0 || e < maxExactInteger+f) {
+			L.ArgError(3, "too many elements to move")
+		}
+		n := e - f + 1
+		if !(t <= maxExactInteger-n+1) {
+			L.ArgError(4, "destination wrap around")
+		}
+		// Forwards where the copy cannot overwrite what it has yet to read.
+		if t > e || t <= f || a1 != a2 {
+			for i := int64(0); i < n; i++ {
+				L.SetTable(a2, LNumber(t+i), L.GetTable(a1, LNumber(f+i)))
+			}
+		} else {
+			for i := n - 1; i >= 0; i-- {
+				L.SetTable(a2, LNumber(t+i), L.GetTable(a1, LNumber(f+i)))
+			}
+		}
+	}
+	L.Push(a2)
+	return 1
+}

@@ -1,0 +1,307 @@
+type -> "table"
+charpattern -> "[\x00-\x7f\xc2-\xf4][\x80-\xbf]*", 14
+names -> "char charpattern codepoint codes len offset"
+global -> true, true
+len -> 5
+len empty -> 0
+len ascii -> 5
+len i -> 4
+len i j -> 1
+len i j mid -> 2
+len -1 -> 1
+len neg i -> nil, 10
+len neg i j -> 5
+len j 0 -> 0
+len i past end -> 0
+len i past end2 !! bad argument #2 to (anonymous) (initial position out of string)
+len i 0 !! bad argument #2 to (anonymous) (initial position out of string)
+len i too neg !! bad argument #2 to (anonymous) (initial position out of string)
+len j too big !! bad argument #3 to (anonymous) (final position out of string)
+len j too neg -> 0
+len i>j -> 0
+len i=#s+1 j=#s -> 0
+len continuation start -> nil, 3
+len continuation start 2 -> 3
+len invalid lone cont -> nil, 2
+len invalid 0xff -> nil, 3
+len invalid 0xc0 -> nil, 1
+len invalid 0xc1 -> nil, 2
+len truncated 2 -> nil, 3
+len truncated 3 -> nil, 3
+len truncated 4 -> nil, 3
+len overlong 3 -> nil, 1
+len overlong 4 -> nil, 1
+len surrogate -> 1
+len surrogate hi -> 1
+len 0x10ffff -> 1
+len 0x110000 -> nil, 1
+len 5 byte -> nil, 1
+len 6 byte -> nil, 1
+len 0x7fffffff -> nil, 1
+len 0x7fffffff past -> nil, 1
+len nul -> 3
+len bad cont in 3 -> nil, 1
+len bad second -> nil, 1
+len lax -> 1
+len lax 0x110000 -> nil, 1
+len lax 6 -> nil, 1
+len number -> 5
+len nil !! bad argument #1 to (anonymous) (string expected, got nil)
+len none !! bad argument #1 to (anonymous) (string expected, got nil)
+len table !! bad argument #1 to (anonymous) (string expected, got table)
+len i str -> 4
+len i bad !! bad argument #2 to (anonymous) (number expected, got string)
+len i float !! bad argument #2 to (anonymous) (number has no integer representation)
+len i table !! bad argument #2 to (anonymous) (number expected, got table)
+len j bad !! bad argument #3 to (anonymous) (number expected, got string)
+len i nil j -> 2
+len i nil -> 5
+char -> "Hä€😀"
+char none -> ""
+char 0 -> "\x00"
+char 0x7f -> "\x7f"
+char 0x80 -> "\u0080"
+char 0x7ff -> "߿"
+char 0x800 -> "ࠀ"
+char 0xffff -> "\uffff"
+char 0x10000 -> "𐀀"
+char 0x10ffff -> "\U0010ffff"
+char 0x110000 !! bad argument #1 to (anonymous) (value out of range)
+char 0x1fffff !! bad argument #1 to (anonymous) (value out of range)
+char 0x200000 !! bad argument #1 to (anonymous) (value out of range)
+char 0x3ffffff !! bad argument #1 to (anonymous) (value out of range)
+char 0x4000000 !! bad argument #1 to (anonymous) (value out of range)
+char 0x7fffffff !! bad argument #1 to (anonymous) (value out of range)
+char 0x80000000 !! bad argument #1 to (anonymous) (value out of range)
+char surrogate -> "\xed\xa0\x80"
+char neg !! bad argument #1 to (anonymous) (value out of range)
+char float !! bad argument #1 to (anonymous) (number has no integer representation)
+char float2 -> "A"
+char str -> "A"
+char bad !! bad argument #1 to (anonymous) (number expected, got string)
+char nil !! bad argument #1 to (anonymous) (number expected, got nil)
+char bool !! bad argument #1 to (anonymous) (number expected, got boolean)
+char 2nd bad !! bad argument #2 to (anonymous) (number expected, got table)
+char huge !! bad argument #1 to (anonymous) (value out of range)
+char inf !! bad argument #1 to (anonymous) (number has no integer representation)
+char nan !! bad argument #1 to (anonymous) (number has no integer representation)
+char many -> 300
+codepoint -> 97
+codepoint 1 -1 -> 97, 233, 8364, 128512, 122
+codepoint 2 -> 233
+codepoint 2 4 -> 233, 8364
+codepoint 2 5 -> 233, 8364
+codepoint 2 3 -> 233
+codepoint neg -> 122
+codepoint neg 4 !! invalid UTF-8 code
+codepoint i>j -> 
+codepoint 0 !! bad argument #2 to (anonymous) (out of range)
+codepoint 0 0 !! bad argument #2 to (anonymous) (out of range)
+codepoint #s+1 !! bad argument #3 to (anonymous) (out of range)
+codepoint #s+1 #s+1 !! bad argument #3 to (anonymous) (out of range)
+codepoint j big !! bad argument #3 to (anonymous) (out of range)
+codepoint i too neg !! bad argument #2 to (anonymous) (out of range)
+codepoint empty !! bad argument #3 to (anonymous) (out of range)
+codepoint empty 1 1 !! bad argument #3 to (anonymous) (out of range)
+codepoint empty 1 0 -> 
+codepoint cont !! invalid UTF-8 code
+codepoint 0xff !! invalid UTF-8 code
+codepoint truncated !! invalid UTF-8 code
+codepoint surrogate -> 55296
+codepoint overlong !! invalid UTF-8 code
+codepoint 0x110000 !! invalid UTF-8 code
+codepoint lax surrogate -> 55296
+codepoint lax 0x110000 !! invalid UTF-8 code
+codepoint lax 6 !! invalid UTF-8 code
+codepoint lax overlong !! invalid UTF-8 code
+codepoint bad later !! invalid UTF-8 code
+codepoint nul -> 97, 0, 98
+codepoint many -> 1000
+codepoint huge !! registry overflow
+codepoint nil !! bad argument #1 to (anonymous) (string expected, got nil)
+codepoint i bad !! bad argument #2 to (anonymous) (number expected, got string)
+codepoint j float !! bad argument #3 to (anonymous) (number has no integer representation)
+codes -> "1:97 2:233 4:8364 7:128512 11:122"
+codes empty -> 0
+codes invalid !! invalid UTF-8 code
+codes invalid first !! invalid UTF-8 code
+codes invalid cont !! invalid UTF-8 code
+codes truncated !! invalid UTF-8 code
+codes surrogate -> 
+codes lax -> "1:55296 4:97"
+codes returns -> "function", "abc", 0
+codes step -> 1, 2
+codes step 0 -> 1, 97
+codes step past -> 
+codes step cont -> 4, 98
+codes num -> "1:49 2:50 3:51"
+codes nil !! bad argument #1 to (anonymous) (string expected, got nil)
+codes none !! bad argument #1 to (anonymous) (string expected, got nil)
+offset -> 1
+offset 2 -> 2
+offset 3 -> 4
+offset 4 -> 7
+offset 5 -> 11
+offset 6 -> 12
+offset 7 -> 
+offset 0 -> 1
+offset 0 i -> 2
+offset 0 i 5 -> 4
+offset 0 i 4 -> 4
+offset 0 #s+1 -> 12
+offset -1 -> 11
+offset -2 -> 7
+offset -5 -> 1
+offset -6 -> 
+offset -1 i -> 2
+offset -1 #s+1 -> 11
+offset 2 i -> 4
+offset 1 i -> 2
+offset 1 i cont !! initial position is a continuation byte
+offset 2 i cont !! initial position is a continuation byte
+offset -1 i cont !! initial position is a continuation byte
+offset 1 i 0 !! bad argument #3 to (anonymous) (position out of range)
+offset 1 i #s+1 -> 12
+offset 1 i #s+2 !! bad argument #3 to (anonymous) (position out of range)
+offset 1 i neg -> 11
+offset 2 i neg !! initial position is a continuation byte
+offset neg i neg -> 7
+offset 1 i too neg !! bad argument #3 to (anonymous) (position out of range)
+offset empty 1 -> 1
+offset empty 2 -> 
+offset empty -1 -> 
+offset empty 0 -> 1
+offset n huge -> 
+offset n -huge -> 
+offset invalid -> 3
+offset ascii -> 3
+offset n float !! bad argument #2 to (anonymous) (number has no integer representation)
+offset n str -> 2
+offset n missing !! bad argument #2 to (anonymous) (number expected, got nil)
+offset n bad !! bad argument #2 to (anonymous) (number expected, got table)
+offset s nil !! bad argument #1 to (anonymous) (string expected, got nil)
+offset i nil -> 2
+doc example -> 7, 11
+gmatch -> "1,2,3,4,1"
+gmatch invalid -> "1,1"
+char/codepoint roundtrip -> true
+lax char roundtrip !! bad argument #1 to char (value out of range)
+string method -> 1, true
+len 2^53 !! bad argument #2 to (anonymous) (number has no integer representation)
+len j 2^53 !! bad argument #3 to (anonymous) (number has no integer representation)
+len 2^63 !! bad argument #2 to (anonymous) (number has no integer representation)
+len -2^63 !! bad argument #2 to (anonymous) (number has no integer representation)
+len j -2^63 !! bad argument #3 to (anonymous) (number has no integer representation)
+len j 2^62 !! bad argument #3 to (anonymous) (number has no integer representation)
+len i 1e300 !! bad argument #2 to (anonymous) (number has no integer representation)
+len j inf !! bad argument #3 to (anonymous) (number has no integer representation)
+len j nan !! bad argument #3 to (anonymous) (number has no integer representation)
+len i -inf !! bad argument #2 to (anonymous) (number has no integer representation)
+len i 2.0 -> 4
+len i '2.0' -> 4
+len i '0x2' -> 4
+len i '2.5' !! bad argument #2 to (anonymous) (number has no integer representation)
+len lax table -> 5
+len lax nil -> 5
+len lax 0 -> 1
+len extra -> 5
+codepoint lax str -> 97
+codes lax table -> "ok"
+codes lax 0x110000 !! invalid UTF-8 code
+codes next cont !! invalid UTF-8 code
+codes next cont 2 !! invalid UTF-8 code
+codes overlong !! invalid UTF-8 code
+codes 4byte -> "1:128512 5:128512"
+codes mod string -> 2, 121
+codes step str -> 2, 98
+codes step nil !! bad argument #2 to f (number expected, got nil)
+codes step neg -> 1, 97
+codes step float !! bad argument #2 to f (number has no integer representation)
+codes step big !! bad argument #2 to f (number has no integer representation)
+codes step str nil !! bad argument #1 to f (string expected, got nil)
+codes step none !! bad argument #1 to f (string expected, got nil)
+codepoint 2^31 !! bad argument #3 to (anonymous) (out of range)
+codepoint 1 2^31 !! bad argument #3 to (anonymous) (out of range)
+codepoint -2^63 !! bad argument #2 to (anonymous) (number has no integer representation)
+codepoint 2^63 !! bad argument #3 to (anonymous) (number has no integer representation)
+codepoint extra -> 97
+codepoint 5k -> 5000
+codepoint 70k !! registry overflow
+codepoint 90k !! registry overflow
+offset 2^62 !! bad argument #2 to (anonymous) (number has no integer representation)
+offset n 2^63 !! bad argument #2 to (anonymous) (number has no integer representation)
+offset i 2^62 !! bad argument #3 to (anonymous) (number has no integer representation)
+offset n -2^62 !! bad argument #2 to (anonymous) (number has no integer representation)
+offset -2^63 i !! bad argument #2 to (anonymous) (number has no integer representation)
+offset 0 i 0 !! bad argument #3 to (anonymous) (position out of range)
+offset 0 i #s+2 !! bad argument #3 to (anonymous) (position out of range)
+offset -1 i 1 -> 
+offset -1 i 2 -> 1
+offset 3 i 1 -> 4
+offset 6 i 1 -> 12
+offset 5 i 4 -> 
+offset -2 i #s -> 4
+offset 1 i -#s -> 1
+offset 1 i -#s-1 !! bad argument #3 to (anonymous) (position out of range)
+offset 0 i -1 -> 11
+offset 2 i 7 (4byte lead) -> 11
+offset 0 cont -> 7
+offset 0 cont2 -> 7
+offset extra -> 1
+offset num string -> 3
+offset str n '0' -> 1
+offset invalid lead walk -> 3
+offset invalid lead walk 2 -> 2
+offset continuation run !! initial position is a continuation byte
+offset continuation run 2 -> 1
+offset continuation run 3 -> 1
+offset continuation run 4 !! initial position is a continuation byte
+char many args !! too many results to unpack
+char str float -> "A"
+char 0x10ffff str -> "\U0010ffff"
+char 0x110000 str !! bad argument #1 to (anonymous) (value out of range)
+char -0.0 -> "\x00"
+char 2^63 !! bad argument #1 to (anonymous) (number has no integer representation)
+char -2^63 !! bad argument #1 to (anonymous) (number has no integer representation)
+char 1e300 !! bad argument #1 to (anonymous) (number has no integer representation)
+char 0xdfff -> "\xed\xbf\xbf"
+char 0xd7ff -> "\ud7ff"
+char extra nil !! bad argument #2 to (anonymous) (number expected, got nil)
+len embedded -> 2
+len 4b top -> nil, 5
+len f5 -> nil, 1
+len f8 -> nil, 1
+len fe -> nil, 2
+len ff -> nil, 1
+len e0 a0 80 -> 1
+len e0 9f bf -> nil, 1
+len f0 90 80 80 -> 1
+len f0 8f bf bf -> nil, 1
+len c2 80 -> 1
+len c2 7f -> nil, 1
+len i inside cont j -> 2
+len i=2 j=3 -> 1
+len i=3 -> nil, 3
+len first bad at later -> 2
+len j past incomplete -> 3
+codes cont first !! invalid UTF-8 code
+codes cont first 2 !! invalid UTF-8 code
+codes cont first 3 !! invalid UTF-8 code
+codes create cont -> "function"
+codes create ok -> "function"
+codes state num -> "number", 123, 0
+codes iter fn2 -> true
+codes mid !! invalid UTF-8 code
+codes trailing cont !! invalid UTF-8 code
+codes 2 lead !! invalid UTF-8 code
+codes lead then cont ascii !! invalid UTF-8 code
+codes run 3	1:97	false	invalid UTF-8 code
+codes run 3		false	invalid UTF-8 code
+codes run 3		false	invalid UTF-8 code
+codes run 3	1:97 2:98	false	invalid UTF-8 code
+codes run 4	1:97	false	invalid UTF-8 code
+codes run 5		false	invalid UTF-8 code
+codes run 2		false	invalid UTF-8 code
+codes run 3	1:97	false	invalid UTF-8 code
+codes run 5	1:97 2:55296 5:98	true	nil
+codes run 6	1:97	false	invalid UTF-8 code
