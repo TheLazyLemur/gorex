@@ -4,6 +4,7 @@ package rex
 
 import (
 	"encoding/json"
+	"sync"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -70,7 +71,7 @@ type processChanged struct {
 
 // terminalEvents are the schemas of the events a terminal sends, as
 // block_creator.list lists them.
-var terminalEvents = func() map[string]any {
+var terminalEvents = sync.OnceValue(func() map[string]any {
 	event := func(s *jsonschema.Schema, description string) *jsonschema.Schema {
 		s.Description = description
 		return s
@@ -98,7 +99,7 @@ var terminalEvents = func() map[string]any {
 		"ports_changed":          event(portsSchema(schemaOf[portsOut]()), "Sent when the TCP ports programs in the terminal listen on change, with the whole list as ports gives it, at most once a second, and once more as the program exits if the last listed ports."),
 		"program_resume_changed": event(resumeChangedSchema(), "Sent when the terminal's Program Resume records change, as a program reports with OSC 7577 how to start it again; it holds the whole list, without the commands and variables, which can hold secrets."),
 	}
-}()
+})
 
 // maxCopied is the largest payload of clipboard_written or
 // selection_copied that carries its text, as in Rex.

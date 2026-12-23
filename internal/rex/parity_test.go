@@ -91,7 +91,7 @@ func TestInputsNameRexTypes(t *testing.T) {
 	// when
 	// ... the fields of a type of GoRex's own are looked at
 	var leaks []string
-	for name, m := range methods {
+	for name, m := range methods() {
 		if m.inType == nil || m.inType.Kind() != reflect.Struct {
 			continue
 		}

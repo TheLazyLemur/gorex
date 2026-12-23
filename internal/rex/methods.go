@@ -512,10 +512,22 @@ func schemaType(s *jsonschema.Schema, field string) string {
 	return fmt.Sprint(p.Types)
 }
 
-// methods are the server's methods by name.
-var methods = map[string]*method{}
+// methods are the server's methods by name, made when first asked for:
+// building their schemas and examples is most of what the package
+// would otherwise do as the command line starts.
+func methods() map[string]*method {
+	methodsOnce.Do(func() { methodTable = makeMethods() })
+	return methodTable
+}
 
-func init() {
+// Not a sync.OnceValue, whose initialiser would reach methods through
+// the methods' own calls: Go refuses that as an initialisation cycle.
+var (
+	methodsOnce sync.Once
+	methodTable map[string]*method
+)
+
+func makeMethods() map[string]*method {
 	// help.all's result holds schemas, whose type nests itself, so it has
 	// none of its own, as in Rex.
 	help := &method{
@@ -530,12 +542,14 @@ func init() {
 	}
 	all := slices.Concat(sessionMethods(), attachMethods(), ownerMethods(), focusMethods(), layerMethods(), blockPlaceMethods(), listBlocksMethods(),
 		clientMethods(), performMethods(), keymapMethods(), actionMethods(), laterClientMethods(), dataMethods(), blockMethods(), blockEventMethods(), serverMethods(), pairingMethods(), tailscaleMethods(), hostsMethods(), targetMethods(), []*method{help})
+	table := map[string]*method{}
 	for _, m := range all {
-		if methods[m.name] != nil {
+		if table[m.name] != nil {
 			panic("rex: method " + m.name + " is defined twice")
 		}
-		methods[m.name] = m
+		table[m.name] = m
 	}
+	return table
 }
 
 // HelpAll is help.all's answer.
@@ -566,7 +580,7 @@ type Invoke struct {
 // helpAll is help.all's answer for a server with the creators cs.
 func helpAll(cs []*blockCreator) HelpAll {
 	out := HelpAll{Methods: []MethodHelp{}, BlockTypes: blockTypes(cs)}
-	for _, m := range methods {
+	for _, m := range methods() {
 		out.Methods = append(out.Methods, MethodHelp{
 			Name: m.name, Description: m.description, Invoke: Invoke{m.name}, Local: m.local,
 			InputSchema: m.input, OutputSchema: m.output,
@@ -579,7 +593,7 @@ func helpAll(cs []*blockCreator) HelpAll {
 
 // call runs one of Rex's methods.
 func (s *Server) call(c *ctrl, name string, params json.RawMessage, anySession bool) (any, *method, error) {
-	m := methods[name]
+	m := methods()[name]
 	cr, _ := creatorCalled(name)
 	byName := m == nil && cr != nil
 	if m == nil && !byName {
@@ -612,7 +626,7 @@ func (s *Server) call(c *ctrl, name string, params json.RawMessage, anySession b
 	}
 	if byName {
 		out, err := s.callBlockByName(c, name, params)
-		return out, methods["block.method"], err
+		return out, methods()["block.method"], err
 	}
 	out, err := s.once(c, m, params, func() (any, error) { return m.run(s, c, params) })
 	return out, m, err

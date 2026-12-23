@@ -43,10 +43,12 @@ var fsCreator = &blockCreator{
 	name: FSCreator, title: "Files", description: "Copies files and directories between this machine and a client, for rex cp.",
 	flavors: []flavor{{Name: "fs", Flavor: FSFlavor, Title: "Filesystem", OptionsSchema: schemaOf[fsOptions](),
 		Description: "Reads and writes files on the machine the server runs on."}},
-	methods: map[string]*blockMethod{
-		"download_begin": bdef("download_begin", "Find files and directories to send to the client as a tar, and issue a ticket for the rex.data.bytes.v1 data connection that carries it. The block sends the tar and ends its output; the connection closes normally once all of it is sent.", (*Server).fsDownload),
-		"upload_begin":   bdef("upload_begin", "Get ready to take files and directories from the client as a tar, and issue a ticket for the rex.data.bytes.v1 data connection that carries it. The client sends the tar and ends its input; the connection closes normally once every file is in place.", (*Server).fsUpload),
-	},
+	methods: sync.OnceValue(func() map[string]*blockMethod {
+		return map[string]*blockMethod{
+			"download_begin": bdef("download_begin", "Find files and directories to send to the client as a tar, and issue a ticket for the rex.data.bytes.v1 data connection that carries it. The block sends the tar and ends its output; the connection closes normally once all of it is sent.", (*Server).fsDownload),
+			"upload_begin":   bdef("upload_begin", "Get ready to take files and directories from the client as a tar, and issue a ticket for the rex.data.bytes.v1 data connection that carries it. The client sends the tar and ends its input; the connection closes normally once every file is in place.", (*Server).fsUpload),
+		}
+	}),
 }
 
 // startFS starts an fs block with its options.

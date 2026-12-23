@@ -465,7 +465,7 @@ func serverArgsProblem(action string, args json.RawMessage) string {
 		return ""
 	}
 	for _, cr := range creators {
-		if cr.name != action[:dot] || cr.methods[action[dot+1:]] == nil {
+		if cr.name != action[:dot] || cr.methodSet()[action[dot+1:]] == nil {
 			continue
 		}
 		if _, isAction := cr.action(action[dot+1:]); isAction {
@@ -474,7 +474,7 @@ func serverArgsProblem(action string, args json.RawMessage) string {
 			}
 			return ""
 		}
-		resolved, err := cr.methods[action[dot+1:]].args.Resolve(nil)
+		resolved, err := cr.methodSet()[action[dot+1:]].args.Resolve(nil)
 		if err != nil {
 			return ""
 		}
@@ -495,7 +495,7 @@ func serverActions() []clientAction {
 	var out []clientAction
 	for _, cr := range creators {
 		var mine []clientAction
-		for name, m := range cr.methods {
+		for name, m := range cr.methodSet() {
 			a := clientAction{Name: cr.name + "." + name, Kind: "block", Description: m.description}
 			if i := slices.IndexFunc(cr.actions, func(a clientAction) bool { return a.Name == name }); i >= 0 {
 				a = cr.actions[i]
