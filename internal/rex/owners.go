@@ -103,6 +103,9 @@ func (s *Server) setOwner(rs *rsession, b *block, c *ctrl, reason string) bool {
 		}
 	}
 	s.emit(rs, "block_owner_changed", ev)
+	if b.creator == audio {
+		b.send("status_changed", s.audioStatus(b))
+	}
 	return true
 }
 

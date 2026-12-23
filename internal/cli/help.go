@@ -25,7 +25,7 @@ var rootSections = []struct {
 	{"Resources", []string{"session", "window", "block", "client"}},
 	{"Automation", []string{"events", "wait", "api", "actions"}},
 	{"Server", []string{"server", "config", "keymap", "hosts", "whoami"}},
-	{"Other", []string{"completion", "terminfo", "skill", "help", "version"}},
+	{"Other", []string{"completion", "terminfo", "skill", "microphone", "speaker", "help", "version"}},
 }
 
 // writeHelp writes cmd's help laid out as Rex's: its description, its usage,

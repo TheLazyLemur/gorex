@@ -804,7 +804,7 @@ func (s *block) kill() {
 		s.tun.close()
 		s.end()
 		return
-	case s.walk != nil || s.fsDir != "":
+	case s.walk != nil || s.fsDir != "" || s.creator == audio:
 		select {
 		case <-s.done:
 		default:
@@ -845,7 +845,7 @@ func (s *block) end() {
 	for st := range s.streams {
 		st.finish(4000, "block closed", true)
 	}
-	if s.p == nil { // a tunnel's, onboarding or fs block's
+	if s.p == nil { // a tunnel's, onboarding, fs or audio block's
 		return
 	}
 	if s.gesture != nil {

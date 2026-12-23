@@ -116,33 +116,33 @@ func TestInputsNameRexTypes(t *testing.T) {
 	}
 }
 
-// TestParityEvents checks the terminal's events, as block_creator.list
-// lists them, against those of a throwaway Rex: the same events, each
-// with Rex's schema, descriptions aside.
+// TestParityEvents checks the terminal's and the audio blocks' events,
+// as block_creator.list lists them, against those of a throwaway Rex:
+// the same events, each with Rex's schema, descriptions aside.
 func TestParityEvents(t *testing.T) {
 	// given
-	// ... the terminal's events as the Rex on this machine lists them, and a GoRex server
+	// ... the events as the Rex on this machine lists them, and a GoRex server
 	// A throwaway Rex, never the user's live one.
 	t.Setenv("GOREX_DIR", startRex(t))
-	rex := terminalEventSchemas(t)
+	rex := eventSchemas(t)
 	t.Setenv("GOREX_DIR", testDir(t))
 	c, _ := serve(t, os.Getenv("GOREX_DIR"))
 	defer c.Shutdown()
 
 	// when
 	// ... GoRex lists its creators
-	ours := terminalEventSchemas(t)
+	ours := eventSchemas(t)
 
 	// then
-	// ... GoRex's terminal sends Rex's events, each with Rex's schema
+	// ... GoRex's blocks send Rex's events, each with Rex's schema
 	if diffs := schemaDiff("events", rex, ours); len(diffs) > 0 {
-		t.Errorf("the terminal's events differ from Rex's:\n%s", strings.Join(diffs, "\n"))
+		t.Errorf("the events differ from Rex's:\n%s", strings.Join(diffs, "\n"))
 	}
 }
 
-// terminalEventSchemas returns the terminal creator's events from the
-// server Dial reaches, by name.
-func terminalEventSchemas(t *testing.T) map[string]any {
+// eventSchemas returns the terminal and audio creators' events from the
+// server Dial reaches, by creator and name.
+func eventSchemas(t *testing.T) map[string]any {
 	t.Helper()
 	c, err := Dial()
 	if err != nil {
@@ -161,11 +161,15 @@ func terminalEventSchemas(t *testing.T) map[string]any {
 	if err := c.Call("block_creator.list", map[string]any{}, &out); err != nil {
 		t.Fatal(err)
 	}
-	i := slices.IndexFunc(out.Creators, func(cr creator) bool { return cr.Name == TerminalCreator })
-	if i < 0 {
-		t.Fatalf("no %s creator", TerminalCreator)
+	events := map[string]any{}
+	for _, name := range []string{TerminalCreator, AudioCreator} {
+		i := slices.IndexFunc(out.Creators, func(cr creator) bool { return cr.Name == name })
+		if i < 0 {
+			t.Fatalf("no %s creator", name)
+		}
+		events[name] = out.Creators[i].API.Events
 	}
-	return out.Creators[i].API.Events
+	return events
 }
 
 // rexMethods fetches the methods of a throwaway Rex server, never the

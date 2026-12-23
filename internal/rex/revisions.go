@@ -40,7 +40,7 @@ type renamed struct{ method, from, to string }
 
 // revisions are Rex's API revisions after 0, in order. Those to 24 are
 // Rex.app 1.0.0's published list; 25 to 31 follow Rex 1.0.1's notes,
-// 32 to 38 Rex 1.0.2's, and 39 Rex 1.1.0's.
+// 32 to 38 Rex 1.0.2's, 39 Rex 1.1.0's, and 40 and 41 Rex 1.1.0-preview.3's.
 var revisions = []revision{
 	{at: 1, renamed: &renamed{"session.new_split", "/anchor_block_id", "/anchor_id"}},
 	{at: 2, hidden: map[string][]string{
@@ -146,6 +146,9 @@ var revisions = []revision{
 		"server.status":     {"/device_policy"},
 		"session.bootstrap": {"/server_status/device_policy"},
 	}},
+	// 40 added the com.superlogical.audio creator, and 41 changed its
+	// speaker's stream to 48 kHz stereo; Rex offers both at every
+	// revision.
 }
 
 // newest is the newest revision of the table: a connection at an older

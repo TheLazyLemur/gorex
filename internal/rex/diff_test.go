@@ -33,7 +33,8 @@ import (
 // as "block#2", stands for the ID it was given on that server. A method
 // written "m until text" calls m again until its result holds text, for
 // a program's output to arrive; the stream steps of diff_stream_test.go
-// read a block's stream. events.block gives the block events the
+// read a block's stream, and the audio steps of diff_audio_test.go an
+// audio block's. events.block gives the block events the
 // observer heard so far, those named in names, or all but
 // process_changed; conn.open connects the extra connection and
 // conn.close closes it, conn.drop drops it without a close and
@@ -148,6 +149,11 @@ type outcome struct {
 //   - A program_resume_changed the same as the block's one before it is
 //     left out: it carries the whole list, which a client replaces, and
 //     a Rex under load has once sent one report's twice.
+//   - An audio block's status_changed before its first with an owner
+//     and a backend is left out: Rex sends one as it starts the block,
+//     one as it has set up the device and one as the block gets its
+//     owner, in an order that varies; GoRex the last alone, its device
+//     set up as it starts.
 var (
 	idPattern   = regexp.MustCompile(`^([a-z_]+):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	timePattern = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$`)
@@ -357,6 +363,8 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 	apps := map[int]*recorder{}
 	ss := streams{}
 	defer ss.close()
+	as := audioConns{}
+	defer as.close()
 	defer func() {
 		if conns[extra] != nil {
 			conns[extra].Close()
@@ -394,6 +402,11 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 		case strings.HasPrefix(method, "stream."):
 			call = func() (err error) {
 				res, err = ss.call(conns[s.conn], method, m.resolve(args).(map[string]any))
+				return err
+			}
+		case strings.HasPrefix(method, "audio."):
+			call = func() (err error) {
+				res, err = as.call(conns[s.conn], method, m.resolve(args).(map[string]any))
 				return err
 			}
 		case method == "events.block":
@@ -719,12 +732,23 @@ func alignStarts(rex, ours *outcome) {
 }
 
 // dropRepeats leaves out of an events.block result each
-// program_resume_changed the same as the one before it for its block.
+// program_resume_changed the same as the one before it for its block,
+// and an audio block's status_changed before its first with an owner and
+// a backend.
 func dropRepeats(o *outcome) {
 	events, _ := o.Result.([]any)
 	last := map[any]any{}
+	started := map[any]bool{}
 	o.Result = slices.DeleteFunc(slices.Clone(events), func(e any) bool {
 		ev := e.(map[string]any)
+		if ev["creator_name"] == AudioCreator && ev["name"] == "status_changed" {
+			p := ev["payload"].(map[string]any)
+			if !started[ev["block_id"]] && (p["source"] == nil || p["backend"] == "") {
+				return true
+			}
+			started[ev["block_id"]] = true
+			return false
+		}
 		if ev["name"] != "program_resume_changed" {
 			return false
 		}
@@ -1070,14 +1094,14 @@ func TestDifferentialOptions(t *testing.T) {
 	ours := flavorOptions(t)
 
 	// then
-	// ... the shell flavor takes the options Rex's does
+	// ... the shell and audio flavors take the options Rex's do
 	if diffs := schemaDiff("options_schema", theirs, ours); len(diffs) > 0 {
-		t.Errorf("the shell flavor's options differ from Rex's:\n%s", strings.Join(diffs, "\n"))
+		t.Errorf("the flavors' options differ from Rex's:\n%s", strings.Join(diffs, "\n"))
 	}
 }
 
-// flavorOptions returns the shell flavor's options_schema from the
-// server Dial reaches.
+// flavorOptions returns the shell and audio flavors' options_schema, by
+// flavor, from the server Dial reaches.
 func flavorOptions(t *testing.T) any {
 	t.Helper()
 	c, err := Dial()
@@ -1097,13 +1121,16 @@ func flavorOptions(t *testing.T) any {
 	if err := c.Call("block_creator.list", map[string]any{}, &out); err != nil {
 		t.Fatal(err)
 	}
+	options := map[string]any{}
 	for _, cr := range out.Creators {
 		for _, f := range cr.Flavors {
-			if f.Flavor == ShellFlavor {
-				return f.Options
+			if f.Flavor == ShellFlavor || f.Flavor == MicrophoneFlavor || f.Flavor == SpeakerFlavor {
+				options[f.Flavor] = f.Options
 			}
 		}
 	}
-	t.Fatalf("no %s flavor in %+v", ShellFlavor, out)
-	return nil
+	if len(options) != 3 {
+		t.Fatalf("not each of the shell and audio flavors in %+v", out)
+	}
+	return options
 }

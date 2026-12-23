@@ -143,7 +143,7 @@ func newRoot(g *globals) *cobra.Command {
 	root.AddCommand(newCmd(g), lsCmd(g), runCmd(g), splitCmd(g), sendCmd(g), sendKeyCmd(g), captureCmd(g), killCmd(g),
 		focusCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g), notMade("resize [BLOCK]"), doCmd(g), openCmd(g), cpCmd(g), forwardCmd(g),
 		sessionCmd(g), windowCmd(g), blockCmd(g), clientCmd(g), eventsCmd(g), waitCmd(g), apiCmd(g), actionsCmd(g),
-		serverCmd(g), configCmd(g), keymapCmd(g), hostsCmd(g), whoamiCmd(g), homeCmd(g), completionCmd(), terminfoCmd(), skillCmd(), versionCmd(), internalCmd(g))
+		serverCmd(g), configCmd(g), keymapCmd(g), hostsCmd(g), whoamiCmd(g), homeCmd(g), completionCmd(), terminfoCmd(), skillCmd(), microphoneCmd(g), speakerCmd(g), versionCmd(), internalCmd(g))
 	asRex(root)
 	return root
 }
@@ -172,7 +172,7 @@ func helpHere(cmd *cobra.Command) {
 
 // usageLine is how a command is used, as Rex's help and errors show it.
 func usageLine(cmd *cobra.Command) string {
-	if cmd.HasAvailableSubCommands() {
+	if cmd.HasAvailableSubCommands() && cmd.Annotations[helpsItself] == "" {
 		return cmd.CommandPath() + " [command] [flags]"
 	}
 	line := cmd.Use
