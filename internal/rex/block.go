@@ -445,13 +445,18 @@ func nuCommand(sh string, o BlockOptions, dir string, env []string) (path string
 }
 
 // shellCommand returns the program cmd runs in dir with env, and what to
-// call it.
+// call it. As in Rex, a program given by a bare name sees the path it was
+// found at as its name.
 func shellCommand(cmd []string, dir string, env []string) (path string, argv []string, name string, err error) {
 	path, err = lookPath(cmd[0], dir, env)
 	if err != nil {
 		return "", nil, "", err
 	}
-	return path, cmd, exeName(cmd[0]), nil
+	argv = cmd
+	if filepath.Base(cmd[0]) == cmd[0] {
+		argv = append([]string{path}, cmd[1:]...)
+	}
+	return path, argv, exeName(cmd[0]), nil
 }
 
 // lookPath is the file that runs for the program name in dir with env: a
