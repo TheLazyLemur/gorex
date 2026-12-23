@@ -26,6 +26,10 @@ import (
 	"unicode"
 )
 
+// outputGrace is how long the last of an exited plugin's output has to be
+// read.
+const outputGrace = 500 * time.Millisecond
+
 // helloTimeout is how long a plugin has to answer hello, and byeGrace how
 // long to exit once it said bye by itself, as in Rex.
 var (
@@ -156,6 +160,12 @@ func Start(ctx context.Context, cfg Config) (*Plugin, error) {
 	}
 	go p.logOutput(outR, "stdout")
 	go p.logOutput(errR, "stderr")
+	go func() { // as Rex does: a process that left the group may hold them open
+		<-p.done
+		time.Sleep(outputGrace)
+		outR.Close()
+		errR.Close()
+	}()
 	go p.serveData()
 	go p.run(fromR)
 

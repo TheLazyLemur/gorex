@@ -103,6 +103,12 @@ func fake(script, logPath string) int {
 			if c.Start() != nil {
 				return 14
 			}
+		case "daemon": // leaves a process in a group of its own that prints until it can't, and then makes the file
+			c := exec.Command("sh", "-c", `trap "" PIPE; while echo here 2>/dev/null; do sleep 0.05; done; : > "$1"`, "sh", arg)
+			c.Stdout, c.SysProcAttr = os.Stdout, &syscall.SysProcAttr{Setpgid: true}
+			if c.Start() != nil {
+				return 16
+			}
 		case "hang":
 			time.Sleep(time.Hour)
 		case "regroup": // moves to the group of the program that started it
@@ -686,6 +692,31 @@ func (l *lockedBuffer) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.String()
+}
+
+func TestAPluginsOutputIsClosedSoonAfterItExits(t *testing.T) {
+	// given
+	// ... a plugin that leaves a process outside its group holding its stdout
+	stopped := filepath.Join(t.TempDir(), "stopped")
+	p, _, err := startFake(t, writeScript(t, ">", welcome, "daemon "+stopped, "exit 0"), Hello{APIRevision: 64, Name: "daemon"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... the plugin has exited
+	p.Exit()
+
+	// then
+	// ... that process can print no more, as recorded from Rex
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(stopped); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the plugin's output is still read")
+		}
+	}
 }
 
 func TestDoneWhenAPluginExitsLeavingAChild(t *testing.T) {

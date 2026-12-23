@@ -485,7 +485,7 @@ func (sv *supervisor) run(ctx context.Context, p *plugin, e rexlua.DeclaredPlugi
 	for {
 		select {
 		case <-left: // it has a moment to exit, but is gone for everybody else
-			left = nil
+			left, pinged = nil, nil // no answer is due any more either
 			ping.Stop()
 			sv.mu.Lock()
 			if ctx.Err() == nil {
@@ -497,14 +497,19 @@ func (sv *supervisor) run(ctx context.Context, p *plugin, e rexlua.DeclaredPlugi
 			sv.shutdown(proc, e.Name)
 			return Availability{}, pluginError{}
 		case <-ping.C:
-			go func() {
+			go func(pinged chan<- error) {
 				_, err := proc.Request(ctx, &blockplugin.Ping{RequestHeader: blockplugin.RequestHeader{TimeoutMS: sv.times.pong.Milliseconds()}})
 				select {
 				case pinged <- err:
 				default: // an earlier answer still waits to be read
 				}
-			}()
+			}(pinged)
 		case err := <-pinged:
+			select {
+			case <-proc.Left(): // it said goodbye since
+				continue
+			default:
+			}
 			if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 				slog.Warn("the plugin stopped answering, so it was killed", "plugin", e.Name)
 				proc.Kill()

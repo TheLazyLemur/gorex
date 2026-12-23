@@ -273,8 +273,11 @@ func ranWith(t *testing.T, dir string) string {
 	for _, kv := range strings.Split(env, "\n") {
 		if regexp.MustCompile(`^(FOO|REX_PLUGIN_PIPES|TERM|HOME)=`).MatchString(kv) {
 			vars = append(vars, kv)
-		} else if name, _, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(name, "REX_") && name != "REX_CONFIG" { // runRex gives Rex no REX_CONFIG
-			vars = append(vars, name)
+		} else if name, _, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(name, "REX_") {
+			// runRex keeps the test's own from Rex.
+			if _, inherited := os.LookupEnv(name); !inherited || name == "REX_SERVER" {
+				vars = append(vars, name)
+			}
 		}
 	}
 	slices.Sort(vars)

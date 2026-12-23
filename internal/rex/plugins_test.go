@@ -38,7 +38,7 @@ printf '%s' '{"type":"welcome","api_revision":1,"version":"v1\u0007","creators":
 say ''
 case $2 in
 leave) say '{"type":"bye","reason":"done"}'; exit 0 ;;
-stay) say '{"type":"bye","reason":"done"}'; exec sleep 60 ;;
+stay) sleep 0.3; say '{"type":"bye","reason":"done"}'; exec sleep 60 ;;
 flood) i=0; while [ $i -lt 20 ]; do say junk; i=$((i + 1)); done ;;
 env) env > env; echo "$cwd" > cwd ;;
 mute) exec sleep 60 ;;
@@ -447,15 +447,19 @@ func TestPluginEnvironment(t *testing.T) {
 // exited for everybody else at once, as recorded from Rex.
 func TestPluginLeaves(t *testing.T) {
 	// given
-	// ... a server with a plugin that says goodbye once it runs
+	// ... a server with a plugin that says goodbye while a ping waits for
+	// its answer
+	ps := servePlugins(t, `plugin("p", "stay")`, func(pt *pluginTimes) { pt.ping, pt.pong = 100*time.Millisecond, 600*time.Millisecond })
+	exited := `{"name":"p","availability":{"state":"unavailable","reason":"plugin_exited","message":"the plugin exited"},"version":"v1","creators":["com.example.p"]}`
+	ps.await(exited)
 
 	// when
-	// ... the plugin goes on running
-	ps := servePlugins(t, `plugin("p", "stay")`, nil)
+	// ... the plugin goes on running past the ping's time
+	time.Sleep(time.Second)
 
 	// then
-	// ... it is listed as exited, with no process
-	ps.await(`{"name":"p","availability":{"state":"unavailable","reason":"plugin_exited","message":"the plugin exited"},"version":"v1","creators":["com.example.p"]}`)
+	// ... it is still listed as exited, with no process, and not tried again
+	ps.await(exited)
 	ps.awaitAlive("p", 1)
 }
 
