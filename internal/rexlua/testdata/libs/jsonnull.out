@@ -1,0 +1,22 @@
+null -> null, "userdata", "null", "rex.json.null"
+null same -> true, false, false
+null truthy -> "truthy"
+null concat -> "xnull"
+null arithmetic !! cannot perform add operation between userdata and number
+null index !! attempt to index a non-table object(userdata) with key 'x'
+null call !! attempt to call a non-function object
+null pairs !! bad argument #1 to pairs (table expected, got userdata)
+encode null -> "null", "{\"a\":null,\"b\":1}", "[1,null,3]", "[null]", "[null,null]", "{\"2\":null}", "{\"1\":1,\"3\":null}", "[[[null]]]"
+encode null indented -> "{\n  \"a\": null,\n  \"b\": [\n    null,\n    1\n  ]\n}"
+null as a key -> nil, "rex.json.encode: cannot encode Lua table key userdata as JSON object key"
+null in a cycle -> nil, "rex.json.encode: cannot encode a table that contains itself"
+decode without keep_null -> "{\"b\":[1,3]}", "{\"b\":[1,3]}", "{}", "{}"
+decode with keep_null -> "{\"a\":null,\"b\":[1,null,3]}"
+decode keep_null is truthiness -> "{\"a\":null}", "{\"a\":null}", "{\"a\":null}"
+decoded nulls are rex.json.null -> true, true, 2
+decode top null -> 1, 1, true
+decode options that are not tables -> "[1]", "[1]", "[1]", "[1]"
+decode unknown option -> "[null,1]"
+decode bad text -> nil, "rex.json.decode: text is not valid JSON"
+round trip -> true, "{\n  \"a\": null,\n  \"b\": [\n    null,\n    {\n      \"c\": null\n    }\n  ],\n  \"d\": 1\n}"
+round trip empty -> "{\"a\":{},\"b\":{}}"
