@@ -319,3 +319,56 @@ func resumeInNu(t *testing.T, nu, typed string, start func(dir string) (*Client,
 	escapedJobDir := regexp.MustCompile(`"[^"]*resume\\u\{2d\}job\\u\{2d\}[0-9]+"`)
 	return nuResumed{jobDir.ReplaceAllString(string(execute), "'JOB/"), escapedJobDir.ReplaceAllString(string(job), `"JOB"`), p.Foreground.Name}
 }
+
+// TestDifferentialResumeProgramPath runs reports whose program's name or
+// path a restart would run, under PATHs of the scenario's own, against a
+// throwaway Rex and GoRex: the file a bare name finds, a reported path,
+// a path that only ends in the program's name, and a name found only
+// inside the directory the program runs in.
+func TestDifferentialResumeProgramPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("its scenarios run stand-ins from /bin/sh, under Unix PATHs")
+	}
+	testHome(t)
+	// The directories are real paths, as /tmp is a link on macOS.
+	real := func(dir string) string {
+		dir, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	bin, other, in := real(resumer(t)), real(testDir(t)), real(testDir(t))
+	b, err := os.ReadFile(filepath.Join(bin, "claude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Join(other, "claude"), filepath.Join(other, "codex"), filepath.Join(in, "claude")} {
+		if err := os.WriteFile(p, b, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sc := func(name, dir, path, report, prog string) scenario {
+		return resumeScript("program resume program path "+name,
+			fmt.Sprintf("export PATH=%s; cd %s; QUIET=1 REPORT_ARGV='%s' exec %s", path, dir, report, prog))
+	}
+	claude := "claude|--resume|" + resumeSession
+	codex := func(first string) string { return first + "|resume|" + resumeSession }
+	for _, s := range []scenario{
+		sc("bare name", other, bin+":/usr/bin:/bin", claude, "claude"),
+		sc("found outside cwd", in, other+":/usr/bin:/bin", claude, filepath.Join(bin, "claude")),
+		sc("first found inside cwd", in, in+":"+other+":/usr/bin:/bin", claude, filepath.Join(bin, "claude")),
+		sc("only inside cwd", in, in+":/usr/bin:/bin", claude, filepath.Join(bin, "claude")),
+		sc("running inside cwd", in, in+":/usr/bin:/bin", claude, "claude"),
+		sc("relative entry", other, ".:/usr/bin:/bin", claude, filepath.Join(bin, "claude")),
+		sc("not found", other, "/usr/bin:/bin", claude, filepath.Join(bin, "claude")),
+		sc("reported path", other, "/usr/bin:/bin", codex(filepath.Join(bin, "codex")), filepath.Join(bin, "codex")),
+		sc("look-alike path", in, "/usr/bin:/bin", codex(filepath.Join(other, "codex")), filepath.Join(bin, "codex")),
+		sc("missing path", in, "/usr/bin:/bin", codex("/nonexistent/codex"), filepath.Join(bin, "codex")),
+	} {
+		t.Run(s.name, func(t *testing.T) {
+			t.Parallel()
+			differ(t, s, "--restore=true")
+		})
+	}
+}

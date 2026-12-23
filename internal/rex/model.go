@@ -872,8 +872,11 @@ type savedResume struct {
 	Program string   `json:"program"`
 	Rule    string   `json:"rule"`
 	Command []string `json:"command"`
-	Cwd     string   `json:"cwd,omitempty"`
-	Env     []string `json:"env,omitempty"`
+	// ProgramPath is the file a restart runs for the command's bare name,
+	// found when the program started: not what PATH finds at restart.
+	ProgramPath string   `json:"program_path,omitempty"`
+	Cwd         string   `json:"cwd,omitempty"`
+	Env         []string `json:"env,omitempty"`
 }
 
 func (s *Server) statePath() string { return filepath.Join(s.dir, "state.json") }
@@ -993,7 +996,11 @@ func (s *Server) load() {
 				o.Shell = ""
 			}
 			if r, ok := ss.Resume[id]; ok {
-				o.job = &resumeJob{root: jobs, argv: r.Command, vars: r.Env, program: r.Program, rule: r.Rule}
+				argv := r.Command
+				if r.ProgramPath != "" {
+					argv = append([]string{r.ProgramPath}, argv[1:]...)
+				}
+				o.job = &resumeJob{root: jobs, argv: argv, vars: r.Env, program: r.Program, rule: r.Rule}
 				if r.Cwd != "" {
 					o.Dir = r.Cwd
 				}

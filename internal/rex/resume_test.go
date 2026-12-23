@@ -47,7 +47,8 @@ func trustedOne(rs []resumeOut) bool { return len(rs) == 1 && rs[0].Trusted && r
 
 // TestResumeAfterRestart checks that a program a trust rule trusts, run
 // at a shell's prompt, starts again after a restart as that shell's
-// first job, in its directory, with the variables the rule keeps.
+// first job, in its directory, with the variables the rule keeps, from
+// the file its name found when it started, whatever PATH finds then.
 func TestResumeAfterRestart(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("its shells are Unix's, its command line runs env, which Windows lacks, and its paths are Unix's; TestDifferentialResumeWindows resumes a program after a restart in Git Bash, cmd.exe, PowerShell and nushell")
@@ -72,17 +73,21 @@ func TestResumeAfterRestart(t *testing.T) {
 			resumeRecords(t, c, sid, blocks[0], trustedOne)
 
 			// when
-			// ... the server stops and starts again
+			// ... the server stops, PATH finds another claude first, and the server starts again
 			c.Shutdown()
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
+			decoy := testDir(t)
+			writeFile(t, filepath.Join(decoy, "claude"), "#!/bin/sh\necho DECOY\nexec sleep 600\n")
+			os.Chmod(filepath.Join(decoy, "claude"), 0o755)
+			t.Setenv("PATH", pathOf(decoy, resumer(t)))
 			c, _ = serveAt(t, dir)
 			defer c.Shutdown()
 			must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 
 			// then
-			// ... the shell runs claude again as its job, as the rule builds its command, and claude reports again
+			// ... the shell runs the claude it ran before again as its job, as the rule builds its command, and claude reports again
 			waitForeground(t, c, sid, blocks[0], "claude")
 			rs := resumeRecords(t, c, sid, blocks[0], trustedOne)
 			var p processOut
@@ -95,7 +100,8 @@ func TestResumeAfterRestart(t *testing.T) {
 			text := strings.ReplaceAll(screen.Content, "\n", "")
 			want := []string{"claude", "--resume", resumeSession, "--model", "opus"}
 			if !slices.Equal(rs[0].Command, want) || rs[0].Cwd != work || p.Child.Name != kind || p.Child.PID == p.Foreground.PID ||
-				!strings.Contains(text, "CCD:/tmp/ccd") || !strings.Contains(text, "CWD:"+work) || len(jobs) != 0 {
+				!strings.Contains(text, "CCD:/tmp/ccd") || !strings.Contains(text, "CWD:"+work) || len(jobs) != 0 ||
+				!strings.Contains(text, `ARGV:["`+filepath.Join(resumer(t), "claude")+`"`) {
 				t.Errorf("after the restart: records %+v, processes %+v, jobs left %v, screen:\n%s", rs, p, jobs, screen.Content)
 			}
 		})

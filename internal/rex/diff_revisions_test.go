@@ -126,7 +126,7 @@ func revisionOutcomes(t *testing.T, sock, dir string) []string {
 	}
 
 	// A session at the newest revision, with a minimized floating layer.
-	now, _ := dialRevision(t, sock, `{"type":"hello","api_revision":37}`)
+	now, _ := dialRevision(t, sock, `{"type":"hello","api_revision":38}`)
 	res, _ := now.call(t, "session.create", `{"label":"revs","initial_windows":[{"layout":`+sh+`}]}`)
 	var created struct {
 		SessionID      string `json:"session_id"`
@@ -153,7 +153,7 @@ func revisionOutcomes(t *testing.T, sock, dir string) []string {
 	writeFile(t, filepath.Join(dir, "init.lua"), string(text))
 	now.call(t, "server.config_reload", `{}`)
 
-	for _, rev := range []int{0, 1, 8, 9, 16, 17, 24, 31, 32, 33, 35, 36, 37} {
+	for _, rev := range []int{0, 1, 8, 9, 16, 17, 24, 31, 32, 33, 35, 36, 37, 38} {
 		c, _ := dialRevision(t, sock, fmt.Sprintf(`{"type":"hello","api_revision":%d,"client":{"kind":"app","name":"revisions"}}`, rev))
 		note := func(what string) func(json.RawMessage, *wireError) {
 			return func(res json.RawMessage, e *wireError) {

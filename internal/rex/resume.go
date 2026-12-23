@@ -64,6 +64,7 @@ type resumeOut struct {
 	UntrustedReason string     `json:"untrusted_reason,omitempty" jsonschema:"Why the record is not trusted, when the server can tell; take a value you do not know as not trusted."`
 	Command         []string   `json:"command,omitzero" jsonschema:"The command that starts the program again, the one a restart runs for a trusted record; it can hold a secret, so do not log it."`
 	ReportedCommand []string   `json:"reported_command,omitempty" jsonschema:"The command the report gave, when it differs from command; it can hold a secret."`
+	ProgramPath     string     `json:"program_path,omitempty" jsonschema:"The absolute path of the file a restart runs for the first element of command, as the PATH the process was started with found it or the reported command gave it; set only for a trusted record whose command starts with a bare name."`
 	Env             []string   `json:"env,omitempty" jsonschema:"The variables a restart sets for a trusted record, as NAME=value sorted by name; a value can hold a secret."`
 }
 
@@ -199,7 +200,7 @@ func (b *block) report(body string) {
 	if rec.cwd == "" {
 		rec.cwd = owner.dir
 	}
-	rec.launch = programresume.Launch{Args: owner.args, Env: owner.env, Wrapped: wrapped, Names: launchNames(owner)}
+	rec.launch = programresume.Launch{Args: owner.args, Env: owner.env, Wrapped: wrapped, Names: launchNames(owner), Files: launchFiles(owner)}
 	if i >= 0 {
 		b.resume = slices.Delete(b.resume, i, i+1)
 	} else if len(b.resume) >= maxResumeRecords {
@@ -244,6 +245,24 @@ func launchNames(p procInfo) []string {
 	return names
 }
 
+// launchFiles are the files a process runs: its executable and, for an
+// interpreter, the script its first word that is no flag names.
+func launchFiles(p procInfo) []string {
+	files := []string{p.path}
+	if !interpreters[exeName(p.name)] || len(p.args) < 2 {
+		return files
+	}
+	for _, a := range p.args[1:] {
+		if !strings.HasPrefix(a, "-") {
+			if filepath.IsAbs(a) {
+				files = append(files, a)
+			}
+			break
+		}
+	}
+	return files
+}
+
 // dropResume removes the records drop picks, under b.mu, and reports
 // whether there were any.
 func (b *block) dropResume(drop func(*resumeRecord) bool) bool {
@@ -279,10 +298,10 @@ func (b *block) resumeList(commands bool) []resumeOut {
 			// can hold a secret.
 			o.Source, o.Command = "detected", []string{rec.program}
 			if len(v.Command) > 0 {
-				o.Program, o.Command = filepath.Base(v.Command[0]), v.Command
+				o.Program, o.Command, o.ProgramPath = filepath.Base(v.Command[0]), v.Command, v.ProgramPath
 			}
 			if !commands {
-				o.Command = nil
+				o.Command, o.ProgramPath = nil, ""
 			}
 			out = append(out, o)
 			continue
@@ -290,7 +309,7 @@ func (b *block) resumeList(commands bool) []resumeOut {
 		if commands {
 			o.Command = rec.argv
 			if v.Trusted {
-				o.Command, o.Env = v.Command, v.Env
+				o.Command, o.Env, o.ProgramPath = v.Command, v.Env, v.ProgramPath
 				if !slices.Equal(v.Command, rec.argv) {
 					o.ReportedCommand = rec.argv
 				}
@@ -374,7 +393,7 @@ func (b *block) detectForeground(pid int) {
 	p := inspect(pid)
 	set := b.rulesOf()
 	home, _ := os.UserHomeDir()
-	l := programresume.Launch{Args: p.args, Names: launchNames(p)}
+	l := programresume.Launch{Args: p.args, Env: p.env, Names: launchNames(p), Files: launchFiles(p)}
 	v, named := programresume.Detect(set.rules, l, p.dir, home, set.incomplete)
 	if !named {
 		b.detectTried = pid
@@ -429,7 +448,7 @@ func resumeRecordsMethod() *blockMethod {
 func resumeChangedSchema() *jsonschema.Schema {
 	s := schemaOf[resumeChanged]()
 	resumeSchema(s)
-	for _, name := range []string{"command", "reported_command", "env"} {
+	for _, name := range []string{"command", "reported_command", "program_path", "env"} {
 		delete(s.Properties["records"].Items.Properties, name)
 	}
 	return s
@@ -460,5 +479,5 @@ func (b *block) resumeToSave() *savedResume {
 	if !v.Trusted {
 		return nil
 	}
-	return &savedResume{Program: filepath.Base(v.Command[0]), Rule: v.Rule, Command: v.Command, Cwd: chosen.cwd, Env: v.Env}
+	return &savedResume{Program: filepath.Base(v.Command[0]), Rule: v.Rule, Command: v.Command, ProgramPath: v.ProgramPath, Cwd: chosen.cwd, Env: v.Env}
 }
