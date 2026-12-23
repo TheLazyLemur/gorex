@@ -82,3 +82,24 @@ func TestSharedProcess(t *testing.T) {
 		t.Errorf("judged %v, want %v", got, lines)
 	}
 }
+
+// TestPromptBlock checks that the prompt hook asks about REX_BLOCK's pane,
+// but not when the agent runs it in its shared background process, whose
+// variables may be another pane's.
+func TestPromptBlock(t *testing.T) {
+	// given
+	// ... a terminal's variable, and the command lines the hook may run under
+	e := Env{Getenv: func(k string) string { return map[string]string{"REX_BLOCK": "block:x"}[k] }}
+	shell := [][]string{{"codex", "exec"}}
+	appServer := [][]string{{"codex", "app-server"}}
+
+	// when
+	// ... the hook of Codex runs under each
+	own, shared := PromptBlock(e, "codex", shell), PromptBlock(e, "codex", appServer)
+
+	// then
+	// ... only the first names the pane
+	if own != "block:x" || shared != "" {
+		t.Errorf("got %q and %q, want block:x and none", own, shared)
+	}
+}

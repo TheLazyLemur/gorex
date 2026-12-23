@@ -2,6 +2,7 @@ package agentskill
 
 import (
 	_ "embed"
+	"html"
 	"slices"
 	"strings"
 )
@@ -101,4 +102,45 @@ func SessionStart(e Env, id string, naming bool, callers [][]string) string {
 		}
 	}
 	return b.String()
+}
+
+// PromptBlock is the pane the UserPromptSubmit hook of the agent id asks
+// the server about: REX_BLOCK, or none outside a GoRex terminal, when the
+// variable holds a control character, or when the hook runs in the
+// agent's background process, whose variables may be another pane's.
+func PromptBlock(e Env, id string, callers [][]string) string {
+	block := e.Getenv("REX_BLOCK")
+	if strings.ContainsFunc(block, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+		return ""
+	}
+	if a, _ := lookup(id); a != nil && slices.ContainsFunc(callers, a.sharedProcess) {
+		return ""
+	}
+	return block
+}
+
+// platforms are the platforms a client line names; any other is "other".
+var platforms = []string{"macos", "ios", "windows", "linux", "web"}
+
+// ClientLine is the line the UserPromptSubmit hook gives an agent, naming
+// the app that owns its pane: the label, left out when empty, the
+// platform, the app's name and version, and the client's ID.
+func ClientLine(label, platform, app, id string) string {
+	if !slices.Contains(platforms, platform) {
+		platform = "other"
+	}
+	attr := func(name, v string) string {
+		v = strings.Map(func(r rune) rune {
+			if r < ' ' || r == 0x7f {
+				return ' '
+			}
+			return r
+		}, v)
+		return " " + name + `="` + html.EscapeString(v) + `"`
+	}
+	line := "<rex-client"
+	if label != "" {
+		line += attr("label", label)
+	}
+	return line + attr("platform", platform) + attr("app", app) + attr("id", id) + "/>\n"
 }

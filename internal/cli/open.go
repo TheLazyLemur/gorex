@@ -85,6 +85,28 @@ func openURLs(args []string) ([]string, error) {
 	return out, nil
 }
 
+// blockOwner is the client that owns the block scope names, or none.
+func (s *conn) blockOwner(scope rexlua.Scope) (string, error) {
+	var blocks struct {
+		Blocks []struct {
+			BlockID string `json:"block_id"`
+			Owner   string `json:"owner"`
+		} `json:"blocks"`
+	}
+	if err := s.attach(scope.SessionID); err != nil {
+		return "", err
+	}
+	if err := s.call("session.list_blocks", map[string]any{"session_id": scope.SessionID}, &blocks); err != nil {
+		return "", err
+	}
+	for _, b := range blocks.Blocks {
+		if b.BlockID == scope.BlockID {
+			return b.Owner, nil
+		}
+	}
+	return "", nil
+}
+
 // opener is the app that opens what rex open names, why, and the block
 // it acts for: -C's or REX_CLIENT's, else the owner of REX_BLOCK's block,
 // else of the default window's focused block, else the only app
@@ -111,22 +133,8 @@ func (s *conn) opener() (clientInfo, string, rexlua.Scope, error) {
 	}
 	if a := answers[0]; a.Status == "resolved" {
 		scope = rexlua.Scope{SessionID: a.Target.SessionID, BlockID: a.Target.BlockID}
-		var blocks struct {
-			Blocks []struct {
-				BlockID string `json:"block_id"`
-				Owner   string `json:"owner"`
-			} `json:"blocks"`
-		}
-		if err := s.attach(scope.SessionID); err != nil {
+		if owner, err = s.blockOwner(scope); err != nil {
 			return clientInfo{}, "", scope, err
-		}
-		if err := s.call("session.list_blocks", map[string]any{"session_id": scope.SessionID}, &blocks); err != nil {
-			return clientInfo{}, "", scope, err
-		}
-		for _, b := range blocks.Blocks {
-			if b.BlockID == scope.BlockID {
-				owner = b.Owner
-			}
 		}
 	}
 	if query, flag := s.g.client, "--client"; query != "" || os.Getenv("REX_CLIENT") != "" {
