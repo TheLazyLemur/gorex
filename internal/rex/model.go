@@ -81,6 +81,10 @@ type windowModel struct {
 // dropped. All of it is the server's to change, under its lock.
 type ctrl struct {
 	conn *wsConn
+	// via marks a client of another server that a request is made for, by the
+	// server whose client via is. It has no connection here, and is not among
+	// the server's clients: only the blocks it asked something of know it.
+	via *ctrl
 	// id never changes, and seq is the order the clients joined in.
 	id        string
 	seq       int
@@ -133,8 +137,9 @@ func (c *ctrl) hears(id, typ string) bool {
 
 // start starts the blocks of a layout a request gives, for a session
 // and the client c asking; if one fails, those it started end, and, as
-// Rex's, the session's clients hear each made and closed.
-func (s *Server) start(session string, req *LayoutNode, c *ctrl) (*LayoutNode, []*block, error) {
+// Rex's, the session's clients hear each made and closed. A session still
+// being made has the label given.
+func (s *Server) start(session, label string, req *LayoutNode, c *ctrl) (*LayoutNode, []*block, error) {
 	var started []*block
 	// walk returns the part of n it started, with any error.
 	var walk func(n *LayoutNode) (*LayoutNode, error)
@@ -154,7 +159,13 @@ func (s *Server) start(session string, req *LayoutNode, c *ctrl) (*LayoutNode, [
 		if n.Block.Options != nil {
 			o = *n.Block.Options
 		}
-		b, err := s.startBlock(newID("block"), session, n.Block.Flavor, o, c)
+		var b *block
+		var err error
+		if n.Block.Host != "" {
+			b, err = s.startFar(newID("block"), session, label, string(n.Block.Host), n.Block.Flavor, o.raw)
+		} else {
+			b, err = s.startBlock(newID("block"), session, n.Block.Flavor, o, c)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -488,6 +499,9 @@ func (s *Server) closed(rs *rsession) {
 // emit sends a session's event to the connections that hear it.
 func (s *Server) emit(rs *rsession, typ string, payload any) {
 	s.tellPlugins(rs, typ, payload)
+	if typ == "session_view_changed" {
+		s.focusFar(rs)
+	}
 	if rs.quiet {
 		return
 	}
@@ -572,6 +586,7 @@ type blockLife struct {
 	CreatorName string   `json:"creator_name,omitempty"`
 	Flavor      string   `json:"flavor,omitempty"`
 	Label       string   `json:"label,omitempty"`
+	Host        string   `json:"host,omitempty"`
 	UI          []string `json:"ui,omitempty"`
 	// Reason is request, exit or session.
 	Reason string `json:"reason,omitempty"`
@@ -585,7 +600,7 @@ func (s *Server) life(n *LayoutBlock, reason string) blockLife {
 	if label == "" {
 		label = DefaultBlockLabel(n.ID)
 	}
-	l := blockLife{BlockID: n.ID, CreatorName: creator, Flavor: flavor, Label: label, Reason: reason}
+	l := blockLife{BlockID: n.ID, CreatorName: creator, Flavor: flavor, Label: label, Host: s.blocks[n.ID].farHost(), Reason: reason}
 	if reason == "" { // block_closed has no ui, as Rex's
 		l.UI = s.blocks[n.ID].ui()
 	}
@@ -714,7 +729,7 @@ func (s *Server) layerView(id, kind string, bounds rect, minimized bool, layout 
 	layout.walk(func(b *LayoutBlock) {
 		creator, flavor := s.kindOf(b.ID)
 		blk := s.blocks[b.ID]
-		l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Owner: s.ownerOf(b.ID),
+		l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: creator, Flavor: flavor, HostID: s.hostOf(blk), Host: blk.farHost(), Owner: s.ownerOf(b.ID),
 			UI: blk.ui(), Availability: blk.availability})
 	})
 	return l
@@ -811,6 +826,9 @@ func (s *Server) checkLayout(n *LayoutNode) error {
 		if err := checkFlavor(n.Block.Flavor); err != nil {
 			return err
 		}
+		if n.Block.Host != "" {
+			return nil // its host has its own creators
+		}
 		_, err := s.creatable(n.Block.Flavor)
 		return err
 	}
@@ -865,6 +883,8 @@ func (s *Server) newSessionLabel() string {
 // again: their views, and how to start each block anew.
 type savedState struct {
 	Sessions []savedSession `json:"sessions"`
+	// Left is what closed here while its host was away, to be closed there.
+	Left map[string][]hostLeft `json:"left,omitempty"`
 }
 
 type savedSession struct {
@@ -879,8 +899,9 @@ type savedSession struct {
 	Tunnels map[string]json.RawMessage `json:"tunnels,omitempty"`
 	// Resume are the programs a trust rule lets the blocks start again.
 	Resume map[string]savedResume `json:"resume,omitempty"`
-	// Plugins are the blocks plugins run.
+	// Plugins are the blocks plugins run, and Far those hosts do.
 	Plugins map[string]savedPluginBlock `json:"plugins,omitempty"`
+	Far     map[string]savedFarBlock    `json:"far,omitempty"`
 }
 
 // savedResume is a block's chosen, trusted Program Resume record, as a
@@ -920,8 +941,22 @@ func (s *Server) save() {
 				}
 				ss.Plugins[id] = savedPluginBlock{Plugin: b.plug.plugin, Options: b.plug.options, UI: b.plug.ui}
 			}
+			if b != nil && b.far != nil {
+				if ss.Far == nil {
+					ss.Far = map[string]savedFarBlock{}
+				}
+				ss.Far[id] = b.far.saved(b)
+			}
 		}
 		st.Sessions = append(st.Sessions, ss)
+	}
+	for host, l := range s.links {
+		if owed := l.owed(); len(owed) > 0 {
+			if st.Left == nil {
+				st.Left = map[string][]hostLeft{}
+			}
+			st.Left[host] = owed
+		}
 	}
 	b, err := json.Marshal(st)
 	s.mu.Unlock()
@@ -947,9 +982,9 @@ func (s *Server) save() {
 				st.Sessions[i].Tunnels[id] = blk.tun.raw
 			}
 			// An fs or audio block, which runs no program, keeps its
-			// flavor alone: it does not start again. A plugin's block was
-			// saved above.
-			if blk.plug != nil || blk.tun != nil || blk.fsDir != "" || blk.creator == audio {
+			// flavor alone: it does not start again. A plugin's block, or a
+			// host's, was saved above.
+			if blk.plug != nil || blk.far != nil || blk.tun != nil || blk.fsDir != "" || blk.creator == audio {
 				continue
 			}
 			if blk.walk != nil {
@@ -1049,13 +1084,15 @@ func (s *Server) load() {
 			if flavor == "" {
 				flavor = ShellFlavor
 			}
-			if flavor == FSFlavor {
+			if _, far := ss.Far[id]; flavor == FSFlavor && !far {
 				// shortcut: an fs block's options are not kept, so it does not start again with its session; keep them as a tunnel's are when one must.
 				return false
 			}
 			var blk *block
 			if saved, ok := ss.Plugins[id]; ok {
 				blk, err = s.savedBlock(id, rs.model.ID, flavor, saved)
+			} else if saved, ok := ss.Far[id]; ok {
+				blk, err = s.savedFar(id, flavor, saved)
 			} else {
 				blk, err = s.startBlock(id, rs.model.ID, flavor, o, nil)
 			}
@@ -1089,6 +1126,16 @@ func (s *Server) load() {
 		}
 		s.rsessions = append(s.rsessions, rs)
 		s.adopt(rs, nil, started, nil)
+		if b := s.blocks[rs.focused()]; b != nil && b.far != nil {
+			b.far.focused = true // as its host was told before
+		}
+	}
+	for host, left := range st.Left {
+		l, done := s.link(host)
+		l.mu.Lock()
+		l.closing = append(l.closing, left...)
+		l.mu.Unlock()
+		go done() // it takes the lock held here
 	}
 	s.sweepSnapshots()
 }

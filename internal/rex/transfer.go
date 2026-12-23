@@ -89,7 +89,7 @@ func (s *Server) bytesTicket(c *ctrl, b *block, ref string, p pipe) dataConnectO
 	b.addPipe(ref, p)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.issueTicket(c, s.sessionHolding(b.id), b.id, ref, bytesProtocol)
+	return s.issueTicket(c, s.sessionHolding(b.id), b.id, ref, bytesProtocol, 0)
 }
 
 type downloadIn struct {

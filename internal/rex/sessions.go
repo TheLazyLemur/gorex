@@ -303,7 +303,7 @@ func (s *Server) sessionCreate(_ *ctrl, in createIn) (createOut, error) {
 		}
 	}
 	for i, w := range in.InitialWindows {
-		layout, bs, err := s.start(id, w.Layout, nil)
+		layout, bs, err := s.start(id, strings.TrimSpace(in.Label), w.Layout, nil)
 		if err != nil {
 			killAll()
 			return createOut{}, inWindow(i, err)
@@ -376,7 +376,7 @@ func (s *Server) sessionNewWindow(c *ctrl, in newWindowIn) (newWindowOut, error)
 	if err != nil {
 		return newWindowOut{}, err
 	}
-	layout, started, err := s.start(in.SessionID, in.Layout, c)
+	layout, started, err := s.start(in.SessionID, "", in.Layout, c)
 	if err != nil {
 		return newWindowOut{}, err
 	}
@@ -443,7 +443,7 @@ func (s *Server) sessionNewSplit(c *ctrl, in newSplitIn) (newSplitOut, error) {
 	if err != nil {
 		return newSplitOut{}, err
 	}
-	layout, started, err := s.start(in.SessionID, in.Layout, c)
+	layout, started, err := s.start(in.SessionID, "", in.Layout, c)
 	if err != nil {
 		return newSplitOut{}, err
 	}
@@ -737,6 +737,10 @@ func (s *Server) sessionSetBlockLabel(_ *ctrl, in setBlockLabelIn) (outRevision,
 			b = n.Block
 		}
 	}
+	detached := slices.IndexFunc(rs.model.Detached, func(o *LayoutBlock) bool { return o.ID == string(in.BlockID) })
+	if detached >= 0 {
+		b = rs.model.Detached[detached]
+	}
 	if b == nil {
 		return outRevision{}, apiErr(CodeNotFound, "block not found")
 	}
@@ -745,7 +749,9 @@ func (s *Server) sessionSetBlockLabel(_ *ctrl, in setBlockLabelIn) (outRevision,
 	}
 	if b.Label != label {
 		b.Label = label
-		s.bump(rs)
+		if detached < 0 { // else no view shows it, and Rex tells no one
+			s.bump(rs)
+		}
 	}
 	return outRevision{rs.model.Revision}, nil
 }

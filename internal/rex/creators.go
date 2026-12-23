@@ -307,6 +307,23 @@ func (b *block) ui() []string {
 	return b.creator.flavors[i].UI
 }
 
+// farHost is the host of the host list the block runs on, empty for this
+// server's own.
+func (b *block) farHost() string {
+	if b.far == nil {
+		return ""
+	}
+	return b.far.host
+}
+
+// hostOf is the host_id of the machine a block runs on; s.mu is held.
+func (s *Server) hostOf(b *block) string {
+	if b.far == nil {
+		return s.hostID
+	}
+	return b.far.hostID
+}
+
 // availabilityChanged is the payload of block_availability_changed.
 type availabilityChanged struct {
 	BlockID      string        `json:"block_id"`

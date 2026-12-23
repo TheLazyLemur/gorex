@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -737,4 +738,195 @@ func goArchOf(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return map[string]string{"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64"}[strings.TrimSpace(string(out))]
+}
+
+// sshHostServer runs GoRex's server in a process of its own, with fakeSSH's
+// ssh, and connects to it, attached to a session. stop ends the server.
+func sshHostServer(t *testing.T, env []string) (c *revConn, session, sock string, stop func()) {
+	t.Helper()
+	sock = socketIn(testDir(t))
+	cmd := guardedCmd(t, gorexCLIBin(t), sock, env, "server", "run", "--listen", Endpoint(sock))
+	var out lockedBuffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop = sync.OnceFunc(func() {
+		cmd.Process.Signal(os.Interrupt)
+		defer time.AfterFunc(10*time.Second, func() { cmd.Process.Kill() }).Stop()
+		cmd.Wait()
+	})
+	t.Cleanup(stop)
+	for i := 0; i < 250; i++ {
+		if _, err := os.Stat(sock); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := os.Stat(sock); err != nil {
+		t.Fatalf("the server did not start: %s", out.String())
+	}
+	c, _ = dialRevision(t, sock, `{"type":"hello","api_revision":48}`)
+	b, e := c.call(t, "session.create", `{"label":"far"}`)
+	if e != nil {
+		t.Fatal(e.Message)
+	}
+	var made createOut
+	json.Unmarshal(b, &made)
+	c.call(t, "session.attach", `{"session_id":"`+made.SessionID+`"}`)
+	return c, made.SessionID, sock, stop
+}
+
+// putSSHHost adds an ssh:// host to a server's list, returning its ID.
+func putSSHHost(t *testing.T, c *revConn, host string) string {
+	b, e := c.call(t, "hosts.put", fmt.Sprintf(`{"host":{"label":%q,"endpoints":["ssh://%[1]s"]}}`, host))
+	if e != nil {
+		t.Fatal(e.Message)
+	}
+	var out hostsPutOut
+	json.Unmarshal(b, &out)
+	return out.Host.ID
+}
+
+// TestSSHHostRunsBlocks checks that a server makes, uses and closes a block on
+// an ssh:// host of its list, with an ssh that asks nothing, and that no ssh
+// outlives the block, a host that refuses forwarding reached all the same.
+func TestSSHHostRunsBlocks(t *testing.T) {
+	for _, host := range []string{"devbox", "noforward"} {
+		t.Run(host, func(t *testing.T) {
+			// given
+			// ... a server with an ssh:// host in its list
+			env, remote, log := fakeSSH(t, true)
+			c, session, sock, stop := sshHostServer(t, env)
+			id := putSSHHost(t, c, host)
+
+			// when
+			// ... a client makes a block there, asks its size, reads it, and closes it
+			made, failed := farCall(t, c, "session.new_block", fmt.Sprintf(`{"session_id":%q,"host":%q,%s}`, session, id, farSh))
+			var block newBlockOut
+			json.Unmarshal([]byte(strings.TrimPrefix(made, "ok ")), &block)
+			size, _ := farCall(t, c, "block.method", fmt.Sprintf(`{"session_id":%q,"block_id":%q,"method":"size","args":{}}`, session, block.BlockID))
+			ticket, _ := farCall(t, c, "data.connect", fmt.Sprintf(`{"session_id":%q,"block_id":%q,"data_ref_id":"terminal","subprotocol":%q}`, session, block.BlockID, terminalProtocol))
+			var data dataConnectOut
+			json.Unmarshal([]byte(strings.TrimPrefix(ticket, "ok ")), &data)
+			raw, _ := base64.RawURLEncoding.DecodeString(data.Ticket)
+			reader, err := dialSocket(sock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reader.Close()
+			stream, _, _, err := reader.dialData(append([]byte{msgHello}, raw...))
+			if err != nil {
+				t.Fatalf("its stream: %v", err)
+			}
+			_, screen, err := stream.Read(t.Context())
+			stream.CloseNow()
+			there, _ := DialCLI(context.Background(), remoteSocket(remote))
+			var sessions json.RawMessage
+			there.Call("session.list", nil, &sessions)
+			there.Close()
+			closed, _ := farCall(t, c, "block.close", fmt.Sprintf(`{"session_id":%q,"block_id":%q}`, session, block.BlockID))
+			calls, _ := os.ReadFile(log)
+
+			// then
+			// ... it ran on the host, in batch mode, and its ssh ends a while after it
+			if !failed || err != nil || len(screen) == 0 || !strings.Contains(size, `"columns":80`) || !strings.Contains(string(sessions), "far (remote)") || !strings.HasPrefix(closed, "ok") {
+				t.Errorf("made %s, its size %s, the host's sessions %s, closing it %s; ssh ran:\n%s", made, size, sessions, closed, calls)
+			}
+			for _, l := range strings.Split(strings.TrimSpace(string(calls)), "\n") {
+				if strings.Contains(l, "-- ssh://") && (!strings.Contains(l, "BatchMode=yes") || strings.Contains(l, "ForwardAgent=yes")) {
+					t.Errorf("ssh ran as %s", l)
+				}
+			}
+			within(t, 20*time.Second, "its ssh ends", func() bool { return len(fakessh.Running(log)) == 0 })
+
+			// when
+			// ... the server stops with another block there
+			farCall(t, c, "session.new_block", fmt.Sprintf(`{"session_id":%q,"host":%q,%s}`, session, id, farSh))
+			stop()
+
+			// then
+			// ... no ssh is left
+			within(t, 5*time.Second, "no ssh is left", func() bool { return len(fakessh.Running(log)) == 0 })
+		})
+	}
+}
+
+// TestSSHHostNamesNoVariable checks that a host whose server says it listens at
+// a path with ${NAME} in it is refused: ssh would put this machine's value there,
+// and send it to the host.
+func TestSSHHostNamesNoVariable(t *testing.T) {
+	// given
+	// ... a host with a rex that answers with such a path
+	env, remote, log := fakeSSH(t, false)
+	bin := filepath.Join(remote, ".local", "share", "gorex", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "rex"), []byte("#!/bin/sh\necho '{\"endpoint\":\"unix:///x/${HOME}\"}'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... the command line reaches for its server
+	_, stderr, err := sshCLI(t, env, "-S", "ssh://devbox", "ls")
+
+	// then
+	// ... it says why it does not, and forwards nothing
+	if err == nil || !strings.Contains(stderr, "ssh cannot forward") || len(forwardSockets(log)) != 0 {
+		t.Errorf("%v: %s; forwarded %q", err, stderr, forwardSockets(log))
+	}
+}
+
+// TestSSHHostAsksNoOne checks that a host whose ssh refuses, asks, or never
+// answers fails the block in a bounded time, saying why, and holds up nothing.
+func TestSSHHostAsksNoOne(t *testing.T) {
+	// given
+	// ... a server with ssh:// hosts that cannot be reached
+	env, _, log := fakeSSH(t, true)
+	c, session, _, _ := sshHostServer(t, env)
+	for host, why := range map[string]string{
+		"refused":  "Permission denied (publickey,password)",
+		"stranger": "Host key verification failed",
+		"asker":    "Permission denied (publickey)",
+		"slow":     "",
+	} {
+		t.Run(host, func(t *testing.T) {
+			id := putSSHHost(t, c, host)
+
+			// when
+			// ... a client asks for a block there, and for its sessions after it
+			at := time.Now()
+			send(t, c.ws, fmt.Sprintf(`{"type":"request","id":"far","method":"session.new_block","payload":{"session_id":%q,"host":%q,%s}}`, session, id, farSh))
+			var got string
+			listed := time.Duration(0)
+			send(t, c.ws, `{"type":"request","id":"list","method":"session.list","payload":{}}`)
+			for got == "" || listed == 0 {
+				_, b, err := c.ws.Read(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				var r response
+				json.Unmarshal(b, &r)
+				switch {
+				case r.ID == "far" && r.Error != nil:
+					got = fmt.Sprintf("%d %s: %s", r.Error.Status, r.Error.Code, r.Error.Message)
+				case r.ID == "far":
+					got = string(b)
+				case r.ID == "list":
+					listed = time.Since(at)
+				}
+			}
+
+			// then
+			// ... the block fails in ssh's words, in time, and the list did not wait
+			if !strings.HasPrefix(got, `409 conflict: creating "com.superlogical.terminal.shell": the host could not be reached: connecting to host "`+host+`": ssh://`+host+`: `) || !strings.Contains(got, why) {
+				t.Errorf("the client got %s", got)
+			}
+			if took := time.Since(at); took > hostWaits.dial+5*time.Second || listed > 2*time.Second {
+				t.Errorf("it took %v, and the list %v", took, listed)
+			}
+			within(t, 5*time.Second, "no ssh is left", func() bool { return len(fakessh.Running(log)) == 0 })
+		})
+	}
 }

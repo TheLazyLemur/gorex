@@ -57,7 +57,7 @@ func windowNewCmd(g *globals) *cobra.Command {
 			}
 			in["session_id"] = t.SessionID
 			var out json.RawMessage
-			if err := s.call("session.new_window", in, &out); err != nil {
+			if err := o.on.make(s, "session.new_window", in, layout, &out); err != nil {
 				return err
 			}
 			if asJSON {

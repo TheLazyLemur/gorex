@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"gorex/internal/cli"
 	"gorex/internal/rex"
 )
 
@@ -26,7 +27,7 @@ func main() {
 	// such as -NSWindowResizeTime, which the flag package would refuse.
 	if hasFlag("server") {
 		log.SetPrefix("[server] ")
-		if err := rex.Serve(binDir()); err != nil {
+		if err := rex.Serve(binDir(), cli.HostRoute); err != nil {
 			log.Fatal(err)
 		}
 		return

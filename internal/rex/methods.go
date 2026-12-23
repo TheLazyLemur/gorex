@@ -362,6 +362,7 @@ func indent(v any) string {
 // open, and a view's layout, which nests itself.
 var typeSchemas = map[reflect.Type]*jsonschema.Schema{
 	reflect.TypeFor[ID]():         {Types: []string{"string", "null"}},
+	reflect.TypeFor[hostRef]():    {Types: []string{"string", "null"}},
 	reflect.TypeFor[direction]():  {Type: "string", Enum: []any{"horizontal", "vertical"}},
 	reflect.TypeFor[side]():       {Type: "string", Enum: []any{"before", "after"}},
 	reflect.TypeFor[compass]():    {Type: "string", Enum: []any{"left", "right", "up", "down"}},

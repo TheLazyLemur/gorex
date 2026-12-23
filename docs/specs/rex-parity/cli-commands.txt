@@ -71,9 +71,9 @@ rex block inspect [BLOCK] [flags]
 rex block ls [flags]
 	alias list
 	-A, --all
-	-H, --host HOST  # #352
+	-H, --host HOST
 	--json
-	--local  # #352
+	--local
 	-q, --quiet
 	-s, --session SESSION
 	--short (default true)
@@ -87,7 +87,7 @@ rex block move [BLOCK] DIRECTION ANCHOR [flags]
 rex block new [flags] FLAVOR [OPTIONS]
 	-b, --block BLOCK
 	--focus (default true)
-	-H, --host HOST  # #352
+	-H, --host HOST
 	--json
 	--label TEXT
 	--ratio PCT (default 50)
@@ -297,7 +297,7 @@ rex move [BLOCK] DIRECTION ANCHOR [flags]
 rex new [LABEL] [-- COMMAND...] [flags]
 	-c, --cwd DIR
 	--env NAME
-	-H, --host HOST  # #353
+	-H, --host HOST
 	--interactive
 	--json
 	--keep-open
@@ -313,7 +313,7 @@ rex run [flags] -- COMMAND...
 	-c, --cwd DIR
 	--env NAME
 	--focus (default true)
-	-H, --host HOST  # #353
+	-H, --host HOST
 	--interactive
 	--json
 	--keep-open
@@ -471,7 +471,7 @@ rex session move [SESSION] (--before S | --after S | --index N) [flags]
 rex session new [LABEL] [-- COMMAND...] [flags]
 	-c, --cwd DIR
 	--env NAME
-	-H, --host HOST  # #353
+	-H, --host HOST
 	--interactive
 	--json
 	--keep-open
@@ -516,7 +516,7 @@ rex split [flags] [-- COMMAND...]
 	-c, --cwd DIR
 	--env NAME
 	--focus (default true)
-	-H, --host HOST  # #353
+	-H, --host HOST
 	--interactive
 	--json
 	--keep-open
@@ -605,7 +605,7 @@ rex window new [-s SESSION] [LABEL] [-- COMMAND...] [flags]
 	-c, --cwd DIR
 	--env NAME
 	--focus (default true)
-	-H, --host HOST  # #353
+	-H, --host HOST
 	--interactive
 	--json
 	--keep-open
