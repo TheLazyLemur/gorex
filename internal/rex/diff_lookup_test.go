@@ -91,8 +91,9 @@ func lookupPaths(root string) []string {
 // lookupNames are the programs looked up in each of lookupPaths.
 var lookupNames = []string{"tool", "ina", "inb", "inc", "ind", "half", "ins"}
 
-// startedFile starts a block with o on c and gives the file it runs, or
-// why there is none, less the words each server has round it.
+// startedFile starts a block with o on c and gives the file it runs and
+// the name it was given, or why there is none, less the words each server
+// has round it.
 func startedFile(t *testing.T, c *Client, o BlockOptions) string {
 	t.Helper()
 	steps := "sleep 600"
@@ -128,7 +129,7 @@ func startedFile(t *testing.T, c *Client, o BlockOptions) string {
 	if p.Child == nil {
 		return "no process"
 	}
-	return p.Child.Path
+	return p.Child.Path + " as " + p.Child.Argv0
 }
 
 // onBoth runs f on a throwaway Rex and on a GoRex server, each with the
@@ -181,7 +182,7 @@ func TestDifferentialBlockLookup(t *testing.T) {
 	// when
 	// ... Rex and GoRex start a block with each
 	// then
-	// ... each block runs the same file on both, or fails the same way
+	// ... each block runs the same file by the same name on both, or fails the same way
 	onBoth(t, "", func(c *Client) []string {
 		var out []string
 		for _, o := range cases {
@@ -191,6 +192,35 @@ func TestDifferentialBlockLookup(t *testing.T) {
 				env += k + "=" + *o.Env[k] + " "
 			}
 			out = append(out, fmt.Sprintf("%s%q: %s", env, o.Command, startedFile(t, c, o)))
+		}
+		return out
+	})
+}
+
+// TestDifferentialShellNames starts shells by bare name and by path, in
+// one case or another, alone and with arguments.
+func TestDifferentialShellNames(t *testing.T) {
+	// given
+	// ... shells every system has, by the names that find them; not sh, which becomes bash on macOS
+	shells := []string{"bash", "/bin/bash"}
+	args := []string{"-c", "sleep 600; :"}
+	if runtime.GOOS == "windows" {
+		sys := os.Getenv("SystemRoot") + `\System32`
+		shells = []string{"powershell.exe", "powershell", "PowerShell.EXE", "cmd.exe", "cmd", "CMD.EXE", "pwsh", "pwsh.exe", "bash", "bash.exe", "BASH.EXE",
+			sys + `\cmd.exe`, strings.ToLower(sys) + `\CMD`, filepath.ToSlash(sys) + "/cmd.exe", sys + `\nosuch.exe`}
+		args = []string{"/k", "echo hi"}
+	}
+
+	// when
+	// ... Rex and GoRex start each as a block's shell, with arguments and as its command
+	// then
+	// ... each is the same file, by the same name
+	onBoth(t, "", func(c *Client) []string {
+		var out []string
+		for _, sh := range shells {
+			out = append(out, sh+": "+startedFile(t, c, BlockOptions{Shell: sh}),
+				sh+" with arguments: "+startedFile(t, c, BlockOptions{Shell: sh, Args: args}),
+				sh+" as command: "+startedFile(t, c, BlockOptions{Shell: "none", Command: append([]string{sh}, args...)}))
 		}
 		return out
 	})
