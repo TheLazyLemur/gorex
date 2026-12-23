@@ -85,15 +85,15 @@ rex block move [BLOCK] DIRECTION ANCHOR [flags]
 	-w, --window WINDOW
 
 rex block new [flags] FLAVOR [OPTIONS]
-	-b, --block BLOCK  # #307
-	--focus (default true)  # #307
-	-H, --host HOST  # #307
-	--json  # #307
-	--label TEXT  # #307
-	--ratio PCT (default 50)  # #307
-	-s, --session SESSION  # #307
-	--split DIRECTION (default right)  # #307
-	-w, --window WINDOW  # #307
+	-b, --block BLOCK
+	--focus (default true)
+	-H, --host HOST  # #352
+	--json
+	--label TEXT
+	--ratio PCT (default 50)
+	-s, --session SESSION
+	--split DIRECTION (default right)
+	-w, --window WINDOW
 
 rex block rename [BLOCK] LABEL [flags]
 	-s, --session SESSION

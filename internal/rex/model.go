@@ -1012,6 +1012,10 @@ func (s *Server) load() {
 			if flavor == "" {
 				flavor = ShellFlavor
 			}
+			if flavor == FSFlavor {
+				// shortcut: an fs block's options are not kept, so it does not start again with its session; keep them as a tunnel's are when one must.
+				return false
+			}
 			blk, err := s.startBlock(id, rs.model.ID, flavor, o)
 			if err != nil {
 				log.Printf("rex: starting block %s again: %v", id, err)

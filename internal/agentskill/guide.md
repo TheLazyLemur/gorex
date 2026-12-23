@@ -251,5 +251,16 @@ actions that close windows or change the setup only when asked.
 - `rex do -e 'LUA'` runs a Lua script against the server, as `init.lua`
   actions do.
 
+To open a block of any type beside your pane, pass its flavor to `rex block new`.
+If the flavor takes options, add them as a JSON object:
+
+```sh
+rex block new -b "$REX_BLOCK" FLAVOR
+rex block new -b "$REX_BLOCK" FLAVOR '{"NAME":"VALUE"}'
+```
+
+For a terminal, use `rex split` instead. It starts the shell in your current
+directory and has options for terminals, such as `--cwd` and `--env`.
+
 When something here and `--help` disagree, `--help` describes the rex
 installed; say so if it changes what you do.

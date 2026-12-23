@@ -135,3 +135,52 @@ func TestStaleStaging(t *testing.T) {
 		t.Errorf("Rex:\n%s\nGoRex:\n%s", rex, gorex)
 	}
 }
+
+// TestFSRestart checks that a restart drops an fs block from its window, as
+// Rex does ("fs blocks are not restored"), and keeps the shell beside it.
+func TestFSRestart(t *testing.T) {
+	// given
+	// ... a window of a shell split with an fs block
+	dir := testDir(t)
+	c, done := serve(t, dir)
+	var sess struct {
+		ID string `json:"session_id"`
+	}
+	if err := c.Call("session.create", map[string]any{}, &sess); err != nil {
+		t.Fatal(err)
+	}
+	call := func(method string, params map[string]any, out any) error {
+		params["session_id"] = sess.ID
+		return c.Call(method, params, out)
+	}
+	var win, split struct {
+		BlockIDs []string `json:"block_ids"`
+	}
+	attached := call("session.attach", map[string]any{}, nil)
+	opened := call("session.new_window", map[string]any{"layout": shellBlock()}, &win)
+	placed := call("session.new_split", map[string]any{"anchor_id": win.BlockIDs[0], "direction": "vertical", "side": "after",
+		"layout": map[string]any{"block": map[string]any{"flavor": FSFlavor, "options": map[string]any{"working_dir": "/"}}}}, &split)
+	if attached != nil || opened != nil || placed != nil {
+		c.Shutdown()
+		t.Fatal(attached, opened, placed)
+	}
+
+	// when
+	// ... the server stops and starts again
+	c.Shutdown()
+	stopErr := <-done
+	c, _ = serve(t, dir)
+	defer c.Shutdown()
+	var v SessionView
+	attachErr := call("session.attach", map[string]any{}, nil)
+	viewErr := call("session.view", map[string]any{}, &v)
+
+	// then
+	// ... the window holds the shell alone
+	if stopErr != nil || attachErr != nil || viewErr != nil || len(v.Windows) != 1 {
+		t.Fatalf("%v %v %v %+v", stopErr, attachErr, viewErr, v)
+	}
+	if l := v.Windows[0].Layers[0].Layout; l == nil || l.Split != nil || string(l.BlockID) != win.BlockIDs[0] {
+		t.Errorf("layout %+v, want the shell %s alone", l, win.BlockIDs[0])
+	}
+}

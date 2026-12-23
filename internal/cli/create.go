@@ -209,11 +209,17 @@ func ratio(pct int, side string) (float64, error) {
 	return float64(pct) / 100, nil
 }
 
-// run makes the block, in a new window when it splits none.
+// run makes the terminal, in a new window when it splits none.
 func (p *placement) run(g *globals, cmd *cobra.Command, args []string) error {
 	if _, err := p.args(cmd, args, 0, p.isRun); err != nil {
 		return err
 	}
+	return p.place(g, cmd, func() (map[string]any, error) { return p.layout(p.label) })
+}
+
+// place makes the block layout gives, once the placement is checked, in a
+// new window when it splits none.
+func (p *placement) place(g *globals, cmd *cobra.Command, layout func() (map[string]any, error)) error {
 	in := map[string]any{}
 	method := "session.new_window"
 	newWindow := p.isRun && p.split == ""
@@ -239,11 +245,11 @@ func (p *placement) run(g *globals, cmd *cobra.Command, args []string) error {
 			in["focus"] = true
 		}
 	}
-	layout, err := p.layout(p.label)
+	l, err := layout()
 	if err != nil {
 		return err
 	}
-	in["layout"] = layout
+	in["layout"] = l
 	s, err := g.connect()
 	if err != nil {
 		return err

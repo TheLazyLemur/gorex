@@ -249,18 +249,8 @@ func (s *Server) sessionNewBlock(c *ctrl, in newBlockIn) (newBlockOut, error) {
 	if err != nil {
 		return newBlockOut{}, err
 	}
-	var layout *LayoutNode
-	var started []*block
-	if cr == fsCreator {
-		b, err := s.startFS(newID("block"), in.Options)
-		if err != nil {
-			return newBlockOut{}, err
-		}
-		if label == "" {
-			label = strings.TrimPrefix(in.Flavor, cr.name+".")
-		}
-		layout, started = &LayoutNode{Block: &LayoutBlock{ID: b.id, Label: label}}, []*block{b}
-	} else if layout, started, err = s.start(string(in.SessionID), &LayoutNode{Block: &LayoutBlock{Flavor: in.Flavor, Options: &o, Label: label}}, c); err != nil {
+	layout, started, err := s.start(string(in.SessionID), &LayoutNode{Block: &LayoutBlock{Flavor: in.Flavor, Options: &o, Label: label}}, c)
+	if err != nil {
 		return newBlockOut{}, err
 	}
 	s.mu.Lock()

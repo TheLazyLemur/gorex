@@ -20,9 +20,50 @@ func blockCmd(g *globals) *cobra.Command {
 		Use:   "block",
 		Short: "List, inspect, drive and arrange blocks",
 	}
-	cmd.AddCommand(notMade("new [flags] FLAVOR [OPTIONS]"), blockLsCmd(g), blockInspectCmd(g), blockFocusCmd(g), blockTypesCmd(g),
+	cmd.AddCommand(blockNewCmd(g), blockLsCmd(g), blockInspectCmd(g), blockFocusCmd(g), blockTypesCmd(g),
 		sendCmd(g), sendKeyCmd(g), captureCmd(g), zoomCmd(g), moveCmd(g), swapCmd(g),
 		notMade("stream BLOCK [DATA_REF]"), blockCallCmd(g), blockRenameCmd(g), blockCloseCmd(g))
+	return cmd
+}
+
+func blockNewCmd(g *globals) *cobra.Command {
+	p := &placement{}
+	cmd := &cobra.Command{
+		Use:   "new [flags] FLAVOR [OPTIONS]",
+		Short: "Split a block, putting a new block of any flavor beside it, and print its ID",
+		Long: `Split a block, putting a new block of FLAVOR beside it, and print its ID.
+
+FLAVOR is a flavor's full name, as rex block types lists it. OPTIONS are the
+flavor's own options as a JSON object: as it is, @ and a file holding one, or -
+for one piped in. Left out, the flavor's defaults are used.
+
+For a terminal, use rex split: it starts the shell in this directory and has a
+terminal's flags, such as --cwd and --env.`,
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			block := map[string]any{"flavor": args[0]}
+			if len(args) == 2 {
+				o, err := callArgs(args[1], cmd.InOrStdin())
+				if err != nil {
+					return err
+				}
+				block["options"] = o
+			}
+			if p.label != "" {
+				block["label"] = p.label
+			}
+			return p.place(g, cmd, func() (map[string]any, error) { return map[string]any{"block": block}, nil })
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&p.split, "split", "right", "put the new block on this side of the anchor: right, left, above or below (`DIRECTION`)")
+	f.IntVar(&p.ratio, "ratio", 50, "give the new block `PCT` per cent of the split")
+	f.StringVarP(&p.block, "block", "b", "", "split `BLOCK`; the focused one when left out")
+	f.StringVarP(&p.session, "session", "s", "", "work in `SESSION`")
+	f.StringVarP(&p.window, "window", "w", "", "work in `WINDOW`")
+	f.StringVar(&p.label, "label", "", "label the new block `TEXT`")
+	f.BoolVar(&p.focus, "focus", true, "focus the new block")
+	f.BoolVar(&p.asJSON, "json", false, "print what was made as JSON")
 	return cmd
 }
 

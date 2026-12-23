@@ -92,10 +92,8 @@ func (s *Server) startBlock(id, session, flavor string, o BlockOptions) (*block,
 	if c == tunnel {
 		return s.startTunnel(id, session, flavor, o.raw)
 	}
-	// An fs block starts from its own options, with session.new_block.
-	if c != terminal {
-		// shortcut: an fs block in a layout, and one kept to start again with its session, are not GoRex's. Start them here when a client places one.
-		return nil, apiErr(CodeBadRequest, "a %s block is made with session.new_block", c.name)
+	if c == fsCreator {
+		return s.startFS(id, o.raw)
 	}
 	if o.Shell == "" {
 		o.Shell = s.opts.Shell
