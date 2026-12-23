@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"gorex/internal/devicepolicy"
 	"gorex/internal/rex"
 )
 
@@ -166,6 +168,8 @@ type serverFacts struct {
 		ExitEmpty      bool              `json:"exit_empty"`
 		SessionCount   int               `json:"session_count"`
 		Tailscale      json.RawMessage   `json:"tailscale"`
+		DevicePolicy   json.RawMessage   `json:"device_policy"`
+		Pairing        json.RawMessage   `json:"pairing"`
 		APIRevision    int               `json:"api_revision"`
 		APIMinRevision int               `json:"api_min_revision"`
 		Listeners      []json.RawMessage `json:"listeners"`
@@ -173,7 +177,15 @@ type serverFacts struct {
 	version struct {
 		RexVersion string `json:"rex_version"`
 	}
+	// hasPolicy is whether the server's welcome lists the device_policy
+	// feature, which has it leave device_policy out of server.status when
+	// there is no policy, where an older server never says.
+	hasPolicy bool
 }
+
+// noPolicy is device_policy where the server left it out for there being
+// no policy, as Rex's CLI fills it in.
+const noPolicy = `{"managed": false, "remote_access": {"allowed": true}, "tailscale": {"allowed": true}, "anonymous": {"allowed": true}, "pairing": {"allowed": true}, "network_plugins": {"allowed": true}, "websocket_origins": {"any": true}}`
 
 func (s *conn) serverFacts() (serverFacts, error) {
 	var f serverFacts
@@ -183,6 +195,9 @@ func (s *conn) serverFacts() (serverFacts, error) {
 		}
 	}
 	f.status.StartedAt = f.status.StartedAt.UTC()
+	if f.hasPolicy = slices.Contains(s.Features, "device_policy"); f.hasPolicy && len(f.status.DevicePolicy) == 0 {
+		f.status.DevicePolicy = json.RawMessage(noPolicy)
+	}
 	return f, nil
 }
 
@@ -236,6 +251,25 @@ func (f serverFacts) print(w io.Writer, endpoint string, account bool) {
 	fmt.Fprintf(w, "api: revision %d (supports %d to %d)\n", st.APIRevision, st.APIMinRevision, st.APIRevision)
 	fmt.Fprintf(w, "exit-empty: %t\nsessions: %d\n", st.ExitEmpty, st.SessionCount)
 	printTailscale(w, f.status.Tailscale)
+	f.printPairing(w)
+	if f.hasPolicy {
+		var p *devicepolicy.Status
+		json.Unmarshal(f.status.DevicePolicy, &p)
+		p.WriteText(w)
+	}
+}
+
+// printPairing writes pairing's state, when it is not off: Rex's has no
+// line for off.
+func (f serverFacts) printPairing(w io.Writer) {
+	var p struct{ State, Error string }
+	if json.Unmarshal(f.status.Pairing, &p) != nil || p.State == "" || p.State == "off" {
+		return
+	}
+	fmt.Fprintf(w, "pairing: %s\n", p.State)
+	if p.Error != "" {
+		fmt.Fprintf(w, "  error: %s\n", p.Error)
+	}
 }
 
 func whoamiCmd(g *globals) *cobra.Command {
@@ -281,12 +315,13 @@ func whoamiCmd(g *globals) *cobra.Command {
 					ExitEmpty    bool            `json:"exit_empty"`
 					SessionCount int             `json:"session_count"`
 					Tailscale    json.RawMessage `json:"tailscale,omitempty"`
+					Pairing      json.RawMessage `json:"pairing,omitempty"`
 					SessionID    string          `json:"session_id,omitempty"`
 					WindowID     string          `json:"window_id,omitempty"`
 					BlockID      string          `json:"block_id,omitempty"`
 				}{f.who.Principal, f.who.Account, s.endpoint, st.PID, st.InstanceID, st.HostID, st.StartedAt,
 					f.version.RexVersion, st.APIRevision, st.ExitEmpty, st.SessionCount, st.Tailscale,
-					here.SessionID, here.WindowID, here.BlockID})
+					st.Pairing, here.SessionID, here.WindowID, here.BlockID})
 			}
 			f.print(w, s.endpoint, true)
 			for _, l := range [][2]string{{"session", here.SessionID}, {"window", here.WindowID}, {"block", here.BlockID}} {

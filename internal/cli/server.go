@@ -467,9 +467,11 @@ func (s *conn) writeStatus(w io.Writer, f serverFacts, asJSON bool, started *boo
 		Started      *bool             `json:"started,omitempty"`
 		Tailscale    json.RawMessage   `json:"tailscale,omitempty"`
 		Listeners    []json.RawMessage `json:"listeners,omitempty"`
+		DevicePolicy json.RawMessage   `json:"device_policy,omitempty"`
+		Pairing      json.RawMessage   `json:"pairing,omitempty"`
 		You          json.RawMessage   `json:"you"`
 	}{s.endpoint, st.PID, st.InstanceID, st.HostID, st.StartedAt, f.version.RexVersion, st.APIRevision,
-		st.ExitEmpty, st.SessionCount, logPath, started, st.Tailscale, st.Listeners, f.who.Principal})
+		st.ExitEmpty, st.SessionCount, logPath, started, st.Tailscale, st.Listeners, st.DevicePolicy, st.Pairing, f.who.Principal})
 }
 
 // notRunning is the failure of a command that needs a server none
