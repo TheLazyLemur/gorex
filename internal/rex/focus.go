@@ -2,7 +2,10 @@
 
 package rex
 
-import "slices"
+import (
+	"math"
+	"slices"
+)
 
 type wrapIn struct {
 	inSession
@@ -36,7 +39,9 @@ func focusMethods() []*method {
 	return []*method{
 		def("session.focus_direction", "Move the focus to the nearest block left of, right of, above or below the focused one.", (*Server).sessionFocusDirection).
 			example(focusDirectionIn{inSession: ex, Direction: "right", Wrap: true}, outRevision{Revision: 16}).
-			note("The search starts from the focused block of the active window and goes by where the window's blocks are on screen, floating ones included; of two as near, the one in front wins.",
+			note("The search starts from the focused block of the active window and goes by where the window's blocks are on screen, floating ones included.",
+				"Focus moves to the nearest block that borders the focused block on that side. A block that only meets it at a corner doesn't count. With floating layers, a block can lie that way without bordering the focused block. Focus moves to such a block only when no block borders that side.",
+				"When several blocks border that side, such as two blocks side by side above one wide block, the one the caller focused most recently wins. Moving down and back up returns to the block the caller started from, even if another user moved focus in between. The server keeps this history for each user. If the caller has focused none of those blocks, the one closest to the focused block's top-left corner wins. Between blocks that are still tied, the one in front wins.",
 				"With no block that way the focus stays, and the call succeeds. Moving the focus ends a zoom as session.focus_block says.",
 				"A session that does not exist fails with session_not_found; one with no windows, with conflict."),
 		def("session.focus_next_pane", "Move the focus to the next block of the active window.", (*Server).sessionFocusNextPane).
@@ -95,14 +100,19 @@ func (s *Server) sessionFocusDirection(_ *ctrl, in focusDirectionIn) (outRevisio
 	if err != nil {
 		return outRevision{}, err
 	}
-	return s.moveFocus(rs, w, nearest(w, string(in.Direction), in.Wrap)), nil
+	return s.moveFocus(rs, w, nearest(rs, w, string(in.Direction), in.Wrap)), nil
 }
 
-// nearest returns the block of a window nearest its focused one in a
+// nearest returns the block of a window next to its focused one in a
 // direction, by where they are on screen, minimized layers aside, or
-// none; of two as near, the one in front. With wrap, a search that finds
-// none starts again from beyond the window's other edge.
-func nearest(w *windowModel, dir string, wrap bool) string {
+// none. Of the blocks that share an edge with it, the one the session's
+// focus was on last wins, then the one whose top-left corner is nearest
+// the focused block's, then the one in front; when none shares an edge,
+// the nearest across a gap. With wrap, a search that finds none starts
+// again from beyond the window's other edge.
+//
+// shortcut: the history is the session's, not the caller's, as in focusHistoryReverse; tell principals apart once remote clients come (phase 6).
+func nearest(rs *rsession, w *windowModel, dir string, wrap bool) string {
 	rects := map[string][4]float64{}
 	var order []string
 	var walk func(n *LayoutNode, r [4]float64)
@@ -139,7 +149,10 @@ func nearest(w *windowModel, dir string, wrap bool) string {
 	other := 1 - axis
 	const eps = 1e-9
 	search := func(from [4]float64) string {
-		best, bestGap := "", 2.0
+		// The blocks that share an edge with the focused one, or, when none
+		// does, the nearest across a gap.
+		var bordering []string
+		nearestID, nearestGap := "", 2.0
 		for _, id := range order {
 			r := rects[id]
 			// The gap from the focused block's edge to the block's near one.
@@ -148,8 +161,29 @@ func nearest(w *windowModel, dir string, wrap bool) string {
 				gap = from[axis] - (r[axis] + r[axis+2])
 			}
 			overlap := min(from[other]+from[other+2], r[other]+r[other+2]) - max(from[other], r[other])
-			if id != w.Focus && gap > -eps && overlap > eps && gap < bestGap-eps {
-				best, bestGap = id, gap
+			if id == w.Focus || gap < -eps || overlap < eps {
+				continue
+			}
+			if gap < eps {
+				bordering = append(bordering, id)
+			}
+			if gap < nearestGap-eps {
+				nearestID, nearestGap = id, gap
+			}
+		}
+		if len(bordering) == 0 {
+			return nearestID
+		}
+		if id := rs.lastIn(bordering); id != "" {
+			return id
+		}
+		// None had the caller's focus: the one closest to the focused
+		// block's top-left corner, the first in front of the others.
+		best, bestDist := "", 8.0
+		for _, id := range bordering {
+			r := rects[id]
+			if d := math.Hypot(r[0]-from[0], r[1]-from[1]); d < bestDist-eps {
+				best, bestDist = id, d
 			}
 		}
 		return best
