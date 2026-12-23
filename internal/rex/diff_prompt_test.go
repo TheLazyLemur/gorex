@@ -67,6 +67,8 @@ var promptCases = []promptCase{
 	{name: "a lock released before the action asks", action: "released", replies: []string{`{"text":"a"}`}, during: "try"},
 	{name: "a lock ending with its action", action: "try"},
 	{name: "pcall cannot ask", action: "guarded"},
+	{name: "a metamethod cannot ask", action: "metamethod"},
+	{name: "an iterator cannot ask", action: "iterator"},
 	{name: "rex.invoke cannot ask", action: "invoked"},
 	{name: "a coroutine cannot ask", action: "own_coroutine"},
 	ask("input", `{}`).named("input without a title"),

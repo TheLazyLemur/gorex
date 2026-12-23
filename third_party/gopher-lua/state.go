@@ -2232,6 +2232,7 @@ func (ls *LState) Resume(th *LState, fn *LFunction, args ...LValue) (ResumeState
 		for _, arg := range args {
 			th.Push(arg)
 		}
+		th.fitResults()
 	}
 	top := ls.GetTop()
 	threadRun(th)
@@ -2252,6 +2253,24 @@ func (ls *LState) Resume(th *LState, fn *LFunction, args ...LValue) (ResumeState
 	}
 	return ResumeYield, nil, ret
 }
+
+// fitResults makes the values just given to ls, a coroutine that yielded,
+// as many as the call that yielded is to give, as callGFunction does for a
+// call that returns: missing ones are nil.
+func (ls *LState) fitResults() {
+	cf := ls.currentFrame
+	if cf.Fn.IsG {
+		return
+	}
+	inst := cf.Fn.Proto.Code[cf.Pc-1]
+	if want := opGetArgC(inst) - 1; opGetOpCode(inst) == OP_CALL && want != MultRet {
+		ls.reg.SetTop(cf.LocalBase + opGetArgA(inst) + want)
+	}
+}
+
+// CanYield says whether ls can be resumed where it runs now: not in Lua
+// that a Go function, a metamethod or a for loop's iterator called.
+func (ls *LState) CanYield() bool { return ls.cCalls == 0 }
 
 func (ls *LState) Yield(values ...LValue) int {
 	ls.SetTop(0)

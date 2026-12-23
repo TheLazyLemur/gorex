@@ -1,0 +1,325 @@
+two0 1: true
+two0 2: true nil nil true true
+two0 3: false can not resume a dead thread
+one0 1: true
+one0 2: true nil b
+one0 3: false can not resume a dead thread
+none0 1: true
+none0 2: true x nil
+none0 3: false can not resume a dead thread
+paren0 1: true
+paren0 2: true nil
+paren0 3: false can not resume a dead thread
+all0 1: true
+all0 2: true
+all0 3: false can not resume a dead thread
+select0 1: true
+select0 2: true 0
+select0 3: false can not resume a dead thread
+table0 1: true
+table0 2: true 0
+table0 3: false can not resume a dead thread
+tabletwo0 1: true
+tabletwo0 2: true nil
+tabletwo0 3: false can not resume a dead thread
+nested0 1: true
+nested0 2: true nil nil true
+nested0 3: false can not resume a dead thread
+deeper0 1: true
+deeper0 2: true nil nil nil true
+deeper0 3: false can not resume a dead thread
+vararg0 1: true
+vararg0 2: true nil nil
+vararg0 3: false can not resume a dead thread
+cond0 1: true
+cond0 2: true false
+cond0 3: false can not resume a dead thread
+concat0 1: true
+concat0 2: true xnily
+concat0 3: false can not resume a dead thread
+upvalue0 1: true
+upvalue0 2: true nil true
+upvalue0 3: false can not resume a dead thread
+loop0 1: true
+loop0 2: true
+loop0 3: true nilnilnilnil
+table30 1: true
+table30 2: true 3 9 8
+table30 3: false can not resume a dead thread
+arg0 1: true
+arg0 2: true nothing
+arg0 3: false can not resume a dead thread
+tailvararg0 1: true 7 8 9
+tailvararg0 2: true nil nil true
+tailvararg0 3: false can not resume a dead thread
+tailtwice0 1: true 7
+tailtwice0 2: true nil nil true
+tailtwice0 3: false can not resume a dead thread
+tailbody0 1: true
+tailbody0 2: true nil nil
+tailbody0 3: true
+callmeta0 1: true table 5
+callmeta0 2: true nil nil true
+callmeta0 3: false can not resume a dead thread
+tailcallmeta0 1: true table 5
+tailcallmeta0 2: true nil nil true
+tailcallmeta0 3: false can not resume a dead thread
+middle0 1: true
+middle0 2: true 3 1 nil 2
+middle0 3: false can not resume a dead thread
+inner0 1: true in
+inner0 2: true in nil true nil nil true
+inner0 3: false can not resume a dead thread
+iterator0 1: false coroutine.lua:45: attempt to yield across metamethod/C-call boundary
+iterator0 2: false can not resume a dead thread
+iterator0 3: false can not resume a dead thread
+index0 1: false coroutine.lua:46: attempt to yield across metamethod/C-call boundary
+index0 2: false can not resume a dead thread
+index0 3: false can not resume a dead thread
+guarded0 1: true false coroutine.lua:47: attempt to yield across metamethod/C-call boundary
+guarded0 2: false can not resume a dead thread
+guarded0 3: false can not resume a dead thread
+two1 1: true
+two1 2: true number nil false true
+two1 3: false can not resume a dead thread
+one1 1: true
+one1 2: true 1 b
+one1 3: false can not resume a dead thread
+none1 1: true
+none1 2: true x nil
+none1 3: false can not resume a dead thread
+paren1 1: true
+paren1 2: true 1
+paren1 3: false can not resume a dead thread
+all1 1: true
+all1 2: true 1
+all1 3: false can not resume a dead thread
+select1 1: true
+select1 2: true 1
+select1 3: false can not resume a dead thread
+table1 1: true
+table1 2: true 1
+table1 3: false can not resume a dead thread
+tabletwo1 1: true
+tabletwo1 2: true 1 1
+tabletwo1 3: false can not resume a dead thread
+nested1 1: true
+nested1 2: true 1 nil true
+nested1 3: false can not resume a dead thread
+deeper1 1: true
+deeper1 2: true 1 nil nil true
+deeper1 3: false can not resume a dead thread
+vararg1 1: true
+vararg1 2: true 1 nil
+vararg1 3: false can not resume a dead thread
+cond1 1: true
+cond1 2: true false
+cond1 3: false can not resume a dead thread
+concat1 1: true
+concat1 2: true xnily
+concat1 3: false can not resume a dead thread
+upvalue1 1: true
+upvalue1 2: true nil true
+upvalue1 3: false can not resume a dead thread
+loop1 1: true
+loop1 2: true
+loop1 3: true 1nil1nil
+table31 1: true
+table31 2: true 3 9 8
+table31 3: false can not resume a dead thread
+arg1 1: true
+arg1 2: true 1
+arg1 3: false can not resume a dead thread
+tailvararg1 1: true 7 8 9
+tailvararg1 2: true 1 nil true
+tailvararg1 3: false can not resume a dead thread
+tailtwice1 1: true 7
+tailtwice1 2: true 1 nil true
+tailtwice1 3: false can not resume a dead thread
+tailbody1 1: true
+tailbody1 2: true 1 nil
+tailbody1 3: true 1
+callmeta1 1: true table 5
+callmeta1 2: true 1 nil true
+callmeta1 3: false can not resume a dead thread
+tailcallmeta1 1: true table 5
+tailcallmeta1 2: true 1 nil true
+tailcallmeta1 3: false can not resume a dead thread
+middle1 1: true
+middle1 2: true 3 1 1 2
+middle1 3: false can not resume a dead thread
+inner1 1: true in
+inner1 2: true in nil true 1 nil true
+inner1 3: false can not resume a dead thread
+iterator1 1: false coroutine.lua:45: attempt to yield across metamethod/C-call boundary
+iterator1 2: false can not resume a dead thread
+iterator1 3: false can not resume a dead thread
+index1 1: false coroutine.lua:46: attempt to yield across metamethod/C-call boundary
+index1 2: false can not resume a dead thread
+index1 3: false can not resume a dead thread
+guarded1 1: true false coroutine.lua:47: attempt to yield across metamethod/C-call boundary
+guarded1 2: false can not resume a dead thread
+guarded1 3: false can not resume a dead thread
+two2 1: true
+two2 2: true number number false false
+two2 3: false can not resume a dead thread
+one2 1: true
+one2 2: true 1 b
+one2 3: false can not resume a dead thread
+none2 1: true
+none2 2: true x nil
+none2 3: false can not resume a dead thread
+paren2 1: true
+paren2 2: true 1
+paren2 3: false can not resume a dead thread
+all2 1: true
+all2 2: true 1 2
+all2 3: false can not resume a dead thread
+select2 1: true
+select2 2: true 2
+select2 3: false can not resume a dead thread
+table2 1: true
+table2 2: true 2
+table2 3: false can not resume a dead thread
+tabletwo2 1: true
+tabletwo2 2: true 1 1
+tabletwo2 3: false can not resume a dead thread
+nested2 1: true
+nested2 2: true 1 2 false
+nested2 3: false can not resume a dead thread
+deeper2 1: true
+deeper2 2: true 1 2 nil true
+deeper2 3: false can not resume a dead thread
+vararg2 1: true
+vararg2 2: true 1 2
+vararg2 3: false can not resume a dead thread
+cond2 1: true
+cond2 2: true true
+cond2 3: false can not resume a dead thread
+concat2 1: true
+concat2 2: true x2y
+concat2 3: false can not resume a dead thread
+upvalue2 1: true
+upvalue2 2: true 2 false
+upvalue2 3: false can not resume a dead thread
+loop2 1: true
+loop2 2: true
+loop2 3: true 1212
+table32 1: true
+table32 2: true 3 9 8
+table32 3: false can not resume a dead thread
+arg2 1: true
+arg2 2: true 1
+arg2 3: false can not resume a dead thread
+tailvararg2 1: true 7 8 9
+tailvararg2 2: true 1 2 false
+tailvararg2 3: false can not resume a dead thread
+tailtwice2 1: true 7
+tailtwice2 2: true 1 2 false
+tailtwice2 3: false can not resume a dead thread
+tailbody2 1: true
+tailbody2 2: true 1 2
+tailbody2 3: true 1 2
+callmeta2 1: true table 5
+callmeta2 2: true 1 2 false
+callmeta2 3: false can not resume a dead thread
+tailcallmeta2 1: true table 5
+tailcallmeta2 2: true 1 2 false
+tailcallmeta2 3: false can not resume a dead thread
+middle2 1: true
+middle2 2: true 3 1 1 2
+middle2 3: false can not resume a dead thread
+inner2 1: true in
+inner2 2: true in nil false 1 nil true
+inner2 3: false can not resume a dead thread
+iterator2 1: false coroutine.lua:45: attempt to yield across metamethod/C-call boundary
+iterator2 2: false can not resume a dead thread
+iterator2 3: false can not resume a dead thread
+index2 1: false coroutine.lua:46: attempt to yield across metamethod/C-call boundary
+index2 2: false can not resume a dead thread
+index2 3: false can not resume a dead thread
+guarded2 1: true false coroutine.lua:47: attempt to yield across metamethod/C-call boundary
+guarded2 2: false can not resume a dead thread
+guarded2 3: false can not resume a dead thread
+two3 1: true
+two3 2: true number number false false
+two3 3: false can not resume a dead thread
+one3 1: true
+one3 2: true 1 b
+one3 3: false can not resume a dead thread
+none3 1: true
+none3 2: true x nil
+none3 3: false can not resume a dead thread
+paren3 1: true
+paren3 2: true 1
+paren3 3: false can not resume a dead thread
+all3 1: true
+all3 2: true 1 2 3
+all3 3: false can not resume a dead thread
+select3 1: true
+select3 2: true 3
+select3 3: false can not resume a dead thread
+table3 1: true
+table3 2: true 3
+table3 3: false can not resume a dead thread
+tabletwo3 1: true
+tabletwo3 2: true 1 1
+tabletwo3 3: false can not resume a dead thread
+nested3 1: true
+nested3 2: true 1 2 false
+nested3 3: false can not resume a dead thread
+deeper3 1: true
+deeper3 2: true 1 2 nil true
+deeper3 3: false can not resume a dead thread
+vararg3 1: true
+vararg3 2: true 1 2
+vararg3 3: false can not resume a dead thread
+cond3 1: true
+cond3 2: true true
+cond3 3: false can not resume a dead thread
+concat3 1: true
+concat3 2: true x2y
+concat3 3: false can not resume a dead thread
+upvalue3 1: true
+upvalue3 2: true 2 false
+upvalue3 3: false can not resume a dead thread
+loop3 1: true
+loop3 2: true
+loop3 3: true 1212
+table33 1: true
+table33 2: true 3 9 8
+table33 3: false can not resume a dead thread
+arg3 1: true
+arg3 2: true 1
+arg3 3: false can not resume a dead thread
+tailvararg3 1: true 7 8 9
+tailvararg3 2: true 1 2 false
+tailvararg3 3: false can not resume a dead thread
+tailtwice3 1: true 7
+tailtwice3 2: true 1 2 false
+tailtwice3 3: false can not resume a dead thread
+tailbody3 1: true
+tailbody3 2: true 1 2
+tailbody3 3: true 1 2 3
+callmeta3 1: true table 5
+callmeta3 2: true 1 2 false
+callmeta3 3: false can not resume a dead thread
+tailcallmeta3 1: true table 5
+tailcallmeta3 2: true 1 2 false
+tailcallmeta3 3: false can not resume a dead thread
+middle3 1: true
+middle3 2: true 3 1 1 2
+middle3 3: false can not resume a dead thread
+inner3 1: true in
+inner3 2: true in nil false 1 nil true
+inner3 3: false can not resume a dead thread
+iterator3 1: false coroutine.lua:45: attempt to yield across metamethod/C-call boundary
+iterator3 2: false can not resume a dead thread
+iterator3 3: false can not resume a dead thread
+index3 1: false coroutine.lua:46: attempt to yield across metamethod/C-call boundary
+index3 2: false can not resume a dead thread
+index3 3: false can not resume a dead thread
+guarded3 1: true false coroutine.lua:47: attempt to yield across metamethod/C-call boundary
+guarded3 2: false can not resume a dead thread
+guarded3 3: false can not resume a dead thread
+wrap 1 nil true
