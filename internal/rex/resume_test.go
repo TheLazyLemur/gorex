@@ -48,7 +48,9 @@ func trustedOne(rs []resumeOut) bool { return len(rs) == 1 && rs[0].Trusted && r
 // TestResumeAfterRestart checks that a program a trust rule trusts, run
 // at a shell's prompt, starts again after a restart as that shell's
 // first job, in its directory, with the variables the rule keeps, from
-// the file its name found when it started, whatever PATH finds then.
+// the file its name found when it started, whatever PATH finds then,
+// however long its command line is: Claude Code's, as /restart starts
+// it, is far longer than a terminal's line.
 func TestResumeAfterRestart(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("its shells are Unix's, its command line runs env, which Windows lacks, and its paths are Unix's; TestDifferentialResumeWindows resumes a program after a restart in Git Bash, cmd.exe, PowerShell and nushell")
@@ -66,11 +68,13 @@ func TestResumeAfterRestart(t *testing.T) {
 			work, _ = filepath.EvalSymlinks(work)
 			c, done := serveAt(t, dir)
 			no := false
-			typed := "env CLAUDE_CONFIG_DIR=/tmp/ccd claude --resume " + resumeSession + " --model opus --continue\n"
+			// The report is short, as Claude Code's is: a report is at most 2048 bytes. The stand-in starts itself again with the long arguments, as a line that long cannot be typed.
+			dirs := slices.Repeat([]string{"/usr/lib/" + strings.Repeat("d", 200)}, 40)
+			typed := "env CLAUDE_CONFIG_DIR=/tmp/ccd REPORT_ARGV='claude|--resume|" + resumeSession + "' LONG_ARGS=40 claude --resume " + resumeSession + " --model opus --continue\n"
 			sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor,
 				Options: &BlockOptions{Shell: shell, Login: &no, Dir: work, InitialInput: typed}}})
 			must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
-			resumeRecords(t, c, sid, blocks[0], trustedOne)
+			before := resumeRecords(t, c, sid, blocks[0], trustedOne)
 
 			// when
 			// ... the server stops, PATH finds another claude first, and the server starts again
@@ -87,9 +91,8 @@ func TestResumeAfterRestart(t *testing.T) {
 			must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 
 			// then
-			// ... the shell runs the claude it ran before again as its job, as the rule builds its command, and claude reports again
+			// ... the shell runs the claude it ran before again as its job, as the rule builds its command, long arguments and all
 			waitForeground(t, c, sid, blocks[0], "claude")
-			rs := resumeRecords(t, c, sid, blocks[0], trustedOne)
 			var p processOut
 			must(t, c, TerminalCreator+".process", map[string]any{"session_id": sid, "block_id": blocks[0]}, &p)
 			var screen struct {
@@ -98,11 +101,11 @@ func TestResumeAfterRestart(t *testing.T) {
 			must(t, c, TerminalCreator+".format", map[string]any{"session_id": sid, "block_id": blocks[0], "args": map[string]any{"format": "text"}}, &screen)
 			jobs, _ := os.ReadDir(filepath.Join(dir, "terminal", "resume-jobs"))
 			text := strings.ReplaceAll(screen.Content, "\n", "")
-			want := []string{"claude", "--resume", resumeSession, "--model", "opus"}
-			if !slices.Equal(rs[0].Command, want) || rs[0].Cwd != work || p.Child.Name != kind || p.Child.PID == p.Foreground.PID ||
+			want := append([]string{"claude", "--resume", resumeSession, "--model", "opus", "--add-dir"}, dirs...)
+			if !slices.Equal(before[0].Command, want) || before[0].Cwd != work || strings.Count(text, dirs[0]) != len(dirs) || p.Child.Name != kind || p.Child.PID == p.Foreground.PID ||
 				!strings.Contains(text, "CCD:/tmp/ccd") || !strings.Contains(text, "CWD:"+work) || len(jobs) != 0 ||
 				!strings.Contains(text, `ARGV:["`+filepath.Join(resumer(t), "claude")+`"`) {
-				t.Errorf("after the restart: records %+v, processes %+v, jobs left %v, screen:\n%s", rs, p, jobs, screen.Content)
+				t.Errorf("after the restart: records %+v, processes %+v, jobs left %v, screen:\n%s", before, p, jobs, screen.Content)
 			}
 		})
 	}

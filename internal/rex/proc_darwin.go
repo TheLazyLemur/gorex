@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -80,8 +81,14 @@ func inspect(pid int) (p procInfo) {
 }
 
 // parseProcargs reads kern.procargs2: argc, the executable's path, NUL
-// padding, then argc arguments and the environment, NUL-separated.
+// padding, then argc arguments and the environment, NUL-separated. A
+// program that renames its process (node's process.title, pi's) has
+// overwritten its arguments with the title and NULs: the padding that
+// follows is skipped, and the arguments it blanked are left out.
 func parseProcargs(b []byte) (exe string, args, env []string) {
+	if len(b) < 4 {
+		return "", nil, nil
+	}
 	argc := int(binary.LittleEndian.Uint32(b))
 	b = b[4:]
 	end := bytes.IndexByte(b, 0)
@@ -92,13 +99,19 @@ func parseProcargs(b []byte) (exe string, args, env []string) {
 	for len(b) > 0 && b[0] == 0 {
 		b = b[1:]
 	}
+	for len(args) < argc && len(b) > 0 {
+		s, rest, _ := bytes.Cut(b, []byte{0})
+		args, b = append(args, string(s)), rest
+	}
+	if len(args) > 1 && !slices.ContainsFunc(args[1:], func(a string) bool { return a != "" }) {
+		args = args[:1]
+	}
+	for len(b) > 0 && b[0] == 0 {
+		b = b[1:]
+	}
 	for len(b) > 0 {
 		s, rest, _ := bytes.Cut(b, []byte{0})
 		b = rest
-		if len(args) < argc {
-			args = append(args, string(s))
-			continue
-		}
 		if len(s) == 0 {
 			break
 		}
