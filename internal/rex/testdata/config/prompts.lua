@@ -47,7 +47,9 @@ rex.action{ name = "plain", title = "Plain", run = function() return "plain" end
 rex.action{ name = "locked", title = "Locked", run = function()
   local lock = rex.lock("L")
   local text = rex.ui.input{ title = "locked" }
-  return enc(type(lock), text)
+  -- the work that ran meanwhile did not free it
+  local again = rex.lock("L")
+  return enc(type(lock), text, type(again))
 end }
 rex.action{ name = "released", title = "Released", run = function()
   rex.lock("L"):release()
