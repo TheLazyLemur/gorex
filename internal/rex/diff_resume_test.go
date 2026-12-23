@@ -253,20 +253,7 @@ func TestDifferentialResumeNushell(t *testing.T) {
 			// given
 			// ... nushell, behind a stand-in that keeps what it is asked to source, and a stand-in claude run in it, on Rex and on GoRex
 			resumeShells(t)
-			servers := map[string]func(dir string) (*Client, func()){
-				"Rex": func(dir string) (*Client, func()) {
-					stop := runRex(t, bin, dir, "--restore=true")
-					c, err := dialSocket(filepath.Join(dir, "server.sock"))
-					if err != nil {
-						t.Fatal(err)
-					}
-					return c, func() { c.Close(); stop() }
-				},
-				"GoRex": func(dir string) (*Client, func()) {
-					c, done := serveAt(t, dir)
-					return c, func() { c.Shutdown(); <-done }
-				},
-			}
+			servers := restartableServers(t, bin)
 
 			// when
 			// ... each server stops and starts again
@@ -279,6 +266,77 @@ func TestDifferentialResumeNushell(t *testing.T) {
 			// ... GoRex started nushell, ran its job and left the program in the foreground as Rex did
 			if got["GoRex"] != got["Rex"] {
 				t.Errorf("GoRex:\n%+v\nRex:\n%+v", got["GoRex"], got["Rex"])
+			}
+		})
+	}
+}
+
+// restartableServers start a throwaway Rex that keeps its sessions, and
+// a GoRex server, in a directory they are given.
+func restartableServers(t *testing.T, bin string) map[string]func(dir string) (*Client, func()) {
+	return map[string]func(dir string) (*Client, func()){
+		"Rex": func(dir string) (*Client, func()) {
+			stop := runRex(t, bin, dir, "--restore=true")
+			c, err := dialSocket(filepath.Join(dir, "server.sock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return c, func() { c.Close(); stop() }
+		},
+		"GoRex": func(dir string) (*Client, func()) {
+			c, done := serveAt(t, dir)
+			return c, func() { c.Shutdown(); <-done }
+		},
+	}
+}
+
+// TestDifferentialThemeAfterRestart checks that a terminal whose owner
+// sent set_theme answers colour queries with those colours once a server
+// restarts it, before any client sends set_theme again, as on a
+// throwaway Rex.
+func TestDifferentialThemeAfterRestart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("its shell script is POSIX")
+	}
+	bin, err := exec.LookPath("rex")
+	if err != nil {
+		t.Skip("no rex on PATH")
+	}
+	for name, start := range restartableServers(t, bin) {
+		t.Run(name, func(t *testing.T) {
+			// given
+			// ... a terminal that was sent a theme, and its server stopped and started again
+			resumeShells(t)
+			dir := testDir(t)
+			c, stop := start(dir)
+			shell, err := exec.LookPath("zsh")
+			if err != nil {
+				t.Skipf("no zsh: %v", err)
+			}
+			sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor,
+				Options: &BlockOptions{Shell: shell, Login: new(bool), Dir: testWork}}})
+			must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+			must(t, c, tm("set_theme"), map[string]any{"session_id": sid, "block_id": blocks[0], "args": map[string]any{"background": "#102030"}}, nil)
+			stop()
+			c, stop = start(dir)
+			defer stop()
+			must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
+
+			// when
+			// ... the restarted shell asks for the background colour
+			waitForeground(t, c, sid, blocks[0], "zsh")
+			must(t, c, tm("write"), map[string]any{"session_id": sid, "block_id": blocks[0], "args": map[string]any{"data": "stty raw -echo; printf '\\033]11;?\\007'; head -c 24 | cat -v\n"}}, nil)
+			var screen struct {
+				Content string `json:"content"`
+			}
+			for deadline := time.Now().Add(10 * time.Second); !strings.Contains(screen.Content, "rgb:") && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+				must(t, c, tm("format"), map[string]any{"session_id": sid, "block_id": blocks[0], "unwrap": true}, &screen)
+			}
+
+			// then
+			// ... it answers with the theme's
+			if want := "^[]11;rgb:1010/2020/3030^G"; !strings.Contains(screen.Content, want) {
+				t.Errorf("answered %q, want %q", screen.Content, want)
 			}
 		})
 	}
