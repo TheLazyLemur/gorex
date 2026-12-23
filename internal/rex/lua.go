@@ -169,6 +169,19 @@ func (s *Server) handleScripts(c *ctrl, e rexlua.Event) {
 	}()
 }
 
+// startConfigTimers starts the timers of the configuration file the
+// server keeps, if they have not started: those of a load that ran to its
+// end, which a reload that fails leaves running. Their calls are made as
+// no client, which may use any session.
+func (s *Server) startConfigTimers() {
+	s.mu.Lock()
+	cfg := s.keyConfig
+	s.mu.Unlock()
+	host := luaHost{s, &ctrl{id: newID("client"), connected: time.Now(), scope: "all", sessions: map[string]attachment{},
+		principal: principal{Kind: "peer", Transport: "unix", Display: "the configuration file's timers"}}}
+	cfg.Lua.StartTimers(host, func(err error) { log.Printf("rex: rex.after: a timer callback failed: %v", err) })
+}
+
 // actionTimeout is how long an action of the configuration file may run.
 const actionTimeout = 30 * time.Second
 

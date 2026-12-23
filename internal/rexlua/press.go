@@ -63,6 +63,8 @@ type Runtime struct {
 	// closed is closed as the state starts to close, which ends the
 	// action that runs in it.
 	closed chan struct{}
+	// timing is whether the timers' loop runs.
+	timing bool
 }
 
 // newRuntime keeps the state of a file that loaded in r, its rex table
@@ -70,6 +72,7 @@ type Runtime struct {
 func newRuntime(L *lua.LState, r *run, later context) *Runtime {
 	r.ctx = later
 	r.releaseHeld()
+	r.wake = make(chan struct{}, 1)
 	L.SetGlobal("rex", r.rexTable(L))
 	rt := &Runtime{L: L, r: r, loaded: map[string]bool{}, closed: make(chan struct{})}
 	for _, b := range r.keys.bindings {
@@ -313,4 +316,100 @@ func (k *Runtime) ListensTo(names []string) bool {
 		}
 	}
 	return false
+}
+
+// timerLimit is how long a timer's callback may run, as in Rex.
+const timerLimit = 5 * time.Second
+
+// StartTimers starts to run the timers the file set with rex.after, and
+// those its actions and timers set later, as they come due, one at a
+// time, until the Runtime closes. Their calls reach host, for no scope; a
+// callback that raises an error is told failed, and the rest still run.
+// It does nothing when the timers run already, as a Runtime that is not
+// the server's current one is never started.
+func (k *Runtime) StartTimers(host Host, failed func(error)) {
+	if k == nil {
+		return
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.timing || k.L == nil {
+		return
+	}
+	k.timing = true
+	go k.runTimers(host, failed)
+}
+
+// runTimers waits for the timer due first and runs it, until k closes.
+func (k *Runtime) runTimers(host Host, failed func(error)) {
+	for {
+		k.mu.Lock()
+		if k.L == nil {
+			k.mu.Unlock()
+			return
+		}
+		k.r.timers = slices.DeleteFunc(k.r.timers, func(t *timer) bool { return !t.active })
+		var next *timer
+		for _, t := range k.r.timers {
+			if next == nil || t.due.Before(next.due) {
+				next = t
+			}
+		}
+		k.mu.Unlock()
+		tm := time.NewTimer(time.Hour)
+		if next != nil {
+			tm.Reset(time.Until(next.due))
+		}
+		due := tm.C
+		select {
+		case <-k.closed:
+			return
+		case <-k.r.wake:
+		case <-due:
+			// Nothing waits an hour: with no timer due, it only comes round again.
+			if next != nil {
+				k.fire(next, host, failed)
+			}
+		}
+		tm.Stop()
+	}
+}
+
+// fire runs t's function, as the timer's callback, if t is still due.
+func (k *Runtime) fire(t *timer, host Host, failed func(error)) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.L == nil || !t.active || t.due.After(time.Now()) {
+		return
+	}
+	t.active = false
+	ctx, stop := gocontext.WithTimeout(gocontext.Background(), timerLimit)
+	defer stop()
+	go func() {
+		select {
+		case <-k.closed:
+			stop()
+		case <-ctx.Done():
+		}
+	}()
+	L := k.L
+	L.SetContext(ctx)
+	defer L.RemoveContext()
+	k.r.host, k.r.scope, k.r.inTimer = host, Scope{}, true
+	// An action that waits for an answer leaves its own to the run meanwhile.
+	k.r.queued, k.r.thread = nil, nil
+	defer func() { k.r.inTimer = false }()
+	defer k.r.endWork(0)
+	ctxT := L.NewTable()
+	ctxT.RawSetString("origin", lua.LString("timer"))
+	if err := L.CallByParam(lua.P{Fn: t.fn, Protect: true}, ctxT); err != nil && !k.isClosed() {
+		le := k.r.luaError(err).(*LuaError)
+		if ctx.Err() == gocontext.DeadlineExceeded {
+			// Rex keeps the position, then says why.
+			if pos, ok := strings.CutSuffix(le.Message, ctx.Err().Error()); ok {
+				le.Message = fmt.Sprintf("%sthe callback ran for longer than its limit of %s: %s", pos, timerLimit, ctx.Err())
+			}
+		}
+		failed(le)
+	}
 }

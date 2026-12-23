@@ -189,9 +189,11 @@ func (s *Script) ended(err error) error {
 // script has.
 func (s *Script) Handlers() int { return s.r.nListen }
 
-func (s *Script) Timers() int {
+func (s *Script) Timers() int { return countActive(s.timers) }
+
+func countActive(timers []*timer) int {
 	n := 0
-	for _, t := range s.timers {
+	for _, t := range timers {
 		if t.active {
 			n++
 		}
@@ -463,18 +465,34 @@ func (r *run) exit(L *lua.LState, fn string) int {
 	return 0
 }
 
-// startTimer is rex.after(seconds, fn) and rex.every(seconds, fn).
+// startTimer is rex.after(seconds, fn) and rex.every(seconds, fn). In the
+// configuration file, which has rex.after alone, the timers are the run's,
+// run by its Runtime, and its errors are worded as Rex words them there.
 func (r *run) startTimer(L *lua.LState, fn string, every bool) int {
+	s := r.script
+	if s == nil {
+		if _, ok := L.Get(1).(lua.LNumber); !ok {
+			L.RaiseError("%s: seconds must be a number, got %s", fn, L.Get(1).Type())
+		}
+	}
 	d := seconds(L, fn, "seconds", 1)
 	if every && d == 0 {
 		L.RaiseError("%s: seconds must be greater than zero, got 0", fn)
 	}
 	f, ok := L.Get(2).(*lua.LFunction)
-	if !ok {
+	if !ok && s == nil {
+		L.RaiseError("%s: fn must be a function, got %s", fn, L.Get(2).Type())
+	} else if !ok {
 		L.RaiseError("%s: fn is a function, not %s", fn, L.Get(2).Type())
 	}
-	s := r.script
-	if s.Timers() >= maxTimers {
+	timers := &r.timers
+	if s != nil {
+		timers = &s.timers
+	}
+	if countActive(*timers) >= maxTimers {
+		if s == nil {
+			L.RaiseError("%s: too many timers: a script may have at most %d at once", fn, maxTimers)
+		}
 		s.fatal = fmt.Errorf("%s: %s: too many timers: a script may have at most %d at once", r.where(L), fn, maxTimers)
 		s.end()
 		L.RaiseError("%v", s.fatal)
@@ -483,7 +501,13 @@ func (r *run) startTimer(L *lua.LState, fn string, every bool) int {
 	if every {
 		t.every = d
 	}
-	s.timers = append(s.timers, t)
+	*timers = append(*timers, t)
+	if r.wake != nil {
+		select {
+		case r.wake <- struct{}{}:
+		default:
+		}
+	}
 	ud := L.NewUserData()
 	methods := L.NewTable()
 	L.SetField(methods, "cancel", L.NewFunction(func(L *lua.LState) int {
