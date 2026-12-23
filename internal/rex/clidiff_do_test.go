@@ -71,6 +71,13 @@ func doCases() []cliCase {
 		must(t, c, "session.attach", map[string]any{"session_id": w.session}, nil)
 		must(t, c, "session.new_window", map[string]any{"session_id": w.session, "layout": json.RawMessage(`{"block":{"flavor":"com.superlogical.terminal.shell","options":{"shell":"none","login":false,"command":` + standinJSON("print", "\a", "sleep", "600") + `,"cwd":` + jsonString(testWork) + `}}}`)}, nil)
 	}
+	// me is the client that the case's server shows c as, labelled.
+	var me string
+	named := func(t *testing.T, c *Client) {
+		me = c.ID
+		must(t, c, "client.set_label", map[string]any{"label": "actor"}, nil)
+	}
+	asMe := func() []string { return []string{"REX_CLIENT=" + me} }
 	return []cliCase{
 		// results and errors
 		e("return 1+1"),
@@ -132,6 +139,18 @@ func doCases() []cliCase {
 		// and in its timer; whereSteps check the server's places
 		at(cliCase{args: []string{"do", "<dir>/wherescript.lua"}, files: map[string]string{"whereprobe.lua": string(probe), "wherescript.lua": string(whereScript)}, words: true}, inBlock),
 		{args: []string{"do", "-s", "w", "-e", "return {s=rex.session_id, b=rex.block_id}"}},
+		// rex.client_id: the client -C or REX_CLIENT names, else nil
+		e("return {rex.client_id, type(rex.client_id)}"),
+		{args: []string{"-C", "actor", "do", "-e", "return {rex.client_id, type(rex.client_id)}"}, setup: named},
+		{args: []string{"-C", "actor", "do", "-e", "return rex.client_id"}, env: asMe},
+		{args: []string{"do", "-e", "return rex.client_id"}, env: asMe},
+		{args: []string{"-C", "nosuch", "do", "-e", "return rex.client_id"}},
+		// -C does not make it the client rex.client calls default to
+		{args: []string{"-C", "actor", "do", "-e", "return {rex.client.set_label{label='x'}}"}},
+		{args: []string{"-C", "actor", "do", "-e", "return {rex.client.undo_close{}}"}},
+		{args: []string{"-C", "actor", "do", "-e", "rex.after(0.05, function(ctx) print(ctx.client_id, (select(2, rex.client.set_label{label='x'})):find('is not accepted', 1, true) ~= nil) rex.stop() end)"}},
+		{args: []string{"-C", "actor", "do", "--for", "5s", "-e", "rex.on('session_label_changed', function(ctx) print(ctx.client_id, rex.client.set_label{label='x'}) rex.stop(4) end)"}, env: inSession, during: labelled("five")},
+		{args: []string{"-C", "actor", "do", "<dir>/init.lua", "--action", "where"}, words: true},
 		{args: []string{"do", "-b", "zzz", "-e", "return 1"}},
 		{args: []string{"do", "-s", "zzz", "-e", "return 1"}},
 		// calls

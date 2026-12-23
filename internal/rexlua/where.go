@@ -83,7 +83,7 @@ var where = []struct {
 	{[]string{"layout.*", "json.*", "log", "lock"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"time.*"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"sleep", "wait", "stop", "after", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
-	{[]string{"args", "session_id", "block_id"}, [6]rule{missing, missing, works, works, missing, missing}},
+	{[]string{"args", "session_id", "block_id", "client_id"}, [6]rule{missing, missing, works, works, missing, missing}},
 	{[]string{"ui.*"}, [6]rule{works, works, works, works, missing, missing}},
 }
 
@@ -376,6 +376,7 @@ var values = map[string]func(*Script, *lua.LState) lua.LValue{
 	},
 	"session_id": func(s *Script, L *lua.LState) lua.LValue { return orNil(s.opts.SessionID) },
 	"block_id":   func(s *Script, L *lua.LState) lua.LValue { return orNil(s.opts.BlockID) },
+	"client_id":  func(s *Script, L *lua.LState) lua.LValue { return orNil(s.opts.ClientID) },
 }
 
 func orNil(s string) lua.LValue {

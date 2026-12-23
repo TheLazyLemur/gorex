@@ -39,7 +39,10 @@ type ScriptOptions struct {
 	Args json.RawMessage
 	// SessionID and BlockID are where it runs, empty when nowhere.
 	SessionID, BlockID string
-	Host               Host
+	// ClientID is rex.client_id, the client -C or REX_CLIENT names, empty
+	// for none; the script's rex.client calls default to it.
+	ClientID string
+	Host     Host
 	// Err is where diagnostics, logs and the errors of handlers and
 	// timers go.
 	Err io.Writer
@@ -117,7 +120,7 @@ func NewScript(opts ScriptOptions) *Script {
 	ctx, end := gocontext.WithCancel(gocontext.Background())
 	s := &Script{opts: opts, ctx: ctx, end: end, more: make(chan struct{}, 1)}
 	s.r = &run{ctx: scriptLoad, main: opts.Name, typed: opts.Typed, dir: opts.Dir, named: true, out: opts.Err, host: opts.Host, script: s,
-		scope: Scope{SessionID: opts.SessionID, BlockID: opts.BlockID}}
+		scope: Scope{SessionID: opts.SessionID, BlockID: opts.BlockID, ClientID: opts.ClientID}}
 	s.r.hash = nopHash{}
 	s.L = s.r.state()
 	s.L.SetContext(ctx)
@@ -278,12 +281,12 @@ func (s *Script) fire() (int, bool) {
 		}
 		ctx := s.L.NewTable()
 		ctx.RawSetString("origin", lua.LString("timer"))
-		for k, v := range map[string]string{"session_id": s.opts.SessionID, "block_id": s.opts.BlockID} {
+		for k, v := range map[string]string{"session_id": s.opts.SessionID, "block_id": s.opts.BlockID, "client_id": s.opts.ClientID} {
 			if v != "" {
 				ctx.RawSetString(k, lua.LString(v))
 			}
 		}
-		if code, done := s.work(t.fn, Scope{SessionID: s.opts.SessionID, BlockID: s.opts.BlockID}, ctx); done {
+		if code, done := s.work(t.fn, Scope{SessionID: s.opts.SessionID, BlockID: s.opts.BlockID, ClientID: s.opts.ClientID}, ctx); done {
 			return code, true
 		}
 	}
