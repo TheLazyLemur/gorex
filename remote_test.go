@@ -561,6 +561,34 @@ func TestLastWindowLetsHostsGo(t *testing.T) {
 	}
 }
 
+// TestReopenLastWindow checks that a window opened after the last one
+// closed, as from the Dock, shows the session again and opens tabs: the
+// app kept the session with the connection it had closed, so the new
+// window said "This session has no tabs" and that the connection was lost.
+func TestReopenLastWindow(t *testing.T) {
+	// given
+	// ... the app on a session with a tab
+	a, _ := newTestApp(t)
+	s, session, tabs := a.shared, a.session, len(a.tabs)
+
+	// when
+	// ... its last window closes and another opens
+	a.closed()
+	s.conns = []*hostConn{{client: dial(t)}}
+	b := s.restoreWindows()
+	t.Cleanup(b.closed)
+
+	// then
+	// ... it shows the session with its tabs, and a new tab opens in it
+	if b.err != "" || b.session != session || len(b.tabs) != tabs {
+		t.Fatalf("the new window shows session %q with %d tabs and says %q, want %q, %d tabs", b.session, len(b.tabs), b.err, session, tabs)
+	}
+	b.newTab("")
+	if b.err != "" || len(b.tabs) != tabs+1 {
+		t.Errorf("a new tab leaves %d tabs and says %q, want %d tabs", len(b.tabs), b.err, tabs+1)
+	}
+}
+
 // TestCloseWhileUpdated checks that a window closing while a host's
 // goroutine updates it, as watch does, runs the update in the next frame,
 // and that -race finds the two in step.

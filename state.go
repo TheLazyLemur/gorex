@@ -506,6 +506,9 @@ func (a *App) closed() {
 			s.dropHost(h)
 		}
 		s.local().client.Close()
+		// The next window connects anew: a session kept with this connection
+		// would be shown through it.
+		s.world.dropHost(s.local())
 		s.listening, s.local().attached = false, nil
 	}
 	s.keepWorkspace()
