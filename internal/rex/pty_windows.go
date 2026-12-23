@@ -276,22 +276,17 @@ func environmentBlock(env []string) []uint16 {
 // loginShell returns $SHELL: a Windows account has no login shell.
 func loginShell() string { return os.Getenv("SHELL") }
 
-// shellCommand resolves cmd, or with no cmd the default shell: $SHELL
-// when Windows can run it (Git Bash's /usr/bin/bash it cannot), then
-// PowerShell 7, Windows PowerShell, %COMSPEC% and cmd.exe.
-func shellCommand(cmd []string) (path string, argv []string, name string, err error) {
-	if len(cmd) > 0 {
-		path, err = exec.LookPath(cmd[0])
-		if err != nil {
-			return "", nil, "", err
-		}
-		return path, cmd, exeName(cmd[0]), nil
-	}
-	for _, c := range []string{os.Getenv("SHELL"), "pwsh.exe", "powershell.exe", os.Getenv("COMSPEC"), "cmd.exe"} {
+// defaultCommand returns the default shell: $SHELL when Windows can run it
+// (Git Bash's /usr/bin/bash it cannot), then PowerShell 7, Windows
+// PowerShell, %COMSPEC% and cmd.exe.
+func defaultCommand(dir string, env []string) (path string, argv []string, name string, err error) {
+	sh, _ := lookup(env, "SHELL")
+	comspec, _ := lookup(env, "COMSPEC")
+	for _, c := range []string{sh, "pwsh.exe", "powershell.exe", comspec, "cmd.exe"} {
 		if c == "" {
 			continue
 		}
-		if path, err = exec.LookPath(c); err != nil {
+		if path, err = lookPath(c, dir, env); err != nil {
 			continue
 		}
 		name = exeName(c)

@@ -216,19 +216,11 @@ func (p *pty) hangup() {
 	}
 }
 
-// shellCommand returns the program cmd runs, found on PATH; none runs the
-// account's login shell as a login shell (-zsh, say), as terminal apps
-// start it.
-func shellCommand(cmd []string) (path string, argv []string, name string, err error) {
-	if len(cmd) == 0 {
-		sh := loginShell()
-		return sh, []string{"-" + filepath.Base(sh)}, filepath.Base(sh), nil
-	}
-	path, err = exec.LookPath(cmd[0])
-	if err != nil {
-		return "", nil, "", err
-	}
-	return path, cmd, filepath.Base(cmd[0]), nil
+// defaultCommand returns the login shell env names, started as one (-zsh,
+// say), as terminal apps start it.
+func defaultCommand(_ string, env []string) (path string, argv []string, name string, err error) {
+	sh, _ := lookup(env, "SHELL")
+	return sh, []string{"-" + filepath.Base(sh)}, filepath.Base(sh), nil
 }
 
 // loginShell returns the shell a terminal starts when none is named: the

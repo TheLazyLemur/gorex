@@ -8,7 +8,6 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,6 +16,8 @@ import (
 	"time"
 
 	lua "github.com/yuin/gopher-lua"
+
+	"gorex/internal/environ"
 )
 
 // rex.exec runs a program, no shell reading its arguments, and waits for
@@ -287,25 +288,20 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 	return c, ""
 }
 
-// lookPath finds a program in the PATH of env, the program's own, leaving
-// out the entries that are relative or empty, as Rex does.
+// lookPath finds a program in the PATH of env, the program's own, by the
+// rules of environ.Find.
 func lookPath(name string, env []string) (string, error) {
-	path := ""
+	var path, pathext string
 	for _, kv := range env {
-		if p, ok := envValue(kv, "PATH"); ok {
-			path = p
+		if v, ok := envValue(kv, "PATH"); ok {
+			path = v
+		}
+		if v, ok := envValue(kv, "PATHEXT"); ok {
+			pathext = v
 		}
 	}
-	for _, dir := range filepath.SplitList(path) {
-		if !filepath.IsAbs(dir) {
-			continue
-		}
-		for _, ext := range []string{"", ".exe"} {
-			p := filepath.Join(dir, name+ext)
-			if fi, err := os.Stat(p); err == nil && !fi.IsDir() && (runtime.GOOS == "windows" || fi.Mode()&0o111 != 0) {
-				return p, nil
-			}
-		}
+	for file := range environ.Find(name, path, pathext) {
+		return file, nil
 	}
 	return "", fmt.Errorf("%s: executable file not found in PATH", name)
 }

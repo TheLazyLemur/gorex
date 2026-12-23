@@ -86,7 +86,7 @@ func loginShellPath(sh string) (string, error) {
 		}
 		return "", errors.New("the process has no PATH")
 	}
-	path, argv, _, err := BlockOptions{Shell: sh, Command: []string{"/bin/sh", "-c", `printf '\n` + loginShellPathMarker + `%s\n' "$PATH"`}}.program()
+	path, argv, _, err := BlockOptions{Shell: sh, Command: []string{"/bin/sh", "-c", `printf '\n` + loginShellPathMarker + `%s\n' "$PATH"`}}.program("", os.Environ())
 	if err != nil {
 		return "", fmt.Errorf("running %s as a login shell: %w", sh, err)
 	}
