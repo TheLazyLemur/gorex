@@ -335,3 +335,6 @@ func canEnter(dir string) bool {
 
 // setupCgroups is Linux's alone.
 func setupCgroups() {}
+
+// ownGroup does nothing: Windows has no login shell to start.
+func ownGroup(*exec.Cmd) {}

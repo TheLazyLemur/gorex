@@ -94,13 +94,14 @@ func loginShellPath(sh string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path)
 	cmd.Args = argv
-	// A program the startup files left running holds the pipe open.
+	ownGroup(cmd)
+	// A program the startup files left running holds the pipe open; once the shell has exited, that is no failure.
 	cmd.WaitDelay = 100 * time.Millisecond
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("%s did not finish reading its login files: %w", path, ctx.Err())
 	}
-	if err != nil {
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return "", fmt.Errorf("running %s as a login shell: %w", path, err)
 	}
 	lines := strings.Split(string(out), "\n")
