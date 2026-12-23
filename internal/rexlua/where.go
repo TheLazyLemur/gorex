@@ -336,7 +336,7 @@ func (r *run) rexTable(L *lua.LState) *lua.LTable {
 		for _, name := range row.names {
 			if base, ok := strings.CutSuffix(name, ".*"); ok {
 				if base == "match" && ru != missing {
-					L.SetField(rex, "match", matchTable(L))
+					L.SetField(rex, "match", r.matchTable(L))
 					continue
 				}
 				if ru != missing && len(members[base]) > 0 {
