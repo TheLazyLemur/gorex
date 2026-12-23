@@ -40,7 +40,7 @@ type renamed struct{ method, from, to string }
 
 // revisions are Rex's API revisions after 0, in order. Those to 24 are
 // Rex.app 1.0.0's published list; 25 to 31 follow Rex 1.0.1's notes, and
-// 32 to 37 Rex 1.0.2's.
+// 32 to 38 Rex 1.0.2's.
 var revisions = []revision{
 	{at: 1, renamed: &renamed{"session.new_split", "/anchor_block_id", "/anchor_id"}},
 	{at: 2, hidden: map[string][]string{
@@ -139,6 +139,7 @@ var revisions = []revision{
 		"target.resolve":         {"/results/-/target/layer_id", "/results/-/candidates/-/layer_id"},
 	}},
 	{at: 37, hidden: map[string][]string{"com.superlogical.terminal.format": {"/args/area"}}},
+	{at: 38, hidden: map[string][]string{"com.superlogical.terminal.program_resume_records": {"/records/-/program_path"}}},
 }
 
 // newest is the newest revision of the table: a connection at an older

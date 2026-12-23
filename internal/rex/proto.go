@@ -32,7 +32,7 @@ const (
 	controlProtocol  = "rex.control.v1"
 	terminalProtocol = "rex.data.terminal.v1"
 	bytesProtocol    = "rex.data.bytes.v1"
-	apiRevision      = 37
+	apiRevision      = 38
 )
 
 // The limits of the control connection, as Rex's.

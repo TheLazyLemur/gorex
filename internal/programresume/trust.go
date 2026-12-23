@@ -25,6 +25,8 @@ const (
 	DirNotAllowed    = "dir_not_allowed"
 	LaunchUnreadable = "launch_unreadable"
 	ConfigIncomplete = "config_incomplete"
+	ProgramNotFound  = "program_not_found"
+	ProgramInDir     = "program_in_dir"
 )
 
 // Rule is a trust rule, as resume.trust.<name> sets it: the start of a
@@ -143,21 +145,25 @@ var matches = map[string]*regexp.Regexp{
 
 // Launch is what the server read of a record's process: the command
 // line it was started with and its environment, the names it goes by,
-// and whether it runs under a program other than a shell.
+// the files it runs, its executable first and then, for an interpreter,
+// its script, and whether it runs under a program other than a shell.
 type Launch struct {
 	Args, Env []string
 	Names     []string
+	Files     []string
 	Wrapped   bool
 }
 
 // Verdict is whether a record is trusted, by which rule, why not, and
-// the command and variables a restart runs.
+// the command and variables a restart runs, and for a command that
+// starts with a bare name, the file a restart runs for it.
 type Verdict struct {
-	Trusted bool
-	Rule    string
-	Reason  string
-	Command []string
-	Env     []string
+	Trusted     bool
+	Rule        string
+	Reason      string
+	Command     []string
+	Env         []string
+	ProgramPath string
 }
 
 // Judge decides whether rules trust the reported command argv of a
@@ -167,13 +173,15 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 	if incomplete {
 		return Verdict{Reason: ConfigIncomplete}
 	}
-	var rule *Rule
-	for i := range rules {
-		// A rule with an any word names detected programs alone: a
-		// report could put anything in its place.
-		if !rules[i].anyWord() && rules[i].names(argv) {
-			rule = &rules[i]
-			break
+	rule := naming(rules, argv)
+	// A report that starts with a path no rule names is the program its
+	// name is, if the path leads to the running program.
+	reported := ""
+	if rule == nil && filepath.IsAbs(argv[0]) {
+		path := argv[0]
+		argv = append([]string{filepath.Base(path)}, argv[1:]...)
+		if rule = naming(rules, argv); rule != nil {
+			reported = path
 		}
 	}
 	switch {
@@ -202,6 +210,20 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 		return Verdict{Reason: DirNotAllowed}
 	}
 	v := Verdict{Trusted: true, Rule: rule.Name, Command: cmd}
+	switch {
+	case reported != "":
+		if _, err := os.Stat(reported); err != nil {
+			return Verdict{Reason: ProgramNotFound}
+		}
+		if !l.runs(reported) {
+			return Verdict{Reason: ProgramDiffers}
+		}
+		v.ProgramPath = reported
+	case filepath.Base(cmd[0]) == cmd[0]:
+		if v.ProgramPath, v.Reason = l.lookPath(cmd[0], cwd); v.Reason != "" {
+			return Verdict{Reason: v.Reason}
+		}
+	}
 	for _, name := range rule.KeptEnv() {
 		for _, kv := range l.Env {
 			// Windows names a variable in any case; the rule's name is kept.
@@ -212,6 +234,100 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 		}
 	}
 	return v
+}
+
+// naming is the first rule that names the reported command argv; a rule
+// with an any word names detected programs alone, as a report could put
+// anything in its place.
+func naming(rules []Rule, argv []string) *Rule {
+	for i := range rules {
+		if !rules[i].anyWord() && rules[i].names(argv) {
+			return &rules[i]
+		}
+	}
+	return nil
+}
+
+// lookPath is the file a restart runs for the program name, as the PATH
+// the process was started with finds it, from cwd: the first that is the
+// running program, or that lies outside cwd, by its path and its real
+// path, or why there is none. A PATH entry that is not absolute counts
+// for nothing. With no PATH to read, the program is the running one when
+// the process is named after it.
+func (l Launch) lookPath(name, cwd string) (string, string) {
+	path, ok := l.getenv("PATH")
+	if !ok {
+		if slices.Contains(l.Names, name) && len(l.Files) > 0 && l.Files[0] != "" {
+			return l.Files[0], ""
+		}
+		return "", ProgramNotFound
+	}
+	inside := func(p string) bool {
+		real, _ := filepath.EvalSymlinks(cwd)
+		return cwd != "" && (within(p, cwd) || real != "" && within(p, real))
+	}
+	found := false
+	for _, dir := range filepath.SplitList(path) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		for _, f := range l.candidates(filepath.Join(dir, name)) {
+			if st, err := os.Stat(f); err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode()&0o111 == 0 {
+				continue
+			}
+			found = true
+			if real, err := filepath.EvalSymlinks(f); l.runs(f) || err == nil && !inside(f) && !inside(real) {
+				return f, ""
+			}
+		}
+	}
+	if found {
+		return "", ProgramInDir
+	}
+	return "", ProgramNotFound
+}
+
+// candidates are the files PATH finds for file: on Windows, it with each
+// of PATHEXT's extensions unless it has one of them.
+func (l Launch) candidates(file string) []string {
+	if runtime.GOOS != "windows" {
+		return []string{file}
+	}
+	exts, ok := l.getenv("PATHEXT")
+	if !ok {
+		exts = ".COM;.EXE;.BAT;.CMD"
+	}
+	var out []string
+	for _, ext := range strings.Split(exts, ";") {
+		if ext == "" {
+			continue
+		}
+		if strings.EqualFold(filepath.Ext(file), ext) {
+			return []string{file}
+		}
+		out = append(out, file+ext)
+	}
+	return out
+}
+
+// runs reports whether file is one the process runs.
+func (l Launch) runs(file string) bool {
+	st, err := os.Stat(file)
+	return err == nil && slices.ContainsFunc(l.Files, func(f string) bool {
+		ft, err := os.Stat(f)
+		return f != "" && err == nil && os.SameFile(st, ft)
+	})
+}
+
+// getenv is the launch environment's variable name, in any case on
+// Windows.
+func (l Launch) getenv(name string) (string, bool) {
+	for _, kv := range l.Env {
+		if k, v, _ := strings.Cut(kv, "="); k == name || runtime.GOOS == "windows" && strings.EqualFold(k, name) {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // anyWord reports whether a word of the rule's command is rex.match.any.
@@ -315,7 +431,7 @@ func Detect(rules []Rule, l Launch, cwd, home string, incomplete bool) (v Verdic
 	}
 	for _, r := range rules {
 		if r.Detect && slices.Contains(l.Names, r.Command[0].Lit) {
-			if v, named := r.detect(l.Args[1:], cwd, home); named {
+			if v, named := r.detect(l, cwd, home); named {
 				return v, true
 			}
 		}
@@ -324,7 +440,8 @@ func Detect(rules []Rule, l Launch, cwd, home string, incomplete bool) (v Verdic
 }
 
 // detect is Detect for one rule.
-func (r Rule) detect(args []string, cwd, home string) (Verdict, bool) {
+func (r Rule) detect(l Launch, cwd, home string) (Verdict, bool) {
+	args := l.Args[1:]
 	cmd, reason := []string{r.Command[0].Lit}, ""
 	next, leftover := 1, false
 	// dash is a word that reads as a flag; -- does not, as Rex has it.
@@ -410,7 +527,13 @@ func (r Rule) detect(args []string, cwd, home string) (Verdict, bool) {
 	if len(r.Run) > 0 {
 		cmd = slices.Clone(r.Run)
 	}
-	return Verdict{Trusted: true, Rule: r.Name, Command: cmd}, true
+	v := Verdict{Trusted: true, Rule: r.Name, Command: cmd}
+	if filepath.Base(cmd[0]) == cmd[0] {
+		if v.ProgramPath, v.Reason = l.lookPath(cmd[0], cwd); v.Reason != "" {
+			return Verdict{Reason: v.Reason, Command: cmd[:1]}, true
+		}
+	}
+	return v, true
 }
 
 func expand(dir, home string) string {
