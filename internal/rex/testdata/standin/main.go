@@ -34,6 +34,14 @@
 //	env FILE        writes its environment to FILE, a line a variable, sorted
 //	touch FILE      makes FILE, empty
 //	write FILE B64  makes FILE, holding what the base64 B64 decodes to
+//	start FILE SECONDS
+//	                starts a program that shares its output and sleeps
+//	                SECONDS, and writes the program's PID to FILE
+//	startaway FILE SECONDS
+//	                start, with the program in a session of its own, or on
+//	                Windows out of this one's job
+//	window FILE     writes to FILE whether it has a console window: window
+//	                or none
 //	exit N          ends with status N
 //	kill            kills itself, as SIGKILL does
 //	term            sends itself SIGTERM, or, where there are no signals,
@@ -46,6 +54,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -190,15 +199,25 @@ func main() {
 		case "env":
 			file, env := next(), os.Environ()
 			slices.Sort(env)
-			// Written aside, then renamed, so that a reader never sees it half written.
-			if err := os.WriteFile(file+".tmp", []byte(strings.Join(env, "\n")+"\n"), 0o600); err != nil {
+			writeWhole(file, strings.Join(env, "\n")+"\n")
+		case "start", "startaway":
+			file := next()
+			cmd := exec.Command(os.Args[0], "sleep", next())
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+			if step == "startaway" {
+				cmd.SysProcAttr = away()
+			}
+			if err := cmd.Start(); err != nil {
 				fmt.Fprintln(os.Stderr, "standin:", err)
 				os.Exit(1)
 			}
-			if err := os.Rename(file+".tmp", file); err != nil {
-				fmt.Fprintln(os.Stderr, "standin:", err)
-				os.Exit(1)
+			writeWhole(file, strconv.Itoa(cmd.Process.Pid))
+		case "window":
+			text := "none"
+			if hasWindow() {
+				text = "window"
 			}
+			writeWhole(next(), text)
 		case "touch":
 			if err := os.WriteFile(next(), nil, 0o600); err != nil {
 				fmt.Fprintln(os.Stderr, "standin:", err)
@@ -230,6 +249,19 @@ func main() {
 			fmt.Fprintf(os.Stderr, "standin: no step %q\n", step)
 			os.Exit(2)
 		}
+	}
+}
+
+// writeWhole makes file, holding text: written aside, then renamed, so
+// that a reader never sees it half written.
+func writeWhole(file, text string) {
+	err := os.WriteFile(file+".tmp", []byte(text), 0o600)
+	if err == nil {
+		err = os.Rename(file+".tmp", file)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "standin:", err)
+		os.Exit(1)
 	}
 }
 

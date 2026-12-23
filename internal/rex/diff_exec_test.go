@@ -1,4 +1,4 @@
-//go:build darwin || freebsd || linux
+//go:build darwin || freebsd || linux || windows
 
 package rex
 
@@ -9,15 +9,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
 
 // TestDifferentialExecStopsChildren runs, in a configuration file's
-// actions on a throwaway Rex and a GoRex server, commands whose shell
-// starts a program of its own, stops each command the ways a script can,
-// and compares what each action gave and whether the shell's program
+// actions on a throwaway Rex and a GoRex server, commands that start a
+// program of their own, stops each command the ways a script can, and
+// compares what each action gave and whether the command's program
 // outlived it.
 func TestDifferentialExecStopsChildren(t *testing.T) {
 	// given
@@ -40,22 +39,28 @@ func TestDifferentialExecStopsChildren(t *testing.T) {
 }
 
 // stopChildren runs, on the server listening on sock whose configuration
-// file is init.lua in dir, actions whose command is a shell that starts
-// sleep and writes its PID to a file, and says for each what the action
-// returned, how long it took, and whether sleep was still running a
+// file is init.lua in dir, actions whose command starts a program that
+// sleeps and writes its PID to a file, and says for each what the action
+// returned, how long it took, and whether that program was still running a
 // moment after.
 func stopChildren(t *testing.T, sock, dir string) string {
 	t.Helper()
 	pidFile := filepath.Join(dir, "pid")
-	// shell is a command whose shell starts sleep, script, and then waits.
-	shell := func(script string) string {
-		return fmt.Sprintf(`{"sh", "-c", %s}`, strconv.Quote("sleep 300 & echo $! > "+pidFile+"; "+script))
+	// command starts the program by the step start, and then does steps.
+	command := func(start string, steps ...string) string {
+		var words []string
+		for _, w := range standin(append([]string{start, pidFile, "300"}, steps...)...) {
+			words = append(words, strconv.Quote(w))
+		}
+		return "{" + strings.Join(words, ", ") + "}"
 	}
+	untilStarted := `while not rex.fs.exists(` + strconv.Quote(pidFile) + `) do h:wait(0.05) end`
 	cases := []struct{ name, run string }{
-		{"timeout", `return rex.exec(` + shell("wait") + `, { timeout = 1 })`},
-		{"kill", `local h = rex.exec.start(` + shell("wait") + `) while not rex.fs.exists(` + strconv.Quote(pidFile) + `) do h:wait(0.05) end h:kill() return h:wait()`},
-		{"end", `local h = rex.exec.start(` + shell("wait") + `) while not rex.fs.exists(` + strconv.Quote(pidFile) + `) do h:wait(0.05) end return "started"`},
-		{"own", `return rex.exec(` + shell("echo hi") + `)`},
+		{"timeout", `return rex.exec(` + command("start", "sleep", "300") + `, { timeout = 1 })`},
+		{"kill", `local h = rex.exec.start(` + command("start", "sleep", "300") + `) ` + untilStarted + ` h:kill() return h:wait()`},
+		{"end", `local h = rex.exec.start(` + command("start", "sleep", "300") + `) ` + untilStarted + ` return "started"`},
+		{"own", `return rex.exec(` + command("start", "print", "hi") + `)`},
+		{"leaves", `return rex.exec(` + command("startaway", "sleep", "300") + `, { timeout = 1 })`},
 	}
 	var lua strings.Builder
 	for _, cc := range cases {
@@ -79,15 +84,17 @@ func stopChildren(t *testing.T, sock, dir string) string {
 		if b, err := os.ReadFile(pidFile); err == nil {
 			pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
 			if err != nil {
-				t.Fatalf("%s: sleep's PID %q: %v", cc.name, b, err)
+				t.Fatalf("%s: the program's PID %q: %v", cc.name, b, err)
 			}
 			time.Sleep(500 * time.Millisecond)
-			alive = syscall.Kill(pid, 0) == nil
+			alive = processAlive(pid)
 			if alive {
-				syscall.Kill(pid, syscall.SIGKILL)
+				if p, err := os.FindProcess(pid); err == nil {
+					p.Kill()
+				}
 			}
 		}
-		fmt.Fprintf(&out, "%s: %s %v in %v; sleep running %v\n", cc.name, res, err, took, alive)
+		fmt.Fprintf(&out, "%s: %s %v in %v; program running %v\n", cc.name, res, err, took, alive)
 	}
 	return out.String()
 }
