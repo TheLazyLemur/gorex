@@ -98,15 +98,17 @@ func stopCases(pidFile string) []stopCase {
 		return `local h = rex.exec.start(` + cmd + `, {` + opts + `}) while not rex.fs.exists(` + strconv.Quote(pidFile) + `) do h:wait(0.05) end `
 	}
 	waits := command("start", pidFile, "300", "sleep", "300")
+	// brief ends by itself, for when nothing stops it.
+	brief := command("start", pidFile, "300", "sleep", "3")
 	return []stopCase{
 		{"timeout", `return rex.exec(` + waits + `, { timeout = 1 })`},
 		{"kill", started(waits, "") + `h:kill() return h:wait()`},
 		{"kill_hup", started(waits, "") + `h:kill("SIGHUP") return h:wait()`},
-		{"end", started(waits, "") + `return "started"`},
-		{"end_detached", started(command("start", pidFile, "300", "sleep", "3"), "detach = true") + `return "started"`},
+		{"end", started(brief, "") + `return "started"`},
+		{"end_detached", started(brief, "detach = true") + `return "started"`},
 		{"own", `return rex.exec(` + command("start", pidFile, "300", "print", "hi") + `)`},
 		// A program its program starts, and one that leaves its group or job.
-		{"timeout_deep", `return rex.exec(` + command("run", standinBin, "start", pidFile, "300", "sleep", "300") + `, { timeout = 1 })`},
+		{"timeout_deep", `return rex.exec(` + command("run", standinBin, "start", pidFile, "300", "sleep", "3") + `, { timeout = 1 })`},
 		{"timeout_left", `return rex.exec(` + command("startaway", pidFile, "300", "sleep", "300") + `, { timeout = 1 })`},
 	}
 }

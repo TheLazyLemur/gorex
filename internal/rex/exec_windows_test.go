@@ -13,8 +13,9 @@ import (
 // TestDifferentialConsoleWindows starts a throwaway Rex and a GoRex
 // server detached, as rex server start does, without a console, and
 // compares which of the programs they start have a console window:
-// rex.exec's, a terminal's own, and the probe of a nushell that is to run
-// a program again after a restart.
+// rex.exec's, in an action and in a rex do without a console, a terminal's
+// own, and the probe of a nushell that is to run a program again after a
+// restart. Rex 1.1.0-preview.3 opens a window for the probe, and GoRex none.
 func TestDifferentialConsoleWindows(t *testing.T) {
 	bin, err := exec.LookPath("rex")
 	if err != nil {
@@ -39,8 +40,12 @@ func TestDifferentialConsoleWindows(t *testing.T) {
 	rex, ours := consoleWindows(t, bin), consoleWindows(t, gorexCLIBin(t))
 
 	// then
-	// ... the same ones have a window on both
+	// ... the same ones have a window on both, but Rex's probe
 	t.Logf("Rex: %+v", rex)
+	if rex.probe != "window" || ours.probe != "none" {
+		t.Errorf("the probe had: Rex %s, want window; GoRex %s, want none", rex.probe, ours.probe)
+	}
+	rex.probe, ours.probe = "", ""
 	if rex != ours {
 		t.Errorf("Rex:   %+v\nGoRex: %+v", rex, ours)
 	}
@@ -48,7 +53,7 @@ func TestDifferentialConsoleWindows(t *testing.T) {
 
 // consoleNotes says, of each program a server started, whether it had a
 // console window, and what the nushell probe's first argument was.
-type consoleNotes struct{ exec, terminal, probe, probeArg string }
+type consoleNotes struct{ exec, do, terminal, probe, probeArg string }
 
 // consoleWindows starts the rex CLI bin's server detached, runs an action
 // that runs a program, and a stand-in nushell whose program a trust rule
@@ -70,6 +75,11 @@ func consoleWindows(t *testing.T, bin string) consoleNotes {
 end }`)
 	c, stop := startDetached(t, bin, dir, "STANDIN_STEPS=window "+note("probe")+" args "+note("args"))
 	must(t, c, "client.action", map[string]any{"action": "exec"}, nil)
+	do := guardedCmd(t, bin, socketIn(dir), nil, "do", "-e", `return rex.exec({`+strconv.Quote(standinBin)+`, "window", `+strconv.Quote(note("do"))+`})`)
+	do.SysProcAttr = detached()
+	if out, err := do.CombinedOutput(); err != nil {
+		t.Fatalf("%s do: %v\n%s", bin, err, out)
+	}
 	steps := "window " + note("terminal") + " run " + filepath.Join(resumer(t), "claude.exe") + " --resume " + resumeSession
 	report := "claude|--resume|" + resumeSession
 	sid, blocks := newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &BlockOptions{Shell: nu, Login: new(bool), Env: EnvVars{
@@ -81,7 +91,7 @@ end }`)
 	defer stop()
 	must(t, c, "session.attach", map[string]any{"session_id": sid}, nil)
 	arg, _, _ := strings.Cut(noteIn(note("args")), "\n")
-	return consoleNotes{noteIn(note("exec")), noteIn(note("terminal")), noteIn(note("probe")), arg}
+	return consoleNotes{noteIn(note("exec")), noteIn(note("do")), noteIn(note("terminal")), noteIn(note("probe")), arg}
 }
 
 // noteIn is what a program wrote to file, once it has, or that it wrote

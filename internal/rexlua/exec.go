@@ -52,9 +52,11 @@ type command struct {
 	timeout bool
 	err     error
 	// group is set when the program leads a process group of its own, or on
-	// Windows a job: job is its handle, 0 once closed, which mu guards.
+	// Windows has no console window.
 	group bool
-	job   uintptr
+	// job is the handle of the program's job on Windows, 0 once closed,
+	// which mu guards.
+	job uintptr
 }
 
 // chunk is a piece of a program's output for a function that streams it.
