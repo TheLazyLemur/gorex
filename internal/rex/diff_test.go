@@ -351,7 +351,10 @@ func (r *recorder) take() []any {
 
 // run runs a scenario's steps on three connections to one server,
 // returning what each step gave. With want, it waits after each step
-// until the observer has heard as many events as want gives for it.
+// until the observer has heard as many events as want gives for it. A
+// step followed by an until step gives its events to that step: what it
+// starts, as a program's exit after the line it reads, comes as it comes,
+// and the until step waits for it.
 func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) []outcome {
 	t.Helper()
 	conns := append(three[:], nil)
@@ -386,6 +389,7 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 		rec.mu.Unlock()
 	})
 	var out []outcome
+	var carried []any
 	for i, s := range steps {
 		var args any
 		if err := json.Unmarshal([]byte(s.args), &args); err != nil {
@@ -546,12 +550,17 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 		// many as GoRex did. A Rex that sends more fails this step or
 		// the next.
 		conns[observer].Call("session.list", map[string]any{}, nil)
-		for deadline := time.Now().Add(5 * time.Second); want != nil && rec.count() < want[i] && time.Now().Before(deadline); {
+		for deadline := time.Now().Add(5 * time.Second); want != nil && len(carried)+rec.count() < want[i] && time.Now().Before(deadline); {
 			time.Sleep(5 * time.Millisecond)
 		}
-		events := rec.take()
-		for _, e := range events {
+		heard := rec.take()
+		for _, e := range heard {
 			m.collect(e)
+		}
+		events := append(carried, heard...)
+		carried = nil
+		if i+1 < len(steps) && strings.Contains(steps[i+1].method, " until ") {
+			carried, events = events, nil
 		}
 		o.Result, o.Events = m.normalise(res), m.normalise(events).([]any)
 		o.pidWidths = m.pidWidths
