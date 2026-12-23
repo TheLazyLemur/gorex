@@ -78,6 +78,8 @@ type Server struct {
 	quit        chan struct{}
 	quitOnce    sync.Once
 	httpSrv     *http.Server
+	// policyStop is why the device policy stopped the server, if it did.
+	policyStop error
 
 	staging stagingRecords
 
@@ -280,7 +282,7 @@ func ServeWith(o ServeOptions) error {
 				return err
 			}
 		}
-		listeners = append(listeners, listener{Endpoint: Endpoint(sock), Addresses: []string{sock}, Transport: localTransport, Admission: "peer_credentials"})
+		listeners = append(listeners, listener{Endpoint: Endpoint(sock), Addresses: []string{sock}, Transport: localTransport, Admission: "peer_credentials", lns: []net.Listener{ln}})
 	}
 	var td *tailscaled
 	for i, l := range extra {
@@ -297,6 +299,7 @@ func ServeWith(o ServeOptions) error {
 			// As Rex's, which numbers --extra-listen's endpoints from 0.
 			return fmt.Errorf("binding extra listener %d: %w", slices.Index(o.Extra, l), err)
 		}
+		info.lns = ln
 		lns, listeners = append(lns, ln...), append(listeners, info)
 	}
 	listeners[0].Primary = true
@@ -352,7 +355,7 @@ func ServeWith(o ServeOptions) error {
 	log.Printf("rex: serving on %s (pid %d)", listeners[0].Endpoint, os.Getpid())
 	notifyReady()
 	s.startConfigTimers()
-	s.serve(lns)
+	s.serve()
 
 	// The timers of the configuration file end with the server.
 	s.mu.Lock()
@@ -382,7 +385,9 @@ func ServeWith(o ServeOptions) error {
 			os.Remove(l.Address)
 		}
 	}
-	return nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.policyStop
 }
 
 // watchIdle shuts the server down once it has had no blocks and no

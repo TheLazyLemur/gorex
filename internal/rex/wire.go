@@ -86,6 +86,8 @@ func peer(r *http.Request) principal {
 // holds up the server.
 type wsConn struct {
 	ws *websocket.Conn
+	// nc is the connection it came on.
+	nc net.Conn
 	// rev is the API revision the connection speaks.
 	rev  int
 	mu   sync.Mutex
@@ -324,6 +326,7 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn := newWSConn(ws, rev)
+	conn.nc = r.Context().Value(connKey{}).(net.Conn)
 	c, resumed := s.join(conn, who, h)
 	if c == nil {
 		ws.Close(websocket.StatusGoingAway, "server stopping")
@@ -592,18 +595,29 @@ func (s *Server) endClient(c *ctrl) {
 }
 
 // serve serves Rex's endpoints on the listeners until the server quits.
-func (s *Server) serve(lns []net.Listener) {
-	srv := &http.Server{
-		Handler:     admit(s.handler()),
-		ConnContext: func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) },
-		ErrorLog:    log.New(log.Writer(), "rex: http: ", 0),
+func (s *Server) serve() {
+	h := admit(s.handler())
+	newSrv := func(h http.Handler) *http.Server {
+		return &http.Server{
+			Handler:     h,
+			ConnContext: func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) },
+			ErrorLog:    log.New(log.Writer(), "rex: http: ", 0),
+		}
 	}
+	// Built-in Tailscale's node is served by srv, each listener by its own.
+	srv := newSrv(h)
 	s.mu.Lock()
 	s.httpSrv = srv
-	s.mu.Unlock()
-	for _, ln := range lns {
-		go srv.Serve(ln)
+	for i := range s.listeners {
+		l := &s.listeners[i]
+		l.live = &liveConns{conns: map[net.Conn]struct{}{}}
+		l.srv = newSrv(l.live.track(h))
+		for _, ln := range l.lns {
+			go l.srv.Serve(ln)
+		}
 	}
+	s.mu.Unlock()
+	go s.watchPolicy(policyEvery, policyRecheck)
 	if t := s.opts.Tailscale; t.On {
 		in := tailscaleEnableIn{AllowTailnetMembers: t.AllowMembers, AuthKey: t.AuthKey, AdvertiseTags: t.Tags}
 		if _, err := s.tailscaleEnable(nil, in); err != nil {
@@ -612,6 +626,11 @@ func (s *Server) serve(lns []net.Listener) {
 	}
 	<-s.quit
 	srv.Close()
+	s.mu.Lock()
+	for _, l := range s.listeners {
+		l.srv.Close()
+	}
+	s.mu.Unlock()
 	s.closeTailnet()
 	s.mu.Lock()
 	s.stopping = true

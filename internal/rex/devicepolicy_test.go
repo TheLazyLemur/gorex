@@ -6,12 +6,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"gorex/internal/devicepolicy"
+
+	"github.com/coder/websocket"
 )
 
 // policyOf is a device policy of text, as a file at Rex's Linux path
@@ -224,7 +228,8 @@ func TestDevicePolicyStatusOverTCPLikeRex(t *testing.T) {
 			// given
 			// ... a server whose primary endpoint is anonymous TCP, with a
 			// socket too, started under a policy that allows it, which then
-			// changes
+			// changes, a check of the policy passing since
+			quickPolicyChecks(t)
 			var text atomic.Pointer[string]
 			allowed := `{"version": 1}`
 			text.Store(&allowed)
@@ -253,17 +258,225 @@ func TestDevicePolicyStatusOverTCPLikeRex(t *testing.T) {
 			}
 			defer viaTCP.Close()
 			text.Store(&c.then)
+			time.Sleep(2 * (policyEvery + policyRecheck))
 
 			// when
 			// ... a TCP client asks for its status
 			got := policyStatus(t, viaTCP)
 
 			// then
-			// ... it gets no store, and reasons and warnings worded
-			// without them, as Rex's
+			// ... the server still serves it, as the policy turned it off
+			// by no key, and it gets no store, and reasons and warnings
+			// worded without them, as Rex's
 			if want := indent(jsonValue([]byte(c.want))); got != want {
 				t.Errorf("device_policy %s, want %s", got, want)
 			}
 		})
+	}
+}
+
+// changingPolicy is a device policy of text until set changes it, read
+// as a file at Rex's Linux path would be.
+func changingPolicy(text string) (set func(string), read func() *devicepolicy.Policy) {
+	var p atomic.Pointer[string]
+	p.Store(&text)
+	return func(s string) { p.Store(&s) },
+		func() *devicepolicy.Policy { return devicepolicy.Parse([]byte(*p.Load()), policyAt, Version) }
+}
+
+// quickPolicyChecks has the servers the test starts read the policy
+// every 200 ms, and again 50 ms after a read that turns something off,
+// in place of Rex's minute and second.
+func quickPolicyChecks(t *testing.T) {
+	every, recheck := policyEvery, policyRecheck
+	policyEvery, policyRecheck = 200*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { policyEvery, policyRecheck = every, recheck })
+}
+
+// tcpControl opens a control connection to the server at addr, past its
+// hello.
+func tcpControl(t *testing.T, addr string) *websocket.Conn {
+	t.Helper()
+	ws, _, err := websocket.Dial(context.Background(), "ws://"+addr+"/api/control", &websocket.DialOptions{Subprotocols: []string{controlProtocol}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ws.CloseNow() })
+	send(t, ws, `{"type": "hello"}`)
+	return ws
+}
+
+func TestDevicePolicyClosesExtraListener(t *testing.T) {
+	// given
+	// ... a server with a socket and an anonymous TCP listener, a client
+	// on the TCP one, under a policy that allows it
+	quickPolicyChecks(t)
+	set, read := changingPolicy(`{"version": 1}`)
+	o := DefaultOptions(testDir(t))
+	l, err := ParseListen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Extra, o.AllowAnonymous, o.DevicePolicy = []Listen{l}, true, read
+	viaSock, _ := serveWith(t, o)
+	defer viaSock.Shutdown()
+	var before statusOut
+	must(t, viaSock, "server.status", map[string]any{}, &before)
+	addr := before.Listeners[1].Addresses[0]
+	viaTCP := tcpControl(t, addr)
+
+	// when
+	// ... the policy turns anonymous listeners off
+	changed := time.Now()
+	set(`{"version": 1, "allow_anonymous": false}`)
+	closed := closeOf(t, viaTCP)
+	took := time.Since(changed)
+
+	// then
+	// ... within a check and its second read, the TCP client's
+	// connection ends with Rex's status and reason, the listener is gone
+	// from listeners and refuses connections, and nothing is left for a
+	// restart
+	want := websocket.CloseError{Code: websocket.StatusPolicyViolation, Reason: "the device policy no longer allows this connection"}
+	if closed != want || took < policyRecheck || took > policyEvery+policyRecheck+time.Second {
+		t.Errorf("closed with %v after %v, want %v within %v", closed, took, want, policyEvery+policyRecheck)
+	}
+	var after statusOut
+	must(t, viaSock, "server.status", map[string]any{}, &after)
+	if len(after.Listeners) != 1 || after.Listeners[0].Transport != localTransport {
+		t.Errorf("listeners %+v, want the socket alone", after.Listeners)
+	}
+	if c, err := net.Dial("tcp", addr); err == nil {
+		c.Close()
+		t.Errorf("%s still takes connections", addr)
+	}
+	if got := policyStatus(t, viaSock); strings.Contains(got, "restart_required") {
+		t.Errorf("device_policy %s lists something for a restart", got)
+	}
+}
+
+func TestDevicePolicyDoesNotWaitForASilentClient(t *testing.T) {
+	// given
+	// ... a server with an anonymous TCP listener, which accepted a client
+	// that never reads, and so never answers a close, and a dial tunnel's
+	// open connection, under a policy that allows it
+	quickPolicyChecks(t)
+	set, read := changingPolicy(`{"version": 1}`)
+	o := DefaultOptions(testDir(t))
+	l, err := ParseListen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Extra, o.AllowAnonymous, o.DevicePolicy = []Listen{l}, true, read
+	viaSock, _ := serveWith(t, o)
+	defer viaSock.Shutdown()
+	var st statusOut
+	must(t, viaSock, "server.status", map[string]any{}, &st)
+	addr := st.Listeners[1].Addresses[0]
+	tcpControl(t, addr)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	viaTCP, err := DialURL(ctx, "http://"+addr, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viaTCP.Close()
+	var sid struct {
+		ID string `json:"session_id"`
+	}
+	must(t, viaTCP, "session.create", map[string]any{"label": "fwd"}, &sid)
+	must(t, viaTCP, "session.attach", map[string]any{"session_id": sid.ID}, nil)
+	host, port, _ := net.SplitHostPort(answerAll(t))
+	var tunnel struct {
+		BlockID string `json:"block_id"`
+	}
+	must(t, viaTCP, "session.new_block", map[string]any{"session_id": sid.ID, "flavor": TunnelCreator + ".dial", "options": map[string]any{"host": host, "port": json.Number(port)}}, &tunnel)
+	stream, err := viaTCP.OpenBytes(ctx, sid.ID, tunnel.BlockID, ConnRef())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.CloseNow()
+
+	// when
+	// ... the policy turns anonymous listeners off
+	changed := time.Now()
+	set(`{"version": 1, "allow_anonymous": false}`)
+	_, _, err = stream.Read(ctx)
+	took := time.Since(changed)
+
+	// then
+	// ... the tunnel's connection ends within a check, its second read and
+	// the second a client has to read its close, whatever the silent
+	// client does
+	if limit := policyEvery + policyRecheck + policyCloseWait + time.Second; ctx.Err() != nil || took > limit {
+		t.Errorf("the tunnel ended with %v after %v, want within %v", err, took, limit)
+	}
+}
+
+func TestDevicePolicyStopsForTCPPrimary(t *testing.T) {
+	// given
+	// ... a server whose primary endpoint is anonymous TCP, with a socket
+	// too, under a policy that allows it
+	quickPolicyChecks(t)
+	set, read := changingPolicy(`{"version": 1}`)
+	o := DefaultOptions(testDir(t))
+	primary, err := ParseListen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra, err := ParseListen(Endpoint(socketIn(o.Dir)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Socket, o.Primary, o.Extra, o.AllowAnonymous, o.DevicePolicy = "", primary, []Listen{extra}, true, read
+	viaSock, done := serveWith(t, o)
+	defer viaSock.Shutdown()
+
+	// when
+	// ... the policy turns anonymous listeners off
+	set(`{"version": 1, "allow_anonymous": false}`)
+
+	// then
+	// ... the server stops within a check and its second read, saying
+	// why as Rex's
+	want := "stopped serving: the device policy now turns off --listen 127.0.0.1:0 (allow_anonymous is false in the device policy at /etc/rex/device-policy.jsonc). Listen on a Unix socket or named pipe instead, or leave out --listen to use the default local endpoint"
+	select {
+	case err := <-done:
+		if err == nil || err.Error() != want {
+			t.Errorf("the server stopped with %v, want %s", err, want)
+		}
+	case <-time.After(policyEvery + policyRecheck + 5*time.Second):
+		t.Error("the server still runs")
+	}
+}
+
+func TestDevicePolicyTurnsOffRunningTailscale(t *testing.T) {
+	// given
+	// ... a server whose built-in Tailscale was turned on and signed in
+	// with the tests' Headscale, under a policy that allows it
+	quickPolicyChecks(t)
+	set, read := changingPolicy(`{"version": 1}`)
+	_, key := headscaleKey(t, "gorex-test")
+	o := DefaultOptions(testDir(t))
+	o.Tailscale.ControlURL, o.DevicePolicy = headscaleURL, read
+	c, _ := serveWith(t, o)
+	defer c.Shutdown()
+	events := watchTailscale(t, c)
+	must(t, c, "server.tailscale.enable", map[string]any{"allow_tailnet_members": false, "auth_key": key, "hostname": nodeName("gxp")}, nil)
+	events.until(t, func(st tailscaleStatus) bool { return st.State == "running" })
+
+	// when
+	// ... the policy turns Tailscale off
+	changed := time.Now()
+	set(`{"version": 1, "allow_tailscale": false}`)
+	events.until(t, func(st tailscaleStatus) bool { return st.State == "disabled" })
+	took := time.Since(changed)
+
+	// then
+	// ... it turns off within a check and its second read, and stays off
+	var st statusOut
+	must(t, c, "server.status", map[string]any{}, &st)
+	if st.Tailscale.State != "disabled" || took > policyEvery+policyRecheck+5*time.Second {
+		t.Errorf("tailscale %q after %v, want disabled within %v", st.Tailscale.State, took, policyEvery+policyRecheck)
 	}
 }
