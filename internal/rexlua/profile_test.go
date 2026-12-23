@@ -65,12 +65,15 @@ return { line = p.lines[1].line, share = p.lines[1].samples / p.samples, fn = p.
 }
 
 // TestProfileLeavesOutWaits checks that time in rex.sleep takes no
-// samples, as Rex's took one for 300 ms.
+// samples, below pcall and in a coroutine too, as Rex's took one for
+// 300 ms.
 func TestProfileLeavesOutWaits(t *testing.T) {
 	// given
 	// ... a script that sleeps while a profile runs
 	src := `rex.profile.start()
-rex.sleep(0.3)
+rex.sleep(0.1)
+pcall(function() rex.sleep(0.1) end)
+coroutine.wrap(function() rex.sleep(0.1) end)()
 return rex.profile.stop().samples`
 	s := NewScript(ScriptOptions{Source: []byte(src), Name: "t.lua", Host: benchHost{}, Err: io.Discard})
 	defer s.Close()
@@ -87,6 +90,78 @@ return rex.profile.stop().samples`
 	var samples int
 	if err := json.Unmarshal(res, &samples); err != nil || samples > 10 {
 		t.Errorf("%s samples (%v), want 10 at most", res, err)
+	}
+}
+
+// TestProfileStartedByATailCall checks that a loop that calls no Go
+// function is sampled when the profile was started by a tail call, as
+// Rex samples it.
+func TestProfileStartedByATailCall(t *testing.T) {
+	// given
+	// ... a script whose own function starts the profile
+	src := `local function begin() return rex.profile.start() end
+begin()
+local x = 0
+for i = 1, 5e6 do x = x + i end
+local p = rex.profile.stop()
+return p.lines[1] and p.lines[1].line or 0`
+	s := NewScript(ScriptOptions{Source: []byte(src), Name: "t.lua", Host: benchHost{}, Err: io.Discard})
+	defer s.Close()
+
+	// when
+	// ... it runs
+	res, err := s.Run()
+
+	// then
+	// ... the loop's line comes first
+	if err != nil || string(res) != "4" {
+		t.Errorf("first line %s, %v; want 4", res, err)
+	}
+}
+
+// TestProfileOfAnActionThatSleeps checks that a profile an action starts
+// takes no samples while the action sleeps, but of the other actions that
+// run meanwhile, as Rex's does.
+func TestProfileOfAnActionThatSleeps(t *testing.T) {
+	// given
+	// ... an action that sleeps while its profile runs, until another has
+	// ... worked, which waits for the profile
+	c := loadPausing(t, `rex.action{ name = "sleeper", title = "Sleeper", run = function()
+  rex.profile.start()
+  started = true
+  rex.sleep(0.3)
+  while not worked do rex.sleep(0.05) end
+  local p = rex.profile.stop()
+  local first = p.lines[1] or { samples = 0 }
+  return { line = first.line, rest = p.samples - first.samples }
+end }
+rex.action{ name = "busy", title = "Busy", run = function()
+  while not started do rex.sleep(0.01) end
+  local x = 0 for i = 1, 3e6 do x = x + i end
+  worked = true
+end }`)
+	type result struct {
+		res json.RawMessage
+		err error
+	}
+	done := make(chan result)
+	go func() {
+		res, _, err := c.Lua.Act(gocontext.Background(), time.Minute, "sleeper", nil, Scope{}, "test", benchHost{})
+		done <- result{res, err}
+	}()
+
+	// when
+	// ... the other action works while the first sleeps
+	if _, _, err := c.Lua.Act(gocontext.Background(), time.Minute, "busy", nil, Scope{}, "test", benchHost{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// then
+	// ... the samples are those of its line, and hardly one of the sleeps
+	r := <-done
+	var got struct{ Line, Rest int }
+	if r.err != nil || json.Unmarshal(r.res, &got) != nil || got.Line != 12 || got.Rest > 10 {
+		t.Errorf("got %s, %v; want line 12, and 10 other samples at most", r.res, r.err)
 	}
 }
 
@@ -122,7 +197,7 @@ end)`
 
 	// then
 	// ... the profile has the handler's line first
-	if !regexp.MustCompile(`^\d+ samples in 0\.\d\d s, each for 1 ms\n *\d+\.\d% +\d+\.\d ms  t\.lua:3(\n|$)`).MatchString(out.String()) {
+	if !regexp.MustCompile(`^\d+ samples in \d+\.\d\d s, each for 1 ms\n *\d+\.\d% +\d+\.\d ms  t\.lua:3(\n|$)`).MatchString(out.String()) {
 		t.Errorf("printed\n%s\nwant the totals, then t.lua:3", out.String())
 	}
 }

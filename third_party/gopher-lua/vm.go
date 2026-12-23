@@ -83,6 +83,9 @@ func mainLoopWithContext(L *LState, baseframe *callFrame) {
 // profile runs: it records the samples due before each instruction. An
 // instruction returns 2 where it may have started a profile, so that the
 // loops without this check turn to it.
+// shortcut: a loop whose metamethod or iterator starts a profile turns to
+// this one at its next call of a Go function; check after callR as well if
+// a script needs it sooner.
 func profiledLoop(L *LState, baseframe *callFrame) {
 	p := L.G.profile
 	p.enter()
@@ -1450,6 +1453,9 @@ func init() {
 				}
 				if L.currentFrame == nil || L.currentFrame.Fn.IsG || luaframe == baseframe {
 					return 1
+				}
+				if L.G.profile != nil {
+					return 2
 				}
 			} else {
 				base := cf.Base

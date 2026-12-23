@@ -62,8 +62,8 @@ type profiler struct {
 	start    time.Time
 	// due counts the samples the timer took since the loop last looked,
 	// and flag tells the loop there are some. live is how many loops run
-	// Lua, less the waits: the timer takes samples only while it is above
-	// zero.
+	// Lua since the wait under way began, if one is: the timer takes
+	// samples only while it is above zero.
 	due  atomic.Int64
 	flag atomic.Bool
 	live atomic.Int32
@@ -115,8 +115,10 @@ func (ls *LState) PauseProfile() (resume func()) {
 	if p == nil {
 		return func() {}
 	}
-	p.live.Add(-1)
-	return func() { p.live.Add(1) }
+	// Every loop below the wait waits with it, as those of a pcall or a
+	// coroutine that sleeps.
+	n := p.live.Swap(0)
+	return func() { p.live.Add(n) }
 }
 
 func (p *profiler) close() {
