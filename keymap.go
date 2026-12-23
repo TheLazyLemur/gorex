@@ -102,7 +102,9 @@ func keymapArgs() map[string]any {
 	}
 	in := map[string]any{"actions": declared, "defaults": []any{map[string]any{"name": "default", "bindings": defaults}}}
 	if l := prefs.Shortcuts; len(l.Bindings)+len(l.Removals) > 0 {
-		in["overrides"] = []any{map[string]any{"name": shortcutLayer, "bindings": l.Bindings, "removals": l.Removals}}
+		// Copies: the main thread changes the layer in place (slices.DeleteFunc)
+		// while client.keymap encodes these on loadKeymap's goroutine.
+		in["overrides"] = []any{map[string]any{"name": shortcutLayer, "bindings": slices.Clone(l.Bindings), "removals": slices.Clone(l.Removals)}}
 	}
 	return in
 }
