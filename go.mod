@@ -13,7 +13,7 @@ require (
 	github.com/spf13/pflag v1.0.10
 	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f
 	github.com/yuin/gopher-lua v1.1.2
-	go.mitchellh.com/libghostty v0.0.0-20261123035439-5bbe1d0d0990
+	go.mitchellh.com/libghostty v0.0.0-20261210190507-cb560b30038f
 	golang.org/x/crypto v0.59.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0

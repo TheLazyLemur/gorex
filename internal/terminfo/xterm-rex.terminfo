@@ -2,7 +2,7 @@
 #
 # GoRex's terminals are libghostty-vt's, so the capabilities are Ghostty's,
 # from src/terminfo/ghostty.zig at the libghostty revision GoRex builds
-# (74d1983f27eb004ef442c8353bd703eba19c93b6; Ghostty is MIT licensed), in
+# (58deb5fb92503433c9da25047f9e7932b0ef1a2c; Ghostty is MIT licensed), in
 # its order. Two things are not Ghostty's: the names, which are Rex's, so
 # that one installed entry serves both apps, and Pst, which says that the
 # terminal takes OSC 7501 program status reports, whose parameter is the
