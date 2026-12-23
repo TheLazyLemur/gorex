@@ -335,3 +335,34 @@ func TestStatusTextLikeRex(t *testing.T) {
 		})
 	}
 }
+
+func TestStatusTextNeedsRestartLikeRex(t *testing.T) {
+	// given
+	// ... a server status reporting an untrusted policy, which turns off
+	// the TCP primary listener the server keeps, as the CLI reads it
+	path := policyFile(t, `{"version": 2}`)
+	p := policyAt(path)
+	b, err := json.Marshal(p.Status(true, nil, []Item{NewItem("http://127.0.0.1:47298", "--listen", p.Check(Anonymous))}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st *Status
+	if err := json.Unmarshal(b, &st); err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... it is written as text
+	var w bytes.Buffer
+	st.WriteText(&w)
+
+	// then
+	// ... it is Rex 1.1.0-preview.3's, which lists the listener for a
+	// restart
+	r := "the device policy at <path> cannot be trusted: version is 2, but this version of Rex reads only version 1 (the policy may be written for a different version of Rex)"
+	want := "policy: managed\n  remote access: locked: " + r + "\n  tailscale: locked: " + r + "\n  anonymous listeners: locked: " + r + "\n  pairing: locked: " + r + "\n  websocket origins: none: " + r + "\n" +
+		"  needs restart: --listen http://127.0.0.1:47298: " + r + "\n"
+	if got := strings.ReplaceAll(w.String(), path, "<path>"); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}

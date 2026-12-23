@@ -54,8 +54,9 @@ func originsText(any bool, patterns []string, reason string) string {
 }
 
 // WriteText writes the policy as rex server status and rex whoami show
-// it: a line, then what it turns off, and what it turned off as the
-// server started. A nil s is no policy.
+// it: a line, then what it turns off, what it turned off as the server
+// started, and what the server still serves that it turns off. A nil s
+// is no policy.
 func (s *Status) WriteText(w io.Writer) {
 	if s == nil || !s.Managed {
 		fmt.Fprintln(w, "policy: none")
@@ -77,12 +78,17 @@ func (s *Status) WriteText(w io.Writer) {
 		}
 		fmt.Fprintf(w, "  websocket origins: %s\n", originsText(false, patterns, o.Reason))
 	}
-	for _, it := range s.Disabled {
-		what := it.Name
+	what := func(it Item) string {
 		if it.Source != it.Name {
-			what = it.Source + " " + it.Name
+			return it.Source + " " + it.Name
 		}
-		fmt.Fprintf(w, "  turned off at start: %s\n", what)
+		return it.Name
+	}
+	for _, it := range s.Disabled {
+		fmt.Fprintf(w, "  turned off at start: %s\n", what(it))
+	}
+	for _, it := range s.RestartRequired {
+		fmt.Fprintf(w, "  needs restart: %s: %s\n", what(it), it.Reason)
 	}
 }
 

@@ -3,6 +3,8 @@
 package rex
 
 import (
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/user"
@@ -102,6 +104,12 @@ type listener struct {
 	Transport string   `json:"transport" jsonschema:"unix, named_pipe, tcp or tailscale."`
 	Admission string   `json:"admission,omitempty" jsonschema:"Which callers it lets in."`
 	Primary   bool     `json:"primary,omitempty" jsonschema:"Whether it is the primary endpoint."`
+	// lns are what it listens on, srv serves them, and live are the
+	// connections of its requests that run, which the device policy may
+	// close (devicepolicy.go).
+	lns  []net.Listener
+	srv  *http.Server
+	live *liveConns
 }
 
 type whoamiOut struct {
