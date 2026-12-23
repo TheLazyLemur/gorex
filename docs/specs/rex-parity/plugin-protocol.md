@@ -241,7 +241,7 @@ scripted plugins declared in the configuration file (#312), from Rex
 Measured on 1.1.0-preview.2 and preview.3, which behave alike, with
 `internal/rex/testdata/blocks` (#477), and kept by `TestPluginBlocksMatchRex`, but for what says otherwise.
 
-**Making one.** Rex does not check the options against `options_schema`:
+**Making one.** Rex lists a creator's flavors by name, in byte order. It does not check the options against `options_schema`:
 the plugin gets any JSON. An error's `code` is one of `not_found`,
 `conflict`, `invalid_input` (`bad_request` to the caller), `refused` and
 `too_large`; any other is `internal`. The caller reads `creating "com.example.probe.page":

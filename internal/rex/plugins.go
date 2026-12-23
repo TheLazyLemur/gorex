@@ -799,6 +799,7 @@ func pluginCreator(plugin string, w blockplugin.Creator) (*blockCreator, error) 
 		}
 		c.flavors = append(c.flavors, made)
 	}
+	slices.SortFunc(c.flavors, func(a, b flavor) int { return strings.Compare(a.Name, b.Name) }) // as Rex lists them
 	if len(w.API) > 0 {
 		if err := json.Unmarshal(w.API, c.declared); err != nil {
 			return nil, fmt.Errorf("the creator's API: %w", err)
