@@ -46,6 +46,7 @@ local calls = {
   { "fs.exists", function(f) return f("/") end },
   { "json.encode", function(f) return f{ 1 } end },
   { "json.decode", function(f) return f("[1]") end },
+  { "text.width", function(f) return f("probe") end },
   { "log", function(f) return f("probe") end },
   { "time.now", function(f) return f() end },
   { "time.format", function(f) return f(0) end },

@@ -80,7 +80,7 @@ var where = []struct {
 	{[]string{"server", "servers"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"client.queue"}, [6]rule{raises, actionsOnly, works, works, works, actionsOnly}},
 	{[]string{"exec", "exec.start", "exec.session", "fs.*"}, [6]rule{works, works, works, works, missing, missing}},
-	{[]string{"layout.*", "json.*", "log", "lock"}, [6]rule{works, works, works, works, works, works}},
+	{[]string{"layout.*", "json.*", "text.*", "log", "lock"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"time.*"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"sleep", "wait", "stop", "after", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
 	{[]string{"args", "session_id", "block_id", "client_id"}, [6]rule{missing, missing, works, works, missing, missing}},
@@ -102,6 +102,7 @@ var members = map[string][]string{
 		"focus_block", "focus_window", "focus_direction", "focus_next_pane", "focus_previous_pane", "focus_next_window", "focus_previous_window", "set_label",
 		"set_window_label", "set_block_label", "attach", "detach", "help"},
 	"client": {"inspect", "set_label", "perform", "undo_close"},
+	"text":   {"pad", "truncate", "truncate_left", "width", "wrap"},
 	"fs":     {"exists", "home_dir", "list", "mkdir", "read", "realpath", "remove", "script_dir", "stat", "symlink", "write"},
 	"time":   {"now", "monotonic", "format", "parse"},
 }
