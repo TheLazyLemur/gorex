@@ -105,6 +105,9 @@ func (p *pty) kill() {
 	}
 }
 
+// noWindow does nothing: only Windows gives a program a console window.
+func noWindow(*exec.Cmd) {}
+
 // ownGroup starts cmd in a process group of its own, which cancelling
 // cmd kills whole, the programs the shell started with it.
 func ownGroup(cmd *exec.Cmd) {

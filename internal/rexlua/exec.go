@@ -51,8 +51,10 @@ type command struct {
 	mu      sync.Mutex
 	timeout bool
 	err     error
-	// group is set when the program leads a process group of its own.
+	// group is set when the program leads a process group of its own, or on
+	// Windows a job: job is its handle, 0 once closed, which mu guards.
 	group bool
+	job   uintptr
 }
 
 // chunk is a piece of a program's output for a function that streams it.
@@ -167,9 +169,7 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 	cmd := exec.Command(argv[0], argv[1:]...)
 	// In rex do a command stays in the terminal's foreground job, as Rex's:
 	// it can read /dev/tty, and Ctrl-C reaches it.
-	if c.group = r.script == nil; c.group {
-		ownGroup(cmd)
-	}
+	c.group = r.script == nil
 	// A program the command left running holds its output open; as Rex's,
 	// rex.exec returns soon after the command ends all the same.
 	cmd.WaitDelay = time.Second
@@ -255,12 +255,13 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 	}
 	cmd.Stdout, cmd.Stderr = c.writer(0), c.writer(1)
 	c.detach = start && lua.LVAsBool(opts.RawGetString("detach"))
-	if err := cmd.Start(); err != nil {
+	if err := c.start(cmd); err != nil {
 		return nil, fmt.Sprintf("%s: %v", argv[0], err)
 	}
 	c.cmd = cmd
 	go func() {
 		c.err = cmd.Wait()
+		c.ended()
 		close(c.done)
 	}()
 	if timeout > 0 {
@@ -436,7 +437,7 @@ func handleMeta(L *lua.LState, c *command) *lua.LTable {
 		// As Rex: Windows has no signals, so any kill, whatever it names,
 		// terminates the program.
 		if runtime.GOOS == "windows" {
-			if err := c.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			if err := c.signal(syscall.SIGKILL); err != nil && !errors.Is(err, os.ErrProcessDone) {
 				return failed(L, "h:kill: "+err.Error())
 			}
 			L.Push(lua.LTrue)

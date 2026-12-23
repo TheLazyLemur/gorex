@@ -9,9 +9,17 @@ import (
 	"syscall"
 )
 
-// ownGroup starts cmd in a process group of its own, so that stopping it
-// stops the programs it started too.
-func ownGroup(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
+// start starts cmd, in a process group of its own when c has one, so that
+// stopping it stops the programs it started too.
+func (c *command) start(cmd *exec.Cmd) error {
+	if c.group {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
+	return cmd.Start()
+}
+
+// ended has nothing to let go of: a process group ends by itself.
+func (c *command) ended() {}
 
 // signal sends sig to the program and, when sig stops it and the program
 // has a group of its own, to the programs it started, as Rex does.

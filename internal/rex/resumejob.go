@@ -378,7 +378,9 @@ func nuRunsJobs(sh string) bool {
 			args = []string{"--commands", "do --env {|p, a|\n" + nuProbeRun + "\n} " + cmd + " " + nuList([]string{"/d", "/c", "echo", "rex-nu-probe", "*"})}
 			want = "rex-nu-hook rex-nu-probe *\r\n"
 		}
-		out, err := exec.CommandContext(ctx, sh, append([]string{"--no-config-file", "--no-std-lib"}, args...)...).Output()
+		probe := exec.CommandContext(ctx, sh, append([]string{"--no-config-file", "--no-std-lib"}, args...)...)
+		noWindow(probe)
+		out, err := probe.Output()
 		cancel()
 		runs = err == nil && string(out) == want
 		nuJobRunners.Store(sh, runs)
