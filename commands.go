@@ -119,8 +119,8 @@ func (a *App) menu() *mygo.Menu {
 
 // do runs fn on the window's thread, as a change that redraws it.
 func (a *App) do(fn func()) {
-	if a.win != nil {
-		a.win.Update(fn)
+	if win := a.window(); win != nil {
+		win.Update(fn)
 	}
 }
 

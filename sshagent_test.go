@@ -55,9 +55,10 @@ func TestSSHAgentStatus(t *testing.T) {
 		t.Skip("SSH agent chooses among agents at Unix sockets, as Rex's app does on macOS; Windows' ssh asks its agent at a named pipe, which GoRex does not read yet")
 	}
 	// given
-	// ... the app; the test's own agents, one with a key and one without; a socket nothing listens on, and a file
+	// ... the app and its Settings, which check the agent as it changes; the test's own agents, one with a key and one without; a socket nothing listens on, and a file
 	keepPrefs(t)
 	a, _ := newTestApp(t)
+	openSettings(t, a)
 	one, none := throwawayAgent(t, 1), throwawayAgent(t, 0)
 	t.Setenv("SSH_AUTH_SOCK", throwawayAgent(t, 2))
 	dead := filepath.Join(filepath.Dir(none), "dead.sock")
@@ -100,9 +101,11 @@ func TestSSHAgentStatus(t *testing.T) {
 	for _, c := range cases {
 		run(a, "client.setting.remote_hosts.ssh.agent", map[string]any{"value": c.agent})
 		run(a, "client.setting.remote_hosts.ssh.custom_path", map[string]any{"value": c.path})
-		got = append(got, agentStatus(nil))
+		g, sock := chosenAgent()
+		got = append(got, agentStatus(g, sock, nil))
 	}
-	withHosts := agentStatus(hosts)
+	g, sock := chosenAgent()
+	withHosts := agentStatus(g, sock, hosts)
 
 	// then
 	// ... each status is Rex's

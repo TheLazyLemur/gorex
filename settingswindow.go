@@ -87,6 +87,7 @@ func (a *App) showSettings() {
 // the agents.
 func (w *settingsWindow) refresh() {
 	readAgents()
+	g, sock := chosenAgent()
 	go func() {
 		if _, err := w.s.followTailnet(); err != nil {
 			log.Printf("following Tailscale: %v", err)
@@ -98,7 +99,7 @@ func (w *settingsWindow) refresh() {
 		if err := ownServer(func(c *rex.Client) error { return c.Call("hosts.list", map[string]any{}, &out) }); err != nil {
 			log.Printf("hosts.list: %v", err)
 		}
-		note := agentStatus(out.Hosts)
+		note := agentStatus(g, sock, out.Hosts)
 		w.post(func() { w.report, w.hosts, w.agentNote = r, out.Hosts, note })
 	}()
 }

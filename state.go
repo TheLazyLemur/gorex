@@ -167,7 +167,9 @@ type App struct {
 	// taken are the keys shortcuts took this frame, kept between frames
 	// to make no map on each.
 	taken map[combo]bool
-	win     *mygo.Window
+	// win is the window, nil without one; the main thread sets it under
+	// postMu (setWindow), as other goroutines read it (window).
+	win *mygo.Window
 	// places is Navigate Back and Forward's history.
 	places places
 	// quick is set on the quick terminal's window (visibility.go).
@@ -281,10 +283,27 @@ func (a *App) post(fn func()) {
 	a.postMu.Unlock()
 }
 
+// setWindow sets the window, nil for none, and what closes it.
+func (a *App) setWindow(win *mygo.Window) {
+	a.postMu.Lock()
+	defer a.postMu.Unlock()
+	a.win, a.closeWindow = win, nil
+	if win != nil {
+		a.closeWindow = win.Close
+	}
+}
+
+// window is the window, nil without one, for any goroutine.
+func (a *App) window() *mygo.Window {
+	a.postMu.Lock()
+	defer a.postMu.Unlock()
+	return a.win
+}
+
 // update runs fn on the main thread, in the window, or in the next frame
 // of a view without one.
 func (a *App) update(fn func()) {
-	if win := a.win; win != nil {
+	if win := a.window(); win != nil {
 		win.Update(fn)
 	} else {
 		a.post(fn)
@@ -420,7 +439,7 @@ func (s *shared) openWindow(a *App, session string) *App {
 		s.listening = true
 		h := s.local()
 		h.client.OnEvent(func(e rex.Event) { s.onEvent(h, e) })
-		a.loadKeymap()
+		a.loadKeymap(keymapArgs())
 		go s.watch(h)
 	}
 	if session == "" {
@@ -473,7 +492,7 @@ func (a *App) closed() {
 	if s.quickWin == a {
 		s.quickWin = nil
 	}
-	a.win, a.closeWindow = nil, nil
+	a.setWindow(nil)
 	if last {
 		// A copy: dropHost takes each out of s.conns.
 		for _, h := range slices.Clone(s.conns[1:]) {
@@ -669,7 +688,7 @@ func (s *shared) onEvent(h *hostConn, e rex.Event) {
 	case "keymap_changed":
 		// The keymap is this machine's server's (keymap.go).
 		if w := s.front(); w != nil && h.remote == nil {
-			go w.loadKeymap()
+			w.update(func() { go w.loadKeymap(keymapArgs()) })
 		}
 		return
 	case "session_destroyed":

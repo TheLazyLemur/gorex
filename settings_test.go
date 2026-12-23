@@ -246,7 +246,7 @@ func TestShortcutsPage(t *testing.T) {
 	// ... Settings, its keymap loaded, the Shortcuts page chosen in its sidebar
 	keepPrefs(t)
 	a, tt := newTestApp(t)
-	a.loadKeymap()
+	a.loadKeymap(keymapArgs())
 	tt.Frame()
 	st := openSettings(t, a)
 	st.Frame()
@@ -368,7 +368,7 @@ func TestShortcutsPageConfigKeys(t *testing.T) {
 	// ... a configuration file binding ⌃⌥X to New Tab, and Settings on Shortcuts filtered to New Tab
 	keepPrefs(t)
 	a, tt := newConfiguredApp(t, func(string) string { return `rex.bind("ctrl+alt+x", "client.tab.new")` + "\n" })
-	a.loadKeymap()
+	a.loadKeymap(keymapArgs())
 	tt.Frame()
 	st := openSettings(t, a)
 	a.settings.page = "shortcuts"

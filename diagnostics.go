@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -226,7 +227,7 @@ func (s *shared) reconnect(h *hostConn, c *rex.Client) {
 		w.showSession(w.freeSession([]string{was[w]}))
 	}
 	if w := s.front(); w != nil && h.remote == nil {
-		go w.loadKeymap()
+		go w.loadKeymap(keymapArgs())
 	}
 }
 
@@ -238,6 +239,10 @@ type diagnostics struct {
 	report serverReport
 	// method and params are the call to make, result its answer.
 	method, params, result string
+	// posted are the goroutines' changes waiting, without a window, for
+	// the next frame (update), under postMu.
+	postMu sync.Mutex
+	posted []func()
 }
 
 // showDiagnostics opens Rex Diagnostics, or brings it to the front.
@@ -267,12 +272,16 @@ func (d *diagnostics) refresh() {
 	}()
 }
 
+// update runs a goroutine's change on the main thread: in the window, or
+// without one in the next frame, as Settings' post does.
 func (d *diagnostics) update(fn func()) {
 	if d.win != nil {
 		d.win.Update(fn)
-	} else {
-		fn()
+		return
 	}
+	d.postMu.Lock()
+	d.posted = append(d.posted, fn)
+	d.postMu.Unlock()
 }
 
 // call makes the call typed, and shows its answer.
@@ -299,6 +308,13 @@ func (d *diagnostics) call() {
 }
 
 func (d *diagnostics) view(c *ui.Context) {
+	d.postMu.Lock()
+	fns := d.posted
+	d.posted = nil
+	d.postMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
 	k := colorsOf(c)
 	c.Root().Background(k.bgBottom)
 	ui.Scroll(c).Fill().Padding(20).Children(func() {

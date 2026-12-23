@@ -244,14 +244,19 @@ func (s *shared) tailnetChanged(st tsStatus) {
 // Notifications' Tailscale rows, as Rex's: sign-in only when the device
 // loses its sign-in while the app runs, approval when an administrator
 // must approve it, and failure when Tailscale turns off with an error.
+// It runs off the main thread, so it reads the rows under the tailnet's
+// lock, which they are changed under.
 func (s *shared) tailnetNotices(old, st tsStatus) {
 	show := func(id, title, body string) { desktop.show(id, title, body, s.showServerSettings) }
+	s.tailnet.mu.Lock()
+	signIn, approval, failure := on(prefs.TailnetSignInNotices), on(prefs.TailnetApprovalNotices), on(prefs.TailnetFailureNotices)
+	s.tailnet.mu.Unlock()
 	switch {
-	case st.State == "needs_login" && old.State == "running" && on(prefs.TailnetSignInNotices):
+	case st.State == "needs_login" && old.State == "running" && signIn:
 		show("tailscale-sign-in", "GoRex needs you to sign in to Tailscale", "This Mac's Tailscale sign-in ended, so GoRex no longer serves over your tailnet.")
-	case st.State == "needs_machine_approval" && old.State != st.State && on(prefs.TailnetApprovalNotices):
+	case st.State == "needs_machine_approval" && old.State != st.State && approval:
 		show("tailscale-approval", "Approve this Mac in Tailscale", "An administrator of your tailnet has to approve this device before GoRex serves on it.")
-	case st.Error != "" && st.Error != old.Error && on(prefs.TailnetFailureNotices):
+	case st.Error != "" && st.Error != old.Error && failure:
 		show("tailscale-failures", "Tailscale stopped", st.Error)
 	}
 }
@@ -407,7 +412,14 @@ func tailscaleSettings() (server, notices, developer []*setting) {
 	}
 	notice := func(title, help string, p **bool) *setting {
 		g, set := boolOf(p)
-		return &setting{page: "notifications", section: "System Notifications", title: title, help: help, get: g, set: set}
+		// tailnetNotices reads the row on the goroutine that follows
+		// Tailscale, under the tailnet's lock.
+		locked := func(s *shared, v any) error {
+			s.tailnet.mu.Lock()
+			defer s.tailnet.mu.Unlock()
+			return set(s, v)
+		}
+		return &setting{page: "notifications", section: "System Notifications", title: title, help: help, get: g, set: locked}
 	}
 	notices = []*setting{
 		notice("Tailscale sign-in", "A system notification when this Mac's Tailscale sign-in ends while GoRex runs.", &prefs.TailnetSignInNotices),

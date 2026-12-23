@@ -294,7 +294,7 @@ func (a *App) resetAllShortcuts() {
 // the keymap again.
 func (a *App) shortcutsChanged() {
 	saveSettings()
-	go a.loadKeymap()
+	go a.loadKeymap(keymapArgs())
 }
 
 // shortcutsLua is the recorded layer as init.lua would spell it.
@@ -395,5 +395,5 @@ func (a *App) takeSettingsFile() {
 		return
 	}
 	prefs.Shortcuts = disk.Shortcuts
-	go a.loadKeymap()
+	go a.loadKeymap(keymapArgs())
 }

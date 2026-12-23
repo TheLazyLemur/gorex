@@ -48,16 +48,17 @@ type activeMode struct {
 // loadKeymap declares the app's actions to the server with its default
 // keys, and takes the keymap the server resolves from them, the
 // configuration file and the app's overrides, which client.keymap lists
-// in the order to try them. It runs off the main thread.
+// in the order to try them. It runs off the main thread, so its
+// arguments, which read prefs, are taken on the main thread.
 // The keymap is the home server's, this machine's, on every host, as
 // Rex's app installs its home server's keymap.
-func (a *App) loadKeymap() {
+func (a *App) loadKeymap(args map[string]any) {
 	var km struct {
 		Bindings []keyBinding   `json:"bindings"`
 		Modes    []keyMode      `json:"modes"`
 		Actions  []serverAction `json:"actions"`
 	}
-	err := a.local().client.Call("client.keymap", keymapArgs(), &km)
+	err := a.local().client.Call("client.keymap", args, &km)
 	if err != nil {
 		log.Printf("client.keymap: %v", err)
 		return
@@ -101,7 +102,9 @@ func keymapArgs() map[string]any {
 	}
 	in := map[string]any{"actions": declared, "defaults": []any{map[string]any{"name": "default", "bindings": defaults}}}
 	if l := prefs.Shortcuts; len(l.Bindings)+len(l.Removals) > 0 {
-		in["overrides"] = []any{map[string]any{"name": shortcutLayer, "bindings": l.Bindings, "removals": l.Removals}}
+		// Copies: the main thread changes the layer in place (slices.DeleteFunc)
+		// while client.keymap encodes these on loadKeymap's goroutine.
+		in["overrides"] = []any{map[string]any{"name": shortcutLayer, "bindings": slices.Clone(l.Bindings), "removals": slices.Clone(l.Removals)}}
 	}
 	return in
 }
