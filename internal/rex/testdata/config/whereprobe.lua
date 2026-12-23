@@ -42,6 +42,7 @@ local calls = {
   { "client.queue", function(f) return f("client.mode.exit_all") end },
   { "exec", function(f) return f{ "true" } end },
   { "exec.start", function(f) return f{ "true" }:wait() end },
+  { "exec.login_path", function(f) return f() end },
   { "layout.block", function(f) return f{ flavor = "com.superlogical.terminal.shell" } end },
   { "fs.exists", function(f) return f("/") end },
   { "json.encode", function(f) return f{ 1 } end },

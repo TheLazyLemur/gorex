@@ -105,6 +105,13 @@ func (p *pty) kill() {
 	}
 }
 
+// ownGroup starts cmd in a process group of its own, which cancelling
+// cmd kills whole, the programs the shell started with it.
+func ownGroup(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+}
+
 // setSize sets the terminal's size in cells.
 func setSize(f *os.File, cols, rows int) error {
 	ws := &unix.Winsize{Col: uint16(clamp(cols)), Row: uint16(clamp(rows))}

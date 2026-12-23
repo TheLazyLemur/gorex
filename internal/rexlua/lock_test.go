@@ -37,7 +37,7 @@ rex.bind("ctrl+k", function() rex.lock("L") end)`
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c := LoadConfig(path, nil)
+	c := LoadConfig(path, nil, nil)
 	defer c.Close()
 	if len(c.Diagnostics) != 0 {
 		t.Fatalf("the file is wrong: %+v", c.Diagnostics)
@@ -85,7 +85,7 @@ rex.bind("ctrl+k", function() end)`
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c := LoadConfig(path, nil)
+	c := LoadConfig(path, nil, nil)
 	defer c.Close()
 	if len(c.Diagnostics) != 0 {
 		t.Fatalf("the file is wrong: %+v", c.Diagnostics)

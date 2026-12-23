@@ -102,8 +102,9 @@ func (c *Config) Close() { c.Lua.close() }
 
 // LoadConfig runs the configuration file at path, as it runs while it
 // loads, and reports what it found. What it logs goes to log, nowhere when
-// that is nil.
-func LoadConfig(path string, log *Logger) *Config {
+// that is nil. login finds the PATH of the account's login shell, for the
+// server; nil uses the PATH the process has.
+func LoadConfig(path string, log *Logger, login LoginPath) *Config {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
@@ -118,7 +119,7 @@ func LoadConfig(path string, log *Logger) *Config {
 		c.Diagnostics = append(c.Diagnostics, Diagnostic{Severity: "error", Message: err.Error()})
 		return c
 	}
-	r := &run{ctx: configLoad, main: path, dir: filepath.Dir(path), hash: sha256.New(), logger: log}
+	r := &run{ctx: configLoad, main: path, dir: filepath.Dir(path), hash: sha256.New(), logger: log, login: login}
 	r.hash.Write(src)
 	L := r.state()
 	fn, err := L.Load(bytes.NewReader(src), path)
