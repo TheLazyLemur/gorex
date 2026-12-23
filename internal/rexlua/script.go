@@ -122,7 +122,6 @@ func NewScript(opts ScriptOptions) *Script {
 	s := &Script{opts: opts, ctx: ctx, end: end, more: make(chan struct{}, 1)}
 	s.r = &run{ctx: scriptLoad, main: opts.Name, typed: opts.Typed, dir: opts.Dir, named: true, out: opts.Err, host: opts.Host, script: s,
 		scope: Scope{SessionID: opts.SessionID, BlockID: opts.BlockID, ClientID: opts.ClientID}}
-	s.r.hash = nopHash{}
 	s.L = s.r.state()
 	s.L.SetContext(ctx)
 	return s
@@ -672,12 +671,3 @@ func matches(L *lua.LState, filter, ev, ctx lua.LValue) bool {
 	}
 	return true
 }
-
-// nopHash is the hash of a script, which nothing reads.
-type nopHash struct{}
-
-func (nopHash) Write(p []byte) (int, error) { return len(p), nil }
-func (nopHash) Sum(b []byte) []byte         { return b }
-func (nopHash) Reset()                      {}
-func (nopHash) Size() int                   { return 0 }
-func (nopHash) BlockSize() int              { return 1 }

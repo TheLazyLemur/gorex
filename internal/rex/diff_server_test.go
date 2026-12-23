@@ -171,8 +171,7 @@ func bindingSteps() []call {
 // configSteps load the configuration file at each server.config_reload:
 // none, then files that stop with an error, one that runs to its end,
 // and none again, each server's file init.lua in its directory. One
-// requires modules, one of which requires another, each in the hash in
-// the order they load.
+// requires modules, one of which requires another.
 var configSteps = []call{
 	{actor, "client.keymap", `{"server_actions":"none"}`},
 	{actor, "server.status config", `{}`},

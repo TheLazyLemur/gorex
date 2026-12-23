@@ -70,10 +70,10 @@ Known differences from Rex:
   loads or a module not found, and `rex config check`'s notes under its
   counts, are in GoRex's own words; Lua's own messages are Rex's, byte for
   byte.
-- The hash covers the modules a file requires in GoRex's own way: Rex's
-  is the SHA-256 of the file when it requires none, as GoRex's is, but
-  how it adds a module's text is unknown, so the two differ once one is
-  required.
+- Since Rex 1.1.0-preview.2 the hash is of the keymap a load produced,
+  not of the file: a module the file requires counts only through what
+  it binds, removes, declares and defines, and the diagnostics. A
+  diagnostic in GoRex's own words therefore gives a hash of its own.
 - `rex config check` shows Rex's built-in Program Resume rules alone, and
   no settings: `rex.set` comes with phase 5.
 - `rex.servers`/`rex.server` came with phase 6 (story 81, 6.6);

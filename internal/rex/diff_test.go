@@ -117,7 +117,9 @@ type outcome struct {
 //   - A named pipe's remote_addr, the server's own pipe, becomes "<pipe>":
 //     each server listens on its own.
 //   - A host list's hash becomes a placeholder, as an ID: it covers
-//     updated_at, which each server sets from its own clock.
+//     updated_at, which each server sets from its own clock. So does a
+//     keymap's hash in a step whose result names the server's directory:
+//     it covers the load's diagnostics, which name files there.
 //   - server_status, in session.bootstrap, is left out: it describes the
 //     server process (its pid, socket and instance) and Rex's Tailscale
 //     and pairing, which GoRex has not.
@@ -175,6 +177,26 @@ func (m *placeholders) name(id, as string) {
 	m.toName[id], m.toID[as] = as, id
 	m.suffix[id[len(id)-8:]] = as
 	m.short[id[len(id)-6:]] = as + "~6"
+}
+
+// keymapHashes gives each keymap hash in v, beside its generation, a
+// placeholder, as an ID: the hash covers the load's diagnostics, which
+// name files in each server's own directory.
+func (m *placeholders) keymapHashes(v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		if h, ok := v["hash"].(string); ok && v["generation"] != nil && len(h) == 64 && m.toName[h] == "" {
+			m.count["keymap"]++
+			m.name(h, fmt.Sprintf("keymap#%d", m.count["keymap"]))
+		}
+		for _, k := range sortedKeys(v) {
+			m.keymapHashes(v[k])
+		}
+	case []any:
+		for _, e := range v {
+			m.keymapHashes(e)
+		}
+	}
 }
 
 // collect gives each ID in v a placeholder, in the order a walk of v
@@ -511,13 +533,17 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 		if method == "client.keymap" && err == nil {
 			res = normaliseKeymap(res)
 		}
+		// Each server's directory is its own: a diagnostic names files in
+		// it, as JSON writes it, backslashes escaped, which the keymap's
+		// hash covers even where the message is left out.
+		quoted, _ := json.Marshal(dir)
+		b, _ := json.Marshal(res)
+		namesDir := bytes.Contains(b, quoted[1:len(quoted)-1])
 		if words && err == nil {
 			res = diagnosticsInWords(res)
+			b, _ = json.Marshal(res)
 		}
-		// Each server's directory is its own: a diagnostic names files in
-		// it, as JSON writes it, backslashes escaped.
-		quoted, _ := json.Marshal(dir)
-		if b, _ := json.Marshal(res); bytes.Contains(b, quoted[1:len(quoted)-1]) {
+		if bytes.Contains(b, quoted[1:len(quoted)-1]) {
 			json.Unmarshal(bytes.ReplaceAll(b, quoted[1:len(quoted)-1], []byte("<dir>")), &res)
 		}
 		for deadline := time.Now().Add(10 * time.Second); err == nil && until != "" && !strings.Contains(fmt.Sprint(res), until) && time.Now().Before(deadline); {
@@ -554,6 +580,10 @@ func run(t *testing.T, three [3]*Client, dir string, steps []call, want []int) [
 			time.Sleep(5 * time.Millisecond)
 		}
 		heard := rec.take()
+		if namesDir {
+			m.keymapHashes(res)
+			m.keymapHashes(heard)
+		}
 		for _, e := range heard {
 			m.collect(e)
 		}

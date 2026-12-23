@@ -85,7 +85,8 @@ func (r *run) action(L *lua.LState) int {
 		case key == "args":
 			schema, err := argsSchema(v)
 			if err != nil {
-				bad = "rex.action: args: " + err.Error()
+				// As Rex's, err goes on from `field "args"`.
+				bad = `rex.action: field "args"` + err.Error()
 				return
 			}
 			a.Args = schema
@@ -128,12 +129,12 @@ func (r *run) action(L *lua.LState) int {
 func argsSchema(v lua.LValue) (json.RawMessage, error) {
 	t, ok := v.(*lua.LTable)
 	if !ok {
-		return nil, fmt.Errorf("a table, not %s", v.Type())
+		return nil, fmt.Errorf(" must be a table, got %s", v.Type())
 	}
 	if t.RawGetString("type") != lua.LNil {
 		g, err := goValue(t)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf(": %w", err)
 		}
 		return json.Marshal(g)
 	}
@@ -147,12 +148,12 @@ func argsSchema(v lua.LValue) (json.RawMessage, error) {
 		name := lua.LVAsString(k)
 		s, ok := v.(lua.LString)
 		if !ok {
-			err = fmt.Errorf("the type of %q is a string, not %s", name, v.Type())
+			err = fmt.Errorf(": shorthand type for %q must be a string, got %s", name, v.Type())
 			return
 		}
 		typ, optional := strings.CutSuffix(string(s), "?")
 		if !slices.Contains(argTypes, typ) {
-			err = fmt.Errorf("%q is not a type of %s, for %q", typ, strings.Join(argTypes, ", "), name)
+			err = fmt.Errorf(": unknown shorthand type %q for %q", s, name)
 			return
 		}
 		prop := map[string]any{}

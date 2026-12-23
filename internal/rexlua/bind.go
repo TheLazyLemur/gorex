@@ -133,7 +133,7 @@ func (r *run) bind(L *lua.LState) int {
 	b := &Binding{Keys: ks, Mode: mode, Source: r.where(L), where: fullWhere(L)}
 	switch {
 	case isFn && mode != "":
-		r.fail(L, fmt.Sprintf("rex.bind: %q is in a mode, where a key can run an action only, not a function: bind it to an action rex.action defines", lua.LVAsString(key)), mode)
+		r.fail(L, fmt.Sprintf("rex.bind: %q binds a function, but a binding in a mode can only bind an action by name, so define one with rex.action and bind that", lua.LVAsString(key)), mode)
 		return 0
 	case isFn:
 		b.fn = fn
@@ -199,7 +199,7 @@ func (r *run) unbindTable(L *lua.LState, t *lua.LTable) int {
 	if b, ok := r.keys.tables[t]; ok {
 		n := r.takeOff(func(o *Binding) bool { return o == b })
 		if n == 0 {
-			r.fail(L, "rex.unbind: the binding rex.bindings gave is no longer bound", "")
+			r.fail(L, "rex.unbind: this binding from rex.bindings was already removed", "")
 		}
 		L.Push(lua.LNumber(n))
 		return 1
@@ -213,9 +213,9 @@ func (r *run) unbindTable(L *lua.LState, t *lua.LTable) int {
 	mode, isString := L.GetField(t, "mode").(lua.LString)
 	switch {
 	case other != "":
-		r.fail(L, fmt.Sprintf("rex.unbind: a table names a whole mode, as { mode = name }, or is a binding rex.bindings gave, but this one has %q", other), "")
+		r.fail(L, fmt.Sprintf("rex.unbind: expected { mode = name } or a binding from rex.bindings, but the table has the field %q", other), "")
 	case !isString:
-		r.fail(L, "rex.unbind: a table names a whole mode, as { mode = name }, or is a binding rex.bindings gave", "")
+		r.fail(L, "rex.unbind: expected { mode = name } or a binding from rex.bindings", "")
 	default:
 		if err := keys.CheckMode(string(mode)); err != nil {
 			r.fail(L, "rex.unbind: "+err.Error(), "")
@@ -268,7 +268,7 @@ func (r *run) mode(L *lua.LState) int {
 				unknown = append(unknown, lua.LVAsString(k))
 			case v.Type() != lua.LTBool:
 				bad = true
-				r.fail(L, fmt.Sprintf("rex.mode: exclusive is true or false, not a %s", v.Type()), "")
+				r.fail(L, fmt.Sprintf("rex.mode: option \"exclusive\" must be a boolean, got %s", v.Type()), "")
 			default:
 				m.Exclusive = v == lua.LTrue
 			}
@@ -278,7 +278,7 @@ func (r *run) mode(L *lua.LState) int {
 		}
 		slices.Sort(unknown)
 		for _, u := range unknown {
-			r.warn(r.where(L), fmt.Sprintf("rex.mode: GoRex has no option %q, so it is left out", u))
+			r.warn(r.where(L), fmt.Sprintf("rex.mode: option %q is not supported by this version of Rex and was ignored", u))
 		}
 	}
 	if i := slices.IndexFunc(r.keys.modes, func(o *Mode) bool { return o.Name == m.Name }); i >= 0 {
@@ -310,7 +310,7 @@ func (r *run) bindingsOf(L *lua.LState) int {
 			}
 		})
 		if bad != "" {
-			r.fail(L, fmt.Sprintf("rex.bindings: a filter has key, mode and action alone, not %q", bad), "")
+			r.fail(L, fmt.Sprintf("rex.bindings: unknown field %q", bad), "")
 			L.Push(L.NewTable())
 			return 1
 		}
@@ -323,7 +323,7 @@ func (r *run) bindingsOf(L *lua.LState) int {
 				L.Push(L.NewTable())
 				return 1
 			case m != "":
-				r.fail(L, fmt.Sprintf("rex.bindings: key %q names mode %q, which the filter gives as mode", lua.LVAsString(k), m), "")
+				r.fail(L, fmt.Sprintf("rex.bindings: field \"key\" %q names mode %q, which belongs in the field \"mode\"", lua.LVAsString(k), m), "")
 				L.Push(L.NewTable())
 				return 1
 			}

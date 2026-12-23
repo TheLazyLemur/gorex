@@ -3,7 +3,6 @@ package rexlua
 import (
 	"bytes"
 	"fmt"
-	"hash"
 	"io"
 	"os"
 	"path/filepath"
@@ -125,7 +124,6 @@ type run struct {
 	// typed is the main file as typed, when a script was given it, the name
 	// of its places in what a script prints.
 	typed string
-	hash  hash.Hash
 	diags []Diagnostic
 	// handlers counts the rex.on handlers the configuration file set
 	// while it loaded, which do nothing.
@@ -301,7 +299,7 @@ func noStdin(L *lua.LState) {
 }
 
 // loadModule is require's loader of Lua files: package.path's, as
-// gopher-lua's, with each module it loads counted in the hash.
+// gopher-lua's.
 func (r *run) loadModule(L *lua.LState) int {
 	name := L.CheckString(1)
 	path, ok := L.GetField(L.GetGlobal("package"), "path").(lua.LString)
@@ -323,11 +321,7 @@ func (r *run) loadModule(L *lua.LState) int {
 		if err != nil {
 			L.RaiseError("%s", err)
 		}
-		// As Rex's, the hash goes on with the module's path, from the
-		// run's directory when it is under it, and its text, each after
-		// a NUL.
 		r.file(file)
-		fmt.Fprintf(r.hash, "\x00%s\x00%s", strings.TrimPrefix(file, r.dir+string(os.PathSeparator)), src)
 		L.Push(fn)
 		return 1
 	}

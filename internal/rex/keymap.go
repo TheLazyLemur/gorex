@@ -80,7 +80,7 @@ type keymapConfig struct {
 	Exists     bool   `json:"exists" jsonschema:"Whether the file existed when the server last read it."`
 	Generation uint64 `json:"generation" jsonschema:"How many times the server loaded its configuration since it started, from 1."`
 	InstanceID string `json:"instance_id" jsonschema:"The server's run, as server.status gives it: a new one means the server restarted."`
-	Hash       string `json:"hash" jsonschema:"The SHA-256 of the configuration, empty when there is none."`
+	Hash       string `json:"hash" jsonschema:"Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file."`
 }
 
 func keymapMethods() []*method {
