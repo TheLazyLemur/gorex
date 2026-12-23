@@ -14,8 +14,8 @@ has no phase-4 marks), stories 55-70 and the changelog's phase-4
 stories, each checked in a built scratch app, and the user's `init.lua`,
 all of whose keys do what it asks (unit 4.7). Left out by the user's
 decision: keys by physical position on other keyboard layouts (story 96).
-Linux runs five tests that fail as they did before (unit 4.7); Windows is
-vetted, never run.
+Linux runs five tests that fail as they did before (unit 4.7, #27). Windows
+runs, and its tests pass there against Rex's Windows build (#28).
 
 ## User Stories
 

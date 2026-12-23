@@ -15,8 +15,8 @@ registry. See [phase 0](0-checklist.md).
 
 Done but for what later phases bring: `rex.set` and `rex.match` (phase
 5), `rex.host`, `rex.server` and `rex.servers` (phase 6), the actions the
-action table marks for phases 4 to 7, and runs on Linux and Windows,
-which waited for a Docker that was not running. Unit 3.5 brought font
+action table marks for phases 4 to 7. Windows runs, its tests passing
+against Rex's Windows build (#28); Linux runs with the failures #27 lists. Unit 3.5 brought font
 size per block, Change Shortcut… (story 54), `pane.split` and
 `pane.focus` with a direction, and a check of every row of the "Where
 Each Function Works" table (story 52), each below.
