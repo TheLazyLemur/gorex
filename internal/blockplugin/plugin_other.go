@@ -29,3 +29,16 @@ func (*Plugin) Send(Message) error                                        { pani
 func (*Plugin) Request(context.Context, Request) (json.RawMessage, error) { panic("no plugin") }
 func (*Plugin) Shutdown(time.Duration) error                              { panic("no plugin") }
 func (*Plugin) Kill()                                                     { panic("no plugin") }
+func (*Plugin) OpenTerminal(context.Context, *TerminalOpen) (*Terminal, error) {
+	panic("no plugin")
+}
+
+// Terminal is never made here either.
+type Terminal struct{}
+
+func (*Terminal) Read([]byte) (int, error)     { panic("no terminal") }
+func (*Terminal) Input([]byte) error           { panic("no terminal") }
+func (*Terminal) Resize(TerminalSize) error    { panic("no terminal") }
+func (*Terminal) Stop()                        { panic("no terminal") }
+func (*Terminal) Cancel() error                { panic("no terminal") }
+func (*Terminal) Closed() (*DataClosed, error) { panic("no terminal") }

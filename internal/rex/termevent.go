@@ -143,8 +143,9 @@ func (s *Server) blockEvent(c *ctrl, in blockEventIn) (struct{}, error) {
 		s.mu.Unlock()
 		return struct{}{}, apiErr(CodeNotFound, "block not found: %s", quotedID("block", in.BlockID))
 	}
+	tui := b.tui // which a plugin's block may get when its plugin starts again
 	s.mu.Unlock()
-	if b.plug != nil {
+	if b.plug != nil && tui == nil {
 		v, err := decodeEvent(e.Type, payload)
 		if err != nil {
 			return struct{}{}, apiErr(CodeBadRequest, "netapi: decoding args for \"block.event\": decoding %s event payload: %v", e.Type, err)
@@ -155,10 +156,29 @@ func (s *Server) blockEvent(c *ctrl, in blockEventIn) (struct{}, error) {
 	if err != nil {
 		return struct{}{}, apiErr(CodeBadRequest, "netapi: decoding args for \"block.event\": decoding %s event payload: %v", e.Type, err)
 	}
+	if tui != nil {
+		s.mu.Lock()
+		a := b.availability
+		s.mu.Unlock()
+		if a != nil && e.Type != "focus" {
+			return struct{}{}, a.refusal(b.id)
+		}
+		if startsUI(e.Type, payload) && tui.revive() {
+			return struct{}{}, nil // it asked for the start, and is not typed, as in Rex
+		}
+	}
 	if len(data) > 0 {
 		b.input(data)
 	}
 	return struct{}{}, nil
+}
+
+// startsUI reports whether an event starts a terminal UI that ended: a
+// paste, or any key but one let go.
+func startsUI(typ string, payload json.RawMessage) bool {
+	v, err := decodeEvent(typ, payload)
+	k, isKey := v.(*keyEvent)
+	return err == nil && (typ == "paste" || isKey && k.Action != "release")
 }
 
 // decodeEvent reads an event of the types clients may send.
@@ -182,12 +202,12 @@ func decodeEvent(typ string, payload json.RawMessage) (v any, err error) {
 // modes ask.
 func (b *block) encode(typ string, payload json.RawMessage) ([]byte, error) {
 	v, err := decodeEvent(typ, payload)
-	if err != nil || b.vt == nil { // as in Rex, a block without a terminal takes any and does nothing
+	if err != nil {
 		return nil, err
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.closed {
+	if b.closed || b.vt == nil { // as in Rex, a block without a terminal takes any and does nothing
 		return nil, nil
 	}
 	switch e := v.(type) {
@@ -307,17 +327,17 @@ func (b *block) encodeMouse(e *mouseEvent) ([]byte, error) {
 	m := mods(e.Mods)
 	switch a {
 	case libghostty.MouseActionPress:
-		// As in Rex, a press off the screen goes nowhere.
-		if e.X < 0 || e.Y < 0 || e.X >= b.cols || e.Y >= b.rows {
-			return nil, nil
-		}
 		if button == libghostty.MouseButtonLeft && b.selects(m, e.X, e.Y) {
 			return nil, b.selectPress(e.X, e.Y)
+		}
+		// As in Rex, one off the screen does not go to the program.
+		if e.X < 0 || e.Y < 0 || e.X >= b.cols || e.Y >= b.rows {
+			return nil, nil
 		}
 		b.pressed = true
 	case libghostty.MouseActionMotion:
 		if b.selecting {
-			return nil, b.selectDrag(m, e.X, e.Y)
+			return nil, b.selectDrag(e.X, e.Y)
 		}
 	case libghostty.MouseActionRelease:
 		if b.selecting {

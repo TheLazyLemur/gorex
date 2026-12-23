@@ -81,6 +81,9 @@ func (s *Server) dataConnect(c *ctrl, in dataConnectIn) (dataConnectOut, error) 
 	if !rs.hasBlock(in.BlockID) || s.blocks[in.BlockID] == nil {
 		return dataConnectOut{}, apiErr(CodeNotFound, "block not found: %s", quotedID("block", in.BlockID))
 	}
+	if a := s.blocks[in.BlockID].availability; a != nil {
+		return dataConnectOut{}, a.refusal(in.BlockID)
+	}
 	return s.issueTicket(c, in.SessionID, in.BlockID, in.DataRefID, in.Subprotocol), nil
 }
 
@@ -364,7 +367,6 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, pipe, byte
 		}
 		return nil, audioPipe(owned), 0
 	}
-	// shortcut: a plugin block's terminal is no data source yet; open it with blockplugin's OpenTerminal (#310).
 	if b.vt == nil || t.ref != terminalDataRef || ws.Subprotocol() != terminalProtocol {
 		return nil, nil, 0
 	}
@@ -387,6 +389,9 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, pipe, byte
 	}
 	b.streams[st] = struct{}{}
 	b.reprocess.Store(true)
+	if b.tui != nil {
+		b.tui.revive()
+	}
 	return st, nil, 0
 }
 

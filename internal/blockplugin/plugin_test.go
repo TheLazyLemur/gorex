@@ -296,7 +296,8 @@ func TestSessionMatchesRex(t *testing.T) {
 	_, readErr := io.ReadFull(term, output)
 	_, boomErr := p.Request(ctx, next[*BlockCall](t, tr))
 	_, snapshotErr := p.Request(ctx, next[*BlockSnapshot](t, tr))
-	term.Close()
+	term.Stop()
+	term.Cancel()
 	closed := <-heard
 	_, closeErr := p.Request(ctx, next[*BlockClose](t, tr))
 	p.Send(next[*Stopping](t, tr))

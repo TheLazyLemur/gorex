@@ -215,7 +215,7 @@ func (b *block) encodePress(i int, binding string) ([]byte, error) {
 func (s *Server) terminalResize(c *ctrl, b *block, in TerminalSize) (struct{}, error) {
 	sz, err := in.check()
 	if err != nil {
-		return struct{}{}, apiErr(CodeBadRequest, "%v", err)
+		return struct{}{}, apiErr(CodeBadRequest, "input: validating: %v", err)
 	}
 	sz.at = time.Now()
 	s.mu.Lock()
@@ -237,6 +237,9 @@ func (s *Server) terminalResize(c *ctrl, b *block, in TerminalSize) (struct{}, e
 }
 
 func (s *Server) terminalProcess(_ *ctrl, b *block, _ struct{}) (processOut, error) {
+	if b.tui != nil {
+		return processOut{}, nil
+	}
 	b.mu.Lock()
 	exited, code, why := b.exited, b.code, b.why
 	b.mu.Unlock()
@@ -297,7 +300,7 @@ func (in TerminalSize) check() (termSize, error) {
 	case !inRange(in.Rows):
 		return termSize{}, errors.New("rows must be between 1 and 65535")
 	case (in.CellWidth == nil) != (in.CellHeight == nil):
-		return termSize{}, errors.New("send cell_width_px and cell_height_px together")
+		return termSize{}, errors.New("cell_width_px and cell_height_px must be provided together")
 	case in.CellWidth != nil && (!inRange(*in.CellWidth) || !inRange(*in.CellHeight)):
 		return termSize{}, errors.New("cell_width_px and cell_height_px must be between 1 and 65535")
 	}
@@ -431,18 +434,16 @@ func (s *Server) callBlock(c *ctrl, sessionID, blockID string, cr *blockCreator,
 	if b.plug != nil {
 		is = b.plug.creator
 	}
+	m, ui := b.method(is, name)
 	s.mu.Unlock()
-	if a != nil {
-		why := a.Message
-		if why == "" {
-			why = a.Reason
-		}
-		return nil, apiErr(CodeBlockUnavailable, "block %s is unavailable: %s", blockID, why)
+	// The terminal of a terminal UI is the server's, and answers whatever its
+	// program does; and what the block lacks it lacks then too, as in Rex.
+	if a != nil && !ui && (m != nil || b.tui == nil) {
+		return nil, a.refusal(blockID)
 	}
 	if cr != nil && cr.name != is.name {
 		return nil, apiErr(CodeConflict, "block %s is not a %s block", blockID, cr.name)
 	}
-	m := is.methodSet()[name]
 	if m == nil {
 		return nil, apiErr(CodeMethodNotFound, "method not found: %q", name)
 	}

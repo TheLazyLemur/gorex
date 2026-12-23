@@ -43,7 +43,8 @@ type block struct {
 	flavor  string
 	shell   string // what to call the program it started
 	created time.Time
-	p       *pty // nil for a block that runs no program of its own
+	p       *pty    // nil for a block that runs no program of its own
+	tui     *termUI // what draws on the terminal of a block that has one and no p
 	opts    BlockOptions
 	// availability is why the block can't take calls or input now, nil
 	// while it can; under the server's mu.
@@ -75,6 +76,7 @@ type block struct {
 	ended chan struct{} // closed once the block closes after that
 
 	titleBy, pwdBy  *processRef // who set the title, and reported the directory
+	progress        bool        // some is shown
 	results, copies *blobs
 	status          map[string]*statusRecord // OSC 7501 records by ID
 	reports         uint64                   // OSC 7501 reports read
@@ -95,7 +97,6 @@ type block struct {
 	pressed, unfocused bool
 	gesture            *libghostty.SelectionGesture
 	selecting          bool
-	selected           []byte
 	pressAt            [2]int // row and column
 	clicked            string // the link under the press
 
@@ -256,7 +257,10 @@ func (s *block) setEffects() {
 		s.send("desktop_notification", desktopNotification{Title: n.Title, Body: n.Body})
 	})
 	vt.SetEffectProgressReport(func(_ *libghostty.Terminal, r libghostty.TerminalProgressReport) {
-		s.send("progress_report", progressOf(r))
+		if p := progressOf(r); p.State != "remove" || s.progress { // which every reset removes
+			s.progress = p.State != "remove"
+			s.send("progress_report", p)
+		}
 	})
 	vt.SetEffectClipboardWrite(func(_ *libghostty.Terminal, w libghostty.ClipboardWrite) libghostty.ClipboardWriteReply {
 		for _, c := range w.Contents {
@@ -271,28 +275,36 @@ func (s *block) setEffects() {
 		}
 		return libghostty.ClipboardWriteReply{Result: libghostty.ClipboardWriteSuccess}
 	})
-	vt.SetEffectProgramStatus(func(_ *libghostty.Terminal, r libghostty.ProgramStatus) { s.reportStatus(r) })
+	vt.SetEffectProgramStatus(func(_ *libghostty.Terminal, r libghostty.ProgramStatus) {
+		if s.tui == nil { // which has no processes to report on
+			s.reportStatus(r)
+		}
+	})
 
 	// The server answers the program's queries itself, in order. A
 	// program that does not read its input must not stall the block, so
 	// the replies queue and, once the queue is full, are dropped.
-	replies := make(chan []byte, 64)
-	vt.SetEffectWritePty(func(_ *libghostty.Terminal, data []byte) {
-		select {
-		case replies <- bytes.Clone(data):
-		default:
-		}
-	})
-	go func() {
-		for {
+	if s.tui != nil {
+		vt.SetEffectWritePty(func(_ *libghostty.Terminal, data []byte) { s.tui.reply(bytes.Clone(data)) })
+	} else {
+		replies := make(chan []byte, 64)
+		vt.SetEffectWritePty(func(_ *libghostty.Terminal, data []byte) {
 			select {
-			case r := <-replies:
-				s.p.write(r)
-			case <-s.done:
-				return
+			case replies <- bytes.Clone(data):
+			default:
 			}
-		}
-	}()
+		})
+		go func() {
+			for {
+				select {
+				case r := <-replies:
+					s.p.write(r)
+				case <-s.done:
+					return
+				}
+			}
+		}()
+	}
 	vt.SetEffectXtversion(func(*libghostty.Terminal) string { return "rex " + Version })
 	vt.SetEffectSize(func(t *libghostty.Terminal) (libghostty.SizeReportSize, bool) {
 		cols, _ := t.Cols()
@@ -493,8 +505,12 @@ func newVT(cols, rows int) (*libghostty.Terminal, error) {
 	return t, nil
 }
 
-// foregroundRef names the process in the terminal's foreground.
+// foregroundRef names the process in the terminal's foreground, which a
+// terminal UI's has none of.
 func (s *block) foregroundRef() *processRef {
+	if s.p == nil {
+		return nil
+	}
 	pid := s.p.foreground()
 	if pid <= 0 {
 		return nil
@@ -627,23 +643,30 @@ func (s *block) read() {
 	for {
 		n, err := s.p.read(buf)
 		if n > 0 {
-			s.active.Store(time.Now().UnixNano())
-			// Neither scanResume, the rewriter nor the streams keep p:
-			// each copies what it holds past the next read.
-			p := buf[:n]
-			s.mu.Lock()
-			s.scanResume(p)
-			for _, seg := range s.kitty.rewrite(p) {
-				if seg.out == nil {
-					s.feed(seg.vt)
-				} else {
-					s.feedApart(seg.vt, seg.out)
-				}
-			}
-			s.mu.Unlock()
+			s.draw(buf[:n])
 		}
 		if err != nil {
 			return
+		}
+	}
+}
+
+// draw gives the terminal and the streams what the block's program or its
+// terminal UI printed. Neither scanResume, the rewriter nor the streams keep
+// p: each copies what it holds past the call.
+func (s *block) draw(p []byte) {
+	s.active.Store(time.Now().UnixNano())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.scanResume(p)
+	for _, seg := range s.kitty.rewrite(p) {
+		if seg.out == nil {
+			s.feed(seg.vt)
+		} else {
+			s.feedApart(seg.vt, seg.out)
 		}
 	}
 }
@@ -744,8 +767,13 @@ func (s *block) input(p []byte) {
 	s.mu.Lock()
 	exited := s.exited
 	s.mu.Unlock()
-	if !exited {
-		s.active.Store(time.Now().UnixNano())
+	if exited {
+		return
+	}
+	s.active.Store(time.Now().UnixNano())
+	if s.tui != nil {
+		s.tui.input(p)
+	} else {
 		s.p.write(p)
 	}
 }
@@ -776,7 +804,7 @@ func (s *block) resize(cols, rows, cellW, cellH int) bool {
 	}
 	exited := s.exited
 	s.mu.Unlock()
-	if cells && !exited {
+	if s.p != nil && cells && !exited {
 		s.p.resize(cols, rows)
 	}
 	return changed
@@ -815,6 +843,9 @@ func (s *block) applySize(sz termSize, owner, client string, who *principal) {
 	s.mu.Unlock()
 	if !s.resize(sz.cols, sz.rows, sz.cellW, sz.cellH) && who == nil {
 		return
+	}
+	if s.tui != nil {
+		s.tui.resize(s.uiSize())
 	}
 	s.mu.Lock()
 	ev := sizeChanged{Columns: uint32(s.cols), Rows: uint32(s.rows), CellWidth: uint32(s.cellW), CellHeight: uint32(s.cellH), Owner: &client, Principal: who}
@@ -885,14 +916,16 @@ func (s *block) end() {
 	for st := range s.streams {
 		st.finish(4000, "block closed", true)
 	}
-	if s.p == nil { // a tunnel's, onboarding, fs, audio or plugin's block
+	if s.vt == nil { // a tunnel's, onboarding, fs or audio block, or a plugin's that draws nothing
 		return
 	}
 	if s.gesture != nil {
 		s.gesture.Close(s.vt)
 	}
 	s.vt.Close()
-	s.p.close()
+	if s.p != nil {
+		s.p.close()
+	}
 }
 
 // keepsOpen reports whether a terminal stays open once its program

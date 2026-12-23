@@ -36,6 +36,7 @@ const (
 	pluginBlockSave     = 10 * time.Second
 	pluginBlockSaveStop = 2 * time.Second // as the server stops
 	pluginBlockClose    = 3 * time.Second
+	pluginTerminalOpen  = 5 * time.Second
 	// pluginSaveDelay is how long after a block is made, or its plugin
 	// asks, it is saved, so that a burst of asking saves it once.
 	pluginSaveDelay = 500 * time.Millisecond
@@ -89,7 +90,8 @@ type pluginBlock struct {
 	life    context.Context // while it is in its run, which its calls wait for
 	unlive  context.CancelFunc
 	saveDue bool
-	early   int // the bytes of the events it had before its session, under evMu
+	early   int    // the bytes of the events it had before its session, under evMu
+	streams uint64 // the terminal streams it opened
 	// settled is closed once a starting block no longer is.
 	settled        chan struct{}
 	events, action uint64 // the last numbers sent and read
@@ -135,14 +137,98 @@ func newPluginBlock(s *Server, id, session, flavor string, cr *blockCreator, opt
 	return b
 }
 
-// offeredBy gives a block its creator as the plugin offers it now. A
-// flavor the plugin no longer has keeps the user interface it had, as the
-// block may still come back, as in Rex.
+// offeredBy gives a block its creator as the plugin offers it now, and with
+// "terminal" in its user interface a terminal. As in Rex, it has that once:
+// as it is made, or first brought back after the server started. A flavor the
+// plugin no longer has keeps the user interface it had, as the block may
+// still come back.
 func (b *block) offeredBy(cr *blockCreator) {
 	b.plug.creator = cr
 	if i := slices.IndexFunc(cr.flavors, func(f flavor) bool { return f.Flavor == b.flavor }); i >= 0 {
 		b.plug.ui = cr.flavors[i].UI
 	}
+	if !slices.Contains(b.plug.ui, "terminal") {
+		return
+	}
+	if err := b.hostUI(b.startTerminal); err != nil {
+		slog.Error("a plugin's block has no terminal", "plugin", b.plug.plugin, "block", b.id, "error", err)
+	}
+}
+
+// pluginTerminal is a run of a plugin block's terminal UI.
+type pluginTerminal struct {
+	*blockplugin.Terminal
+	b *block
+	r *pluginRun
+}
+
+// startTerminal asks the block's plugin for its terminal UI.
+func (b *block) startTerminal(ctx context.Context, sz blockplugin.TerminalSize) (uiRun, error) {
+	p, s := b.plug, b.plug.s
+	s.mu.Lock()
+	r := p.run
+	p.streams++
+	open := &blockplugin.TerminalOpen{RequestHeader: blockplugin.RequestHeader{TimeoutMS: pluginTerminalOpen.Milliseconds()},
+		BlockID: b.id, StreamID: p.streams, Size: sz, Env: []string{"TERM=xterm-256color", "COLORTERM=truecolor"}}
+	away := r == nil || p.restoring || b.leavingUI()
+	s.mu.Unlock()
+	if away {
+		return nil, errUIAway
+	}
+	t, err := r.proc.OpenTerminal(ctx, open)
+	switch {
+	case err == nil:
+		return pluginTerminal{t, b, r}, nil
+	case r.ended():
+		return nil, errUIAway
+	}
+	return nil, err
+}
+
+// leavingUI reports whether the block's plugin is told to end, or the
+// server stops; under the server's mu.
+func (b *block) leavingUI() bool { return b.plug.leaving || b.plug.s.quitting }
+
+func (r *pluginRun) ended() bool {
+	select {
+	case <-r.proc.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+// Cancel tells the plugin that the server ended the run, but not one that
+// ends itself, as in Rex.
+func (t pluginTerminal) Cancel() error {
+	t.b.plug.s.mu.Lock()
+	leaving := t.b.leavingUI()
+	t.b.plug.s.mu.Unlock()
+	if leaving || t.r.ended() {
+		return nil
+	}
+	return t.Terminal.Cancel()
+}
+
+// End is what the plugin says of the run's end, in the results Rex has.
+func (t pluginTerminal) End() uiEnd {
+	c, err := t.Closed()
+	t.b.plug.s.mu.Lock()
+	leaving := t.b.leavingUI()
+	t.b.plug.s.mu.Unlock()
+	switch {
+	case leaving || t.r.ended():
+		return uiEnd{err: errUIAway}
+	case err != nil:
+		return uiEnd{err: err}
+	case c.TerminalResult == "done":
+		return uiEnd{done: true}
+	case c.TerminalResult == "stopped":
+		return uiEnd{}
+	case strings.TrimSpace(c.Message) == "":
+		return uiEnd{err: errors.New("the terminal UI failed")}
+	}
+	return uiEnd{err: errors.New(c.Message)}
 }
 
 // savedBlock is a block of a plugin as the saved sessions have it, which
@@ -154,8 +240,9 @@ func (s *Server) savedBlock(id, session, flavor string, saved savedPluginBlock) 
 	}
 	cr := &blockCreator{name: flavor[:dot], plugin: saved.Plugin, declared: &blockAPI{Methods: map[string]apiMethod{}}}
 	b := newPluginBlock(s, id, session, flavor, cr, saved.Options)
-	b.plug.ui, b.plug.waiting = saved.UI, true
+	b.plug.waiting = true
 	b.availability = b.waitsFor(nil)
+	b.plug.ui = saved.UI
 	return b, nil
 }
 
@@ -190,6 +277,7 @@ func (s *Server) startPluginBlock(id, session, flavor string, cr *blockCreator, 
 	r := s.supervisor.runOf(cr.plugin)
 	if r == nil { // it ended just now
 		s.mu.Unlock()
+		b.closePlugin()
 		return nil, noBlock(flavor, id, &pluginRestarting)
 	}
 	r.join(b)
@@ -198,6 +286,10 @@ func (s *Server) startPluginBlock(id, session, flavor string, cr *blockCreator, 
 		RequestHeader: blockplugin.RequestHeader{TimeoutMS: pluginBlockStart.Milliseconds()},
 		SessionID:     session, BlockID: id, Creator: cr.name, Flavor: shortFlavor(flavor), Options: options, Caller: callerOf(c)})
 	if err == nil {
+		if names := uiReserved(*cr.declared); b.tui != nil && names != "" { // Rex asks the plugin first too
+			b.closePlugin()
+			return nil, apiErr(CodeBadRequest, "hosting the terminal UI of flavor %q: the block's API uses names reserved for its terminal: %s", flavor, names)
+		}
 		r.saveSoon(b)
 		return b, nil
 	}
@@ -205,6 +297,11 @@ func (s *Server) startPluginBlock(id, session, flavor string, cr *blockCreator, 
 	b.unjoin()
 	s.mu.Unlock()
 	b.plug.cancel()
+	b.finish()
+	b.end()
+	if b.tui != nil {
+		b.tui.close()
+	}
 	var refused *blockplugin.Error
 	switch {
 	case errors.As(err, &refused):
@@ -478,6 +575,9 @@ func (s *Server) pluginAvailability(b *block, a *Availability) {
 	if a != nil && a.State == "starting" {
 		b.plug.settled = make(chan struct{})
 	}
+	if b.tui != nil {
+		b.tui.unavailable(a != nil)
+	}
 	if was := b.availability; was == a || was != nil && a != nil && *was == *a {
 		return
 	}
@@ -574,13 +674,12 @@ func (r *pluginRun) restore(b *block) {
 		}
 		return
 	}
-	a := &blockComingBack
+	a, cr := &blockComingBack, offered[i]
 	if p.waiting {
 		a = &blockRestoring
+		b.offeredBy(cr)
 	}
 	p.waiting, p.blocked = false, false
-	cr := offered[i]
-	b.offeredBy(cr)
 	r.join(b)
 	life := p.life
 	p.restoring = true
@@ -646,6 +745,9 @@ func (b *block) closePlugin() {
 	b.finish()
 	b.end()
 	p.cancel()
+	if b.tui != nil {
+		b.tui.close()
+	}
 	if r != nil {
 		r.proc.Request(context.Background(), &blockplugin.BlockClose{RequestHeader: blockplugin.RequestHeader{TimeoutMS: pluginBlockClose.Milliseconds()}, BlockID: b.id})
 	}
@@ -720,6 +822,9 @@ func (r *pluginRun) act(m *blockplugin.BlockAction) {
 	}
 	switch do.Type {
 	case "event":
+		if b.tui != nil && uiReserves("event", do.Payload.Name) {
+			return // the terminal's own say what happens on it, as in Rex
+		}
 		e := blockEvt{name: do.Payload.Name}
 		if len(do.Payload.Payload) > 0 {
 			e.payload = do.Payload.Payload

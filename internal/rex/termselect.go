@@ -69,8 +69,10 @@ func (b *block) gestureEvent(typ libghostty.SelectionGestureEventType, x, y int)
 	return ev, nil
 }
 
-// selectPress starts a selection, or a click, at a cell.
+// selectPress starts a selection, or a click, at a cell, or at the edge
+// nearest to one off the screen, as in Rex.
 func (b *block) selectPress(x, y int) error {
+	x, y = max(0, min(x, b.cols-1)), max(0, min(y, b.rows-1))
 	if b.gesture == nil {
 		g, err := libghostty.NewSelectionGesture()
 		if err != nil {
@@ -93,11 +95,12 @@ func (b *block) selectPress(x, y int) error {
 		return err
 	}
 	b.selecting, b.clicked, b.pressAt = true, b.link(x, y), [2]int{y, x}
-	return b.keepSelection(sel)
+	return b.vt.SetSelection(sel) // which follows its text as the terminal changes
 }
 
-// selectDrag moves a selection's end to a cell; alt selects a rectangle.
-func (b *block) selectDrag(m libghostty.Mods, x, y int) error {
+// selectDrag moves a selection's end to a cell. No key makes it a rectangle,
+// as in Rex; an app that selects by itself may have one.
+func (b *block) selectDrag(x, y int) error {
 	ev, err := b.gestureEvent(libghostty.SelectionGestureEventTypeDrag, x, y)
 	if err != nil {
 		return err
@@ -107,20 +110,22 @@ func (b *block) selectDrag(m libghostty.Mods, x, y int) error {
 	if err := ev.SetGeometry(geometry); err != nil {
 		return err
 	}
-	if err := ev.SetRectangle(m&libghostty.ModAlt != 0); err != nil {
-		return err
-	}
 	sel, err := b.gesture.Event(b.vt, ev)
 	if err != nil {
 		return err
 	}
-	return b.keepSelection(sel)
+	return b.vt.SetSelection(sel) // which follows its text as the terminal changes
 }
 
 // selectRelease ends a selection, sending what it selected; a click
 // that selected nothing on a link sends the link.
 func (b *block) selectRelease(x, y int) error {
 	b.selecting = false
+	if dragged, _ := b.gesture.Dragged(b.vt); dragged || [2]int{y, x} != b.pressAt { // read again, and to where it ends, as in Rex
+		if err := b.selectDrag(x, y); err != nil {
+			return err
+		}
+	}
 	ev, err := b.gestureEvent(libghostty.SelectionGestureEventTypeRelease, x, y)
 	if err != nil {
 		return err
@@ -131,28 +136,28 @@ func (b *block) selectRelease(x, y int) error {
 	}
 	dragged, _ := b.gesture.Dragged(b.vt)
 	clicks, _ := b.gesture.ClickCount(b.vt)
-	switch {
-	case b.selected != nil && (dragged || clicks > 1):
-		text := b.selected
-		b.send("selection_copied", copiedPayload(text, 0, func() uint64 { return b.results.keep(text) }))
-	case !dragged && b.clicked != "":
+	if dragged || clicks > 1 {
+		return b.copySelection()
+	}
+	if b.clicked != "" {
 		b.send("url_clicked", urlClicked{URL: b.clicked})
 	}
 	return nil
 }
 
-// keepSelection keeps the text a selection holds, nil for none. It is
-// read at once: a selection's place in the terminal holds only until
-// the terminal changes.
-func (b *block) keepSelection(sel *libghostty.Selection) error {
-	b.selected = nil
-	if sel == nil {
-		return nil
+// copySelection sends the text that is selected now, unless there is none,
+// as in Rex.
+func (b *block) copySelection() error {
+	sel, err := b.vt.Selection()
+	if err != nil || sel == nil {
+		return err
 	}
-	text, err := format(b.vt, libghostty.WithFormatterSelection(sel))
+	text, err := format(b.vt, libghostty.WithFormatterSelection(sel), libghostty.WithFormatterUnwrap(true))
 	if err != nil {
 		return err
 	}
-	b.selected = text
+	if len(text) > 0 {
+		b.send("selection_copied", copiedPayload(text, 0, func() uint64 { return b.results.keep(text) }))
+	}
 	return nil
 }
