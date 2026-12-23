@@ -617,7 +617,7 @@ func (s *Server) serve() {
 		}
 	}
 	s.mu.Unlock()
-	go s.watchPolicy()
+	go s.watchPolicy(policyEvery, policyRecheck)
 	if t := s.opts.Tailscale; t.On {
 		in := tailscaleEnableIn{AllowTailnetMembers: t.AllowMembers, AuthKey: t.AuthKey, AdvertiseTags: t.Tags}
 		if _, err := s.tailscaleEnable(nil, in); err != nil {

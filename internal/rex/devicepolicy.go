@@ -125,11 +125,15 @@ const tailscaleItem = "Tailscale"
 // off.
 const policyRefused = "the device policy no longer allows this connection"
 
+// policyCloseWait is how long a client the policy turned off has to take
+// its close frame before its connection is cut.
+const policyCloseWait = time.Second
+
 // watchPolicy applies the device policy to what the server serves until
-// it quits, as Rex's does from API revision 57: what the policy turns
-// off stays off until the server restarts.
-func (s *Server) watchPolicy() {
-	every, recheck := policyEvery, policyRecheck
+// it quits, as Rex's does from API revision 57, reading it as policyEvery
+// and policyRecheck say: what the policy turns off stays off until the
+// server restarts.
+func (s *Server) watchPolicy(every, recheck time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -139,6 +143,11 @@ func (s *Server) watchPolicy() {
 		case <-t.C:
 		}
 		p, off := devicepolicy.Confirmed(s.opts.DevicePolicy, recheck, s.runningOff)
+		select {
+		case <-s.quit: // while it waited to read again
+			return
+		default:
+		}
 		for _, name := range off {
 			s.turnOff(p, name)
 		}
@@ -169,9 +178,9 @@ func (s *Server) runningOff(p *devicepolicy.Policy) []string {
 // turnOff turns off what name names, which p turns off: built-in
 // Tailscale, as rex server tailscale off does; the primary listener by
 // stopping the server with an error, as one started under p would not
-// start; another
-// listener by closing it and every connection it accepted, its clients'
-// with status 1008.
+// start; another listener by closing it and every connection it accepted,
+// its clients' with status 1008. It waits for no client, so that one that
+// never answers its close holds up nothing else the policy turns off.
 func (s *Server) turnOff(p *devicepolicy.Policy, name string) {
 	logOff := func(it devicepolicy.Item) {
 		from := ""
@@ -209,14 +218,14 @@ func (s *Server) turnOff(p *devicepolicy.Policy, name string) {
 	}
 	s.mu.Unlock()
 	l.srv.Close()
-	var wg sync.WaitGroup
 	for _, w := range ctrls {
-		wg.Go(func() { w.closeNow(websocket.StatusPolicyViolation, policyRefused) })
+		go w.closeNow(websocket.StatusPolicyViolation, policyRefused)
 	}
-	wg.Wait()
-	for _, c := range conns {
-		c.Close()
-	}
+	time.AfterFunc(policyCloseWait, func() {
+		for _, c := range conns {
+			c.Close()
+		}
+	})
 }
 
 // liveConns are the connections of a listener's requests that run.

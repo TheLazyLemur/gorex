@@ -355,6 +355,64 @@ func TestDevicePolicyClosesExtraListener(t *testing.T) {
 	}
 }
 
+func TestDevicePolicyDoesNotWaitForASilentClient(t *testing.T) {
+	// given
+	// ... a server with an anonymous TCP listener, which accepted a client
+	// that never reads, and so never answers a close, and a dial tunnel's
+	// open connection, under a policy that allows it
+	quickPolicyChecks(t)
+	set, read := changingPolicy(`{"version": 1}`)
+	o := DefaultOptions(testDir(t))
+	l, err := ParseListen("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Extra, o.AllowAnonymous, o.DevicePolicy = []Listen{l}, true, read
+	viaSock, _ := serveWith(t, o)
+	defer viaSock.Shutdown()
+	var st statusOut
+	must(t, viaSock, "server.status", map[string]any{}, &st)
+	addr := st.Listeners[1].Addresses[0]
+	tcpControl(t, addr)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	viaTCP, err := DialURL(ctx, "http://"+addr, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viaTCP.Close()
+	var sid struct {
+		ID string `json:"session_id"`
+	}
+	must(t, viaTCP, "session.create", map[string]any{"label": "fwd"}, &sid)
+	must(t, viaTCP, "session.attach", map[string]any{"session_id": sid.ID}, nil)
+	host, port, _ := net.SplitHostPort(answerAll(t))
+	var tunnel struct {
+		BlockID string `json:"block_id"`
+	}
+	must(t, viaTCP, "session.new_block", map[string]any{"session_id": sid.ID, "flavor": TunnelCreator + ".dial", "options": map[string]any{"host": host, "port": json.Number(port)}}, &tunnel)
+	stream, err := viaTCP.OpenBytes(ctx, sid.ID, tunnel.BlockID, ConnRef())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.CloseNow()
+
+	// when
+	// ... the policy turns anonymous listeners off
+	changed := time.Now()
+	set(`{"version": 1, "allow_anonymous": false}`)
+	_, _, err = stream.Read(ctx)
+	took := time.Since(changed)
+
+	// then
+	// ... the tunnel's connection ends within a check, its second read and
+	// the second a client has to read its close, whatever the silent
+	// client does
+	if limit := policyEvery + policyRecheck + policyCloseWait + time.Second; ctx.Err() != nil || took > limit {
+		t.Errorf("the tunnel ended with %v after %v, want within %v", err, took, limit)
+	}
+}
+
 func TestDevicePolicyStopsForTCPPrimary(t *testing.T) {
 	// given
 	// ... a server whose primary endpoint is anonymous TCP, with a socket
@@ -404,7 +462,7 @@ func TestDevicePolicyTurnsOffRunningTailscale(t *testing.T) {
 	c, _ := serveWith(t, o)
 	defer c.Shutdown()
 	events := watchTailscale(t, c)
-	must(t, c, "server.tailscale.enable", map[string]any{"auth_key": key, "hostname": nodeName("gxp")}, nil)
+	must(t, c, "server.tailscale.enable", map[string]any{"allow_tailnet_members": false, "auth_key": key, "hostname": nodeName("gxp")}, nil)
 	events.until(t, func(st tailscaleStatus) bool { return st.State == "running" })
 
 	// when
