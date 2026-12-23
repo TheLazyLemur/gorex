@@ -180,7 +180,7 @@ func doCases() []cliCase {
 		e("local v = rex.json.decode('[]') return {type(v), rex.json.encode(v)}"),
 		// rex.json.encode's key order, numbers, escaping and errors, and a
 		// result nested too deep to print (#254)
-		lua("json"), e("local d = {} local c = d for i = 1, 10000 do c[1] = {} c = c[1] end return d"),
+		lua("json"), fsCase(), e("local d = {} local c = d for i = 1, 10000 do c[1] = {} c = c[1] end return d"),
 		// programs
 		e("return rex.exec" + argv("print", "hi\n")),
 		e("return rex.exec" + argv("print", "out\n", "eprint", "err\n", "exit", "3")),

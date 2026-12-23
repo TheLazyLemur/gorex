@@ -79,7 +79,7 @@ var where = []struct {
 	// elsewhere for a server the request did not list.
 	{[]string{"server", "servers"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"client.queue"}, [6]rule{raises, actionsOnly, works, works, works, actionsOnly}},
-	{[]string{"exec", "exec.start", "exec.session"}, [6]rule{works, works, works, works, missing, missing}},
+	{[]string{"exec", "exec.start", "exec.session", "fs.*"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"layout.*", "json.*", "log"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"sleep", "wait", "stop", "after", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
 	{[]string{"args", "session_id", "block_id"}, [6]rule{missing, missing, works, works, missing, missing}},
@@ -102,6 +102,7 @@ var members = map[string][]string{
 		"set_window_label", "set_block_label", "attach", "detach", "help"},
 	"client": {"inspect", "set_label", "perform", "undo_close"},
 	"json":   {"encode", "decode"},
+	"fs":     {"exists", "home_dir", "list", "mkdir", "read", "realpath", "remove", "script_dir", "stat", "symlink", "write"},
 }
 
 // forwarded are the tables of rex whose every name calls the server's
@@ -147,6 +148,11 @@ type run struct {
 	// outside an action; depth how deep actions nest.
 	queued *[]Queued
 	depth  int
+	// files are the names of the chunks that are files, whose directory
+	// rex.fs.script_dir tells, and fsWarned the places in them that
+	// rex.fs has warned of.
+	files    map[string]bool
+	fsWarned map[string]bool
 	// started are the programs the running work started, which end with
 	// it.
 	started []*command
@@ -167,6 +173,9 @@ type run struct {
 // directory alone, and the rex table its context has.
 func (r *run) state() *lua.LState {
 	L := lua.NewState()
+	if r.main != "" && r.main != "-e" && r.main != "-" {
+		r.file(r.main)
+	}
 	pkg := L.GetGlobal("package").(*lua.LTable)
 	L.SetField(pkg, "path", lua.LString(filepath.Join(r.dir, "?.lua")+";"+filepath.Join(r.dir, "?", "init.lua")))
 	L.SetField(pkg, "cpath", lua.LString(""))
@@ -192,6 +201,17 @@ func (r *run) state() *lua.LState {
 		}))
 		noStdin(L)
 	}
+	// The files dofile and loadfile load are files too.
+	for _, name := range []string{"dofile", "loadfile"} {
+		if f, ok := L.GetGlobal(name).(*lua.LFunction); ok {
+			L.SetGlobal(name, L.NewFunction(func(L *lua.LState) int {
+				if file, ok := L.Get(1).(lua.LString); ok {
+					r.file(string(file))
+				}
+				return f.GFunction(L)
+			}))
+		}
+	}
 	if r.ctx == clientLoad {
 		// A client's scripts run in the server, with none of what reaches
 		// its files, programs or the Lua state itself.
@@ -202,6 +222,14 @@ func (r *run) state() *lua.LState {
 	}
 	L.SetGlobal("rex", r.rexTable(L))
 	return L
+}
+
+// file notes that Lua whose chunk is named name is a file's.
+func (r *run) file(name string) {
+	if r.files == nil {
+		r.files = map[string]bool{}
+	}
+	r.files[name] = true
 }
 
 // noStdin makes what would read stdin fail, as in Rex's configuration
@@ -270,6 +298,7 @@ func (r *run) loadModule(L *lua.LState) int {
 		// As Rex's, the hash goes on with the module's path, from the
 		// run's directory when it is under it, and its text, each after
 		// a NUL.
+		r.file(file)
 		fmt.Fprintf(r.hash, "\x00%s\x00%s", strings.TrimPrefix(file, r.dir+string(os.PathSeparator)), src)
 		L.Push(fn)
 		return 1
