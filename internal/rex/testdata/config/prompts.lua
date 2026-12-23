@@ -41,3 +41,21 @@ rex.action{ name = "own_coroutine", title = "Own Coroutine", run = function()
 end }
 rex.action{ name = "again", title = "Ask Again", run = function() return enc(rex.ui.input{ title = "again" }) end }
 rex.action{ name = "plain", title = "Plain", run = function() return "plain" end }
+
+-- rex.lock (#330): a lock lasts while its action waits for an answer, and
+-- until the action ends; release frees it at once.
+rex.action{ name = "locked", title = "Locked", run = function()
+  local lock = rex.lock("L")
+  local text = rex.ui.input{ title = "locked" }
+  -- the work that ran meanwhile did not free it
+  local again = rex.lock("L")
+  return enc(type(lock), text, type(again))
+end }
+rex.action{ name = "released", title = "Released", run = function()
+  rex.lock("L"):release()
+  return enc(rex.ui.input{ title = "released" })
+end }
+rex.action{ name = "try", title = "Try", run = function()
+  local lock, why = rex.lock("L")
+  return enc(type(lock), why)
+end }

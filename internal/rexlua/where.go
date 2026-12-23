@@ -80,7 +80,8 @@ var where = []struct {
 	{[]string{"server", "servers"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"client.queue"}, [6]rule{raises, actionsOnly, works, works, works, actionsOnly}},
 	{[]string{"exec", "exec.start", "exec.session", "fs.*"}, [6]rule{works, works, works, works, missing, missing}},
-	{[]string{"layout.*", "json.*", "log"}, [6]rule{works, works, works, works, works, works}},
+	{[]string{"layout.*", "json.*", "log", "lock"}, [6]rule{works, works, works, works, works, works}},
+	{[]string{"time.*"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"sleep", "wait", "stop", "after", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
 	{[]string{"args", "session_id", "block_id"}, [6]rule{missing, missing, works, works, missing, missing}},
 	{[]string{"ui.*"}, [6]rule{works, works, works, works, missing, missing}},
@@ -103,6 +104,7 @@ var members = map[string][]string{
 	"client": {"inspect", "set_label", "perform", "undo_close"},
 	"json":   {"encode", "decode"},
 	"fs":     {"exists", "home_dir", "list", "mkdir", "read", "realpath", "remove", "script_dir", "stat", "symlink", "write"},
+	"time":   {"now", "monotonic", "format", "parse"},
 }
 
 // forwarded are the tables of rex whose every name calls the server's
@@ -156,6 +158,10 @@ type run struct {
 	// started are the programs the running work started, which end with
 	// it.
 	started []*command
+	// locks are the names of the locks held, by what holds them, and
+	// held those the running work took, which end with it.
+	locks map[string]*lockHandle
+	held  []*lockHandle
 	// script is the script rex do runs, nil for the others.
 	script *Script
 	// listeners are the handlers rex.on set, by event name, in the order
@@ -336,6 +342,12 @@ func (r *run) rexTable(L *lua.LState) *lua.LTable {
 				if t, ok := L.GetField(parent, last).(*lua.LTable); ok {
 					callable(L, t, fn)
 					continue
+				}
+				// rex.lock is a table, with no members, that is called.
+				if name == "lock" {
+					t := L.NewTable()
+					callable(L, t, fn)
+					fn = t
 				}
 				L.SetField(parent, last, fn)
 			}
