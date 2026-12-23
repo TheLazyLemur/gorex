@@ -141,6 +141,8 @@ type run struct {
 	// out, when set, is where diagnostics and logs go as they come, as a
 	// script's do, rather than to diags.
 	out io.Writer
+	// logger is where rex.log writes outside a script, nil for nowhere.
+	logger *Logger
 	// host is what calls reach, scope the session and block they fill
 	// in, and origin what started the action that runs.
 	host   Host

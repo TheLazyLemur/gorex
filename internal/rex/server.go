@@ -68,6 +68,7 @@ type Server struct {
 	config      *rexlua.Config
 	keyConfig   *rexlua.Config // the load whose key bindings the keymap has
 	configMu    sync.Mutex     // one config load at a time
+	luaLog      *rexlua.Logger // where rex.log in the configuration file writes
 	rules       atomic.Pointer[ruleSet]
 	limits      serverLimits
 	idleFrom    time.Time // since when the server has had no blocks
@@ -307,7 +308,7 @@ func ServeWith(o ServeOptions) error {
 	now := time.Now()
 	s := &Server{
 		blocks: map[string]*block{}, ctrls: map[*ctrl]struct{}{}, tickets: map[string]*ticket{},
-		started: now, idleFrom: now, quit: make(chan struct{}), instance: newUUID(),
+		started: now, idleFrom: now, quit: make(chan struct{}), instance: newUUID(), luaLog: rexlua.NewLogger(),
 		dir: o.Dir, sock: sock, hostID: hostID(o.Dir),
 		limits: serverLimits{unlimited(o.MaxSessions), unlimited(o.MaxBlocks), unlimited(o.MaxWindows), unlimited(o.MaxPanes)},
 		opts:   o, term: terminalType(), listeners: listeners, policyOff: policyOff,

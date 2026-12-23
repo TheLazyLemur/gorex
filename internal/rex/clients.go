@@ -235,7 +235,7 @@ func (s *Server) clientSetScript(c *ctrl, in setScriptIn) (setScriptOut, error) 
 			sources[i] = rexlua.Source{Name: sc.Name, Source: sc.Source}
 		}
 		var err error
-		if loaded, err = rexlua.LoadScripts(sources, clientHost{luaHost{s, c}}); err != nil {
+		if loaded, err = rexlua.LoadScripts(sources, clientHost{luaHost{s, c}}, s.luaLog); err != nil {
 			return setScriptOut{}, apiErr(CodeBadRequest, "the scripts did not load, so those loaded before stay: %v", err)
 		}
 	}
