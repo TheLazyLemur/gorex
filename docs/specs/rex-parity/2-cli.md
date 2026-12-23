@@ -46,8 +46,8 @@ offering actions.
 Unit 2.4 is done: `rex events`, `wait`, `api list|describe|call`, `actions`,
 `server run|start|status|logs|stop`, `config reload` and `keymap`.
 `server run` takes Rex's flags but those of phase 6 (Tailscale, other
-listeners, `--no-fs`) and `--block-dir` and `--block-plugin-reload`, as
-GoRex has no block plugins, which no phase brings. A server started with
+listeners, `--no-fs`). Rex 1.1.0-preview.2 dropped `--block-dir` and
+`--block-plugin-reload`, so the table no longer lists them. A server started with
 `--listen` or `--state-dir` keeps its sessions as Rex keeps them, below the
 state directory in `servers/<SHA-256 of its endpoint>/snapshot`, and
 `server start` logs to `servers/<SHA-256 of its endpoint>.log` there;
@@ -88,8 +88,7 @@ Left, with the phase that brings it:
 - `rex open`, `cp`, `forward`, `hosts`, `server install`, `uninstall` and
   `tailscale`, `server run|start`'s listener and Tailscale flags, and `-S`
   naming a host (phase 6).
-- `rex login-server`, `server run --block-dir` and `--block-plugin-reload`
-  are out of scope.
+- `rex login-server` is out of scope.
 
 Known differences from Rex:
 
