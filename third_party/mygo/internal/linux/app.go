@@ -37,6 +37,8 @@ type Backend struct {
 	grabs      map[int]grab    // global shortcuts on X11
 	portal     portalShortcuts // global shortcuts elsewhere
 	themeHooks bool
+	heldKey    uint16 // the hardware code of the key held, 0 for none
+	keyRepeats bool   // the last key pressed was heldKey again
 	// onX11 reports an X11 display, where windows have positions, and
 	// wmName names its window manager.
 	onX11  bool

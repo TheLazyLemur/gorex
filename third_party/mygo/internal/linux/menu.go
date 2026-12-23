@@ -102,6 +102,7 @@ func initMenuCallbacks() {
 		if w == nil {
 			return false
 		}
+		w.b.noteKey(field[int32](event, 0) == 8, field[uint16](event, 48)) // hardware_keycode 48
 		if !w.menuHides() || w.menubar == 0 || gtkWidgetGetVisible(w.menubar) {
 			w.altAlone = false
 			return false
@@ -136,6 +137,21 @@ func initMenuCallbacks() {
 		}
 	})
 }
+
+// noteKey notes a key pressed or let go of in a window: GDK sends no release
+// between the presses of a key held down.
+func (b *Backend) noteKey(press bool, code uint16) {
+	b.keyRepeats = press && code == b.heldKey
+	if press {
+		b.heldKey = code
+	} else if code == b.heldKey {
+		b.heldKey = 0
+	}
+}
+
+// KeyRepeats reports whether the last key pressed in a window is the
+// auto-repeat of a key held down.
+func (b *Backend) KeyRepeats() bool { return b.keyRepeats }
 
 func newOwner() int {
 	menuOwners++

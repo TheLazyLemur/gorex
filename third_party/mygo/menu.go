@@ -98,6 +98,14 @@ type Menu struct {
 	items []*MenuItem
 }
 
+// MenuKeyRepeats reports, in a MenuItem's Click, whether what chose the item
+// is the auto-repeat of its accelerator held down, where the platform tells
+// (macOS and Linux). Main thread only.
+func MenuKeyRepeats() bool {
+	b, ok := backend().(interface{ KeyRepeats() bool })
+	return ok && b.KeyRepeats()
+}
+
 // Separator returns a separator item.
 func Separator() *MenuItem { return &MenuItem{Type: MenuItemSeparator} }
 

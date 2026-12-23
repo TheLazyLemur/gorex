@@ -212,9 +212,12 @@ func interfaceSettings() []*setting {
 				"With trackpad gestures on, two fingers swiping sideways show or hide the sidebar; with Swipe, hold ⌥ to scroll the content sideways instead.",
 				&prefs.SidebarSwipe, "swipe", []string{"swipe", "option_swipe", "off"}, []string{"Swipe", "Option-Swipe", "Off"}),
 				func() bool { return !tabsOnTop() }),
+			choice(pg, "Closing", "Confirm before closing", "interface.undo_close.confirm", "Confirm Before Closing",
+				"Automatic asks only while a program is working, waiting on you, or just finished.", &prefs.CloseConfirm, "automatic",
+				[]string{"never", "automatic", "always"}, []string{"Never", "Automatic", "Always"}),
 			// The choices are the seconds of a 16-number array in Rex's binary, 0 to 300;
 			// their names, Rex's formatter's, are GoRex's.
-			bind(&setting{page: pg, section: "Undo Close", title: "Time limit", key: "interface.undo_close.undo_close", act: "Undo Close Time", kind: choiceSetting,
+			bind(&setting{page: pg, section: "Closing", title: "Time limit", key: "interface.undo_close.undo_close", act: "Undo Close Time", kind: choiceSetting,
 				help:   "Closed programs keep running until the time is up, so Undo Close can bring them back. Off ends them at once.",
 				values: []string{"0", "1", "2", "3", "5", "10", "15", "20", "30", "45", "60", "90", "120", "180", "240", "300"},
 				labels: []string{"Off", "1 second", "2 seconds", "3 seconds", "5 seconds", "10 seconds", "15 seconds", "20 seconds", "30 seconds",

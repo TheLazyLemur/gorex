@@ -34,7 +34,7 @@ func (a *App) menu() *mygo.Menu {
 			a.menuKeys[key] = true
 		}
 		return &mygo.MenuItem{Label: cmpOr(label, act.title), Accelerator: accelerator(key), Click: func(*mygo.MenuItem, *mygo.Window) {
-			w := a.front()
+			w, repeats := a.front(), mygo.MenuKeyRepeats()
 			switch {
 			case w == nil:
 				if name == "client.tab.new" || name == "client.window.new" || name == "session.new" {
@@ -43,6 +43,14 @@ func (a *App) menu() *mygo.Menu {
 			case w.recording != nil && key != "":
 				// Change Shortcut… records the key the menu took.
 				w.do(func() { w.takeMenuKey(key) })
+			case name == "client.close":
+				w.do(func() {
+					if w.asking != nil {
+						w.closeAgain(repeats)
+					} else if w.win != nil {
+						act.run(w, args)
+					}
+				})
 			default:
 				w.run(act, args)
 			}
@@ -147,7 +155,7 @@ func (a *App) closeAny() {
 }
 
 // closeWindowNow closes the window, but not while it asks before closing
-// work (confirmClose): a close shortcut then closes nothing.
+// work (confirmClose).
 func (a *App) closeWindowNow() {
 	if a.closeWindow != nil && a.asking == nil {
 		a.closeWindow()

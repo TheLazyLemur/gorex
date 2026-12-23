@@ -31,6 +31,14 @@ func (s Services) Command(name string) {
 	}
 }
 
+// KeyRepeats reports whether the last key pressed was the auto-repeat of a
+// key held down, where the platform tells (macOS and Windows). Main thread
+// only.
+func (s Services) KeyRepeats() bool {
+	rt := s.owner.Value()
+	return rt != nil && rt.keyRepeats
+}
+
 func (s Services) ReadClipboard() string {
 	if rt := s.owner.Value(); rt != nil && !rt.closed {
 		return rt.host.readClipboard()
