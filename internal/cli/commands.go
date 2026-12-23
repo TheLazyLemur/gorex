@@ -173,6 +173,8 @@ type serverFacts struct {
 		APIRevision    int               `json:"api_revision"`
 		APIMinRevision int               `json:"api_min_revision"`
 		Listeners      []json.RawMessage `json:"listeners"`
+		// Plugins is as the server gave it, for --json.
+		Plugins json.RawMessage `json:"plugins"`
 	}
 	version struct {
 		RexVersion string `json:"rex_version"`
@@ -256,6 +258,65 @@ func (f serverFacts) print(w io.Writer, endpoint string, account bool) {
 		var p *devicepolicy.Status
 		json.Unmarshal(f.status.DevicePolicy, &p)
 		p.WriteText(w)
+	}
+	printPlugins(w, f.status.Plugins)
+}
+
+// printPlugins writes each block plugin's state, in Rex's form.
+func printPlugins(w io.Writer, raw json.RawMessage) {
+	var plugins []struct {
+		Name          string            `json:"name"`
+		Availability  *rex.Availability `json:"availability"`
+		PID           int               `json:"pid"`
+		Version       string            `json:"version"`
+		Restarts      int               `json:"restarts"`
+		Creators      []string          `json:"creators"`
+		UpdatePending bool              `json:"update_pending"`
+		LastError     *struct {
+			Message       string `json:"message"`
+			PluginMessage string `json:"plugin_message"`
+		} `json:"last_error"`
+	}
+	json.Unmarshal(raw, &plugins)
+	for _, p := range plugins {
+		state := "running"
+		if a := p.Availability; a != nil {
+			state = a.State + ": " + a.Reason
+			if !a.RetryAt.IsZero() {
+				if in := time.Until(a.RetryAt).Round(time.Second); in > 0 {
+					state += ", retry in " + in.String()
+				} else {
+					state += ", retry now"
+				}
+			}
+		}
+		var facts []string
+		if p.PID != 0 {
+			facts = append(facts, fmt.Sprintf("pid %d", p.PID))
+		}
+		if p.Version != "" {
+			facts = append(facts, "version "+p.Version)
+		}
+		if p.UpdatePending {
+			facts = append(facts, "its program has a new version")
+		}
+		if len(facts) > 0 {
+			state += " (" + strings.Join(facts, ", ") + ")"
+		}
+		fmt.Fprintf(w, "plugin: %s: %s\n", p.Name, state)
+		if len(p.Creators) > 0 {
+			fmt.Fprintf(w, "  creators: %s\n", strings.Join(p.Creators, ", "))
+		}
+		if p.Restarts > 0 {
+			fmt.Fprintf(w, "  restarts: %d\n", p.Restarts)
+		}
+		if e := p.LastError; e != nil {
+			fmt.Fprintf(w, "  last error: %s", e.Message)
+			if e.PluginMessage != "" {
+				fmt.Fprintf(w, " (the plugin said: %q)", e.PluginMessage)
+			}
+			fmt.Fprintln(w)
+		}
 	}
 }
 

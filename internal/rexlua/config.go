@@ -90,6 +90,13 @@ type Config struct {
 	ResumeOmitted   []OmittedRule
 	// Hosts are those the file declares, in order.
 	Hosts []DeclaredHost
+	// Plugins are the block plugins the file declares, in order.
+	// PluginsKept are the names of those whose entry has a mistake, which
+	// the server keeps as they were, and PluginUnnamed is whether an entry
+	// has no readable name.
+	Plugins       []DeclaredPlugin
+	PluginsKept   []string
+	PluginUnnamed bool
 	// Lua runs the functions the file bound to keys and its actions, nil
 	// when it has none; Close lets it go.
 	Lua *Runtime
@@ -144,7 +151,12 @@ func LoadConfig(path string, log *Logger, login LoginPath) *Config {
 	for _, a := range r.actions {
 		c.Actions = append(c.Actions, *a)
 	}
-	c.Hosts = r.hosts
+	c.Hosts, c.Plugins, c.PluginUnnamed = r.hosts, r.plugins, r.pluginUnnamed
+	for name := range r.pluginSources {
+		if !slices.ContainsFunc(c.Plugins, func(p DeclaredPlugin) bool { return p.Name == name }) {
+			c.PluginsKept = append(c.PluginsKept, name)
+		}
+	}
 	if len(r.actions) == 0 && countActive(r.timers) == 0 && !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
 		L.Close()
 		c.Hash = c.KeymapHash(c.Diagnostics)

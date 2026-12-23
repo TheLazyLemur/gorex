@@ -581,6 +581,9 @@ type Invoke struct {
 func helpAll(cs []*blockCreator) HelpAll {
 	out := HelpAll{Methods: []MethodHelp{}, BlockTypes: blockTypes(cs)}
 	for _, m := range methods() {
+		if since[m.name] > apiRevision {
+			continue // no connection can call it yet
+		}
 		out.Methods = append(out.Methods, MethodHelp{
 			Name: m.name, Description: m.description, Invoke: Invoke{m.name}, Local: m.local,
 			InputSchema: m.input, OutputSchema: m.output,

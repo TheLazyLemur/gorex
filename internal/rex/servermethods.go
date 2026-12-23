@@ -43,6 +43,8 @@ type statusOut struct {
 	APIMinRevision uint32               `json:"api_min_revision,omitempty" jsonschema:"The oldest API revision it speaks; left out when 0."`
 	Config         configStatus         `json:"config" jsonschema:"The configuration file loaded last."`
 	Listeners      []listener           `json:"listeners,omitempty" jsonschema:"Where the server takes connections, the primary endpoint first."`
+	Plugins        []pluginStatus       `json:"plugins,omitempty" jsonschema:"The block plugins the configuration file declares, in its order. Left out when there are none."`
+	PluginsGen     uint64               `json:"plugins_generation,omitempty" jsonschema:"Goes up as plugins changes, as plugins_changed says. Left out while 0."`
 	DevicePolicy   *devicepolicy.Status `json:"device_policy,omitempty" jsonschema:"The device policy of the server's machine: which remote features it turns off and why. Left out when there is no policy and the server turned nothing off as it started."`
 }
 
@@ -166,6 +168,13 @@ func serverMethods() []*method {
 				"The file is the one the server read as it started: --config's, REX_CONFIG's in the server's environment, or rex/init.lua in the account's configuration directory.",
 				"A mistake that stops the file, as a Lua syntax error, does not fail the call: diagnostics reports it, as client.keymap does until the next load.",
 				"Only a client on the server's own machine, over its Unix socket or named pipe, may call it; any other fails with status 403."),
+		def("server.plugin_restart", "Restart one of the server's block plugins.", (*Server).serverPluginRestart).readsOnly().localOnly().optional("name").
+			example(pluginRestartIn{Name: "notes"}, struct{}{}).
+			note("name is the plugin's name, as server.status lists it in plugins.",
+				"The call returns once the restart has begun; every client hears plugins_changed as the plugin's state changes.",
+				"A plugin that crashed, exited or was given up starts at once, its crashes forgotten, and a new version of its program is the one that starts.",
+				"It fails with plugin_not_found for a name no plugin has, plugin_disabled for a plugin the configuration file disables, and plugins_not_running while the server starts or stops.",
+				"Only a client on the server's own machine, over its Unix socket or named pipe, may call it; any other fails with status 403."),
 		def("server.stop", "Stop the server, or with if_idle, only when nothing uses it.", (*Server).serverStop).readsOnly().localOnly().
 			example(stopIn{IfIdle: true}, struct{}{}).
 			note("Only a client on the server's own machine, over its Unix socket or named pipe, may call it; any other fails with status 403.",
@@ -199,12 +208,13 @@ func (s *Server) serverVersion(*ctrl, struct{}) (versionOut, error) {
 func (s *Server) serverStatus(c *ctrl, _ struct{}) (statusOut, error) {
 	// Read outside the server's lock: it reads the policy's stores.
 	policy := s.policyStatus(c)
+	plugins, pluginsGen := s.supervisor.list()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return statusOut{
 		PID: os.Getpid(), InstanceID: s.instance, HostID: s.hostID, StartedAt: s.started, ExitEmpty: s.opts.ExitEmpty, SessionCount: len(s.rsessions),
 		APIRevision: apiRevision, APIMinRevision: apiMinRevision, Config: configStatus{Generation: s.configGen, Hash: s.config.Hash},
-		Listeners: s.listeners, Tailscale: s.tsStatus, DevicePolicy: policy,
+		Listeners: s.listeners, Tailscale: s.tsStatus, DevicePolicy: policy, Plugins: plugins, PluginsGen: pluginsGen,
 	}, nil
 }
 
@@ -214,6 +224,14 @@ func (s *Server) serverWhoami(c *ctrl, _ struct{}) (whoamiOut, error) {
 		out.Account = u.Username // DOMAIN\account on Windows, as Rex has it
 	}
 	return out, nil
+}
+
+type pluginRestartIn struct {
+	Name string `json:"name" jsonschema:"The plugin's name, as server.status lists it in plugins."`
+}
+
+func (s *Server) serverPluginRestart(_ *ctrl, in pluginRestartIn) (struct{}, error) {
+	return struct{}{}, s.supervisor.restart(in.Name)
 }
 
 func (s *Server) serverConfigReload(*ctrl, struct{}) (configReloadOut, error) {
@@ -231,6 +249,7 @@ func (s *Server) loadConfig() (uint64, *rexlua.Config) {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
 	c := rexlua.LoadConfig(s.opts.Config, s.luaLog, s.login.get)
+	defer s.supervisor.apply(c, false) // once the server's lock is free
 	// The configuration let go closes outside the server's lock: its
 	// action, which closing ends, may be calling the server.
 	var old *rexlua.Config

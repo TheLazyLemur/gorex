@@ -152,6 +152,10 @@ const (
 	// CodeBlockedByDevicePolicy is a feature the machine's device policy
 	// turns off, as Rex 1.0.2-preview.2's.
 	CodeBlockedByDevicePolicy = "blocked_by_device_policy"
+	// Why server.plugin_restart fails, as API revision 44 has it.
+	CodePluginNotFound    = "plugin_not_found"
+	CodePluginDisabled    = "plugin_disabled"
+	CodePluginsNotRunning = "plugins_not_running"
 )
 
 // statusOf is the HTTP status of each of Rex's error codes.
@@ -170,6 +174,9 @@ var statusOf = map[string]int{
 	CodeInternal:              500,
 	CodeBlockUnavailable:      409,
 	CodeBlockedByDevicePolicy: 403,
+	CodePluginNotFound:        404,
+	CodePluginDisabled:        409,
+	CodePluginsNotRunning:     409,
 }
 
 // APIError is a method's failure, as Rex sends it: its code, a message,

@@ -9,8 +9,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
@@ -18,6 +20,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -99,10 +103,27 @@ func fake(script, logPath string) int {
 			if c.Start() != nil {
 				return 14
 			}
+		case "daemon": // leaves a process in a group of its own that prints until it can't, and then makes the file
+			c := exec.Command("sh", "-c", `trap "" PIPE; while echo here 2>/dev/null; do sleep 0.05; done; : > "$1"`, "sh", arg)
+			c.Stdout, c.SysProcAttr = os.Stdout, &syscall.SysProcAttr{Setpgid: true}
+			if c.Start() != nil {
+				return 16
+			}
 		case "hang":
 			time.Sleep(time.Hour)
+		case "regroup": // moves to the group of the program that started it
+			group, err := syscall.Getpgid(os.Getppid())
+			if err != nil || syscall.Setpgid(0, group) != nil {
+				return 15
+			}
+		case "times": // the line after the count, that often
+			n, line, _ := strings.Cut(arg, " ")
+			count, _ := strconv.Atoi(n)
+			out.Write([]byte(strings.Repeat(line+"\n", count)))
 		case "stderr":
-			fmt.Fprintln(os.Stderr, arg)
+			fmt.Fprintln(os.Stderr, strings.ReplaceAll(arg, "\\e", "\x1b"))
+		case "stdout":
+			fmt.Fprintln(os.Stdout, arg)
 		case "wait":
 			io.Copy(io.Discard, in)
 		case "exit":
@@ -154,12 +175,19 @@ func shortDir(t *testing.T) string {
 func startFake(t *testing.T, script string, hello Hello, onMessage func(Message)) (*Plugin, string, error) {
 	t.Helper()
 	log := filepath.Join(t.TempDir(), "read.log")
+	script, err := filepath.Abs(script) // the plugin runs in a directory of its own
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hello.StateDir == "" {
+		hello.StateDir = t.TempDir()
+	}
 	if hello.DataEndpoint == "" {
 		hello.DataEndpoint = filepath.Join(shortDir(t), "0.sock")
 	}
-	p, err := Start(Config{
+	p, err := Start(context.Background(), Config{
 		Command:   []string{os.Args[0]},
-		Env:       []string{fakeEnv + "=" + script, fakeLogEnv + "=" + log},
+		Env:       append(os.Environ(), fakeEnv+"="+script, fakeLogEnv+"="+log),
 		Hello:     hello,
 		OnMessage: onMessage,
 	})
@@ -424,7 +452,7 @@ func TestStartRefusesALongDataPath(t *testing.T) {
 
 	// when
 	// ... GoRex starts a plugin with it
-	_, err := Start(Config{Command: []string{"/bin/true"}, Hello: Hello{DataEndpoint: path}})
+	_, err := Start(context.Background(), Config{Command: []string{"/bin/true"}, Hello: Hello{DataEndpoint: path}})
 
 	// then
 	// ... it refuses, as Rex does
@@ -504,6 +532,190 @@ func TestAPluginThatStoppedReadingIsNotWaitedFor(t *testing.T) {
 	}
 	if want := "the plugin closed its pipe without saying goodbye (signal: killed)"; shutdownErr == nil || shutdownErr.Error() != want {
 		t.Errorf("Shutdown = %v, want %s", shutdownErr, want)
+	}
+}
+
+func TestAPluginThatNeverReadHelloIsNotWaitedFor(t *testing.T) {
+	// given
+	// ... a plugin that answers hello without reading it, and a hello that fills the pipe
+	hello := Hello{APIRevision: 64, Name: "deaf", Settings: json.RawMessage(`"` + strings.Repeat("x", 1<<20) + `"`)}
+	p, _, err := startFake(t, writeScript(t, welcome, "hang"), hello, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... GoRex asks whether it is alive
+	err = within(t, 5*time.Second, func() error {
+		_, err := p.Request(context.Background(), &Ping{RequestHeader{TimeoutMS: 200}})
+		return err
+	})
+
+	// then
+	// ... it learns that there was no answer
+	if err != context.DeadlineExceeded {
+		t.Errorf("Request = %v, want %v", err, context.DeadlineExceeded)
+	}
+}
+
+func TestShutdownEndsAPluginThatLeftItsGroup(t *testing.T) {
+	// given
+	// ... a plugin that moved to another process group and ignores shutdown
+	p, _, err := startFake(t, writeScript(t, ">", "regroup", welcome, "hang"), Hello{APIRevision: 64, Name: "moved"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... GoRex shuts it down
+	err = within(t, 5*time.Second, func() error { return p.Shutdown(100 * time.Millisecond) })
+
+	// then
+	// ... it was killed
+	if want := "the plugin closed its pipe without saying goodbye (signal: killed)"; err == nil || err.Error() != want {
+		t.Errorf("Shutdown = %v, want %s", err, want)
+	}
+}
+
+// TestProtocolBreaches checks which lines count against a plugin, and that
+// Rex's limit of 20 in a minute ends it, as recorded from Rex.
+func TestProtocolBreaches(t *testing.T) {
+	long := strings.Repeat("q", maxLine+1)
+	tests := []struct {
+		name, says string
+		killed     bool
+	}{
+		{"19 lines that are no JSON", "times 19 junk", false},
+		{"20 lines that are no JSON", "times 20 junk", true},
+		{"20 replies to nothing", `times 20 {"type":"reply","id":999}`, true},
+		{"20 more welcomes", "times 20 " + strings.TrimPrefix(welcome, "< "), true},
+		{"30 lines of an unknown type", `times 30 {"type":"zzz"}`, false},
+		{"30 empty lines", "times 30 ", false},
+		{"a line longer than the limit", "< " + long, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// given
+			// ... a plugin that says them after its welcome, and then answers a ping
+			script := writeScript(t, ">", welcome, tt.says, ">", `< {"type":"reply","id":1}`, "hang")
+			p, _, err := startFake(t, script, Hello{APIRevision: 64, Name: "breaches"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// when
+			// ... GoRex asks whether it is alive
+			_, err = p.Request(context.Background(), &Ping{RequestHeader{TimeoutMS: 5000}})
+
+			// then
+			// ... it is, unless it was killed for them
+			var flood *FloodError
+			if killed := errors.As(err, &flood); killed != tt.killed || !killed && err != nil {
+				t.Errorf("Request = %v, want killed %v", err, tt.killed)
+			}
+		})
+	}
+}
+
+func TestAPluginThatSaysByeAndStaysIsKilled(t *testing.T) {
+	// given
+	// ... a plugin that says bye by itself, and a short wait after it
+	was := byeGrace
+	byeGrace = 100 * time.Millisecond
+	t.Cleanup(func() { byeGrace = was })
+	p, _, err := startFake(t, writeScript(t, ">", welcome, `< {"type":"bye","reason":"done"}`, "hang"), Hello{APIRevision: 64, Name: "stays"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... it does not exit
+	within(t, 5*time.Second, func() error { <-p.Left(); <-p.Done(); return nil })
+	state, reason := p.Exit()
+
+	// then
+	// ... it was killed, having left in good order
+	if state != "signal: killed" || reason != "done" || p.Err() != nil {
+		t.Errorf("Exit = %q, %q with %v; want a kill after its bye", state, reason, p.Err())
+	}
+}
+
+func TestPluginOutputIsLogged(t *testing.T) {
+	// given
+	// ... a log, and a plugin that writes escape sequences, a line longer than the log takes and many lines
+	var log lockedBuffer
+	was := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(was) })
+	lines := []string{`stderr a \e[31mRED\e]0;title` + "\a\r" + ` b \e]8;;http://x\e\link`, "stdout plain", "stdout " + strings.Repeat("q", 9000)}
+	for range 40 {
+		lines = append(lines, "stderr "+strings.Repeat("z", 1000))
+	}
+
+	// when
+	// ... it has run
+	p, _, err := startFake(t, writeScript(t, append(append([]string{">", welcome}, lines...), "exit 0")...), Hello{APIRevision: 64, Name: "loud"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Exit()
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(log.String(), "dropped plugin output") && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// then
+	// ... each line is a record of its stream, without what drives a terminal, cut at 8 KiB, and no more than 16 KiB a second
+	got := log.String()
+	for _, want := range []string{`msg="a RED  b link" plugin=loud stream=stderr`, "msg=plain plugin=loud stream=stdout", "msg=" + strings.Repeat("q", maxOutputLine) + " plugin=loud stream=stdout"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the log lacks %.80s", want)
+		}
+	}
+	if n := strings.Count(got, strings.Repeat("z", 1000)); n == 0 || n > 32 {
+		t.Errorf("the log has %d of 40 lines of 1000 bytes", n)
+	}
+}
+
+// lockedBuffer is a log that is written and read at once.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func TestAPluginsOutputIsClosedSoonAfterItExits(t *testing.T) {
+	// given
+	// ... a plugin that leaves a process outside its group holding its stdout
+	stopped := filepath.Join(t.TempDir(), "stopped")
+	p, _, err := startFake(t, writeScript(t, ">", welcome, "daemon "+stopped, "exit 0"), Hello{APIRevision: 64, Name: "daemon"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... the plugin has exited
+	p.Exit()
+
+	// then
+	// ... that process can print no more, as recorded from Rex
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(stopped); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the plugin's output is still read")
+		}
 	}
 }
 

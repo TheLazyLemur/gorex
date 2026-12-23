@@ -31,22 +31,35 @@ recorded lines; the tests replay them.
 
 ## Process
 
-- The program and its arguments are the entry's `command`, run with the
-  server's environment plus the entry's `env`, `REX_PLUGIN_PIPES=3,4` and
-  `REX_SERVER` (the server's endpoint).
+- The program and its arguments are the entry's `command`, run in the
+  plugin's `state_dir` with the server's environment plus the entry's `env`,
+  `REX_PLUGIN_PIPES=3,4` and `REX_SERVER` (the server's endpoint). What is
+  meant for the server alone, such as `REX_SERVER_LOG_PATH`, is left out, as
+  it is for terminals, and so are `OSC7577_TOKEN`, `LISTEN_FDS` and
+  `LISTEN_PID`; `REX_SESSION`, `REX_BLOCK` and `REX_BIN_DIR` pass.
 - fd 3 is the plugin's input, fd 4 its output (Rex names them
   `rex-plugin-in` and `rex-plugin-out`). Each message is one JSON object on
-  one line, ended by `\n`, `type` first. Whether Rex escapes `<`, `>` and
-  `&` (as `\u003c` and so on) is not recorded: no recorded line has them.
-  GoRex does not escape them.
-- Each line the plugin writes on stderr is logged as
-  `msg=<line> plugin=<name> stream=stderr`.
+  one line, ended by `\n`, `type` first. Rex escapes `<`, `>` and `&` in the
+  hello's `settings` (as `\u003c` and so on), and so does GoRex; elsewhere
+  it is not recorded, and GoRex does not.
+- Each line the plugin writes on stdout or stderr is logged as
+  `msg=<line> plugin=<name> stream=stderr`, without its escape sequences and
+  cut at 8 KiB. What is more than 16 KiB a second is dropped, and the log
+  says so. Rex leaves other control characters as they are; GoRex, on
+  purpose, logs them as spaces, since a carriage return or a C1 character
+  could drive the terminal that shows the log.
 - The plugin's directories (`plugins/`, `<hash8>/`, `<server pid>/`) are
   mode 0700. GoRex also makes the data socket 0600.
 - A line Rex cannot read is skipped and logged: `skipping a line from the
   plugin that could not be read … error="bad plugin protocol message: …"`.
   A reply to no waiting request is logged and dropped: `dropping a reply to
-  a request that is not waiting … id=1`.
+  a request that is not waiting … id=1`. So is a second welcome: `skipping a
+  message the plugin should not have sent … type=welcome`, and a line of more
+  than 8 MiB. Rex logs the first five of each kind, and how many it left out.
+- Twenty of those within a minute, before or after the welcome, are the
+  limit: `the plugin broke the protocol too often: 20 violations within
+  1m0s`. The plugin is killed and is `plugin_flooding`. An empty line and a
+  message of an unknown type do not count.
 
 ## Handshake
 
@@ -68,7 +81,9 @@ What Rex does with the answer:
 | `welcome` | `plugin is up … version=… revision=… creators=N`. `api_revision` and `version` may be left out (revision 0); any revision from 0 to Rex's own is taken. |
 | `welcome` with `api_revision` 99 | `plugin protocol version mismatch: the host speaks API revisions 0..64 and the plugin chose 99 (the plugin and Rex are probably different versions, so update Rex)`; `plugin_failed`, last error "the plugin asked for an API revision that this server does not support, so the plugin and Rex are probably different versions". |
 | `welcome` with `"creators":[]` | Up, with no creators (a command plugin). |
-| a creator without a description | Up; that creator is left out: `leaving out a block creator the plugin offers … error="creator description is required"`. |
+| a creator without a description | Up; that creator is left out: `leaving out a block creator the plugin offers … error="creator description is required"`. So is one with no title or flavors, a flavor with no title or description (one of spaces is none), a name that is not allowed, or an `options_schema` that is no JSON schema. |
+| a creator, or a flavor, twice | The first creator of a name counts, and the last flavor. |
+| a member of the wrong type, such as `"api":"x"` | Rex cannot read the line, so the plugin has not answered. GoRex reads `api` with the creator, and leaves out only that creator. |
 | `bye` | `the plugin refused to start: <reason>`. A Lua plugin with no valid block type sends `{"type":"bye","reason":"the plugin's block creators are not valid: the plugin offers no block creators"}` and exits 1. |
 | nothing for 10 s | it is killed: `the plugin did not answer hello in time (10s) (signal: killed)`. |
 | exits | `the plugin closed its pipe without saying goodbye (exit status 3)` (#311's probe), or `(signal: killed)` when Rex killed it after its pipe closed (all six exits of the scripted fake). |
@@ -181,6 +196,46 @@ a `bye`, including one that refuses to start, Rex closes the plugin's
 fd 3. On the next start Rex sends `block.restore` for each saved block
 before anything else, whether or not the hello has `sessions_saved`.
 
+## Supervising
+
+GoRex's side is `internal/rex/plugins.go`. All of this was recorded with
+scripted plugins declared in the configuration file (#312), from Rex
+1.1.0-preview.2 and again from 1.1.0-preview.3, which did the same.
+`TestPluginsMatchRex` compares GoRex with the installed Rex.
+
+- An entry's own `REX_SERVER` wins over the server's; `REX_PLUGIN_PIPES` is
+  always the server's.
+- A crash, a hello that is not answered in 10 s, a program that cannot be
+  started, a plugin that stops answering and one that breaks the protocol too
+  often are tried again after 1, 2, 4, 8 and 16 s. The sixth failure within
+  10 minutes is the last:
+  `plugin_failed`, until a restart is asked for or the file is loaded again.
+- A `bye` in answer to hello, or a revision Rex does not speak, is
+  `plugin_failed` at once; a `bye` while running is `plugin_exited` at once,
+  and kills a plugin that has not exited 5 s later. Neither is tried again.
+- Rex sends `ping` every 15 s, and kills a plugin that has not answered in
+  10 s (`plugin_unresponsive`).
+- Loading the file again leaves an unchanged plugin that runs alone,
+  restarts one whose command, environment or settings changed, and starts
+  one that had stopped. An entry with a mistake keeps its plugin as it was;
+  one with no readable name keeps every plugin; a file that fails changes
+  none, except at the server's start, when the plugins declared before the
+  error run.
+- A program that changed on disk, or was only touched, is noticed within a
+  minute, and the plugin started again: one that runs, and one that refused,
+  left or was given up. So is a program that was missing, once it is there.
+- A plugin enabled for the first time is `plugin_starting`.
+- Loading a file that changes no plugin does not raise `plugins_generation`,
+  which a server without plugins leaves out.
+- A data socket's path that is too long for the system leaves the plugin out
+  of Rex's list. GoRex lists it as `plugin_failed`, and the log says why.
+- `rex server stop` returns once the server has gone, which a plugin that
+  ignores shutdown delays by 1 s.
+- `version` and `plugin_message` are the plugin's words on one line of at
+  most 256 bytes, control characters replaced by spaces. Format characters,
+  such as U+2028 and U+202E, stay.
+- What a plugin started ends with it, unless it left the process group.
+
 ## Not recorded yet
 
 Rex's SDK (`sdk/blockplugin/protocol`) has these too, which the Lua plugin
@@ -200,8 +255,16 @@ never sent. `internal/blockplugin` has message types for `cancel` and
   `host.issue_ticket` are requests; their shapes come from the binary's
   type strings.
 - `net.status`, and the requests `net.accept`, `net.dial` and `net.who_is`.
-- How Rex treats a plugin that breaks the protocol repeatedly ("the plugin
-  broke the protocol too often").
+- When Rex counts its five warnings of a kind anew in a plugin that runs on.
 
-Running a Lua module plugin (`rex __internal lua-plugin`), declaring plugins
-with `rex.plugin` and supervising them are #312.
+Rex checks every Lua file beside a module that is in a directory of its own
+(`module = "factory.blocks"`), and leaves the entry out when one does not
+compile; GoRex checks the module alone until it runs them.
+
+For `rex.json.null` as a member of an entry, Rex 1.1.0-preview.2 takes it as
+not set and 1.1.0-preview.3 refuses the entry (`got userdata`). GoRex does as
+preview.3.
+
+GoRex does not run a Lua module plugin (`rex __internal lua-plugin`) yet, nor
+start plugins' blocks: a plugin's creators are listed as unavailable, for
+`plugin_blocks_unsupported`.

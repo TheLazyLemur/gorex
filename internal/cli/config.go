@@ -26,7 +26,20 @@ type checkReport struct {
 	SettingsIncomplete bool                 `json:"settings_incomplete"`
 	ResumeRules        []rexlua.ResumeRule  `json:"resume_rules"`
 	ResumeRulesOmitted []rexlua.OmittedRule `json:"resume_rules_omitted"`
+	Plugins            []checkedPlugin      `json:"plugins"`
+	PluginsIncomplete  bool                 `json:"plugins_incomplete"`
 	Diagnostics        []diagnostic         `json:"diagnostics"`
+}
+
+// checkedPlugin is a block plugin the file declares, without its
+// arguments, environment and settings, which may hold secrets.
+type checkedPlugin struct {
+	Name       string `json:"name"`
+	Program    string `json:"program"`
+	Module     string `json:"module,omitempty"`
+	ModuleFile string `json:"module_file,omitempty"`
+	Enabled    bool   `json:"enabled"`
+	Source     string `json:"source"`
 }
 
 // configCheckCmd loads a configuration file in the CLI itself, as Rex's
@@ -50,6 +63,14 @@ func configCheckCmd() *cobra.Command {
 				Actions: []rexlua.Action{}, Settings: append([]rexlua.Setting{}, c.Settings...),
 				RemovedSettings:    append([]rexlua.Change{}, c.RemovedSettings...),
 				ResumeRulesOmitted: c.ResumeOmitted, Diagnostics: []diagnostic{},
+				Plugins: []checkedPlugin{}, PluginsIncomplete: c.Failed,
+			}
+			for _, p := range c.Plugins {
+				cp := checkedPlugin{Name: p.Name, Module: p.Module, ModuleFile: p.ModuleFile, Enabled: p.Enabled, Source: p.Source}
+				if p.Module == "" {
+					cp.Program = p.Command[0]
+				}
+				r.Plugins = append(r.Plugins, cp)
 			}
 			r.Actions = append(r.Actions, c.Actions...)
 			for _, d := range c.Diagnostics {
@@ -221,6 +242,20 @@ func printReport(w io.Writer, r checkReport) error {
 			}
 			fmt.Fprintf(w, "    %s off because resume.defaults is false at %s\n", names, offAt)
 		}
+	}
+	fmt.Fprintf(w, "plugins: %d\n", len(r.Plugins))
+	if r.PluginsIncomplete {
+		fmt.Fprintln(w, "  The file failed before it finished, so only the plugins it declared before that are shown.")
+	}
+	for _, p := range r.Plugins {
+		what := p.Program
+		if p.Module != "" {
+			what = "Lua module " + p.Module + ", " + p.ModuleFile
+		}
+		if !p.Enabled {
+			what += ", disabled"
+		}
+		fmt.Fprintf(w, "  %s: %s (%s)\n", p.Name, what, p.Source)
 	}
 	printDiagnostics(w, r.Diagnostics)
 	return nil

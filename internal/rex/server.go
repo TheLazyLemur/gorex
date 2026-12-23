@@ -66,6 +66,7 @@ type Server struct {
 	focusSeq    uint64
 	configGen   uint64
 	plugins     pluginCreators // its own lock, taken after mu
+	supervisor  *supervisor    // runs the block plugins; its lock comes after mu
 	config      *rexlua.Config
 	keyConfig   *rexlua.Config // the load whose key bindings the keymap has
 	configMu    sync.Mutex     // one config load at a time
@@ -320,6 +321,7 @@ func ServeWith(o ServeOptions) error {
 		tsStatus: tailscaleStatus{State: "disabled"},
 		agents:   openAgentSocks(sock),
 	}
+	s.supervisor = newSupervisor(s)
 	if serving != nil {
 		serving(s)
 	}
@@ -354,7 +356,13 @@ func ServeWith(o ServeOptions) error {
 
 	log.Printf("rex: serving on %s (pid %d)", listeners[0].Endpoint, os.Getpid())
 	notifyReady()
+	s.supervisor.start(s.config) // before the file's timers, which may load it again
 	s.startConfigTimers()
+	if l, ok := lns[0].(*net.UnixListener); ok && sock != "" && !fromSystemd {
+		// The socket goes last, with the lock: rex server stop waits for it,
+		// and a server started then finds the lock free.
+		l.SetUnlinkOnClose(false)
+	}
 	s.serve()
 
 	// The timers of the configuration file end with the server.
@@ -363,11 +371,16 @@ func ServeWith(o ServeOptions) error {
 	s.mu.Unlock()
 	cfg.Close()
 	s.save()
+	// A block that ends from here on stays among the saved ones: the
+	// plugins may take seconds to stop.
 	s.saveMu.Lock()
 	s.saved = true
 	s.saveMu.Unlock()
 	s.mu.Lock()
 	s.quitting = true
+	s.mu.Unlock()
+	s.supervisor.stop()
+	s.mu.Lock()
 	blocks := make([]*block, 0, len(s.blocks))
 	for _, b := range s.blocks {
 		blocks = append(blocks, b)

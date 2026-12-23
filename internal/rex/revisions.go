@@ -156,6 +156,10 @@ var revisions = []revision{
 	{at: 43, added: []string{"block_creators_changed"}, hidden: map[string][]string{
 		"block_creator.list": {"/generation", "/creators/-/plugin", "/creators/-/availability"},
 	}},
+	{at: 44, added: []string{"plugins_changed", "server.plugin_restart"}, hidden: map[string][]string{
+		"server.status":     {"/plugins", "/plugins_generation"},
+		"session.bootstrap": {"/server_status/plugins", "/server_status/plugins_generation"},
+	}},
 	{at: 47, hidden: blockMember("ui", map[string][]string{
 		"block_created":      {"/ui"},
 		"block_creator.list": {"/creators/-/flavors/-/ui"},

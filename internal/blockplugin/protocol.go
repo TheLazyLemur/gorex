@@ -67,6 +67,8 @@ type Flavor struct {
 	Title       string   `json:"title,omitzero"`
 	Description string   `json:"description,omitzero"`
 	UI          []string `json:"ui,omitempty"`
+	// OptionsSchema is the JSON schema of the options block.create takes.
+	OptionsSchema json.RawMessage `json:"options_schema,omitempty"`
 }
 
 // Reply answers a request: its result, or its error.

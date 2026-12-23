@@ -653,7 +653,13 @@ func TestHelp(t *testing.T) {
 		return m.Description == "" || m.Invoke.Method != m.Name || len(m.ValidationNotes) == 0 || schemas == (m.Name == "help.all" || m.Name == "block.method" || m.Name == "session.help")
 	})
 	sorted := slices.IsSortedFunc(help.Methods, func(a, b MethodHelp) int { return strings.Compare(a.Name, b.Name) })
-	if err != nil || len(help.Methods) != len(methods()) || undocumented || !sorted {
+	callable := 0 // all but the methods of a later revision than the server's
+	for name := range methods() {
+		if since[name] <= apiRevision {
+			callable++
+		}
+	}
+	if err != nil || len(help.Methods) != callable || undocumented || !sorted {
 		t.Errorf("help %+v: %v", help, err)
 	}
 	if len(help.BlockTypes) != 5 || help.BlockTypes[0].Creator != AudioCreator || len(help.BlockTypes[0].Methods) != len(audio.methods()) ||
