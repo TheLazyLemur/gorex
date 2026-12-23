@@ -123,7 +123,9 @@ func Parse(body, token string, now time.Time) (Report, error) {
 		}
 		r.Argv = append(r.Argv, w)
 	}
-	if len(r.Argv) > MaxArgs || r.Argv[0] == "" {
+	// The program is a name, which starts with no dash, or a full path.
+	program := r.Argv[0]
+	if len(r.Argv) > MaxArgs || program == "" || program[0] == '-' || filepath.Base(program) != program && !filepath.IsAbs(program) {
 		return r, ErrRejected
 	}
 	if c, ok := fields["cwd"]; ok {

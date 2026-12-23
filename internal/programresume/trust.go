@@ -169,11 +169,13 @@ func (w Word) matchWord(a, cwd, home string) bool {
 
 // Launch is what the server read of a record's process: the command
 // line it was started with and its environment, the names it goes by,
-// the files it runs, its executable first and then, for an interpreter,
-// its script, and whether it runs under a program other than a shell.
+// the path it was started by, links and all, the files it runs, its
+// executable first and then, for an interpreter, its script, and whether
+// it runs under a program other than a shell.
 type Launch struct {
 	Args, Env []string
 	Names     []string
+	Invoked   string
 	Files     []string
 	Wrapped   bool
 }
@@ -201,11 +203,13 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 	// A report that starts with a path no rule names is the program its
 	// name is, if the path leads to the running program.
 	reported := ""
-	if rule == nil && filepath.IsAbs(argv[0]) {
-		path := argv[0]
-		argv = append([]string{filepath.Base(path)}, argv[1:]...)
-		if rule = naming(rules, argv, home); rule != nil {
-			reported = path
+	if path := argv[0]; rule == nil && filepath.IsAbs(path) && filepath.Clean(path) == path {
+		for i, r := range rules {
+			named := append([]string{r.Command[0].Lit}, argv[1:]...)
+			if sameName(filepath.Base(path), named[0]) && naming(rules[i:i+1], named, home) != nil {
+				rule, argv, reported = &rules[i], named, path
+				break
+			}
 		}
 	}
 	switch {
@@ -215,7 +219,7 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 		return Verdict{Reason: Wrapped}
 	case len(l.Args) == 0:
 		return Verdict{Reason: LaunchUnreadable}
-	case !slices.Contains(l.Names, rule.Command[0].Lit):
+	case !l.named(rule.Command[0].Lit):
 		return Verdict{Reason: ProgramDiffers}
 	}
 	cmd := slices.Clone(argv[:len(rule.Command)])
@@ -242,7 +246,7 @@ func Judge(rules []Rule, argv []string, l Launch, cwd, home string, incomplete b
 		if !l.runs(reported) {
 			return Verdict{Reason: ProgramDiffers}
 		}
-		v.ProgramPath = reported
+		v.ProgramPath = pinned(reported, cwd)
 	case filepath.Base(cmd[0]) == cmd[0]:
 		if v.ProgramPath, v.Reason = l.lookPath(cmd[0], cwd); v.Reason != "" {
 			return Verdict{Reason: v.Reason}
@@ -276,32 +280,60 @@ func naming(rules []Rule, argv []string, home string) *Rule {
 // the process was started with finds it, from cwd: the first that is the
 // running program, or that lies outside cwd, by its path and its real
 // path, or why there is none. A PATH entry that is not absolute counts
-// for nothing. With no PATH to read, the program is the running one when
-// the process is named after it.
+// for nothing. With no PATH to read, the program is the file the process
+// was started by, or its script, when that has the program's name.
 func (l Launch) lookPath(name, cwd string) (string, string) {
 	path, ok := l.getenv("PATH")
 	if !ok {
-		if slices.Contains(l.Names, name) && len(l.Files) > 0 && l.Files[0] != "" {
-			return l.Files[0], ""
+		for _, f := range append([]string{l.Invoked}, l.Files[min(1, len(l.Files)):]...) {
+			if f != "" && sameName(filepath.Base(f), name) {
+				return pinned(f, cwd), ""
+			}
 		}
 		return "", ProgramNotFound
-	}
-	inside := func(p string) bool {
-		real, _ := filepath.EvalSymlinks(cwd)
-		return cwd != "" && (within(p, cwd) || real != "" && within(p, real))
 	}
 	pathext, _ := l.getenv("PATHEXT")
 	found := false
 	for f := range environ.Find(name, path, pathext) {
 		found = true
-		if real, err := filepath.EvalSymlinks(f); l.runs(f) || err == nil && !inside(f) && !inside(real) {
-			return f, ""
+		if real, err := filepath.EvalSymlinks(f); l.runs(f) || err == nil && !inside(f, cwd) && !inside(real, cwd) {
+			return pinned(f, cwd), ""
 		}
 	}
 	if found {
 		return "", ProgramInDir
 	}
 	return "", ProgramNotFound
+}
+
+// inside reports whether path lies in cwd, by cwd's path or its real path.
+func inside(path, cwd string) bool {
+	real, _ := filepath.EvalSymlinks(cwd)
+	return cwd != "" && (within(path, cwd) || real != "" && within(path, real))
+}
+
+// pinned is file, a program that runs, or when it lies in cwd the file its
+// links lead to: a link there may lead elsewhere by the next start.
+func pinned(file, cwd string) string {
+	if real, err := filepath.EvalSymlinks(file); err == nil && inside(file, cwd) {
+		return real
+	}
+	return file
+}
+
+// named reports whether the process goes by the name of program, a name
+// or a path, whose directory may be another.
+func (l Launch) named(program string) bool {
+	return slices.ContainsFunc(l.Names, func(n string) bool { return sameName(n, filepath.Base(program)) })
+}
+
+// sameName reports whether a and b name one program: on Windows in any
+// case, and with .exe or not.
+func sameName(a, b string) bool {
+	if runtime.GOOS != "windows" {
+		return a == b
+	}
+	return strings.TrimSuffix(strings.ToLower(a), ".exe") == strings.TrimSuffix(strings.ToLower(b), ".exe")
 }
 
 // runs reports whether file is one the process runs.
@@ -424,7 +456,7 @@ func Detect(rules []Rule, l Launch, cwd, home string, incomplete bool) (v Verdic
 		return Verdict{}, false
 	}
 	for _, r := range rules {
-		if r.Detect && slices.Contains(l.Names, r.Command[0].Lit) {
+		if r.Detect && l.named(r.Command[0].Lit) {
 			if v, named := r.detect(l, cwd, home); named {
 				return v, true
 			}

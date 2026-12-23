@@ -21,11 +21,10 @@ func TestDifferentialResumeWindows(t *testing.T) {
 	if err != nil {
 		t.Skip("no rex on PATH")
 	}
-	// Git Bash and nushell, when installed, are on PATH.
-	gitBash, _ := exec.LookPath("bash.exe")
 	nu, _ := exec.LookPath("nu.exe")
 	// Git's bin holds a launcher of the MSYS bash in its usr\bin.
-	usrBash := filepath.Join(filepath.Dir(gitBash), `..\usr\bin\bash.exe`)
+	git := os.Getenv("ProgramFiles") + `\Git`
+	gitBash, usrBash := git+`\bin\bash.exe`, git+`\usr\bin\bash.exe`
 	resumeShells(t)
 	root := os.Getenv("SystemRoot")
 	t.Setenv("PATH", strings.Join([]string{resumer(t), root + `\System32`, root, root + `\System32\WindowsPowerShell\v1.0`}, ";"))
@@ -38,6 +37,16 @@ func TestDifferentialResumeWindows(t *testing.T) {
 	bat := testDir(t)
 	writeFile(t, filepath.Join(bat, "claude.cmd"), "@set CLAUDE_CONFIG_DIR=batch\r\n@\""+filepath.Join(resumer(t), "claude.exe")+"\" %*\r\n")
 	batch := ps + "$env:PATH='" + bat + ";" + path + "'; & '" + filepath.Join(resumer(t), "claude.exe") + "' --% --resume " + resumeSession
+	// Programs in directories, and under names, the shells read something in.
+	odd, spaced, upper := filepath.Join(testDir(t), "it's $x %y% é"), filepath.Join(testDir(t), "a b"), testDir(t)
+	exe, err := os.ReadFile(filepath.Join(resumer(t), "claude.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{filepath.Join(odd, "claude.exe"), filepath.Join(spaced, "claude.exe"), filepath.Join(upper, "CLAUDE.EXE")} {
+		writeFile(t, f, string(exe))
+	}
+	inBash := func(path string) string { return "/" + path[:1] + filepath.ToSlash(path[2:]) }
 	kept := "AA BB PATH"
 	keepAB := strings.Replace(keep, ", PATH = \"keep\"", "", 1)
 	sh := `REPORT_ARGV='claude|--resume|` + resumeSession + `' `
@@ -63,6 +72,11 @@ func TestDifferentialResumeWindows(t *testing.T) {
 		{"git bash variable with a slash", gitBash, keepAB, "AA BB", sh + `AA='a/b' claude --resume ` + resumeSession},
 		{"git bash kept PATH", gitBash, keep, kept, sh + `AA=x claude --resume ` + resumeSession},
 		{"git bash from usr/bin", usrBash, keepAB, "AA BB", sh + `AA='a b' claude --resume ` + resumeSession + ` --add-dir 'a b'`},
+		{"git bash codex", gitBash, "", "", `REPORT_ARGV='codex|resume|` + resumeSession + `' codex resume ` + resumeSession},
+		{"git bash reported path", usrBash, "", "", `REPORT_ARGV='` + filepath.Join(resumer(t), "claude.exe") + `|--resume|` + resumeSession + `' claude --resume ` + resumeSession},
+		{"git bash odd directory", usrBash, "", "", sh + `PATH='` + strings.ReplaceAll(inBash(odd), "'", `'\''`) + `':"$PATH" claude --resume ` + resumeSession},
+		{"git bash name in capitals", usrBash, "", "", sh + `PATH='` + inBash(upper) + `':"$PATH" claude --resume ` + resumeSession},
+		{"cmd spaced directory", "cmd.exe", "", "", cmd + `set "PATH=` + spaced + `;%PATH%" & claude --resume ` + resumeSession},
 		{"nu kept variables", nu, keepAB, "AA BB", nuEnv + `with-env {AA: 'C:\a b&c', BB: '%x%"y;a:b'} { claude --resume ` + resumeSession + ` }`},
 		{"nu quoted words", nu, "", "", nuEnv + `claude --resume ` + resumeSession +
 			` --add-dir 'a b' 'x"y' 'tr\"q' 'p%q%' 'a^b' 'a&b' '<x>' '!x' 'back\slash\' '' '(x)' "'s" 'a,b;c' x=y 'z~' "a\tb" 'end\\'`},

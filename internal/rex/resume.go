@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -200,7 +201,7 @@ func (b *block) report(body string) {
 	if rec.cwd == "" {
 		rec.cwd = recordDir(owner)
 	}
-	rec.launch = programresume.Launch{Args: owner.args, Env: owner.env, Wrapped: wrapped, Names: launchNames(owner), Files: launchFiles(owner)}
+	rec.launch = programresume.Launch{Args: owner.args, Env: owner.env, Wrapped: wrapped, Names: launchNames(owner), Invoked: owner.invoked, Files: launchFiles(owner)}
 	if i >= 0 {
 		b.resume = slices.Delete(b.resume, i, i+1)
 	} else if len(b.resume) >= maxResumeRecords {
@@ -235,14 +236,49 @@ func (b *block) inTerminal(pid int) (p procInfo, wrapped, ok bool) {
 	return p, !slices.Contains(shells, strings.TrimPrefix(parent.programName(), "-")), true
 }
 
-// launchNames are the names a process goes by: its own, and the base of
-// the path it was started by and of its first argument.
+// launchNames are the names a process goes by, as in Rex: the base of its
+// first argument, dash and all, and for an interpreter its script's,
+// extension and all; not that of the file a link leads to.
 func launchNames(p procInfo) []string {
-	names := []string{p.name, p.programName(), filepath.Base(p.invoked)}
-	if len(p.args) > 0 {
-		names = append(names, strings.TrimPrefix(filepath.Base(p.args[0]), "-"))
+	if len(p.args) == 0 {
+		return nil
+	}
+	names := []string{filepath.Base(p.args[0])}
+	if s := p.launchScript(); s != "" {
+		names = append(names, filepath.Base(s))
 	}
 	return names
+}
+
+// scriptFlags are the interpreters whose script names their process, by
+// their names, and the flags that may come before it, as Rex has them:
+// after any other, the next word may be the flag's value.
+var scriptFlags = []struct{ interpreter, flag *regexp.Regexp }{
+	{regexp.MustCompile(`^node(js|\d+(\.\d+)*)?$`), regexp.MustCompile(`^--(enable-source-maps|no-warnings|no-deprecation|trace-warnings|trace-uncaught|expose[-_]gc|(disable-warning|unhandled-rejections|stack-size|max-semi-space-size|max[-_]old[-_]space[-_]size)=.*)$`)},
+	{regexp.MustCompile(`^python(\d+(\.\d+)*)?$`), regexp.MustCompile(`^(--|-[BEIOPSqsu]+)$`)},
+	{regexp.MustCompile(`^(sh|bash|dash|zsh|ksh|mksh|ash)$`), regexp.MustCompile(`^(--|-[efuvx]+)$`)},
+	{regexp.MustCompile(`^(bun|fish|nu|(perl|php|ruby)(\d+(\.\d+)*)?)$`), regexp.MustCompile(`^$`)},
+}
+
+// launchScript is the script p, an interpreter, runs, as its arguments
+// give it, "" when it runs none or that is not sure.
+func (p procInfo) launchScript() string {
+	for _, r := range scriptFlags {
+		if !r.interpreter.MatchString(exeName(p.name)) {
+			continue
+		}
+		for i, a := range p.args[1:] {
+			switch {
+			case !strings.HasPrefix(a, "-"):
+				return a
+			case !r.flag.MatchString(a):
+				return ""
+			case a == "--" && i+2 < len(p.args):
+				return p.args[i+2]
+			}
+		}
+	}
+	return ""
 }
 
 // recordDir is the directory p runs in as its record gives it: $PWD,
@@ -261,19 +297,11 @@ func recordDir(p procInfo) string {
 }
 
 // launchFiles are the files a process runs: its executable and, for an
-// interpreter, the script its first word that is no flag names.
+// interpreter, its script, given by its full path.
 func launchFiles(p procInfo) []string {
 	files := []string{p.path}
-	if !interpreters[exeName(p.name)] || len(p.args) < 2 {
-		return files
-	}
-	for _, a := range p.args[1:] {
-		if !strings.HasPrefix(a, "-") {
-			if filepath.IsAbs(a) {
-				files = append(files, a)
-			}
-			break
-		}
+	if len(p.args) > 0 && filepath.IsAbs(p.launchScript()) {
+		files = append(files, p.launchScript())
 	}
 	return files
 }
@@ -320,6 +348,9 @@ func (b *block) resumeList(commands bool) []resumeOut {
 			}
 			out = append(out, o)
 			continue
+		}
+		if v.Trusted {
+			o.Program = filepath.Base(v.Command[0])
 		}
 		if commands {
 			o.Command = rec.argv
@@ -408,7 +439,7 @@ func (b *block) detectForeground(pid int) {
 	p := inspect(pid)
 	set := b.rulesOf()
 	home, _ := os.UserHomeDir()
-	l := programresume.Launch{Args: p.args, Env: p.env, Names: launchNames(p), Files: launchFiles(p)}
+	l := programresume.Launch{Args: p.args, Env: p.env, Names: launchNames(p), Invoked: p.invoked, Files: launchFiles(p)}
 	dir := recordDir(p)
 	v, named := programresume.Detect(set.rules, l, dir, home, set.incomplete)
 	if !named {
