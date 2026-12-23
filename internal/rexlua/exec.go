@@ -51,6 +51,8 @@ type command struct {
 	mu      sync.Mutex
 	timeout bool
 	err     error
+	// group is set when the program leads a process group of its own.
+	group bool
 }
 
 // chunk is a piece of a program's output for a function that streams it.
@@ -153,7 +155,11 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 	}
 	c = &command{done: make(chan struct{}), more: make(chan struct{}, 1), text: runtime.GOOS == "windows"}
 	cmd := exec.Command(argv[0], argv[1:]...)
-	ownGroup(cmd)
+	// In rex do a command stays in the terminal's foreground job, as Rex's:
+	// it can read /dev/tty, and Ctrl-C reaches it.
+	if c.group = r.script == nil; c.group {
+		ownGroup(cmd)
+	}
 	// A program the command left running holds its output open; as Rex's,
 	// rex.exec returns soon after the command ends all the same.
 	cmd.WaitDelay = time.Second
