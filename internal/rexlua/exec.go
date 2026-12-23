@@ -155,7 +155,8 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 	cmd := exec.Command(argv[0], argv[1:]...)
 	env := os.Environ()
 	if lua.LVAsBool(opts.RawGetString("clear_env")) {
-		env = nil
+		// Empty, not nil: a nil cmd.Env means the parent's environment.
+		env = []string{}
 	}
 	if e := opts.RawGetString("env"); e != lua.LNil {
 		t, ok := e.(*lua.LTable)
