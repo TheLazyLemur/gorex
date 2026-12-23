@@ -2,11 +2,12 @@
 #
 # Transcribed from Rex's CLI Commands page
 # (https://www.superlogical.com/rex/docs/reference/cli.md, fetched
-# 3 December 2026) and checked against the help of the Rex installed then
-# (1.0.1, commit fd6318a2, API revision 31), which list the same commands
-# and flags. Names, usage lines, value names and defaults only, none of
-# Rex's prose. TestCLITableRex checks the table against an installed Rex's
-# help; TestCommandTable checks GoRex's CLI against it.
+# 3 December 2026) from Rex 1.0.1, then brought up to the help of Rex
+# 1.1.0-preview.2 (API revision 64) on 23 December 2026. Names, usage
+# lines, value names and defaults only, none of Rex's prose. The hidden
+# pair commands (pairing is out of scope) are not in Rex's help, so not
+# here. TestCLITableRex checks the table against an installed Rex's help;
+# TestCommandTable checks GoRex's CLI against it.
 #
 # Each command is its usage line, then a tab-indented line for each alias
 # and each flag but --help; the root's flags are the global options. A
@@ -36,6 +37,8 @@ rex api list [flags]
 	alias ls
 	--json
 	-q, --quiet
+
+rex app [FOLDER] [flags]  # #348
 
 rex block [command] [flags]
 
@@ -68,7 +71,9 @@ rex block inspect [BLOCK] [flags]
 rex block ls [flags]
 	alias list
 	-A, --all
+	-H, --host HOST  # #352
 	--json
+	--local  # #352
 	-q, --quiet
 	-s, --session SESSION
 	--short (default true)
@@ -270,6 +275,20 @@ rex ls [flags]
 	-q, --quiet
 	--short (default true)
 
+rex microphone [flags]  # #299
+
+rex microphone access [flags]  # #299
+
+rex microphone install [flags]  # #299
+	--from string
+
+rex microphone send FILE [flags]  # #299
+	-s, --session SESSION
+	--wait
+
+rex microphone status [flags]  # #299
+	-s, --session SESSION
+
 rex move [BLOCK] DIRECTION ANCHOR [flags]
 	--ratio PCT (default 50)
 	-s, --session SESSION
@@ -278,6 +297,7 @@ rex move [BLOCK] DIRECTION ANCHOR [flags]
 rex new [LABEL] [-- COMMAND...] [flags]
 	-c, --cwd DIR
 	--env NAME
+	-H, --host HOST  # #353
 	--interactive
 	--json
 	--keep-open
@@ -293,6 +313,7 @@ rex run [flags] -- COMMAND...
 	-c, --cwd DIR
 	--env NAME
 	--focus (default true)
+	-H, --host HOST  # #353
 	--interactive
 	--json
 	--keep-open
@@ -319,6 +340,7 @@ rex send-key KEY... [flags]
 rex server [command] [flags]
 
 rex server device-policy [flags]
+	--check  # #357
 	--json
 
 rex server install [flags] [ssh://[USER@]HOST[:PORT]] [-- SERVER-FLAG...]
@@ -337,8 +359,6 @@ rex server logs [flags]
 
 rex server run [flags]
 	--allow-anonymous
-	--block-dir DIR  # out of scope
-	--block-plugin-reload  # out of scope
 	--config PATH
 	--exit-empty
 	--extra-listen ENDPOINT
@@ -366,8 +386,6 @@ rex server run [flags]
 
 rex server start [flags]
 	--allow-anonymous
-	--block-dir DIR  # out of scope
-	--block-plugin-reload  # out of scope
 	--config PATH
 	--elevated
 	--env NAME
@@ -453,6 +471,7 @@ rex session move [SESSION] (--before S | --after S | --index N) [flags]
 rex session new [LABEL] [-- COMMAND...] [flags]
 	-c, --cwd DIR
 	--env NAME
+	-H, --host HOST  # #353
 	--interactive
 	--json
 	--keep-open
@@ -483,11 +502,21 @@ rex skill status [flags]
 	--json
 	--project
 
+rex speaker [flags]  # #299
+
+rex speaker record FILE [flags]  # #299
+	--duration DURATION (default 10s)
+	-s, --session SESSION
+
+rex speaker status [flags]  # #299
+	-s, --session SESSION
+
 rex split [flags] [-- COMMAND...]
 	-b, --block BLOCK
 	-c, --cwd DIR
 	--env NAME
 	--focus (default true)
+	-H, --host HOST  # #353
 	--interactive
 	--json
 	--keep-open
@@ -576,6 +605,7 @@ rex window new [-s SESSION] [LABEL] [-- COMMAND...] [flags]
 	-c, --cwd DIR
 	--env NAME
 	--focus (default true)
+	-H, --host HOST  # #353
 	--interactive
 	--json
 	--keep-open
