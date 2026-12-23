@@ -126,6 +126,8 @@ func resumeScenarios(bin string) []scenario {
 		sc("codex flags differ", "codex", argv("codex", "resume", resumeSession, "--foo"), ""),
 		sc("no match", "claude", argv("claude", "--resume", "not-a-uuid"), ""),
 		sc("reported flags", "claude", argv("claude", "--resume", resumeSession, "--model", "x"), ""),
+		// Rex spells the directory as $PWD does only when $PWD is clean.
+		sc("pwd not clean", "claude", cr+" PWD=/tmp/", ""),
 	}
 }
 

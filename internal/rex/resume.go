@@ -198,7 +198,7 @@ func (b *block) report(body string) {
 	rec := &resumeRecord{owner: processRef{PID: r.PID, Name: owner.name}, program: filepath.Base(r.Argv[0]), cwd: r.Cwd,
 		reportedAt: r.Time, argv: r.Argv}
 	if rec.cwd == "" {
-		rec.cwd = owner.dir
+		rec.cwd = recordDir(owner)
 	}
 	rec.launch = programresume.Launch{Args: owner.args, Env: owner.env, Wrapped: wrapped, Names: launchNames(owner), Files: launchFiles(owner)}
 	if i >= 0 {
@@ -243,6 +243,21 @@ func launchNames(p procInfo) []string {
 		names = append(names, strings.TrimPrefix(filepath.Base(p.args[0]), "-"))
 	}
 	return names
+}
+
+// recordDir is the directory p runs in as its record gives it: $PWD,
+// as Rex spells it, when it is a clean absolute path to p's directory,
+// so that /tmp stays /tmp on macOS; otherwise the directory the system
+// gives, links followed.
+func recordDir(p procInfo) string {
+	pwd, _ := lookup(p.env, "PWD")
+	if !filepath.IsAbs(pwd) || filepath.Clean(pwd) != pwd || p.dir == "" {
+		return p.dir
+	}
+	if real, err := filepath.EvalSymlinks(pwd); err != nil || real != p.dir {
+		return p.dir
+	}
+	return pwd
 }
 
 // launchFiles are the files a process runs: its executable and, for an
@@ -394,7 +409,8 @@ func (b *block) detectForeground(pid int) {
 	set := b.rulesOf()
 	home, _ := os.UserHomeDir()
 	l := programresume.Launch{Args: p.args, Env: p.env, Names: launchNames(p), Files: launchFiles(p)}
-	v, named := programresume.Detect(set.rules, l, p.dir, home, set.incomplete)
+	dir := recordDir(p)
+	v, named := programresume.Detect(set.rules, l, dir, home, set.incomplete)
 	if !named {
 		b.detectTried = pid
 		return
@@ -403,7 +419,7 @@ func (b *block) detectForeground(pid int) {
 	if len(b.resume) >= maxResumeRecords {
 		b.resume = b.resume[:len(b.resume)-1]
 	}
-	rec := &resumeRecord{owner: processRef{PID: pid, Name: p.name}, program: filepath.Base(v.Command[0]), cwd: p.dir,
+	rec := &resumeRecord{owner: processRef{PID: pid, Name: p.name}, program: filepath.Base(v.Command[0]), cwd: dir,
 		reportedAt: time.Now().UTC().Truncate(time.Second), launch: l, detected: true}
 	b.resume = slices.Insert(b.resume, 0, rec)
 	b.resumeChanged("detected")
