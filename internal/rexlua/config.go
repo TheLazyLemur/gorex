@@ -7,8 +7,6 @@ package rexlua
 import (
 	"bytes"
 	gocontext "context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -64,8 +62,8 @@ type Config struct {
 	// Path is the file's absolute path, and Exists whether it was there.
 	Path   string
 	Exists bool
-	// Hash is the SHA-256 of the file and of each module it required, in
-	// the order they loaded; empty when there is no file.
+	// Hash is KeymapHash of what the file loaded, with its diagnostics;
+	// empty when there is no file.
 	Hash string
 	// Failed is whether the file stopped with an error before its end;
 	// what it set up before then is not to be used.
@@ -117,10 +115,10 @@ func LoadConfig(path string, log *Logger, login LoginPath) *Config {
 	if err != nil {
 		c.Failed = true
 		c.Diagnostics = append(c.Diagnostics, Diagnostic{Severity: "error", Message: err.Error()})
+		c.Hash = c.KeymapHash(c.Diagnostics)
 		return c
 	}
-	r := &run{ctx: configLoad, main: path, dir: filepath.Dir(path), hash: sha256.New(), logger: log, login: login}
-	r.hash.Write(src)
+	r := &run{ctx: configLoad, main: path, dir: filepath.Dir(path), logger: log, login: login}
 	L := r.state()
 	fn, err := L.Load(bytes.NewReader(src), path)
 	if err == nil {
@@ -141,19 +139,21 @@ func LoadConfig(path string, log *Logger, login LoginPath) *Config {
 		r.warn("", handlersWarning(r.handlers))
 	}
 	r.resolveSettings(c)
-	c.Hash, c.Diagnostics = hex.EncodeToString(r.hash.Sum(nil)), r.diags
+	c.Diagnostics = r.diags
 	c.Bindings, c.Removals, c.Modes, c.ModeCount = r.keys.layer()
 	for _, a := range r.actions {
 		c.Actions = append(c.Actions, *a)
 	}
 	c.Hosts = r.hosts
-	if len(r.actions) == 0 && len(r.timers) == 0 && !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
+	if len(r.actions) == 0 && countActive(r.timers) == 0 && !slices.ContainsFunc(c.Bindings, func(b Binding) bool { return b.Action == Forward }) {
 		L.Close()
+		c.Hash = c.KeymapHash(c.Diagnostics)
 		return c
 	}
 	// The functions, actions and timers run later, where the rex table is the
 	// one of the configuration file once it has loaded.
 	c.Lua = newRuntime(L, r, configLater)
+	c.Hash = c.KeymapHash(c.Diagnostics)
 	return c
 }
 
@@ -196,7 +196,7 @@ type Source struct {
 // or programs, their calls reaching host. A script that does not parse,
 // raises an error or runs for more than 5 seconds fails the load.
 func LoadScripts(scripts []Source, host Host, log *Logger) (*Config, error) {
-	r := &run{ctx: clientLoad, named: true, host: host, hash: nopHash{}, logger: log}
+	r := &run{ctx: clientLoad, named: true, host: host, logger: log}
 	L := r.state()
 	ctx, cancel := gocontext.WithTimeout(gocontext.Background(), 5*time.Second)
 	defer cancel()

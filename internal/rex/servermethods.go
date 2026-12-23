@@ -93,7 +93,7 @@ type pairedDevice struct {
 
 type configStatus struct {
 	Generation uint64 `json:"generation" jsonschema:"How many times the configuration was loaded since the server started."`
-	Hash       string `json:"hash" jsonschema:"The SHA-256 of the configuration, empty when there is none."`
+	Hash       string `json:"hash" jsonschema:"Identifies the keymap the configuration produced in this load, as a SHA-256 in lowercase hexadecimal. A load that produces the same keymap has the same hash. Empty if there's no file."`
 }
 
 type listener struct {
@@ -144,7 +144,7 @@ func serverMethods() []*method {
 		def("server.status", "Return who the server is, how many sessions it has, and where it listens.", (*Server).serverStatus).readsOnly().
 			example(struct{}{}, statusOut{PID: 1234, InstanceID: "7d7e9aca-9a92-41b1-b849-418e76d8f84b", SessionCount: 1, Config: configStatus{Generation: 1}}).
 			note("instance_id changes with each run of the server, even when the pid is the same.",
-				"config's generation counts the server's load of its configuration file as it started and each server.config_reload since, and its hash is the SHA-256 of the file and the modules it required, empty when there is no file.",
+				"config's generation counts the server's load of its configuration file as it started and each server.config_reload since, and its hash identifies the keymap the load produced: a load that produces the same keymap has the same hash, empty when there is no file.",
 				"tailscale is built-in Tailscale's status, as server.tailscale.enable gives it. GoRex has no pairing, so pairing is left out.",
 				"device_policy has the names rex server device-policy --json uses. Only a caller on the server's Unix socket or named pipe gets store, location and error; others get reasons and warnings worded without them. The server reads the policy at each call. disabled never changes while the server runs; restart_required lists the endpoints it still serves that the policy now turns off."),
 		def("server.whoami", "Return who the server found the caller to be, and the account it runs as.", (*Server).serverWhoami).readsOnly().
@@ -246,7 +246,8 @@ func (s *Server) loadConfig() (uint64, *rexlua.Config) {
 	if kept := s.keyConfig; !c.Failed || kept == nil || kept.Failed || !kept.Exists {
 		old, s.keyConfig = kept, c
 	} else {
-		old = c
+		// Rex hashes the keymap it keeps, with this load's diagnostics.
+		old, c.Hash = c, kept.KeymapHash(c.Diagnostics)
 	}
 	s.serverEvent("keymap_changed", keymapChanged{Generation: s.configGen, Hash: c.Hash}, "", "session", "all")
 	if hosts != "" {
