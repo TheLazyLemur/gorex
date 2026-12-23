@@ -105,6 +105,9 @@ func stopCases(t *testing.T, pidFile string) []stopCase {
 	waits := command("start", pidFile, "300", "sleep", "300")
 	// brief ends by itself, for when nothing stops it.
 	brief := command("start", pidFile, "300", "sleep", "3")
+	// leaves ends at once, and its program still holds its output open.
+	leaves := command("start", pidFile, "300")
+	const kill = `local ok, err = h:kill() return { ok = ok, err = err }`
 	return []stopCase{
 		{"timeout", `return rex.exec(` + waits + `, { timeout = 2 })`},
 		{"kill", started(waits, "") + `h:kill() return h:wait()`},
@@ -112,6 +115,13 @@ func stopCases(t *testing.T, pidFile string) []stopCase {
 		{"end", started(brief, "") + `return "started"`},
 		{"end_detached", started(brief, "detach = true") + `return "started"`},
 		{"own", `return rex.exec(` + command("start", pidFile, "300", "print", "hi") + `)`},
+		// Stopped twice, stopped once it has ended, and stopped after it
+		// ended but before its handle says so.
+		{"kill_twice", started(waits, "") + `h:kill() ` + kill},
+		{"kill_ended", started(leaves, "") + `h:wait() ` + kill},
+		{"kill_leaving", started(leaves, "") + `rex.sleep(0.4) ` + kill},
+		{"end_leaving", started(leaves, "") + `rex.sleep(0.4) return "started"`},
+		{"timeout_leaving", `return rex.exec(` + leaves + `, { timeout = 0.7 })`},
 		// A program its program starts, and one that leaves its group or job.
 		{"timeout_deep", `return rex.exec(` + command("run", standinBin, "start", pidFile, "300", "sleep", "3") + `, { timeout = 2 })`},
 		{"timeout_left", `return rex.exec(` + command("startaway", pidFile, "300", "sleep", "300") + `, { timeout = 2 })`},
