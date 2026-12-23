@@ -154,7 +154,7 @@ func (s *Server) start(session string, req *LayoutNode, c *ctrl) (*LayoutNode, [
 		if n.Block.Options != nil {
 			o = *n.Block.Options
 		}
-		b, err := s.startBlock(newID("block"), session, n.Block.Flavor, o)
+		b, err := s.startBlock(newID("block"), session, n.Block.Flavor, o, c)
 		if err != nil {
 			return nil, err
 		}
@@ -202,6 +202,9 @@ func (s *Server) adopt(rs *rsession, layout *LayoutNode, started []*block, c *ct
 			n = &LayoutNode{Block: rs.node(b.id)}
 		}
 		s.emit(rs, "block_created", s.life(n.Block, ""))
+		if b.plug != nil {
+			s.supervisor.rejoin(b)
+		}
 		// The size a block starts with is its creator's request, as in Rex.
 		if sz := b.opts.Size; c != nil && sz != nil {
 			b.desired = map[*ctrl]termSize{c: {cols: int(sz.Columns), rows: int(sz.Rows), at: b.created}}
@@ -292,6 +295,9 @@ func (s *Server) watch(b *block) {
 	}
 	s.dropBlock(b.id)
 	s.mu.Unlock()
+	if b.plug != nil {
+		b.kill()
+	}
 	b.end()
 	s.save()
 }
@@ -481,6 +487,7 @@ func (s *Server) closed(rs *rsession) {
 
 // emit sends a session's event to the connections that hear it.
 func (s *Server) emit(rs *rsession, typ string, payload any) {
+	s.tellPlugins(rs, typ, payload)
 	if rs.quiet {
 		return
 	}
@@ -872,6 +879,8 @@ type savedSession struct {
 	Tunnels map[string]json.RawMessage `json:"tunnels,omitempty"`
 	// Resume are the programs a trust rule lets the blocks start again.
 	Resume map[string]savedResume `json:"resume,omitempty"`
+	// Plugins are the blocks plugins run.
+	Plugins map[string]savedPluginBlock `json:"plugins,omitempty"`
 }
 
 // savedResume is a block's chosen, trusted Program Resume record, as a
@@ -903,7 +912,14 @@ func (s *Server) save() {
 	for _, rs := range s.rsessions {
 		ss := savedSession{View: rs.model, Chosen: rs.chosen, History: rs.history, Blocks: map[string]BlockOptions{}, Flavors: map[string]string{}}
 		for _, id := range rs.model.blockIDs() {
-			blocks[id] = s.blocks[id]
+			b := s.blocks[id]
+			blocks[id] = b
+			if b != nil && b.plug != nil {
+				if ss.Plugins == nil {
+					ss.Plugins = map[string]savedPluginBlock{}
+				}
+				ss.Plugins[id] = savedPluginBlock{Plugin: b.plug.plugin, Options: b.plug.options, UI: b.plug.ui}
+			}
 		}
 		st.Sessions = append(st.Sessions, ss)
 	}
@@ -931,8 +947,9 @@ func (s *Server) save() {
 				st.Sessions[i].Tunnels[id] = blk.tun.raw
 			}
 			// An fs or audio block, which runs no program, keeps its
-			// flavor alone: it does not start again.
-			if blk.tun != nil || blk.fsDir != "" || blk.creator == audio {
+			// flavor alone: it does not start again. A plugin's block was
+			// saved above.
+			if blk.plug != nil || blk.tun != nil || blk.fsDir != "" || blk.creator == audio {
 				continue
 			}
 			if blk.walk != nil {
@@ -973,12 +990,21 @@ func (s *Server) save() {
 // it worked in; a block that cannot start leaves its window's layout.
 func (s *Server) load() {
 	b, err := os.ReadFile(s.statePath())
-	if err != nil {
+	var st savedState
+	if err == nil {
+		err = json.Unmarshal(b, &st)
+	}
+	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
-	var st savedState
-	if err := json.Unmarshal(b, &st); err != nil {
-		log.Printf("rex: the saved sessions: %v", err)
+	if err != nil {
+		// Set aside: the next save would replace the one, and the load after
+		// it remove the other.
+		log.Printf("rex: the saved sessions could not be read, and are kept as %s.bad: %v", s.statePath(), err)
+		for _, path := range []string{s.statePath(), filepath.Join(s.dir, "blocks")} {
+			os.RemoveAll(path + ".bad")
+			os.Rename(path, path+".bad")
+		}
 		return
 	}
 	// Held as adopt needs it: the watches of blocks started for earlier
@@ -1027,7 +1053,12 @@ func (s *Server) load() {
 				// shortcut: an fs block's options are not kept, so it does not start again with its session; keep them as a tunnel's are when one must.
 				return false
 			}
-			blk, err := s.startBlock(id, rs.model.ID, flavor, o)
+			var blk *block
+			if saved, ok := ss.Plugins[id]; ok {
+				blk, err = s.savedBlock(id, rs.model.ID, flavor, saved)
+			} else {
+				blk, err = s.startBlock(id, rs.model.ID, flavor, o, nil)
+			}
 			if err != nil {
 				log.Printf("rex: starting block %s again: %v", id, err)
 				return false
@@ -1059,4 +1090,5 @@ func (s *Server) load() {
 		s.rsessions = append(s.rsessions, rs)
 		s.adopt(rs, nil, started, nil)
 	}
+	s.sweepSnapshots()
 }

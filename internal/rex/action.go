@@ -146,7 +146,7 @@ func (s *Server) clientAction(c *ctrl, in actionIn) (actionOut, error) {
 	}
 	crName, short := in.Action[:dot], in.Action[dot+1:]
 	var cr *blockCreator
-	for _, x := range creators {
+	for _, x := range s.offered() {
 		if x.name == crName {
 			cr = x
 		}
@@ -185,7 +185,7 @@ func (s *Server) clientAction(c *ctrl, in actionIn) (actionOut, error) {
 		return actionOut{}, apiErr(CodeConflict, "action %q needs a block, but session %s has no focused block", in.Action, in.SessionID)
 	case b == nil || !has:
 		return actionOut{}, apiErr(CodeNotFound, "block not found: %s", block)
-	case b.creator != cr:
+	case b.creator.name != cr.name:
 		return actionOut{}, apiErr(CodeConflict, "action %q is for %s blocks, but block %s is a %s block", in.Action, cr.name, block, b.creator.name)
 	}
 	out, err := s.callBlock(c, in.SessionID, block, cr, short, in.Args)

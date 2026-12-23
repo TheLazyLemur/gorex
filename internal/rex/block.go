@@ -41,7 +41,7 @@ type block struct {
 	flavor  string
 	shell   string // what to call the program it started
 	created time.Time
-	p       *pty // nil for a tunnel or an onboarding block
+	p       *pty // nil for a block that runs no program of its own
 	opts    BlockOptions
 	// availability is why the block can't take calls or input now, nil
 	// while it can; under the server's mu.
@@ -129,6 +129,7 @@ type block struct {
 	lastOwner string // server lock
 	walk      *walkthrough
 	fsDir     string // an fs block's working directory
+	plug      *pluginBlock
 }
 
 // newBlock starts a terminal block's program on a pseudo-terminal.
@@ -807,6 +808,9 @@ func (s *block) kill() {
 		s.tun.close()
 		s.end()
 		return
+	case s.plug != nil:
+		s.closePlugin()
+		return
 	case s.walk != nil || s.fsDir != "" || s.creator == audio:
 		select {
 		case <-s.done:
@@ -848,7 +852,7 @@ func (s *block) end() {
 	for st := range s.streams {
 		st.finish(4000, "block closed", true)
 	}
-	if s.p == nil { // a tunnel's, onboarding, fs or audio block's
+	if s.p == nil { // a tunnel's, onboarding, fs, audio or plugin's block
 		return
 	}
 	if s.gesture != nil {

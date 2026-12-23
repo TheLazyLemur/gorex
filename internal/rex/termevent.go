@@ -61,15 +61,25 @@ type mouseEvent struct {
 	Mods   string `json:"mods"`
 	X      int    `json:"x"`
 	Y      int    `json:"y"`
+	// Buttons and Pixel are for plugins, as Rex passes them on.
+	Buttons map[string]bool `json:"buttons"`
+	Pixel   *pixelPoint     `json:"pixel"`
+}
+
+type pixelPoint struct {
+	X int `json:"x"`
+	Y int `json:"y"`
 }
 
 type wheelEvent struct {
-	X         int     `json:"x"`
-	Y         int     `json:"y"`
-	DeltaX    float64 `json:"delta_x"`
-	DeltaY    float64 `json:"delta_y"`
-	DeltaMode string  `json:"delta_mode"`
-	Mods      string  `json:"mods"`
+	X         int         `json:"x"`
+	Y         int         `json:"y"`
+	DeltaX    float64     `json:"delta_x"`
+	DeltaY    float64     `json:"delta_y"`
+	DeltaZ    float64     `json:"delta_z"`
+	DeltaMode string      `json:"delta_mode"`
+	Mods      string      `json:"mods"`
+	Pixel     *pixelPoint `json:"pixel"`
 }
 
 type pasteEvent struct {
@@ -134,6 +144,13 @@ func (s *Server) blockEvent(c *ctrl, in blockEventIn) (struct{}, error) {
 		return struct{}{}, apiErr(CodeNotFound, "block not found: %s", quotedID("block", in.BlockID))
 	}
 	s.mu.Unlock()
+	if b.plug != nil {
+		v, err := decodeEvent(e.Type, payload)
+		if err != nil {
+			return struct{}{}, apiErr(CodeBadRequest, "netapi: decoding args for \"block.event\": decoding %s event payload: %v", e.Type, err)
+		}
+		return struct{}{}, s.typeToPlugin(b, e.Type, v)
+	}
 	data, err := b.encode(e.Type, payload)
 	if err != nil {
 		return struct{}{}, apiErr(CodeBadRequest, "netapi: decoding args for \"block.event\": decoding %s event payload: %v", e.Type, err)
@@ -144,10 +161,8 @@ func (s *Server) blockEvent(c *ctrl, in blockEventIn) (struct{}, error) {
 	return struct{}{}, nil
 }
 
-// encode returns what the program reads for an event, as the terminal's
-// modes ask.
-func (b *block) encode(typ string, payload json.RawMessage) ([]byte, error) {
-	var v any
+// decodeEvent reads an event of the types clients may send.
+func decodeEvent(typ string, payload json.RawMessage) (v any, err error) {
 	switch typ {
 	case "key":
 		v = &keyEvent{}
@@ -160,7 +175,14 @@ func (b *block) encode(typ string, payload json.RawMessage) ([]byte, error) {
 	case "focus":
 		v = &focusEvent{}
 	}
-	if err := json.Unmarshal(payload, v); err != nil {
+	return v, json.Unmarshal(payload, v)
+}
+
+// encode returns what the program reads for an event, as the terminal's
+// modes ask.
+func (b *block) encode(typ string, payload json.RawMessage) ([]byte, error) {
+	v, err := decodeEvent(typ, payload)
+	if err != nil {
 		return nil, err
 	}
 	b.mu.Lock()

@@ -364,7 +364,8 @@ func (s *Server) hello(key, who string, ws *websocket.Conn) (*stream, pipe, byte
 		}
 		return nil, audioPipe(owned), 0
 	}
-	if t.ref != terminalDataRef || ws.Subprotocol() != terminalProtocol {
+	// shortcut: a plugin block's terminal is no data source yet; open it with blockplugin's OpenTerminal (#310).
+	if b.vt == nil || t.ref != terminalDataRef || ws.Subprotocol() != terminalProtocol {
 		return nil, nil, 0
 	}
 	nonce := binary.LittleEndian.Uint64(newToken()) | 1

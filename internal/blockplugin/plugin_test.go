@@ -481,11 +481,11 @@ func within[T any](t *testing.T, d time.Duration, f func() T) T {
 func TestRepliesReachTheirRequest(t *testing.T) {
 	// given
 	// ... a plugin that answers the first request late, and the second three times
-	script := writeScript(t, ">", welcome, ">", ">",
+	script := writeScript(t, ">", welcome, ">", ">", ">", // the third is the first's cancel
 		`< {"type":"reply","id":1,"result":1}`,
-		`< {"type":"reply","id":2,"result":2}`, `< {"type":"reply","id":2,"result":2}`, `< {"type":"reply","id":2,"result":2}`,
+		"< {\"type\":\"reply\",\"id\":2,\"result\":\"2\xff\"}", `< {"type":"reply","id":2,"result":2}`, `< {"type":"reply","id":2,"result":2}`,
 		">", `< {"type":"bye","reason":"shutdown"}`)
-	p, _, err := startFake(t, script, Hello{APIRevision: 64, Name: "replies"}, nil)
+	p, log, err := startFake(t, script, Hello{APIRevision: 64, Name: "replies"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,12 +497,16 @@ func TestRepliesReachTheirRequest(t *testing.T) {
 	shutdownErr := within(t, 5*time.Second, func() error { return p.Shutdown(time.Second) })
 
 	// then
-	// ... the second gets its own reply, and the plugin is still heard to its bye
+	// ... the plugin heard that the first is not waited for, the second gets
+	// its own reply, in valid UTF-8, and the plugin is still heard to its bye
+	if read, _ := os.ReadFile(log); !strings.Contains(string(read), `{"type":"cancel","id":1,"cause":"deadline"}`) {
+		t.Errorf("the plugin read %s, want a cancel of 1", read)
+	}
 	if firstErr != context.DeadlineExceeded {
 		t.Errorf("first = %v, want %v", firstErr, context.DeadlineExceeded)
 	}
-	if secondErr != nil || string(second) != "2" {
-		t.Errorf("second = %s, %v; want 2", second, secondErr)
+	if secondErr != nil || string(second) != "\"2\uFFFD\"" {
+		t.Errorf("second = %q, %v; want 2 and the replacement character", second, secondErr)
 	}
 	if shutdownErr != nil {
 		t.Errorf("Shutdown = %v", shutdownErr)
@@ -589,6 +593,8 @@ func TestProtocolBreaches(t *testing.T) {
 		{"20 lines that are no JSON", "times 20 junk", true},
 		{"20 replies to nothing", `times 20 {"type":"reply","id":999}`, true},
 		{"20 more welcomes", "times 20 " + strings.TrimPrefix(welcome, "< "), true},
+		{"20 actions of what is no block", `times 20 {"type":"block.action","block_id":"../x","seq":1,"action":{"type":"close"}}`, true},
+		{"30 actions of a block it does not have", `times 30 {"type":"block.action","block_id":"block:00000000-0000-7000-8000-000000000000","seq":1,"action":{"type":"close"}}`, false},
 		{"30 lines of an unknown type", `times 30 {"type":"zzz"}`, false},
 		{"30 empty lines", "times 30 ", false},
 		{"a line longer than the limit", "< " + long, false},

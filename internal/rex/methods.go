@@ -597,11 +597,13 @@ func helpAll(cs []*blockCreator) HelpAll {
 // call runs one of Rex's methods.
 func (s *Server) call(c *ctrl, name string, params json.RawMessage, anySession bool) (any, *method, error) {
 	m := methods()[name]
-	cr, _ := creatorCalled(name)
-	byName := m == nil && cr != nil
-	if m == nil && !byName {
-		return nil, nil, apiErr(CodeMethodNotFound, "netapi: no handler for method %q", name)
+	var cr *blockCreator
+	if m == nil {
+		if cr, _ = s.creatorCalled(name); cr == nil {
+			return nil, nil, apiErr(CodeMethodNotFound, "netapi: no handler for method %q", name)
+		}
 	}
+	byName := cr != nil
 	if m != nil && m.local && !c.principal.local() {
 		// Rex's code and message, with a status of its own.
 		return nil, m, &APIError{Code: CodeInternal, Msg: fmt.Sprintf("method %q requires the local Unix socket", name), Status: 403}

@@ -236,16 +236,84 @@ scripted plugins declared in the configuration file (#312), from Rex
   such as U+2028 and U+202E, stay.
 - What a plugin started ends with it, unless it left the process group.
 
+## Blocks
+
+Measured on 1.1.0-preview.2 and preview.3, which behave alike, with
+`internal/rex/testdata/blocks` (#477), and kept by `TestPluginBlocksMatchRex`, but for what says otherwise.
+
+**Making one.** Rex does not check the options against `options_schema`:
+the plugin gets any JSON. An error's `code` is one of `not_found`,
+`conflict`, `invalid_input` (`bad_request` to the caller), `refused` and
+`too_large`; any other is `internal`. The caller reads `creating "com.example.probe.page":
+<message>`. A plugin that exits before it answers leaves no block.
+
+**Calls.** Rex checks the arguments against `input_schema` before it asks
+the plugin, and nothing it answers against `output_schema`. A schema whose
+references lead back to themselves (`{"$ref":"#"}`) fails each call with
+`bad_request` (`reference cycle`). A call has no
+deadline, but fails at once when its block does (`block.fault`).
+
+**Actions.** `event`, `checkpoint` (Rex asks for a snapshot, by hand: at once,
+and once for a burst) and `close` (`block_closed` says `exit`, then the plugin
+gets `block.close`); others are ignored. Every action is acked, one for a block
+that is not the plugin's or that nobody knows too, but not one whose `seq` is
+no higher than an earlier one's, which Rex still does. A block ID that does
+not look like one breaks the protocol.
+
+**Events.** Beside those above, `block_created` and `block_closed` of other
+blocks, `focus` (`action` `in` or `out`), and what `block.event` sends: `key`,
+`mouse`, `wheel` and `paste`, written out in full: a mouse's `buttons` (an object
+of booleans) and `pixel`, null when not given, a wheel's `delta_z`, an unknown key
+as `unidentified` and an unknown button as `unknown`. One whose `action` or
+`delta_mode` is no known word is accepted and never comes. After a restore the block gets
+`session_attached` again, its events numbered from 1. In another session it
+gets `focus` `out`, then `session_attached`. A block with a terminal UI hears
+`focus` only as `block.event` sends it, not from the view. `creator_changed`
+(`{}`) comes once, as the plugin's entry is removed. While its plugin is asked
+to stop, a block hears nothing else, but for a `session_view_changed` that some
+get after `creator_changed`. A block restored while its close may still be undone
+gets `session_attached` then, and nothing more of it at the undo.
+
+**Snapshots.** Asked for within a second of a new block, at a `checkpoint`,
+before a restart, and as the server stops (2 s in place of 10); not after calls
+or by the clock. Every file must be a regular one that Rex can read. For a pipe
+in the place of the directory Rex waits for ever, and the plugin's restart with
+it; GoRex refuses it. A plugin
+that fails one at a restart is killed, without `shutdown`. Rex keeps the last good
+snapshot. A block that has none yet gets a `block.restore` without `dir`. Rex copied one of 1 GiB; GoRex takes up to 256 MiB and 10000
+files for a block.
+
+**Why a block can't take calls**, beside its plugin's reasons:
+
+| Reason | When |
+|---|---|
+| `restoring` | The plugin was asked for it. After a server start its state is `starting`, and calls wait. |
+| `block_failed` | `block.fault`. |
+| `restore_failed`, `state_incompatible` | The restore failed, the second for the code `not_restorable`. Like `block_failed`, it stays until `server.plugin_restart` or a new server asks once more; a crash or a reload does not. |
+| `plugin_missing` | The plugin runs, but no longer offers its creator. |
+| `plugin_disabled` | Its entry has `enabled = false`, also when the entry is then removed, or was removed before. Its creators stay listed until it is removed. |
+| `plugin_removed` | Its entry is gone. `server.status` lists the plugin while it has blocks. |
+| `creator_missing` | The server started and no plugin of the name offered the creator yet: the plugin is gone, disabled, starting or crashing. The message says so when another plugin offers it, which does not get the block. |
+
+A block that moved to another session hears its `owner_changed` (`create`) there.
+
+Where GoRex differs: it tells `owner_changed` before the `session_view_changed`
+of the same change; it tells a crash in one `block_availability_changed`, with
+`retry_at`, where Rex sends one without and one with it; control characters in a
+plugin's error message become spaces; a plugin that leaves 16 MiB of events unread
+is killed as `plugin_unresponsive`; a full method name on another creator's
+block fails with GoRex's own message; options nested so deep that the sessions
+could not be saved are refused; bytes that are no UTF-8 become U+FFFD; a creator
+with a schema that has both `$defs` and `definitions` is left out, where Rex
+offers it without its methods; and the arguments of a method are not checked
+against a schema whose references may lead back to themselves.
+
 ## Not recorded yet
 
-Rex's SDK (`sdk/blockplugin/protocol`) has these too, which the Lua plugin
-never sent. `internal/blockplugin` has message types for `cancel` and
-`block.fault`, but nothing sends or handles them yet:
+Rex's SDK (`sdk/blockplugin/protocol`) has these too, which no plugin here
+sent. GoRex sends `cancel` (`cause` `deadline`, or left to mean `abandoned`).
 
-- `cancel` {`id`, `cause`?}: `cause` is `deadline` or `shutdown`, and any
-  other value means `abandoned` (from the binary).
-- `block.fault` {`block_id`, `message`, `stack`?}: a Lua draw error is logged
-  on stderr instead.
+- `cancel`'s other cause, `shutdown` (from the binary).
 - Data streams of blocks (`data.open` {`id`, `timeout_ms`, `block_id`,
   `stream_id`, `ref`, `client_id`, `nonce`, `subprotocol`, `token`},
   `data.input_end`, `data.output_end`, `data.stop_input`, with `count` and
@@ -265,6 +333,6 @@ For `rex.json.null` as a member of an entry, Rex 1.1.0-preview.2 takes it as
 not set and 1.1.0-preview.3 refuses the entry (`got userdata`). GoRex does as
 preview.3.
 
-GoRex does not run a Lua module plugin (`rex __internal lua-plugin`) yet, nor
-start plugins' blocks: a plugin's creators are listed as unavailable, for
-`plugin_blocks_unsupported`.
+GoRex does not run a Lua module plugin (`rex __internal lua-plugin`) yet
+(#313), nor open a plugin block's terminal (#310): the block works but for its
+terminal's methods and stream.

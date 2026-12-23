@@ -42,6 +42,8 @@ type Server struct {
 	// quitting: the server stops, and its blocks stay in their windows to
 	// start again next time.
 	quitting bool
+	// pluginBlocks are the blocks that live in a run of their plugin.
+	pluginBlocks map[string]*block
 
 	saveMu sync.Mutex
 	saved  bool // the last save happened, and later requests save nothing
@@ -214,7 +216,7 @@ func DiscardSessions(dir string) (bool, error) {
 	}
 	if dir == Dir() {
 		// GoRex's own directory holds the socket and log too.
-		return true, os.Remove(filepath.Join(dir, "state.json"))
+		return true, errors.Join(os.RemoveAll(filepath.Join(dir, "blocks")), os.Remove(filepath.Join(dir, "state.json")))
 	}
 	return true, os.RemoveAll(dir)
 }
@@ -321,7 +323,7 @@ func ServeWith(o ServeOptions) error {
 		tsStatus: tailscaleStatus{State: "disabled"},
 		agents:   openAgentSocks(sock),
 	}
-	s.supervisor = newSupervisor(s)
+	s.supervisor, s.pluginBlocks = newSupervisor(s), map[string]*block{}
 	if serving != nil {
 		serving(s)
 	}

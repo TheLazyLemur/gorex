@@ -97,6 +97,16 @@ func (s *Server) freeExited(id string) []*block {
 	return out
 }
 
+// held reports whether a client may still undo the close of a block.
+func (s *Server) held(b *block) bool {
+	for c := range s.ctrls {
+		if slices.ContainsFunc(c.undo, func(h *closeHold) bool { return slices.Contains(h.blocks, b) }) {
+			return true
+		}
+	}
+	return false
+}
+
 // held is the node of a block the close holds.
 func (h *closeHold) held(id string) *LayoutBlock {
 	if h.window == nil {

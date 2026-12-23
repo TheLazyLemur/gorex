@@ -463,51 +463,6 @@ func TestPluginLeaves(t *testing.T) {
 	ps.awaitAlive("p", 1)
 }
 
-// TestPluginMakesNoBlocks checks that the creators of a plugin that runs
-// say that GoRex can't make their blocks, and that a layout with one is
-// refused before anything of it starts.
-func TestPluginMakesNoBlocks(t *testing.T) {
-	// given
-	// ... a session on a server with a plugin that runs
-	ps := servePlugins(t, `plugin("p", "ok")`, nil)
-	ps.await(up("p", 0))
-	c, _ := dialRevision(t, socketIn(ps.dir), `{"type":"hello","api_revision":43}`)
-	res, _ := c.call(t, "session.create", `{}`)
-	var created struct {
-		SessionID string `json:"session_id"`
-	}
-	json.Unmarshal(res, &created)
-	c.call(t, "session.attach", `{"session_id":"`+created.SessionID+`"}`)
-	blocks := func() int {
-		ps.mu.Lock()
-		defer ps.mu.Unlock()
-		return len(ps.blocks)
-	}
-	before := blocks()
-
-	// when
-	// ... a client lists the creators, asks for a block of the plugin's,
-	// and for a window with a shell beside one
-	list, _ := c.call(t, "block_creator.list", `{}`)
-	_, blockErr := c.call(t, "session.new_block", `{"session_id":"`+created.SessionID+`","flavor":"com.example.p.page"}`)
-	_, windowErr := c.call(t, "session.new_window", `{"session_id":"`+created.SessionID+`","layout":{"split":{"direction":"horizontal","before":{"block":{"flavor":"com.superlogical.terminal.shell"}},"after":{"block":{"flavor":"com.example.p.page"}}}}}`)
-
-	// then
-	// ... the list says why not, both are refused for it, and no block came
-	// of them
-	if !strings.Contains(string(list), `"reason":"plugin_blocks_unsupported","state":"unavailable"`) {
-		t.Errorf("the creators are %s", list)
-	}
-	for _, err := range []*wireError{blockErr, windowErr} {
-		if err == nil || err.Code != CodeBlockUnavailable {
-			t.Errorf("a block of the plugin's gives %+v, want %s", err, CodeBlockUnavailable)
-		}
-	}
-	if after := blocks(); after != before {
-		t.Errorf("%d blocks run, want %d", after, before)
-	}
-}
-
 // TestPluginsStopSlowly checks that while a plugin takes its time to stop
 // with the server, a block that ends stays among the saved ones, and that
 // the socket goes only once another server can start.

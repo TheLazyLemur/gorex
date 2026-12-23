@@ -129,7 +129,7 @@ type blockEventOut struct {
 	BlockID     string `json:"block_id"`
 	CreatorName string `json:"creator_name"`
 	Name        string `json:"name"`
-	Payload     any    `json:"payload"`
+	Payload     any    `json:"payload,omitempty"` // a plugin's event may have none
 }
 
 // throttled are the events a block sends at most once a throttle, as
@@ -214,16 +214,13 @@ func (b *block) queue(e blockEvt) {
 // sendEvents sends the events a block queued to the clients that hear
 // its session; a block that has left its session sends none.
 func (s *Server) sendEvents(b *block) {
+	s.mu.Lock() // first, so that events two goroutines send keep their order
+	defer s.mu.Unlock()
 	b.evMu.Lock()
 	evs := b.events
 	b.events = nil
 	b.evMu.Unlock()
-	if len(evs) == 0 {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.blocks[b.id] != b {
+	if len(evs) == 0 || s.blocks[b.id] != b {
 		return
 	}
 	for _, rs := range s.rsessions {
