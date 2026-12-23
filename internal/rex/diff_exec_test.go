@@ -57,7 +57,7 @@ func TestDifferentialDoStopsChildren(t *testing.T) {
 	// ... each CLI runs each script
 	run := func(bin string) string {
 		var out strings.Builder
-		for _, sc := range stopCases(pidFile) {
+		for _, sc := range stopCases(t, pidFile) {
 			os.Remove(pidFile)
 			args := []string{"do", "-e", sc.run}
 			cmd := guardedCmd(t, bin, socketIn(dir), nil, args...)
@@ -86,7 +86,12 @@ type stopCase struct{ name, run string }
 
 // stopCases are the ways a script can stop a command that starts a
 // program that sleeps and writes its PID to pidFile.
-func stopCases(pidFile string) []stopCase {
+func stopCases(t *testing.T, pidFile string) []stopCase {
+	t.Helper()
+	// A program's first start is slow on macOS, and would use up a timeout.
+	if err := exec.Command(standinBin).Run(); err != nil {
+		t.Fatal(err)
+	}
 	command := func(steps ...string) string {
 		var words []string
 		for _, w := range standin(steps...) {
@@ -101,15 +106,15 @@ func stopCases(pidFile string) []stopCase {
 	// brief ends by itself, for when nothing stops it.
 	brief := command("start", pidFile, "300", "sleep", "3")
 	return []stopCase{
-		{"timeout", `return rex.exec(` + waits + `, { timeout = 1 })`},
+		{"timeout", `return rex.exec(` + waits + `, { timeout = 2 })`},
 		{"kill", started(waits, "") + `h:kill() return h:wait()`},
 		{"kill_hup", started(waits, "") + `h:kill("SIGHUP") return h:wait()`},
 		{"end", started(brief, "") + `return "started"`},
 		{"end_detached", started(brief, "detach = true") + `return "started"`},
 		{"own", `return rex.exec(` + command("start", pidFile, "300", "print", "hi") + `)`},
 		// A program its program starts, and one that leaves its group or job.
-		{"timeout_deep", `return rex.exec(` + command("run", standinBin, "start", pidFile, "300", "sleep", "3") + `, { timeout = 1 })`},
-		{"timeout_left", `return rex.exec(` + command("startaway", pidFile, "300", "sleep", "300") + `, { timeout = 1 })`},
+		{"timeout_deep", `return rex.exec(` + command("run", standinBin, "start", pidFile, "300", "sleep", "3") + `, { timeout = 2 })`},
+		{"timeout_left", `return rex.exec(` + command("startaway", pidFile, "300", "sleep", "300") + `, { timeout = 2 })`},
 	}
 }
 
@@ -144,7 +149,7 @@ func outlived(t *testing.T, pidFile string) bool {
 func stopChildren(t *testing.T, sock, dir string) string {
 	t.Helper()
 	pidFile := filepath.Join(dir, "pid")
-	cases := stopCases(pidFile)
+	cases := stopCases(t, pidFile)
 	var lua strings.Builder
 	for _, sc := range cases {
 		fmt.Fprintf(&lua, "rex.action{ name = %q, title = %q, run = function(ctx, args)\n  %s\nend }\n", sc.name, sc.name, sc.run)
