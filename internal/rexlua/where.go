@@ -87,6 +87,7 @@ var where = []struct {
 	{[]string{"after"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"args", "session_id", "block_id", "client_id"}, [6]rule{missing, missing, works, works, missing, missing}},
 	{[]string{"ui.*"}, [6]rule{works, works, works, works, missing, missing}},
+	{[]string{"profile.*"}, [6]rule{works, works, works, works, missing, missing}},
 }
 
 // bodies are the functions that do each one's work, by name. A function
@@ -103,10 +104,11 @@ var members = map[string][]string{
 		"resize_layer", "set_layer_state", "raise_layer", "lower_layer", "own_block", "disown_block", "move_window",
 		"focus_block", "focus_window", "focus_direction", "focus_next_pane", "focus_previous_pane", "focus_next_window", "focus_previous_window", "set_label",
 		"set_window_label", "set_block_label", "attach", "detach", "help"},
-	"client": {"inspect", "set_label", "perform", "undo_close"},
-	"text":   {"pad", "truncate", "truncate_left", "width", "wrap"},
-	"fs":     {"exists", "home_dir", "list", "mkdir", "read", "realpath", "remove", "script_dir", "stat", "symlink", "write"},
-	"time":   {"now", "monotonic", "format", "parse"},
+	"client":  {"inspect", "set_label", "perform", "undo_close"},
+	"text":    {"pad", "truncate", "truncate_left", "width", "wrap"},
+	"fs":      {"exists", "home_dir", "list", "mkdir", "read", "realpath", "remove", "script_dir", "stat", "symlink", "write"},
+	"time":    {"now", "monotonic", "format", "parse"},
+	"profile": {"start", "stop"},
 }
 
 // forwarded are the tables of rex whose every name calls the server's
@@ -192,6 +194,8 @@ type run struct {
 	thread *lua.LState
 	asked  *asked
 	paused *pause
+	// L is the run's state, whose profile a call to a server pauses.
+	L *lua.LState
 }
 
 // state is a Lua state for the run: the standard library, but what would
@@ -247,6 +251,7 @@ func (r *run) state() *lua.LState {
 		}
 	}
 	L.SetGlobal("rex", r.rexTable(L))
+	r.L = L
 	return L
 }
 

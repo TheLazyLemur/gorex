@@ -86,6 +86,7 @@ func (r *run) exec(L *lua.LState) int {
 	// shortcut: elsewhere in the configuration file, as in a timer, it blocks its
 	// Lua while it waits, for the timer's 5 s at most; yield there too once
 	// timers run in coroutines of their own.
+	defer L.PauseProfile()()
 	select {
 	case <-c.done:
 	case <-cancelled(L):
@@ -381,6 +382,7 @@ func (c *command) result(L *lua.LState) *lua.LTable {
 func handleMeta(L *lua.LState, c *command) *lua.LTable {
 	methods := L.NewTable()
 	L.SetField(methods, "wait", L.NewFunction(func(L *lua.LState) int {
+		defer L.PauseProfile()()
 		var limit <-chan time.Time
 		if n, ok := L.Get(2).(lua.LNumber); ok {
 			limit = time.After(time.Duration(float64(n) * float64(time.Second)))

@@ -1,0 +1,32 @@
+nil
+
+false	rex.profile.start: a profile is already running. End it with rex.profile.stop first
+0 samples in 0.00 s, each for 3.6e+06 ms
+table	table	3600	0	0	0	0	number
+nil
+false	rex.profile.start: options must be a table, got string
+false	rex.profile.start: options must be a table, got number
+false	rex.profile.start: options must be a table, got boolean
+false	rex.profile.start: interval must be a number, got string
+false	rex.profile.start: interval must be a number, got string
+false	rex.profile.start: interval must be a number, got boolean
+false	rex.profile.start: interval must be greater than zero, got 0
+false	rex.profile.start: interval must be zero or more, got -1
+false	rex.profile.start: interval must be zero or more, got -inf
+false	rex.profile.start: interval must be zero or more, got nan
+true	nil
+0.0001
+true	nil
+0.0001
+true	nil
+0.0025
+true	nil
+100
+true	nil
+3600
+true	nil
+3600
+true	nil
+0.001
+true	nil
+0.001

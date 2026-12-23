@@ -106,11 +106,12 @@ func TestClientScriptsLackGlobalsRexRemoved(t *testing.T) {
 // bit, utf8, Lua 5.2's table.move, table.pack and table.unpack,
 // string.pack, string.unpack, string.packsize and buffer, with the errors
 // of arguments out of range, Lua 5.3's own pack tests (tpack), and
-// rex.json.null with decode's keep_null, and the constants 0 and -0.0 of
-// one function (negzero). Run again against a later Rex to
+// rex.json.null with decode's keep_null, the constants 0 and -0.0 of
+// one function (negzero), and what rex.profile.start and
+// rex.profile.stop give and raise. Run again against a later Rex to
 // refresh the .out files.
 func TestLibrariesPrintWhatRexPrinted(t *testing.T) {
-	for _, name := range []string{"bit", "utf8", "table", "jsonnull", "pack", "tpack", "buffer", "negzero"} {
+	for _, name := range []string{"bit", "utf8", "table", "jsonnull", "pack", "tpack", "buffer", "negzero", "profile"} {
 		t.Run(name, func(t *testing.T) {
 			// given
 			// ... a probe script and what Rex printed for it

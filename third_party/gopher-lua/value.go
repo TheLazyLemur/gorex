@@ -231,6 +231,8 @@ type Global struct {
 	// random is math.random's generator, the state's own, so that
 	// math.randomseed gives each script the same numbers.
 	random *rand.Rand
+	// profile is the profile that runs, nil for none.
+	profile *profiler
 }
 
 type LState struct {
