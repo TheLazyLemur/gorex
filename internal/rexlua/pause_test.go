@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,7 +17,7 @@ func loadPausing(t *testing.T, src string) *Config {
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c := LoadConfig(path, nil)
+	c := LoadConfig(path, nil, nil)
 	t.Cleanup(c.Close)
 	if len(c.Diagnostics) != 0 {
 		t.Fatalf("the file is wrong: %+v", c.Diagnostics)
@@ -77,5 +78,23 @@ func TestSleepCountsAgainstTheActionsLimit(t *testing.T) {
 	// ... it fails with the deadline, once the limit is past
 	if !errors.Is(err, gocontext.DeadlineExceeded) || time.Since(began) > 5*time.Second {
 		t.Fatalf("the action ended with %v after %v; want the deadline after 100 ms", err, time.Since(began))
+	}
+}
+
+// An action that returns rex.exec's result, a tail call that pauses,
+// returns it once the program ends.
+func TestActionReturnsWhatItPausedFor(t *testing.T) {
+	// given
+	// ... an action whose last call waits for a program
+	c := loadPausing(t, `rex.action{ name = "echo", title = "Echo", run = function() return rex.exec{ "echo", "hi" } end }`)
+
+	// when
+	// ... it runs
+	res, _, err := c.Lua.Act(gocontext.Background(), time.Minute, "echo", nil, Scope{}, "test", benchHost{})
+
+	// then
+	// ... its result is the program's
+	if err != nil || !strings.Contains(string(res), `"stdout":"hi\n"`) {
+		t.Fatalf("the action returned %s, %v; want the program's output", res, err)
 	}
 }

@@ -83,6 +83,9 @@ func (r *run) exec(L *lua.LState) int {
 		r.paused = &pause{done: c.done, values: func(L *lua.LState) []lua.LValue { return []lua.LValue{c.result(L)} }}
 		return L.Yield()
 	}
+	// shortcut: elsewhere in the configuration file, as in a timer, it blocks its
+	// Lua while it waits, for the timer's 5 s at most; yield there too once
+	// timers run in coroutines of their own.
 	select {
 	case <-c.done:
 	case <-cancelled(L):
