@@ -426,11 +426,7 @@ func (s *Server) sessionDescribeBlock(_ *ctrl, in blockIn) (describeOut, error) 
 	}
 	blocks := s.listBlocks(rs)
 	i := slices.IndexFunc(blocks, func(b listedBlock) bool { return b.BlockID == in.BlockID })
-	b := s.blocks[string(in.BlockID)]
-	if b.plug != nil {
-		return describeOut{Block: blocks[i], API: b.plug.creator.api()}, nil
-	}
-	return describeOut{Block: blocks[i], API: b.creator.api()}, nil
+	return describeOut{Block: blocks[i], API: s.blocks[string(in.BlockID)].api()}, nil
 }
 
 func (s *Server) sessionDestroy(c *ctrl, in destroyIn) (struct{}, error) {

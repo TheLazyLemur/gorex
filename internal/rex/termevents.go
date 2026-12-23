@@ -185,6 +185,23 @@ func (b *block) unhold(h *held) {
 	}
 }
 
+// tellAgain sends what the clients of a session a terminal moved to have
+// not heard: its process, title and directory, as Rex does.
+func (b *block) tellAgain() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed || b.vt == nil {
+		return
+	}
+	b.reprocess.Store(true)
+	if title, _ := b.vt.Title(); title != "" {
+		b.send("title_changed", titleChanged{Title: title, Owner: b.titleBy})
+	}
+	if pwd, _ := b.vt.Pwd(); pwd != "" {
+		b.send("pwd_changed", pwdChanged{Pwd: pwd, Owner: b.pwdBy})
+	}
+}
+
 // sendLast queues a block's last event, after those its throttles hold.
 func (b *block) sendLast(name string, payload any) {
 	b.evMu.Lock()

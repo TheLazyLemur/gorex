@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -308,6 +309,18 @@ func (h *blockHost) told() string {
 		if ev, ok := m["event"].(map[string]any); ok && ev["type"] == "block_event" {
 			id += " of block_event" // when it comes between the calls varies
 		}
+		if ms, ok := m["timeout_ms"].(float64); ok { // what is left of it, in Rex
+			m["timeout_ms"] = math.Round(ms/1000) * 1000
+		}
+		switch typ {
+		case "block.close":
+			delete(m, "timeout_ms") // of which much may be gone
+		case "terminal.open", "frame", "data.cancel":
+			if m["end"] != nil || m["flooded"] != nil || m["kind 3"] != nil {
+				continue // seen while something else went on, or Rex 1.1.0-preview.3's alone: whether a client watches
+			}
+			id += " of its terminal" // whose connection is its own
+		}
 		s, _ := json.Marshal(m)
 		at := len(by[id])
 		for strings.Contains(string(s), `"session_view_changed"`) && at > 0 && strings.Contains(by[id][at-1], `"owner_changed"`) {
@@ -316,6 +329,12 @@ func (h *blockHost) told() string {
 		by[id] = slices.Insert(by[id], at, h.named(string(s)))
 	}
 	h.read = len(b)
+	for id := range back { // whether a plugin that ends still hears that its terminal did varies in Rex
+		id += " of its terminal"
+		if by[id] = slices.DeleteFunc(by[id], func(l string) bool { return strings.Contains(l, `"data.cancel"`) }); len(by[id]) == 0 {
+			delete(by, id)
+		}
+	}
 	for id, seq := range acks {
 		by[id] = append(by[id], fmt.Sprint("acked up to ", seq))
 	}

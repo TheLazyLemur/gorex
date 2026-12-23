@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"gorex/internal/blockplugin"
+
 	"go.mitchellh.com/libghostty"
 )
 
@@ -29,7 +31,16 @@ func (s *Server) terminalReset(_ *ctrl, b *block, _ struct{}) (struct{}, error) 
 	}
 	b.release()
 	b.applyTheme()
+	b.redraw()
 	return struct{}{}, nil
+}
+
+// redraw asks a terminal UI to draw its screen again, by telling it its
+// size, as Rex does; under b.mu.
+func (b *block) redraw() {
+	if b.tui != nil {
+		b.tui.push(uiFrame{size: &blockplugin.TerminalSize{Columns: b.cols, Rows: b.rows, CellWidth: b.cellW, CellHeight: b.cellH}}, false)
+	}
 }
 
 func (s *Server) terminalClear(_ *ctrl, b *block, _ struct{}) (struct{}, error) {
@@ -38,6 +49,7 @@ func (s *Server) terminalClear(_ *ctrl, b *block, _ struct{}) (struct{}, error) 
 	if b.closed {
 		return struct{}{}, nil
 	}
+	defer b.redraw()
 	if screen, _ := b.vt.ActiveScreen(); screen == libghostty.ScreenAlternate {
 		return struct{}{}, nil
 	}

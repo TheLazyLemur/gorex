@@ -66,6 +66,7 @@ type Plugin struct {
 	nextID   uint64
 	pending  map[uint64]chan *Reply
 	terms    map[string]chan net.Conn // by token
+	streams  map[string]*Terminal     // each block's last, until the plugin tells of its end
 	started  chan Message             // the welcome, or the bye that refused
 	welcomed bool
 	bye      bool
@@ -152,7 +153,7 @@ func Start(ctx context.Context, cfg Config) (*Plugin, error) {
 	}
 	p := &Plugin{
 		cfg: cfg, cmd: cmd, ln: ln, to: toW,
-		pending: map[uint64]chan *Reply{}, terms: map[string]chan net.Conn{},
+		pending: map[uint64]chan *Reply{}, terms: map[string]chan net.Conn{}, streams: map[string]*Terminal{},
 		started: make(chan Message, 1), done: make(chan struct{}), left: make(chan struct{}),
 		writing: make(chan struct{}, 1), warned: map[string]int{},
 	}
@@ -520,6 +521,15 @@ func (p *Plugin) handle(m Message) {
 		p.violation("skipping a line from the plugin that could not be read", "error", m.MessageType()+": the block ID is not one")
 		return
 	}
+	if c, ok := m.(*DataClosed); ok {
+		p.mu.Lock()
+		if t := p.streams[c.BlockID]; t != nil && t.id == c.StreamID {
+			delete(p.streams, c.BlockID)
+			t.closed = c
+			close(t.told)
+		}
+		p.mu.Unlock()
+	}
 	if welcomed && p.cfg.OnMessage != nil {
 		p.cfg.OnMessage(m)
 	}
@@ -534,6 +544,8 @@ func aboutBlock(m Message) (string, bool) {
 	case *BlockAction:
 		return m.BlockID, true
 	case *BlockFault:
+		return m.BlockID, true
+	case *DataClosed:
 		return m.BlockID, true
 	}
 	return "", false
@@ -646,13 +658,29 @@ func (p *Plugin) adopt(c net.Conn) {
 	ch <- c // under the lock, so that OpenTerminal giving up sees it; one per token, so it never waits
 }
 
-// Terminal is a block's terminal UI: Read reads its output.
+// closedGrace is how long after a data stream's connection ends the plugin
+// has to say why, as in Rex, and cancelTime how long it has to read that the
+// server ended one.
+const (
+	closedGrace = 2 * time.Second
+	cancelTime  = time.Second
+)
+
+// ErrNotStarted is why OpenTerminal fails for a plugin that took too long.
+var ErrNotStarted = errors.New("the plugin did not start the terminal UI in time")
+
+// Terminal is a run of a block's terminal UI: Read reads its output.
 type Terminal struct {
-	conn     net.Conn
-	p        *Plugin
-	blockID  string
-	streamID uint64
-	wmu      sync.Mutex
+	conn    net.Conn
+	p       *Plugin
+	block   string
+	id      uint64
+	wmu     sync.Mutex
+	read    atomic.Uint64
+	told    chan struct{} // closed once closed, what the plugin says of the end, is set
+	closed  *DataClosed
+	stopped context.Context // done once Stop was called
+	stop    context.CancelFunc
 }
 
 // OpenTerminal asks for a block's terminal UI with a token of its own,
@@ -667,12 +695,34 @@ func (p *Plugin) OpenTerminal(ctx context.Context, open *TerminalOpen) (*Termina
 	rand.Read(tok)
 	open.Token = base64.RawURLEncoding.EncodeToString(tok)
 	ch := make(chan net.Conn, 1)
+	t := &Terminal{p: p, block: open.BlockID, id: open.StreamID, told: make(chan struct{})}
+	t.stopped, t.stop = context.WithCancel(context.Background())
+	p.mu.Lock()
+	last := p.streams[t.block]
+	p.mu.Unlock()
+	if last != nil { // one at a time, as Rex has it
+		select {
+		case <-last.told:
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, errors.New("the plugin has not ended the last run of the terminal UI")
+			}
+			return nil, ctx.Err()
+		case <-p.done:
+			return nil, p.ended()
+		}
+	}
 	p.mu.Lock()
 	p.terms[string(tok)] = ch
+	p.streams[t.block] = t
 	p.mu.Unlock()
+	refused := false
 	defer func() {
 		p.mu.Lock()
 		delete(p.terms, string(tok))
+		if refused && p.streams[t.block] == t {
+			delete(p.streams, t.block)
+		}
 		p.mu.Unlock()
 		select {
 		case c := <-ch: // came too late
@@ -680,26 +730,36 @@ func (p *Plugin) OpenTerminal(ctx context.Context, open *TerminalOpen) (*Termina
 		default:
 		}
 	}()
-	if _, err := p.Request(ctx, open); err != nil {
-		return nil, err
-	}
-	select {
-	case c := <-ch:
-		return &Terminal{conn: c, p: p, blockID: open.BlockID, streamID: open.StreamID}, nil
-	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return nil, ctx.Err()
+	_, err := p.Request(ctx, open)
+	if err == nil {
+		select {
+		case t.conn = <-ch:
+			return t, nil
+		case <-ctx.Done():
+			err = ctx.Err()
+		case <-p.done:
+			return nil, p.ended()
 		}
-		return nil, errors.New("the plugin did not open the data stream in time")
-	case <-p.done:
-		return nil, p.ended()
 	}
+	refused = ctx.Err() == nil
+	if !refused { // the plugin may still open it
+		t.Cancel()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, ErrNotStarted
+	}
+	return nil, err
 }
 
 // Read reads the terminal UI's output.
-func (t *Terminal) Read(b []byte) (int, error) { return t.conn.Read(b) }
+func (t *Terminal) Read(b []byte) (int, error) {
+	n, err := t.conn.Read(b)
+	t.read.Add(uint64(n))
+	return n, err
+}
 
-// Input types b into the terminal UI.
+// Input types b into the terminal UI. It waits for the plugin to read, as
+// Resize does.
 func (t *Terminal) Input(b []byte) error { return t.frame(AppendTerminalInput(nil, b)) }
 
 // Resize resizes the terminal UI.
@@ -712,9 +772,43 @@ func (t *Terminal) frame(f []byte) error {
 	return err
 }
 
-// Close ends the terminal UI: its connection closes, then the plugin hears
-// data.cancel, and answers with data.closed.
-func (t *Terminal) Close() error {
+// Stop ends the terminal UI's connection, without waiting. Cancel then tells
+// the plugin, unless it is ending too.
+func (t *Terminal) Stop() {
+	t.stop()
 	t.conn.Close()
-	return t.p.Send(&DataCancel{BlockID: t.blockID, StreamID: t.streamID, Cause: "other"})
+}
+
+// Cancel tells the plugin that the server ended the data stream.
+func (t *Terminal) Cancel() error {
+	line, err := Encode(&DataCancel{BlockID: t.block, StreamID: t.id, Cause: "other"})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), cancelTime)
+	defer cancel()
+	return t.p.write(ctx, line)
+}
+
+// Closed is what the plugin says of the end of the terminal UI, whose
+// connection has ended: an error when it broke the protocol. A stopped one
+// is not waited for.
+func (t *Terminal) Closed() (*DataClosed, error) {
+	defer t.conn.Close()
+	late := time.NewTimer(closedGrace)
+	defer late.Stop()
+	select {
+	case <-t.stopped.Done():
+		return nil, net.ErrClosed
+	case <-t.told:
+		c := t.closed
+		if n := t.read.Load(); c.Count != n {
+			return nil, fmt.Errorf("the plugin broke the data stream protocol: data.closed counted %d bytes, but %d arrived", c.Count, n)
+		}
+		return c, nil
+	case <-late.C:
+		return nil, errors.New("the plugin's connection for the stream ended without a reason")
+	case <-t.p.done:
+		return nil, t.p.ended()
+	}
 }

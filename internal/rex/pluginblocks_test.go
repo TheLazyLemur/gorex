@@ -104,6 +104,7 @@ func TestPluginBlocksWaitForNoOne(t *testing.T) {
 	caller.call(t, "session.attach", `{"session_id":"`+h.session+`"}`)
 	answered := make(chan string, 1)
 	go func() {
+		defer close(answered) // also when the call gives up, which ends this goroutine
 		_, err := caller.call(t, "block.method", fmt.Sprintf(`{"session_id":%q,"block_id":%q,"method":"order"}`, h.session, h.at(0)))
 		answered <- fmt.Sprint(err != nil && err.Code == CodeBlockUnavailable)
 	}()
@@ -184,6 +185,12 @@ func TestPluginBlocksUnderChaos(t *testing.T) {
 					{"block.method", of + `,"method":"say","args":{"lines":["{\"type\":\"block.action\",\"block_id\":\"$BLOCK\",\"seq\":1,\"action\":{\"type\":\"close\"}}","{\"type\":\"reply\",\"id\":$ID}"]}}`},
 					{"block.method", of + `,"method":"say","args":{"lines":["{\"type\":\"block.action\",\"block_id\":\"$BLOCK\",\"seq\":1,\"action\":{\"type\":\"checkpoint\"}}","junk","{\"type\":\"reply\",\"id\":$ID}"]}}`},
 					{"block.method", of + `,"method":"say","args":{"lines":[],"then":"exit"}}`},
+					{"block.method", of + `,"method":"resize","args":{"columns":40,"rows":7}}`},
+					{"block.method", of + `,"method":"print","args":{"raw":true,"data":"\u001b[?1049hx\u001b[6n\u001b]2;t\u0007"}}`},
+					{"block.method", of + `,"method":"print","args":{"end":"\"count\":$COUNT,\"message\":\"no\""}}`},
+					{"block.method", of + `,"method":"print","args":{"end":"\"count\":$COUNT,\"terminal_result\":\"done\""}}`},
+					{"block.method", of + `,"method":"write","args":{"data":"typed"}}`},
+					{"block.method", of + `,"method":"reset"}`},
 					{"block.close", of + `}`},
 					{"block.close", of + `,"undoable_for_secs":1}`},
 					{"client.undo_close", `{}`},

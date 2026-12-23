@@ -148,11 +148,26 @@ Rex then sends the event back as a `block_event`, as to every block.
 
 A plugin block with `"ui":["terminal"]` has a terminal that Rex runs: the
 block's API gets the terminal's methods (`resize`, `input`, `write`,
-`format`, `size`, …) next to the plugin's own. The first input to the
-block (`send-key`, the `input` method; the UI then opens at 80×24 with
-8×16 cells) or the first client that opens the block's terminal stream
-makes Rex send `terminal.open` with a fresh `stream_id` (server-wide) and a token. After
-the reply, the plugin connects to `data_endpoint` and sends 0x01 then the
+`format`, `size`, …) next to the plugin's own; it lacks those about a
+program on a pseudo-terminal (`input_mode`, `ports`, `list_dir`,
+`upload_begin`, `download_begin`, `program_resume_records` and the
+`child_exited`, `process_*`, `ports_*` and `program_*` events), `process`
+says only `{"last_exit":null}` and `program_status` has no records. A block
+whose plugin declares one of the terminal's names, those it lacks too, is
+closed right after `block.create`, and the client gets `bad_request`:
+`hosting the terminal UI of flavor "F": the block's API uses names reserved
+for its terminal: methods clear, write and event bell`. `ui` and the
+plugin's own API count as they were when the block was made, or when its
+plugin first brought it back after the server started: a plugin that
+restarts and drops `"terminal"` still gets `terminal.open`, and one that
+adds it does not. A saved block that waits for its plugin has no methods.
+
+The first size a client gives the block, the first input to it (`send-key`,
+`input`, `write`, a paste; the UI then opens at 80×24 with 8×16 cells) or
+the first client that opens the block's terminal stream makes Rex send
+`terminal.open` with a fresh `stream_id` (counted per block, with gaps) and
+a token. Focus, the mouse, the wheel, `format`, `clear` and `reset` do not.
+After the reply, the plugin connects to `data_endpoint` and sends 0x01 then the
 token's 16 bytes (the token in `terminal.open` is their base64url without
 padding: `ddMB0ZgQPH6OSY7_tm5_4w` → `75d301d1…7fe3`). From then on:
 
@@ -169,6 +184,41 @@ padding: `ddMB0ZgQPH6OSY7_tm5_4w` → `75d301d1…7fe3`). From then on:
   watches the UI, and an empty payload is ignored. preview.2 has no
   watched frame.
 
+Rex splits input at 64 KiB a frame. Every `resize` a client sends makes a
+resize frame, also one of the same size; so do `clear` and `reset`, which
+ask the UI to draw again.
+
+Rex waits 5 s for the reply and the connection, then shows `the plugin did
+not start the terminal UI in time` and sends `data.cancel`; a connection
+with a wrong token is closed and changes nothing, and one that comes before
+the reply counts. The UI runs until its connection closes. Then Rex waits
+2 s for `data.closed`, whose `count` must be the bytes that arrived (`the
+plugin broke the data stream protocol: data.closed counted 999 bytes, but 3
+arrived`, or `the plugin's connection for the stream ended without a
+reason`), and goes by its `terminal_result`:
+
+- `done` closes the block, for the reason `exit`.
+- `stopped` leaves the terminal, and says nothing.
+- anything else shows `Error: MESSAGE` (`the terminal UI failed` without
+  one), on one line cut at about 1,000 bytes, and `Press a key to start
+  again.`
+
+In each case Rex first brings the terminal back: off the alternate screen
+(its images deleted), each mode off its default except 3, 6, 40 and 1048,
+then `ESC[0m ESC(B SI ESC[0 q ESC[<99u ESC[=0;1u ESC[>4m`. A key pressed or
+repeated, also a modifier alone, and a paste, also an empty one, start the UI
+again and are not typed; the `write` and `input` methods and a new stream
+start it too, and what they type is. A size, the mouse, the wheel, focus,
+`clear` and `reset` do not.
+
+While its plugin is down, the terminal's own methods answer, what `write` and
+`input` type waits for the UI, `block.event` other than focus and
+`data.connect` fail with `block_unavailable`, and so do the plugin's own
+methods. The UI then opens again by itself, unless it had failed or never
+opened. A fault of the block ends the UI until its restore. Undoing a close
+finds the UI running. A server that starts again keeps neither the screen
+nor the size: the UI opens when something needs it, as for a new block.
+
 The terminal UI stays open while no client watches it. Closing it, Rex
 closes the connection, then sends `data.cancel`; the plugin answers
 `data.closed`:
@@ -181,8 +231,8 @@ it before `block.close`, and at a restart after `shutdown`. At a server
 stop Rex sends no `data.cancel`: it closes the connection after `shutdown`,
 and the plugin still sends `data.closed` before `bye`. The `cause` of a
 `data.*` message is `block_closed`, `client_closed` or `client_aborted`;
-any other value means `other` (from the binary). After a restore,
-Rex opens the terminal UI again at its last size.
+any other value means `other` (from the binary). After a plugin's
+restart, Rex opens the terminal UI again at its last size.
 
 ## Shutdown
 
@@ -334,5 +384,4 @@ not set and 1.1.0-preview.3 refuses the entry (`got userdata`). GoRex does as
 preview.3.
 
 GoRex does not run a Lua module plugin (`rex __internal lua-plugin`) yet
-(#313), nor open a plugin block's terminal (#310): the block works but for its
-terminal's methods and stream.
+(#313), nor send the watched frame of preview.3.

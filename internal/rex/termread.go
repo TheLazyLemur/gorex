@@ -232,6 +232,7 @@ var modes = []struct {
 	{"save_cursor", 1048, false}, {"alt_screen_save_cursor_clear_enter", 1049, false}, {"bracketed_paste", 2004, false},
 	{"synchronized_output", 2026, false}, {"grapheme_cluster", 2027, false}, {"report_color_scheme", 2031, false},
 	{"report_visibility", 2033, false}, {"in_band_size_reports", 2048, false}, {"kitty_paste_events", 5522, false},
+	{"win32_input", 9001, false},
 }
 
 // modeDefaults are the modes a new terminal of the server's has on.
@@ -504,7 +505,7 @@ func (bs *blobs) read(in partIn, what string) (partOut, error) {
 	bs.mu.Unlock()
 	switch {
 	case !ok && in.ID == 0:
-		return partOut{}, apiErr(CodeNotFound, "no %s is stored", what)
+		return partOut{}, apiErr(CodeNotFound, "not found: no %s is stored", what)
 	case !ok || time.Now().After(b.expires):
 		return partOut{}, apiErr(CodeNotFound, "%s %d", what, in.ID)
 	}

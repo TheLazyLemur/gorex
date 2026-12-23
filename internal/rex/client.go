@@ -740,9 +740,10 @@ func (c *Client) Stream(session, block string, cols, rows int) *Stream {
 	return s
 }
 
-// blockCall calls a method of the stream's block.
+// blockCall calls a method of the stream's block by its short name, as any
+// creator's block may have a terminal.
 func (s *Stream) blockCall(name string, args any, out any) error {
-	return s.c.Call(TerminalCreator+"."+name, map[string]any{"session_id": s.session, "block_id": s.block, "args": args}, out)
+	return s.c.Call("block.method", map[string]any{"session_id": s.session, "block_id": s.block, "method": name, "args": args}, out)
 }
 
 // attach sizes the block and opens the data connection, once.

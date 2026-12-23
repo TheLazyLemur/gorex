@@ -180,6 +180,16 @@ func init() {
 			drag("", 0, 0, 4, 0), drag("", 4, 0, 0, 0), drag("", 6, 0, 3, 2), drag("alt", 0, 2, 4, 2),
 			clicks(2, 13, 0), clicks(3, 2, 2), clicks(1, 20, 2), clicks(1, 1, 1),
 			[]call{{observer, "events.block until ex.org", `{"names":["selection_copied","url_clicked"]}`}})},
+		// A pointer that moved without a word, or back, and a wrapped line.
+		scenario{"selections that end elsewhere", []call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catV(strings.Repeat("0123456789", 20)+"\r\nab   \r\nhere")...) + `}`},
+			{actor, tm("format") + " until here", `{"session_id":"session#1","block_id":"block#1"}`},
+			mouse("press", "", 2, 1), mouse("release", "", 6, 2),
+			mouse("press", "", 9, 2), mouse("release", "", 3, 0),
+			mouse("press", "", 1, 0), mouse("motion", "", 6, 0), mouse("release", "", 3, 0),
+			mouse("press", "", 1, 0), mouse("motion", "", 6, 0), mouse("release", "", 1, 0),
+			mouse("press", "", 1, 0), mouse("release", "", 900, 900),
+			{observer, "events.block until here", `{"names":["selection_copied"]}`}}},
 		scenario{"selections where the program takes the mouse", slices.Concat([]call{
 			{actor, "session.new_window", `{"session_id":"session#1","layout":` + program("", catV("hello world\r\n\x1b]8;;https://ex.org/l\x1b\\link\x1b]8;;\x1b\\ end\r\n\x1b[?1000h\x1b[?1006h")...) + `}`},
 			{actor, tm("format") + " until READY", `{"session_id":"session#1","block_id":"block#1"}`}},

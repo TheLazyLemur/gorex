@@ -141,6 +141,11 @@ type Availability struct {
 	RetryAt time.Time `json:"retry_at,omitzero" jsonschema:"When the server will next try to bring the block back by itself, as an RFC 3339 timestamp. Left out when no time is set."`
 }
 
+// refusal is what a call to the block gets while it can't take calls.
+func (a *Availability) refusal(id string) error {
+	return apiErr(CodeBlockUnavailable, "block %s is unavailable: %s", id, firstOf(a.Message, a.Reason))
+}
+
 // Event is one of Rex's events, as "rex events --json" prints it: a
 // session's event comes wrapped in a "session_event", whose payload
 // names the session and holds the event.

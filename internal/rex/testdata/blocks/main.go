@@ -6,6 +6,10 @@
 // JSON object of message types, read anew for each message: the value for
 // one is what to do in place of answering it, a word below, the lines to
 // write, or both, $ID in them standing for the request's and $BLOCK for the block.
+//
+// The terminal of a block it draws starts with the terminal's size, and the
+// log has each frame the server sends it. The orders for terminal.open have
+// words of their own, below.
 package main
 
 import (
@@ -15,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -30,6 +35,7 @@ type message struct {
 	Args    json.RawMessage `json:"args"`
 	Dir     string          `json:"dir"`
 	Newest  int             `json:"api_revision"`
+	open
 }
 
 const welcome = `{"type":"welcome","api_revision":%d,"version":"v1","creators":[{"name":"com.example.probe","title":"Probe","description":"Keeps a state.","flavors":[` +
@@ -39,7 +45,7 @@ const welcome = `{"type":"welcome","api_revision":%d,"version":"v1","creators":[
 	`"events":{"changed":{"type":"object","properties":{"state":{"type":"string"}},"required":["state"]}},` +
 	`"methods":{"get":{"description":"Get the state.","output_schema":{"type":"object","properties":{"state":{"type":"string"}},"required":["state"]}},` +
 	`"set":{"description":"Set the state.","input_schema":{"type":"object","properties":{"state":{"type":"string"}},"required":["state"]},"actions":[{"name":"set","title":"Set State","description":"Set the state."}]},` +
-	`"say":{"description":"Write lines."},"order":{"description":"Follow the orders for the method."}}}}]}`
+	`"print":{"description":"Draw in the terminal."},"say":{"description":"Write lines."},"order":{"description":"Follow the orders for the method."}}}}]}`
 
 func main() {
 	out := os.NewFile(4, "out")
@@ -50,6 +56,7 @@ func main() {
 	fmt.Fprintf(log, "pid %d\n", os.Getpid())
 	say := func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) }
 	states, seqs := map[string]string{}, map[string]uint64{}
+	endpoint, terms := "", map[string]*terminal{}
 	in := bufio.NewReader(os.NewFile(3, "in"))
 	for {
 		line, err := in.ReadString('\n')
@@ -66,7 +73,19 @@ func main() {
 		if m.Type == "block.call" {
 			name += " " + m.Method
 		}
-		if follow(say, orders()[name], m) {
+		order := orders()[name]
+		if m.Type == "hello" {
+			endpoint = m.Endpoint
+		}
+		if m.Type == "terminal.open" {
+			opened[m.BlockID] = m.StreamID
+			var word string
+			if json.Unmarshal(order, &word); order == nil || slices.Contains(terminalWords, word) {
+				terms[m.BlockID] = openTerminal(endpoint, word, m, log, say)
+				continue
+			}
+		}
+		if follow(say, order, m) {
 			continue
 		}
 		reply := func(result string) { say(`{"type":"reply","id":%d%s}`, m.ID, result) }
@@ -77,7 +96,7 @@ func main() {
 		switch m.Type {
 		case "hello":
 			say(welcome, min(m.Newest, 44))
-		case "ping", "terminal.open":
+		case "ping":
 			reply("")
 		case "block.create", "block.restore":
 			if m.Dir != "" {
@@ -118,6 +137,12 @@ func main() {
 				seqs[m.BlockID]++
 				say(`{"type":"block.action","block_id":%q,"seq":%d,"action":{"type":"event","payload":{"name":"changed","payload":{"state":%s}}}}`, m.BlockID, seqs[m.BlockID], state)
 				reply("")
+			case "print":
+				if err := terms[m.BlockID].print(m.Args); err != nil {
+					fail(err)
+					continue
+				}
+				reply("")
 			case "say":
 				follow(say, m.Args, m)
 			}
@@ -135,6 +160,9 @@ func orders() map[string]json.RawMessage {
 	json.Unmarshal(b, &o)
 	return o
 }
+
+// opened is the last terminal stream asked for of each block.
+var opened = map[string]uint64{}
 
 // follow does what an order says, and reports whether there was one.
 func follow(say func(string, ...any), order json.RawMessage, m message) bool {
@@ -159,7 +187,7 @@ func follow(say func(string, ...any), order json.RawMessage, m message) bool {
 		}
 	}
 	for _, l := range o.Lines {
-		say("%s", strings.NewReplacer("$ID", fmt.Sprint(m.ID), "$BLOCK", m.BlockID).Replace(l))
+		say("%s", strings.NewReplacer("$ID", fmt.Sprint(m.ID), "$BLOCK", m.BlockID, "$STREAM", fmt.Sprint(opened[m.BlockID])).Replace(l))
 	}
 	switch word {
 	case "exit":

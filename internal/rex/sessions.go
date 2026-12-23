@@ -860,6 +860,7 @@ func (s *Server) sessionTransferWindow(c *ctrl, in transferWindowIn) (transferWi
 			b.inLine(c, true)
 			s.setOwner(to, b, c, "create")
 		}
+		b.tellAgain()
 	}
 	to.model.Windows = slices.Insert(to.model.Windows, at, w)
 	s.emit(to, "window_created", map[string]string{"window_id": w.ID, "label": labelOf(w)})
