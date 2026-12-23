@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -186,13 +187,17 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 			return nil, fmt.Sprintf("%s: env is a table, not %s", fn, e.Type())
 		}
 		var bad string
+		set := map[string]string{}
+		drop := func(name string) {
+			env = slices.DeleteFunc(env, func(kv string) bool { _, ok := envValue(kv, name); return ok })
+		}
 		t.ForEach(func(k, v lua.LValue) {
 			name := lua.LVAsString(k)
-			env = slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
 			switch v.Type() {
 			case lua.LTString, lua.LTNumber:
-				env = append(env, name+"="+lua.LVAsString(v))
+				set[name] = lua.LVAsString(v)
 			case lua.LTBool:
+				drop(name)
 				if v == lua.LTrue {
 					bad = fmt.Sprintf("%s: env's %s is a string, or false to remove it, not true", fn, name)
 				}
@@ -202,6 +207,12 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 		})
 		if bad != "" {
 			return nil, bad
+		}
+		// After the removals, and in order of name: of two spellings of a
+		// Windows name the last in order wins, as in Rex.
+		for _, name := range slices.Sorted(maps.Keys(set)) {
+			drop(name)
+			env = append(env, name+"="+set[name])
 		}
 	}
 	cmd.Env = env
@@ -216,7 +227,8 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 		if err != nil {
 			return nil, err.Error()
 		}
-		cmd.Path = path
+		// Err holds that the server's own PATH lacks it, where it does.
+		cmd.Path, cmd.Err = path, nil
 	}
 	var timeout time.Duration
 	if t := opts.RawGetString("timeout"); t != lua.LNil {
@@ -279,7 +291,7 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 func lookPath(name string, env []string) (string, error) {
 	path := ""
 	for _, kv := range env {
-		if p, ok := strings.CutPrefix(kv, "PATH="); ok {
+		if p, ok := envValue(kv, "PATH"); ok {
 			path = p
 		}
 	}
@@ -292,6 +304,13 @@ func lookPath(name string, env []string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%s: executable file not found in PATH", name)
+}
+
+// envValue is the value kv, NAME=value, gives name; Windows's names are
+// the same in any case.
+func envValue(kv, name string) (string, bool) {
+	k, v, _ := strings.Cut(kv, "=")
+	return v, k == name || runtime.GOOS == "windows" && strings.EqualFold(k, name)
 }
 
 // writer is where output i goes: kept, given to a function, or dropped.

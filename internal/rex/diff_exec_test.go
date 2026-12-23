@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,6 +35,44 @@ func TestDifferentialExecStopsChildren(t *testing.T) {
 	// then
 	// ... each action went the same way on both
 	t.Logf("Rex:\n%s", rex)
+	if rex != ours {
+		t.Errorf("Rex:\n%s\nGoRex:\n%s", rex, ours)
+	}
+}
+
+// TestDifferentialExecFindsInGivenPath runs, in an action on a throwaway
+// Rex and a GoRex server, a program by its bare name that is on the PATH
+// env gives and not on the server's.
+func TestDifferentialExecFindsInGivenPath(t *testing.T) {
+	// given
+	// ... a throwaway Rex and a GoRex server, and an action that gives a
+	// ... PATH of standin's directory alone
+	testHome(t)
+	rexDir, ourDir := startRex(t), testDir(t)
+	c, _ := serveAt(t, ourDir)
+	defer c.Shutdown()
+	init := `rex.action{ name = "found", title = "found", run = function()
+  return rex.exec({ "standin", "print", "hi" }, { env = { PATH = ` + strconv.Quote(filepath.Dir(standinBin)) + ` } })
+end }`
+
+	// when
+	// ... each runs it
+	run := func(dir string) string {
+		writeFile(t, filepath.Join(dir, "init.lua"), init)
+		app, err := dialSocket(socketIn(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer app.Close()
+		must(t, app, "server.config_reload", map[string]any{}, nil)
+		var res json.RawMessage
+		must(t, app, "client.action", map[string]any{"action": "found"}, &res)
+		return string(res)
+	}
+	rex, ours := run(rexDir), run(ourDir)
+
+	// then
+	// ... each found and ran it
 	if rex != ours {
 		t.Errorf("Rex:\n%s\nGoRex:\n%s", rex, ours)
 	}
@@ -125,14 +162,13 @@ func stopCases(t *testing.T, pidFile string) []stopCase {
 		{"timeout_left", `return rex.exec(` + command("startaway", pidFile, "300", "sleep", "300") + `, { timeout = 2 })`},
 	}
 	// Stopped once it has ended by itself, while the program it left still
-	// holds its output open. A known difference on macOS and Linux: Rex
-	// leaves that program running there too, and GoRex stops it.
-	if runtime.GOOS == "windows" {
-		cases = append(cases,
-			stopCase{"kill_leaving", started(leaves, "") + `rex.sleep(0.4) ` + kill},
-			stopCase{"end_leaving", started(leaves, "") + `rex.sleep(0.4) return "started"`},
-			stopCase{"timeout_leaving", `return rex.exec(` + leaves + `, { timeout = 0.7 })`})
-	}
+	// holds its output open.
+	cases = append(cases,
+		stopCase{"kill_leaving", started(leaves, "") + `rex.sleep(0.4) ` + kill},
+		stopCase{"end_leaving", started(leaves, "") + `rex.sleep(0.4) return "started"`},
+		stopCase{"timeout_leaving", `return rex.exec(` + leaves + `, { timeout = 0.7 })`},
+		// The same of one that ended by a signal, stopped twice.
+		stopCase{"kill_signalled_leaving", started(command("start", pidFile, "300", "kill"), "") + `rex.sleep(0.4) h:kill() h:kill("SIGKILL") return h:wait()`})
 	return cases
 }
 
