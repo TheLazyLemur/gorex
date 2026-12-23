@@ -348,6 +348,28 @@ func TestDifferentialResumeProgramPath(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// An installed script, as npm's node launcher is, linked from a bin
+	// directory: its interpreter reports the link's path.
+	script := filepath.Join(other, "node_modules", "codex", "bin", "codex")
+	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeMode(t, script, `#!/bin/sh
+b64() { printf %s "$1" | base64 | tr -d '\n'; }
+argv= IFS='|'
+for w in $REPORT_ARGV; do argv="$argv${argv:+,}$(b64 "$w")"; done
+IFS=' '
+body="pid=$$:time=$(date +%s):argv=$argv:"
+if command -v sha256sum >/dev/null; then sum=sha256sum; else sum='shasum -a 256'; fi
+printf '\033]7577;%smac=%s\033\\' "$body" "$(printf %s "$body$OSC7577_TOKEN" | $sum | cut -d' ' -f1)"
+sleep 0.3
+printf '\033]2;MARK\007'
+sleep 600
+`, 0o755)
+	launcher := filepath.Join(in, "codex")
+	if err := os.Symlink(script, launcher); err != nil {
+		t.Fatal(err)
+	}
 	sc := func(name, dir, path, report, prog string) scenario {
 		return resumeScript("program resume program path "+name,
 			fmt.Sprintf("export PATH=%s; cd %s; QUIET=1 REPORT_ARGV='%s' exec %s", path, dir, report, prog))
@@ -365,6 +387,7 @@ func TestDifferentialResumeProgramPath(t *testing.T) {
 		sc("reported path", other, "/usr/bin:/bin", codex(filepath.Join(bin, "codex")), filepath.Join(bin, "codex")),
 		sc("look-alike path", in, "/usr/bin:/bin", codex(filepath.Join(other, "codex")), filepath.Join(bin, "codex")),
 		sc("missing path", in, "/usr/bin:/bin", codex("/nonexistent/codex"), filepath.Join(bin, "codex")),
+		sc("launcher script", bin, "/usr/bin:/bin", codex(launcher), script),
 	} {
 		t.Run(s.name, func(t *testing.T) {
 			t.Parallel()
