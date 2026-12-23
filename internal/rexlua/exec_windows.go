@@ -13,6 +13,9 @@ import (
 // os/exec closes the handle ResumeThread needs, so the process is resumed whole.
 var procNtResumeProcess = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtResumeProcess")
 
+// assignToJob is replaced by a test, to refuse.
+var assignToJob = windows.AssignProcessToJobObject
+
 // start starts cmd in a job, so that stopping it stops the programs it
 // started, and without a console window, but in a rex do that has a console
 // shares that, all as Rex does. It is suspended until it is in the job, so
@@ -61,7 +64,7 @@ func newJob(process windows.Handle) (windows.Handle, error) {
 		windows.CloseHandle(job)
 		return 0, fmt.Errorf("SetInformationJobObject: %w", err)
 	}
-	if err := windows.AssignProcessToJobObject(job, process); err != nil {
+	if err := assignToJob(job, process); err != nil {
 		windows.CloseHandle(job)
 		return 0, fmt.Errorf("AssignProcessToJobObject: %w", err)
 	}
