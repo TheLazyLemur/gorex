@@ -73,7 +73,7 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 			rt.deliver(h, InputEvent{Kind: InputKeyUp, Key: Key(ev.Key), Mods: Modifiers(ev.Mods), RightAlt: ev.RightAlt})
 		}
 	case platform.TextInput:
-		rt.editEvent(rt.replaced(editEvent{kind: editInsert, text: ev.Text}, ev))
+		rt.editEvent(rt.replaced(editEvent{kind: editInsert, text: ev.Text, alone: ev.Alone}, ev))
 	case platform.TextComposition:
 		rt.editEvent(rt.replaced(editEvent{kind: editCompose, text: ev.Text, caret: ev.Caret}, ev))
 	case platform.SurfaceCommand:
@@ -823,7 +823,7 @@ func (rt *engine) editEvent(ev editEvent) {
 	}
 	if h := rt.focusHandler(); h != nil && h.editor == nil {
 		kind := map[editKind]InputKind{editInsert: InputText, editCompose: InputCompose, editCommand: InputCommand}[ev.kind]
-		if kind != 0 && rt.deliver(h, InputEvent{Kind: kind, Text: ev.text, Caret: ev.caret}) {
+		if kind != 0 && rt.deliver(h, InputEvent{Kind: kind, Text: ev.text, Alone: ev.alone, Caret: ev.caret}) {
 			rt.blinkStart = time.Now()
 		}
 		return
@@ -864,7 +864,8 @@ func (rt *engine) updateTextInput() {
 		}
 	} else if s != nil && s.editor == nil && s.input != nil && s.takesText && rt.windowFocused {
 		// An element taking text itself: no text around the caret.
-		t.Active = true
+		t.Active, t.Target = true, s.id
+		t.LeftAlt, t.RightAlt = s.leftAlt, s.rightAlt
 		t.Caret = platform.RectF{X: float64(s.x + s.caret.X), Y: float64(s.y + s.caret.Y), W: float64(s.caret.W), H: float64(s.caret.H)}
 	}
 	if t != rt.ime.state {

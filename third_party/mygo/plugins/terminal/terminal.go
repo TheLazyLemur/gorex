@@ -638,6 +638,7 @@ func (t *Terminal) SetOptionAsAlt(o OptionAsAlt) {
 	t.mu.Lock()
 	t.opts.OptionAsAlt = o
 	t.mu.Unlock()
+	t.redraw()
 }
 
 // SetAnchorBottom puts the grid at the bottom of the view, or the top,

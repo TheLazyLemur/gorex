@@ -475,6 +475,12 @@ func (t *Tester) Type(s string) {
 	t.send(platform.SurfaceEvent{Kind: platform.TextInput, Text: s})
 }
 
+// Insert is Type for text the platform tells no key types, as dictation's
+// and the emoji picker's (InputEvent.Alone).
+func (t *Tester) Insert(s string) {
+	t.send(platform.SurfaceEvent{Kind: platform.TextInput, Text: s, Alone: true})
+}
+
 // SetFocused gives the window the keyboard, or takes it away, as when the
 // user switches to another window.
 func (t *Tester) SetFocused(focused bool) {

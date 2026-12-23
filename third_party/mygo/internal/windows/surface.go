@@ -295,7 +295,7 @@ func (s *surface) SetFocusKeys([]platform.KeyCombo) {}
 
 func (s *surface) SetTextInput(t platform.TextInputState) {
 	active, caret := t.Active, t.Caret
-	if s.input.Active && s.input.Client != t.Client {
+	if s.input.Active && (s.input.Client != t.Client || t.Active && s.input.Target != t.Target) {
 		s.clientComposition.Reset()
 		if himc, _, _ := procImmGetContext.Call(s.hwnd); himc != 0 {
 			procImmNotifyIME.Call(himc, niCompositionStr, cpsCancel, 0)

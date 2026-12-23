@@ -69,6 +69,10 @@ type InputEvent struct {
 	// rune of an InputCompose's caret.
 	Text  string
 	Caret int
+	// Alone tells that an InputText's text is not what the key pressed
+	// types, but an input method's, or came without a key, where the
+	// platform tells (macOS).
+	Alone bool
 	// X and Y locate the pointer relative to the element's box.
 	X, Y float32
 	// Button is 0 for the primary button, 1 the secondary and 2 the
@@ -107,6 +111,14 @@ func (e *node) HandleInput(fn func(ev InputEvent) bool) *node {
 // InputText and Compose events (HandleInput) bring the text.
 func (e *node) TextCaret(r Rect) *node {
 	e.caret, e.takesText = r, true
+	return e
+}
+
+// AltKeys has the keys pressed with the left or right Option key go to an
+// element with a TextCaret as keys alone, where they type characters and
+// start accents otherwise, as Option-e does (macOS).
+func (e *node) AltKeys(left, right bool) *node {
+	e.leftAlt, e.rightAlt = left, right
 	return e
 }
 

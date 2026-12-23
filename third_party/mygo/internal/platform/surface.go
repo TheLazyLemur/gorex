@@ -119,6 +119,13 @@ type TextInputState struct {
 	// Client supplies full text and geometry for a custom text element. The
 	// Text/Start/End snapshot remains the plain-widget and TextCaret fallback.
 	Client TextInputClient
+	// Target tells one element taking text from another: a composition does
+	// not go on in the next one to have the keyboard.
+	Target uint64
+	// LeftAlt and RightAlt tell that a key pressed with that Option key is
+	// the element's, as Control's keys are, and none of the input method's,
+	// for which Option-e starts an accent (macOS).
+	LeftAlt, RightAlt bool
 }
 
 // SurfaceNative holds the native objects of a Surface.
@@ -247,7 +254,10 @@ type SurfaceEvent struct {
 	RightAlt bool
 	Repeat   bool
 	Text     string
-	Caret    int
+	// Alone tells that TextInput's text is not what a key pressed types, but
+	// an input method's, or of no key, where the platform tells (macOS).
+	Alone bool
+	Caret int
 	// Replace makes TextInput replace, and TextComposition compose over,
 	// the runes From to To of the last TextInputState.Text, instead of the
 	// selection.
