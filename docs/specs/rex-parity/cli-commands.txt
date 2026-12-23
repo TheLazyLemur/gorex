@@ -14,7 +14,6 @@
 # command or flag GoRex does not have yet ends with "  # " and the unit or
 # phase that brings it; one GoRex leaves out says so.
 
-
 rex [command] [flags]
 	--autostart (default true)
 	-C, --client CLIENT
