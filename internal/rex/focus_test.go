@@ -51,7 +51,7 @@ func TestFocusDirection(t *testing.T) {
 
 	// then
 	// ... it went to the block on the right, the one below it, back left, stayed, then wrapped to the right side, to the block the focus was on last
-	if want := []string{top, bottom, left, left, bottom};!slices.Equal(got, want) || bad != CodeBadRequest {
+	if want := []string{top, bottom, left, left, bottom}; !slices.Equal(got, want) || bad != CodeBadRequest {
 		t.Errorf("focus %v, want %v; a bad direction %q", got, want, bad)
 	}
 }
