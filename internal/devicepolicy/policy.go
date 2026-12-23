@@ -48,6 +48,9 @@ type Policy struct {
 	Version  string
 	Stores   []StoreResult
 	Warnings []string
+	// remoteWarnings are Warnings worded for a caller that is not local,
+	// without where each store is.
+	remoteWarnings []string
 }
 
 // stores are where this machine's policy may be kept; tests point them
@@ -94,7 +97,9 @@ func read(ss []store, version string) *Policy {
 			}
 			r.State, r.Doc = Valid, doc
 			for _, k := range unknown {
-				p.Warnings = append(p.Warnings, fmt.Sprintf("the device policy at %s has the key %q, which this version of Rex does not know and ignores (the policy may be written for a newer Rex)", r.Location, k))
+				const unknownKey = "the device policy %s has the key %q, which this version of Rex does not know and ignores (the policy may be written for a newer Rex)"
+				p.Warnings = append(p.Warnings, fmt.Sprintf(unknownKey, "at "+r.Location, k))
+				p.remoteWarnings = append(p.remoteWarnings, fmt.Sprintf(unknownKey, "in the "+r.Kind+" store", k))
 			}
 		}
 		p.Stores = append(p.Stores, r)
@@ -125,6 +130,9 @@ type Rule struct {
 	Key     string `json:"key,omitempty"`
 	Store   string `json:"store,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+	// remote is Reason worded for a caller that is not local, without
+	// where the policy is kept, as Rex's server.status gives it.
+	remote string
 }
 
 // Managed is whether any store holds a policy, trusted or not.
@@ -163,9 +171,11 @@ func (p *Policy) MinimumVersion() string {
 func (p *Policy) lock(r StoreResult) (Rule, bool) {
 	switch {
 	case r.State == Untrusted:
-		return Rule{Cause: "untrusted", Store: r.Location, Reason: fmt.Sprintf("the device policy at %s cannot be trusted: %v", r.Location, r.Err)}, true
+		return Rule{Cause: "untrusted", Store: r.Location, Reason: fmt.Sprintf("the device policy at %s cannot be trusted: %v", r.Location, r.Err),
+			remote: "the device policy on the server's machine cannot be trusted, so every remote feature is off"}, true
 	case r.State == Valid && r.Doc.MinimumVersion != nil && compareVersions(p.Version, *r.Doc.MinimumVersion) < 0:
-		return Rule{Cause: "minimum_version", Store: r.Location, Reason: fmt.Sprintf("the device policy at %s requires Rex %s or newer, but this is Rex %s (upgrade Rex to turn these features on)", r.Location, *r.Doc.MinimumVersion, p.Version)}, true
+		return Rule{Cause: "minimum_version", Store: r.Location, Reason: fmt.Sprintf("the device policy at %s requires Rex %s or newer, but this is Rex %s (upgrade Rex to turn these features on)", r.Location, *r.Doc.MinimumVersion, p.Version),
+			remote: fmt.Sprintf("the device policy requires Rex %s or newer, and the server's Rex is %s", *r.Doc.MinimumVersion, p.Version)}, true
 	}
 	return Rule{}, false
 }
@@ -182,7 +192,7 @@ func (p *Policy) Rule(f Feature) Rule {
 		}
 		for _, k := range []string{keys[f], keys[RemoteAccess]} {
 			if v, ok := r.Doc.Allow[k]; ok && !v {
-				return Rule{Cause: "key", Key: k, Store: r.Location, Reason: fmt.Sprintf("%s is false in the device policy at %s", k, r.Location)}
+				return Rule{Cause: "key", Key: k, Store: r.Location, Reason: fmt.Sprintf("%s is false in the device policy at %s", k, r.Location), remote: k + " is false in the device policy"}
 			}
 		}
 	}
@@ -211,16 +221,19 @@ type Origins struct {
 	Any                  bool
 	Patterns             []string
 	Cause, Store, Reason string
+	// remote is Reason as Rule's remote is.
+	remote string
 }
 
 // Origins is the first store's limit on browser origins, if any.
 func (p *Policy) Origins() Origins {
 	for _, r := range p.Stores {
 		if l, ok := p.lock(r); ok {
-			return Origins{Patterns: []string{}, Cause: l.Cause, Store: l.Store, Reason: l.Reason}
+			return Origins{Patterns: []string{}, Cause: l.Cause, Store: l.Store, Reason: l.Reason, remote: l.remote}
 		}
 		if r.State == Valid && r.Doc.WebsocketOrigins != nil {
-			return Origins{Patterns: *r.Doc.WebsocketOrigins, Cause: "key", Store: r.Location, Reason: "websocket_origins limits browser origins in the device policy at " + r.Location}
+			return Origins{Patterns: *r.Doc.WebsocketOrigins, Cause: "key", Store: r.Location, Reason: "websocket_origins limits browser origins in the device policy at " + r.Location,
+				remote: "websocket_origins limits browser origins in the device policy"}
 		}
 	}
 	return Origins{Any: true}

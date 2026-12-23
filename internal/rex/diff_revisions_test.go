@@ -47,7 +47,7 @@ func dialRevision(t *testing.T, sock, hello string) (*revConn, string) {
 	}
 	var w map[string]any
 	json.Unmarshal(b, &w)
-	return &revConn{ws: ws}, fmt.Sprintf("welcome api_revision=%v api_server_revision=%v api_min_revision=%v", w["api_revision"], w["api_server_revision"], w["api_min_revision"])
+	return &revConn{ws: ws}, fmt.Sprintf("welcome api_revision=%v api_server_revision=%v api_min_revision=%v features=%v", w["api_revision"], w["api_server_revision"], w["api_min_revision"], w["features"])
 }
 
 // call sends a request and returns its result, or its error, skipping

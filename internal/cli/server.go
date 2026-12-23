@@ -139,15 +139,12 @@ func serverRunCmd() *cobra.Command {
 				return err
 			}
 			r.logTo(os.Stderr)
-			if err := r.devicePolicy().Check(devicepolicy.Anonymous); r.allowAnonymous && err != nil {
-				log.Printf("rex: the device policy turned off something this server was asked for: --allow-anonymous (from --allow-anonymous, setting %s): %v", devicepolicy.Key(devicepolicy.Anonymous), err)
-			}
 			err = rex.ServeWith(rex.ServeOptions{
 				Dir: rex.ServerDir(r.stateDir, cmp.Or(primary.Endpoint, rex.Endpoint(sock))), Socket: sock, Primary: primary, Restore: r.restore, Config: r.config,
 				ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode), NoFS: r.noFS,
 				MaxSessions: r.maxSessions, MaxBlocks: r.maxBlocks, MaxWindows: r.maxWindows, MaxPanes: r.maxPanes,
 				BinDir: binDir(), Extra: extra, StateDir: cmp.Or(rex.MachineDir(r.stateDir), rex.Dir()), Tailscale: ts,
-				Tailscaled: r.tailscaledSocket, TailnetAllowIdentified: r.tailnetAllowIdentified,
+				Tailscaled: r.tailscaledSocket, TailnetAllowIdentified: r.tailnetAllowIdentified, AllowAnonymous: r.allowAnonymous,
 			})
 			if err != nil {
 				return fail(exitFailed, "%v", err)
