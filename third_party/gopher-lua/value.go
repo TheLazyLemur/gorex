@@ -202,6 +202,9 @@ type LTable struct {
 	strdict map[string]LValue
 	keys    []LValue
 	k2i     map[LValue]int
+	// weak holds the entries of a table whose metatable sets __mode; its
+	// own storage above is then nil (see weak.go).
+	weak *weakTable
 }
 
 func (tb *LTable) String() string   { return fmt.Sprintf("table: %p", tb) }

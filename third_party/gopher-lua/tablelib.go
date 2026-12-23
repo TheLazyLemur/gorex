@@ -30,11 +30,24 @@ var tableFuncs = map[string]LGFunction{
 
 func tableSort(L *LState) int {
 	tbl := L.CheckTable(1)
-	sorter := lValueArraySorter{L, nil, tbl.array}
+	values := tbl.array
+	if tbl.weak != nil {
+		// A weak table's own array is nil: sort a copy of 1 to #t and put it back.
+		values = make([]LValue, tbl.Len())
+		for i := range values {
+			values[i] = tbl.RawGetInt(i + 1)
+		}
+	}
+	sorter := lValueArraySorter{L, nil, values}
 	if L.GetTop() != 1 {
 		sorter.Fn = L.CheckFunction(2)
 	}
 	sort.Sort(sorter)
+	if tbl.weak != nil {
+		for i, v := range values {
+			tbl.RawSetInt(i+1, v)
+		}
+	}
 	return 0
 }
 

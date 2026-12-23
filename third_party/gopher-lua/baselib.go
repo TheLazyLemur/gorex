@@ -228,7 +228,7 @@ func baseNext(L *LState) int {
 	// As Rex: a key past the array part starts the hash part, and any
 	// other key not in the table is an error.
 	if n, ok := index.(LNumber); index != LNil && !(ok && isInteger(n) && n >= 1 && n < LNumber(MaxArrayIndex)) {
-		if _, ok := tb.k2i[index]; !ok {
+		if !tb.hasHashKey(index) {
 			L.RaiseError("invalid key to 'next'")
 		}
 	}

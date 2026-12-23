@@ -2167,6 +2167,7 @@ func (ls *LState) SetMetatable(obj LValue, mt LValue) {
 	switch v := obj.(type) {
 	case *LTable:
 		v.Metatable = mt
+		v.applyMode(mt)
 	case *LUserData:
 		v.Metatable = mt
 	default:
