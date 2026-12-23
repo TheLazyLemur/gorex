@@ -13,15 +13,11 @@ import (
 // os/exec closes the handle ResumeThread needs, so the process is resumed whole.
 var procNtResumeProcess = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtResumeProcess")
 
-// start starts cmd in a job, in rex do too, so that stopping it stops the
-// programs it started, and when c has a group of its own without a console
-// window, as Rex does. It is suspended until it is in the job, so that it
-// can start none outside it.
+// start starts cmd without a console window and in a job, so that stopping
+// it stops the programs it started, as Rex does, in rex do too. It is
+// suspended until it is in the job, so that it can start none outside it.
 func (c *command) start(cmd *exec.Cmd) error {
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED}
-	if c.group {
-		cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
-	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW | windows.CREATE_SUSPENDED}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
