@@ -198,8 +198,9 @@ func (k *Runtime) Act(ctx gocontext.Context, limit time.Duration, name string, a
 			return nil, nil, &LuaError{Message: "attempt to yield from outside a coroutine"}
 		}
 		w = r.save()
-		// The locks it holds stay with it, past the work that runs meanwhile.
-		r.held = nil
+		// The locks it holds and the programs it started stay with it, past
+		// the work that runs meanwhile.
+		r.held, r.started = nil, nil
 		k.mu.Unlock()
 		ans := k.ask(ctx, host, name, q)
 		k.mu.Lock()
