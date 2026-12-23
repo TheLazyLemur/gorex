@@ -373,7 +373,21 @@ func (o BlockOptions) program() (path string, argv []string, name string, err er
 		if o.Interactive {
 			args = append(args, "-i")
 		}
-		path, argv, _, err = shellCommand(append(append(args, "-c", `exec "$@"`, "rex"), o.Command...))
+		if filepath.Base(args[0]) == "fish" {
+			path, argv, _, err = shellCommand(append(append(args, "-c", `exec "$@"`, "rex"), o.Command...))
+		} else {
+			// The program is set as the arguments after the startup files run, which may themselves set --.
+			set := make([]string, len(o.Command))
+			for i, w := range o.Command {
+				set[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+			}
+			// As Rex does, with each name a backslash keeps from an alias, and exec given no option or modifier of zsh's to read in the program's name.
+			run := `\exec -- "$@"`
+			if filepath.Base(args[0]) == "zsh" {
+				run = `\builtin \unsetopt posix_builtins; \exec \command -- "$@"`
+			}
+			path, argv, _, err = shellCommand(append(args, "-c", `\builtin \set -- `+strings.Join(set, " ")+"; "+run, "rex"))
+		}
 		return path, argv, filepath.Base(o.Command[0]), err
 	case len(o.Command) > 0:
 		// On Windows a command starts itself, not through the shell, as in Rex.

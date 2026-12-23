@@ -293,3 +293,62 @@ func TestDifferentialNushellArgs(t *testing.T) {
 		}
 	}
 }
+
+// TestStartupSetsArgs checks that a startup file that replaces the
+// shell's arguments, as set -- does, or that makes set and exec aliases
+// or zsh's builtins POSIX's, leaves the program a terminal starts, with
+// its words as they were, as in Rex. It is no differential: the tests start no
+// login program on a Rex they cannot vouch for the startup files of.
+func TestStartupSetsArgs(t *testing.T) {
+	// given
+	// ... a home whose startup files of zsh, bash and fish replace the arguments, and a GoRex server
+	home := testHome(t)
+	for file, line := range map[string]string{
+		".zprofile":                "set -- anti\nsetopt posix_builtins\nalias set=false exec=false builtin=false command=false\n",
+		".bash_profile":            "set -- anti\n",
+		".bashrc":                  "set -- anti\nshopt -s expand_aliases\nalias set=false exec=false builtin=false\n",
+		".config/fish/config.fish": "set argv anti\n",
+	} {
+		path := filepath.Join(home, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(line), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, _ := serveAt(t, testDir(t))
+	defer c.Shutdown()
+	words := []string{"it's", "", "a\nb", "é", "!x", "$HOME `x` \"y\" \\z", "-a", "'"}
+	want := "[it's][][a\nb][é][!x][$HOME `x` \"y\" \\z][-a][']"
+	shells := map[string]BlockOptions{
+		"zsh":                {Shell: "zsh"},
+		"bash":               {Shell: "bash"},
+		"bash interactively": {Shell: "bash", Interactive: true},
+		"fish":               {Shell: "fish"},
+	}
+
+	// when
+	// ... each runs, through each shell, a program that writes its arguments, awkward to quote, to a file
+	for name, o := range shells {
+		path, err := exec.LookPath(o.Shell)
+		if err != nil {
+			continue
+		}
+		out := filepath.Join(testDir(t), "out")
+		o.Shell, o.Dir = path, testWork
+		o.Command = append([]string{"/bin/sh", "-c", `f=$1; shift; printf '[%s]' "$@" > "$f.tmp"; mv "$f.tmp" "$f"; sleep 600`, "sh", out}, words...)
+		newSession(t, c, &LayoutNode{Block: &LayoutBlock{Flavor: ShellFlavor, Options: &o}})
+		var got string
+		for deadline := time.Now().Add(10 * time.Second); got == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			b, _ := os.ReadFile(out)
+			got = string(b)
+		}
+
+		// then
+		// ... the program ran, with its arguments unchanged
+		if got != want {
+			t.Errorf("through %s the program wrote %q, want %q", name, got, want)
+		}
+	}
+}
