@@ -43,7 +43,7 @@ rex.action{
 // does, which the apps answer, and returns its result or why it failed.
 func askFromCLI(t *testing.T, action string, args map[string]any) <-chan string {
 	t.Helper()
-	cli, err := rex.DialCLI(context.Background(), rex.SocketPath())
+	cli, err := rex.DialCLIForApp(context.Background(), rex.SocketPath())
 	if err != nil {
 		t.Fatal(err)
 	}

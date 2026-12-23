@@ -534,6 +534,61 @@ func TestSSHTunnelReconnects(t *testing.T) {
 	}
 }
 
+// TestSSHTunnelTakesAnOlderServer checks that the helper reaches a host's
+// server as old as the app takes, at first and once its forward dropped,
+// where the command line, which needs its own revision, is refused.
+func TestSSHTunnelTakesAnOlderServer(t *testing.T) {
+	// given
+	// ... a host whose server speaks the app's oldest revision alone, whose rex says where it listens, and whose first forward drops
+	env, remote, _ := fakeSSH(t, false)
+	sock := remoteSocket(remote)
+	bin := filepath.Join(remote, ".local", "share", "gorex", "bin")
+	for _, dir := range []string{filepath.Dir(sock), bin} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	olderServerAt(t, sock, AppOldestRevision)
+	if err := os.WriteFile(filepath.Join(bin, "rex"), fmt.Appendf(nil, "#!/bin/sh\necho '{\"endpoint\":%q}'\n", Endpoint(sock)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := guardedCmd(t, gorexCLIBin(t), socketIn(testDir(t)), env, "__internal", "ssh-tunnel", "--no-prompt", "ssh://flaky")
+	in, _ := cmd.StdinPipe()
+	out, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { in.Close(); cmd.Wait() }()
+	defer time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() }).Stop()
+	lines := bufio.NewScanner(out)
+
+	// when
+	// ... the helper is ready, its forward drops, and it is ready again; and rex asks the server's status
+	lines.Scan()
+	ready := lines.Text()
+	lines.Scan()
+	lines.Scan()
+	again := lines.Text()
+	var socket struct{ Socket string }
+	json.Unmarshal([]byte(ready), &socket)
+	c, dialErr := DialApp(context.Background(), Endpoint(socket.Socket))
+	fmt.Fprintln(in, `{"type":"stop"}`)
+	_, stderr, err := sshCLI(t, env, "-S", "ssh://devbox", "server", "status")
+
+	// then
+	// ... the app reached the server both times, and rex was told both revisions
+	if !strings.Contains(ready, `"type":"ready"`) || again != `{"type":"state","state":"ready","mode":"forward"}` || dialErr != nil {
+		t.Errorf("the helper said %s, then %s; dialling its socket: %v", ready, again, dialErr)
+	}
+	want := fmt.Sprintf("server speaks %d to %d, client needs %d to %d", AppOldestRevision, AppOldestRevision, apiRevision, apiRevision)
+	if err == nil || !strings.Contains(stderr, want) {
+		t.Errorf("rex -S ssh://devbox server status: %v, said %q; want %q", err, stderr, want)
+	}
+	if c != nil {
+		c.Close()
+	}
+}
+
 // TestSSHTunnelDialStdioEndsWithTheConnection checks that the dial-stdio
 // the helper runs on a host for one of the app's connections ends when
 // that connection closes, as Rex's helper on the host does.

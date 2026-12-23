@@ -192,7 +192,7 @@ func clientVia(ts *tsnet.Server, url string) (*Client, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	host := strings.TrimPrefix(url, "https://")
-	return DialCLIVia(ctx, func(ctx context.Context) (net.Conn, error) {
+	return DialCLIVia(ctx, apiRevision, func(ctx context.Context) (net.Conn, error) {
 		raw, err := ts.Dial(ctx, "tcp", host+":443")
 		if err != nil {
 			return nil, err

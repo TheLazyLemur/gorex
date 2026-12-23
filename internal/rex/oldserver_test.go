@@ -4,6 +4,7 @@ package rex
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,14 +15,19 @@ import (
 	"github.com/coder/websocket"
 )
 
-// olderServer listens on a socket in a directory of the test's own as a
-// server of an older build that speaks API revision 31 alone: it refuses
-// a hello that needs a newer one, with that build's reason, and stops
-// once asked to. It returns the socket, and a channel closed once it has
-// stopped.
+// olderServer is olderServerAt API revision 31.
 func olderServer(t *testing.T) (string, chan struct{}) {
 	t.Helper()
 	sock := socketIn(testDir(t))
+	return sock, olderServerAt(t, sock, 31)
+}
+
+// olderServerAt listens on sock as a server of an older build that speaks
+// API revision rev alone: it refuses a hello that needs a newer one, with
+// that build's reason, and stops once asked to. It returns a channel
+// closed once it has stopped.
+func olderServerAt(t *testing.T, sock string, rev int) chan struct{} {
+	t.Helper()
 	ln, err := listenLocal(sock)
 	if err != nil {
 		t.Fatal(err)
@@ -38,11 +44,11 @@ func olderServer(t *testing.T) (string, chan struct{}) {
 		if _, b, err := ws.Read(r.Context()); err != nil || json.Unmarshal(b, &h) != nil {
 			return
 		}
-		if h.APIMinRevision > 31 {
-			ws.Close(websocket.StatusPolicyViolation, fmt.Sprintf("no common API revision: server speaks 31 to 31, client needs %d to %d; update the server", h.APIMinRevision, h.APIRevision))
+		if int(h.APIMinRevision) > rev {
+			ws.Close(websocket.StatusPolicyViolation, fmt.Sprintf("no common API revision: server speaks %d to %d, client needs %d to %d; update the server", rev, rev, h.APIMinRevision, h.APIRevision))
 			return
 		}
-		welcome, _ := json.Marshal(welcomeMsg{Type: "welcome", Protocol: controlProtocol, Client: &welcomeClient{ID: "client:old", ReconnectToken: "t"}, APIRevision: 31, APIServerRevision: 31})
+		welcome, _ := json.Marshal(welcomeMsg{Type: "welcome", Protocol: controlProtocol, Client: &welcomeClient{ID: "client:old", ReconnectToken: "t"}, APIRevision: rev, APIServerRevision: rev})
 		ws.Write(r.Context(), websocket.MessageText, welcome)
 		for {
 			_, b, err := ws.Read(r.Context())
@@ -60,7 +66,7 @@ func olderServer(t *testing.T) (string, chan struct{}) {
 			}
 		}
 	}))
-	return sock, stopped
+	return stopped
 }
 
 // TestCLINamesAnOlderServersRevisions checks that a command reaching a
@@ -130,5 +136,38 @@ func TestServerStartReportsAnOlderServer(t *testing.T) {
 	}
 	if took > 5*time.Second {
 		t.Errorf("rex server start took %s", took)
+	}
+}
+
+// TestAppTakesAnOlderServer checks that GoRex's app connects, and
+// connects again, to a server as old as Rex 1.0.2's, as after an update
+// that left the previous build's server running, and that one older still
+// refuses it with both revisions.
+func TestAppTakesAnOlderServer(t *testing.T) {
+	// given
+	// ... a server at Rex 1.0.2's API revision, and an older one
+	sock, older := socketIn(testDir(t)), socketIn(testDir(t))
+	olderServerAt(t, sock, 37)
+	olderServerAt(t, older, 36)
+
+	// when
+	// ... the app connects to each, and to the first again
+	c, err := DialApp(t.Context(), Endpoint(sock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	again, err := c.Resume(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	_, err = DialApp(t.Context(), Endpoint(older))
+
+	// then
+	// ... only the older one refused it
+	var refused *RevisionError
+	if !errors.As(err, &refused) || !strings.Contains(refused.Reason, "server speaks 36 to 36, client needs 37 to ") {
+		t.Errorf("connecting to a server at 36: %v", err)
 	}
 }
