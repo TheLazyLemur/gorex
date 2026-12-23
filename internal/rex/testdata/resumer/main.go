@@ -11,6 +11,12 @@
 // arguments, directory and kept variable, and the variables SHOW_VARS
 // names, parted by spaces.
 //
+// With RENAME_TO set (macOS), it first overwrites its arguments with that
+// title, as a program that renames its process does.
+//
+// With LONG_ARGS set to a number (Unix), it first starts itself again with
+// that many long directories after --add-dir.
+//
 // With NO_REPORT set, it reports nothing and waits, as a program that
 // never reports.
 //
@@ -24,11 +30,18 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
 
 func main() {
+	if n, _ := strconv.Atoi(os.Getenv("LONG_ARGS")); n > 0 {
+		longArgs(n)
+	}
+	if title := os.Getenv("RENAME_TO"); title != "" {
+		rename(title)
+	}
 	if hook := os.Getenv("HOOK"); hook != "" {
 		cmd := hookCmd(hook)
 		cmd.Stdin = strings.NewReader(os.Getenv("HOOK_STDIN"))

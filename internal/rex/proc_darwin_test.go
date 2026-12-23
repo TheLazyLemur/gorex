@@ -1,6 +1,7 @@
 package rex
 
 import (
+	"encoding/binary"
 	"os/exec"
 	"slices"
 	"testing"
@@ -47,4 +48,29 @@ func untilEnded(pid int) []procInfo {
 		}
 	}
 	return seen
+}
+
+// TestParseProcargsRenamed checks that the environment of a process that
+// renamed itself, which left its arguments a title and NULs, is still
+// read, and that its arguments are the title alone, as for a program
+// that renames itself, such as pi.
+func TestParseProcargsRenamed(t *testing.T) {
+	for name, argc := range map[string]uint32{"one argument": 1, "three arguments": 3} {
+		t.Run(name, func(t *testing.T) {
+			// given
+			// ... kern.procargs2 of a process whose arguments were overwritten with "pi" and NULs, then its environment
+			b := binary.LittleEndian.AppendUint32(nil, argc)
+			b = append(b, "/usr/bin/node\x00\x00\x00pi\x00\x00\x00\x00\x00\x00\x00\x00\x00PATH=/usr/bin\x00HOME=/h\x00\x00"...)
+
+			// when
+			// ... it is read
+			exe, args, env := parseProcargs(b)
+
+			// then
+			// ... the executable and the title are found, and the environment follows the padding
+			if exe != "/usr/bin/node" || !slices.Equal(args, []string{"pi"}) || !slices.Equal(env, []string{"PATH=/usr/bin", "HOME=/h"}) {
+				t.Errorf("read %q %q %q", exe, args, env)
+			}
+		})
+	}
 }

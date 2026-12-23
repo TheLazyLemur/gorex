@@ -18,7 +18,7 @@ import (
 )
 
 // resumer is the directory of the resumer stand-in, testdata/resumer,
-// built once and copied as claude, codex and vim, which TestMain removes.
+// built once and copied as claude, codex, node, pi and vim, which TestMain removes.
 func resumer(t *testing.T) string {
 	t.Helper()
 	resumerBuild.Do(func() {
@@ -35,7 +35,7 @@ func resumer(t *testing.T) string {
 			return
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, "claude"+exeSuffix))
-		for _, name := range []string{"codex", "vim"} {
+		for _, name := range []string{"codex", "node", "pi", "vim"} {
 			if err := os.WriteFile(filepath.Join(dir, name+exeSuffix), b, 0o755); err != nil {
 				resumerBuild.err = err
 			}
@@ -129,6 +129,9 @@ func resumeScenarios(bin string) []scenario {
 		sc("reported flags", "claude", argv("claude", "--resume", resumeSession, "--model", "x"), ""),
 		// Rex spells the directory as $PWD does only when $PWD is clean.
 		sc("pwd not clean", "claude", cr+" PWD=/tmp/", ""),
+		// A command line far longer than a terminal's line, as /restart starts Claude Code with.
+		resumeScript("program resume long command line", "cd /usr; QUIET=1 "+cr+" exec "+filepath.Join(bin, "claude")+" --model opus --add-dir "+
+			strings.Repeat("/usr/lib/"+strings.Repeat("d", 200)+" ", 40)),
 	}
 }
 
@@ -529,10 +532,42 @@ sleep 600
 		sc("look-alike path", in, "/usr/bin:/bin", codex(filepath.Join(other, "codex")), filepath.Join(bin, "codex")),
 		sc("missing path", in, "/usr/bin:/bin", codex("/nonexistent/codex"), filepath.Join(bin, "codex")),
 		sc("launcher script", bin, "/usr/bin:/bin", codex(launcher), script),
+		// node started with options before the script, as npm's programs are.
+		sc("node options", bin, "/usr/bin:/bin", codex(launcher), filepath.Join(bin, "node")+" --enable-source-maps --max-old-space-size=4096 "+script),
 	} {
 		t.Run(s.name, func(t *testing.T) {
 			t.Parallel()
 			differ(t, s, "--restore=true")
 		})
 	}
+}
+
+// TestDifferentialResumeRenamed runs a program that renames its process
+// on macOS, as pi does, so that its arguments are a title and padding,
+// against a throwaway Rex and GoRex: a detect rule names it, and the
+// record is the one Rex makes, the file a PATH of the process's own finds
+// for it included, which its environment, after the padding, gives.
+func TestDifferentialResumeRenamed(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("a process renames itself in its arguments' memory as macOS shows it")
+	}
+	testHome(t)
+	bin, other := resumer(t), testDir(t)
+	b, err := os.ReadFile(filepath.Join(bin, "pi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A pi that PATH finds before the running one, which only the
+	// process's own PATH leads to.
+	if err := os.WriteFile(filepath.Join(other, "pi"), b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sc := withRules(`rex.set("resume.trust.pi", {command = {"pi"}, detect = true})`,
+		scenario{"program resume detected renamed process", []call{
+			{actor, "session.new_window", `{"session_id":"session#1","layout":` + shProgram(
+				fmt.Sprintf("export PATH=%s:/usr/bin:/bin; cd /usr; NO_REPORT=1 RENAME_TO=pi exec %s --enable-source-maps y", other, filepath.Join(bin, "pi")), "") + `}`},
+			{observer, "events.block until detected", `{"names":["program_resume_changed"]}`},
+			{actor, tm("program_resume_records"), `{"session_id":"session#1","block_id":"block#1"}`},
+		}})
+	differ(t, sc, "--restore=true")
 }
