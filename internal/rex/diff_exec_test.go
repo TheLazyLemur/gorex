@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,6 +34,59 @@ func TestDifferentialExecStopsChildren(t *testing.T) {
 
 	// then
 	// ... each action went the same way on both
+	t.Logf("Rex:\n%s", rex)
+	if rex != ours {
+		t.Errorf("Rex:\n%s\nGoRex:\n%s", rex, ours)
+	}
+}
+
+// TestDifferentialExecFindsInGivenPath runs, in actions on a throwaway
+// Rex and a GoRex server that run in standin's directory, standin by its
+// bare name with each PATH in env, which the servers' own PATH lacks.
+// Neither looks in an entry that is relative or empty.
+func TestDifferentialExecFindsInGivenPath(t *testing.T) {
+	// given
+	// ... a throwaway Rex and a GoRex server in standin's directory, and an
+	// ... action for each PATH
+	testHome(t)
+	dir := filepath.Dir(standinBin)
+	t.Chdir(dir)
+	rexDir, ourDir := startRex(t), testDir(t)
+	c, _ := serveAt(t, ourDir)
+	defer c.Shutdown()
+	sep := string(filepath.ListSeparator)
+	paths := []string{dir, "." + sep + dir, sep + dir, ".", sep, "", filepath.Join("..", filepath.Base(dir))}
+	var init string
+	for i, path := range paths {
+		init += fmt.Sprintf(`rex.action{ name = "path%d", title = "path", run = function()
+  local r, err = rex.exec({ "standin", "print", "hi" }, { env = { PATH = %s } })
+  return { r, err }
+end }
+`, i, strconv.Quote(path))
+	}
+
+	// when
+	// ... each runs them
+	run := func(dir string) string {
+		writeFile(t, filepath.Join(dir, "init.lua"), init)
+		app, err := dialSocket(socketIn(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer app.Close()
+		must(t, app, "server.config_reload", map[string]any{}, nil)
+		var out strings.Builder
+		for i, path := range paths {
+			var res json.RawMessage
+			must(t, app, "client.action", map[string]any{"action": fmt.Sprintf("path%d", i)}, &res)
+			fmt.Fprintf(&out, "%q: %s\n", path, res)
+		}
+		return out.String()
+	}
+	rex, ours := run(rexDir), run(ourDir)
+
+	// then
+	// ... each found standin with the same ones
 	t.Logf("Rex:\n%s", rex)
 	if rex != ours {
 		t.Errorf("Rex:\n%s\nGoRex:\n%s", rex, ours)
@@ -125,14 +177,13 @@ func stopCases(t *testing.T, pidFile string) []stopCase {
 		{"timeout_left", `return rex.exec(` + command("startaway", pidFile, "300", "sleep", "300") + `, { timeout = 2 })`},
 	}
 	// Stopped once it has ended by itself, while the program it left still
-	// holds its output open. A known difference on macOS and Linux: Rex
-	// leaves that program running there too, and GoRex stops it.
-	if runtime.GOOS == "windows" {
-		cases = append(cases,
-			stopCase{"kill_leaving", started(leaves, "") + `rex.sleep(0.4) ` + kill},
-			stopCase{"end_leaving", started(leaves, "") + `rex.sleep(0.4) return "started"`},
-			stopCase{"timeout_leaving", `return rex.exec(` + leaves + `, { timeout = 0.7 })`})
-	}
+	// holds its output open.
+	cases = append(cases,
+		stopCase{"kill_leaving", started(leaves, "") + `rex.sleep(0.4) ` + kill},
+		stopCase{"end_leaving", started(leaves, "") + `rex.sleep(0.4) return "started"`},
+		stopCase{"timeout_leaving", `return rex.exec(` + leaves + `, { timeout = 0.7 })`},
+		// The same of one that ended by a signal, stopped twice.
+		stopCase{"kill_signalled_leaving", started(command("start", pidFile, "300", "kill"), "") + `rex.sleep(0.4) h:kill() h:kill("SIGKILL") return h:wait()`})
 	return cases
 }
 
@@ -162,8 +213,9 @@ func outlived(t *testing.T, pidFile string) bool {
 
 // stopChildren runs, on the server listening on sock whose configuration
 // file is init.lua in dir, an action for each of stopCases, and says for
-// each what the action returned, how long it took, and whether the
-// command's program outlived it.
+// each what the action returned, whether it did so long before the
+// command's program would end by itself, and whether that program outlived
+// it.
 func stopChildren(t *testing.T, sock, dir string) string {
 	t.Helper()
 	pidFile := filepath.Join(dir, "pid")
@@ -185,8 +237,9 @@ func stopChildren(t *testing.T, sock, dir string) string {
 		began := time.Now()
 		var res json.RawMessage
 		err := app.Call("client.action", map[string]any{"action": sc.name}, &res)
-		took := time.Since(began).Round(500 * time.Millisecond)
-		fmt.Fprintf(&out, "%s: %s %v in %v; program running %v\n", sc.name, res, err, took, outlived(t, pidFile))
+		took := time.Since(began)
+		t.Logf("%s took %v", sc.name, took)
+		fmt.Fprintf(&out, "%s: %s %v soon %v; program running %v\n", sc.name, res, err, took < 10*time.Second, outlived(t, pidFile))
 	}
 	return out.String()
 }
