@@ -40,6 +40,9 @@ local corpus = {
   "\224\164\149\224\165\141\224\164\183", -- Devanagari conjunct
   "\224\164\149\224\165\141", -- Devanagari virama
   "\216\128a", -- Arabic number sign
+  "\240\145\130\189\240\145\130\1891", -- Kaithi number sign, a format character that prepends, twice then a digit
+  "\240\145\131\141a", -- Kaithi number sign above
+  "\240\145\143\145a", -- Tulu-Tigalari prepend
   "\215\169\215\156\215\149\215\157", -- Hebrew
   "\217\133\216\177\216\173\216\168\216\167", -- Arabic
   "\226\128\139", -- ZWSP

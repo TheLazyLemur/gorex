@@ -48,9 +48,27 @@ var measurer struct {
 // control reports whether r is a character a terminal acts on, not shows.
 func control(r rune) bool { return r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) }
 
+// ascii reports whether s is printable ASCII alone.
+func ascii(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] >= 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 // units cuts s into units. It fails where the terminal does not give back
 // what was written to it, which would mean the model of it is wrong.
 func units(s string) ([]unit, error) {
+	if ascii(s) {
+		// Each printable ASCII character is a cell of its own.
+		out := make([]unit, len(s))
+		for i := range s {
+			out[i] = unit{s[i : i+1], 1}
+		}
+		return out, nil
+	}
 	var out []unit
 	var run []rune // what the terminal is to be written
 	from := 0      // where in s run starts
@@ -202,15 +220,16 @@ func measure(text string, run []rune) ([]unit, error) {
 // before it.
 func separate(r rune) bool {
 	switch {
-	case r == 0x200c || r == 0x200d, r >= 0x600 && r <= 0x605, r == 0x6dd, r == 0x70f, r == 0x890, r == 0x891, r == 0x8e2, r >= 0xe0020 && r <= 0xe007f:
+	case r == 0x200c || r == 0x200d, unicode.Is(prepends, r), r >= 0xe0020 && r <= 0xe007f:
 		return false
 	}
 	return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
 }
 
-// prepends are the characters that join the one after them.
+// prepends are the characters that join the one after them, in order, as
+// unicode.Is needs.
 var prepends = &unicode.RangeTable{R16: []unicode.Range16{{0x600, 0x605, 1}, {0x6dd, 0x6dd, 1}, {0x70f, 0x70f, 1}, {0x890, 0x891, 1}, {0x8e2, 0x8e2, 1}, {0xd4e, 0xd4e, 1}},
-	R32: []unicode.Range32{{0x11f02, 0x11f02, 1}, {0x110bd, 0x110bd, 1}, {0x110cd, 0x110cd, 1}, {0x111c2, 0x111c3, 1}, {0x1193f, 0x1193f, 1}, {0x11941, 0x11941, 1}, {0x11a3a, 0x11a3a, 1}, {0x11a84, 0x11a89, 1}, {0x11d46, 0x11d46, 1}}}
+	R32: []unicode.Range32{{0x110bd, 0x110bd, 1}, {0x110cd, 0x110cd, 1}, {0x111c2, 0x111c3, 1}, {0x113d1, 0x113d1, 1}, {0x1193f, 0x1193f, 1}, {0x11941, 0x11941, 1}, {0x11a3a, 0x11a3a, 1}, {0x11a84, 0x11a89, 1}, {0x11d46, 0x11d46, 1}, {0x11f02, 0x11f02, 1}}}
 
 // merge joins each unit that ends in a prepending character to the next,
 // which the terminal gives a cell of its own.
