@@ -826,7 +826,7 @@ func (s *Server) sessionTransferWindow(c *ctrl, in transferWindowIn) (transferWi
 	// It leaves as a window closing.
 	s.dropWindow(from, w)
 	for _, l := range lives {
-		l.Reason = "request"
+		l.Reason, l.UI = "request", nil
 		from.closing = append(from.closing, l)
 	}
 	s.bump(from)

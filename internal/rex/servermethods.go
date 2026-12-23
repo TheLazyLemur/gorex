@@ -309,15 +309,17 @@ type listBlocksOut struct {
 }
 
 type listedBlock struct {
-	BlockID     ID     `json:"block_id" jsonschema:"The block."`
-	Label       string `json:"label" jsonschema:"The block's label."`
-	CreatorName string `json:"creator_name,omitempty" jsonschema:"The creator that made it."`
-	Flavor      string `json:"flavor,omitempty" jsonschema:"The flavor it was made from."`
-	HostID      string `json:"host_id,omitempty" jsonschema:"Who and where it runs."`
-	Placement   string `json:"placement" jsonschema:"placed when it is in a window, detached when not."`
-	WindowID    ID     `json:"window_id,omitempty" jsonschema:"Its window, left out when detached."`
-	LayerID     ID     `json:"layer_id,omitempty" jsonschema:"The layer the block is in, as session.view and session.set_layer_state name it. Left out when the block is detached."`
-	Owner       ID     `json:"owner,omitempty" jsonschema:"The client that owns it, left out when none does."`
+	BlockID      ID            `json:"block_id" jsonschema:"The block."`
+	Label        string        `json:"label" jsonschema:"The block's label."`
+	CreatorName  string        `json:"creator_name,omitempty" jsonschema:"The creator that made it."`
+	Flavor       string        `json:"flavor,omitempty" jsonschema:"The flavor it was made from."`
+	HostID       string        `json:"host_id,omitempty" jsonschema:"Who and where it runs."`
+	Placement    string        `json:"placement" jsonschema:"placed when it is in a window, detached when not."`
+	WindowID     ID            `json:"window_id,omitempty" jsonschema:"Its window, left out when detached."`
+	LayerID      ID            `json:"layer_id,omitempty" jsonschema:"The layer the block is in, as session.view and session.set_layer_state name it. Left out when the block is detached."`
+	Owner        ID            `json:"owner,omitempty" jsonschema:"The client that owns it, left out when none does."`
+	UI           []string      `json:"ui,omitempty" jsonschema:"The kinds of user interface the block presents, as in session.view. Left out when it presents none."`
+	Availability *Availability `json:"availability,omitempty" jsonschema:"Why the block can't take calls or input right now, as in session.view. Left out when the block is available."`
 }
 
 func listBlocksMethods() []*method {
@@ -348,7 +350,9 @@ func (s *Server) listBlocks(rs *rsession) []listedBlock {
 			label = DefaultBlockLabel(b.ID)
 		}
 		creator, flavor := s.kindOf(b.ID)
-		l := listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Placement: "detached", Owner: s.ownerOf(b.ID)}
+		blk := s.blocks[b.ID]
+		l := listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Placement: "detached", Owner: s.ownerOf(b.ID),
+			UI: blk.ui(), Availability: blk.availability}
 		if w != nil {
 			l.Placement, l.WindowID, l.LayerID = "placed", ID(w.ID), ID(w.layerOf(b.ID))
 		}

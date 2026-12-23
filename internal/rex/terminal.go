@@ -421,7 +421,17 @@ func (s *Server) callBlock(c *ctrl, sessionID, blockID string, cr *blockCreator,
 		s.mu.Unlock()
 		return nil, apiErr(CodeNotFound, "block not found: %s", quotedID("block", blockID))
 	}
+	// shortcut: a starting block fails as an unavailable one, where Rex's
+	// call waits for it; wait once a plugin's block can be starting.
+	a := b.availability
 	s.mu.Unlock()
+	if a != nil {
+		why := a.Message
+		if why == "" {
+			why = a.Reason
+		}
+		return nil, apiErr(CodeBlockUnavailable, "block %s is unavailable: %s", blockID, why)
+	}
 	if cr != nil && cr != b.creator {
 		return nil, apiErr(CodeConflict, "block %s is not a %s block", blockID, cr.name)
 	}

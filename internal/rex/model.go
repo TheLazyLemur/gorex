@@ -561,10 +561,11 @@ func (rs *rsession) node(id string) *LayoutBlock {
 // block_closed's: the block as session.list_blocks lists it, since a
 // closed block can no longer be asked.
 type blockLife struct {
-	BlockID     string `json:"block_id"`
-	CreatorName string `json:"creator_name,omitempty"`
-	Flavor      string `json:"flavor,omitempty"`
-	Label       string `json:"label,omitempty"`
+	BlockID     string   `json:"block_id"`
+	CreatorName string   `json:"creator_name,omitempty"`
+	Flavor      string   `json:"flavor,omitempty"`
+	Label       string   `json:"label,omitempty"`
+	UI          []string `json:"ui,omitempty"`
 	// Reason is request, exit or session.
 	Reason string `json:"reason,omitempty"`
 }
@@ -577,7 +578,11 @@ func (s *Server) life(n *LayoutBlock, reason string) blockLife {
 	if label == "" {
 		label = DefaultBlockLabel(n.ID)
 	}
-	return blockLife{BlockID: n.ID, CreatorName: creator, Flavor: flavor, Label: label, Reason: reason}
+	l := blockLife{BlockID: n.ID, CreatorName: creator, Flavor: flavor, Label: label, Reason: reason}
+	if reason == "" { // block_closed has no ui, as Rex's
+		l.UI = s.blocks[n.ID].ui()
+	}
+	return l
 }
 
 // detached returns a detached block of the session, or nil.
@@ -701,7 +706,9 @@ func (s *Server) layerView(id, kind string, bounds rect, minimized bool, layout 
 	}
 	layout.walk(func(b *LayoutBlock) {
 		creator, flavor := s.kindOf(b.ID)
-		l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Owner: s.ownerOf(b.ID)})
+		blk := s.blocks[b.ID]
+		l.Blocks = append(l.Blocks, ViewBlock{BlockID: ID(b.ID), Label: b.Label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Owner: s.ownerOf(b.ID),
+			UI: blk.ui(), Availability: blk.availability})
 	})
 	return l
 }

@@ -99,12 +99,23 @@ type ViewSplit struct {
 
 // ViewBlock is a block of a layer.
 type ViewBlock struct {
-	BlockID     ID     `json:"block_id" jsonschema:"The block."`
-	Label       string `json:"label,omitempty" jsonschema:"The block's label, left out when it has none."`
-	CreatorName string `json:"creator_name,omitempty" jsonschema:"The creator that made the block."`
-	Flavor      string `json:"flavor,omitempty" jsonschema:"The flavor the block was made from."`
-	HostID      string `json:"host_id,omitempty" jsonschema:"The host the block runs on."`
-	Owner       ID     `json:"owner,omitempty" jsonschema:"The client whose size and colours the block uses."`
+	BlockID      ID            `json:"block_id" jsonschema:"The block."`
+	Label        string        `json:"label,omitempty" jsonschema:"The block's label, left out when it has none."`
+	CreatorName  string        `json:"creator_name,omitempty" jsonschema:"The creator that made the block."`
+	Flavor       string        `json:"flavor,omitempty" jsonschema:"The flavor the block was made from."`
+	HostID       string        `json:"host_id,omitempty" jsonschema:"The host the block runs on."`
+	Owner        ID            `json:"owner,omitempty" jsonschema:"The client whose size and colours the block uses."`
+	UI           []string      `json:"ui,omitempty" jsonschema:"The kinds of user interface the block presents, in the order it prefers them. 'terminal' means the block serves the terminal data stream and the methods and events a terminal renderer uses, so draw it as a terminal. More kinds may come later: skip a kind you don't know and use the first one you do. Left out when the block presents none."`
+	Availability *Availability `json:"availability,omitempty" jsonschema:"Why the block can't take calls or input right now, with a reason and a retry time. Left out when the block is available. Show the block in its place either way."`
+}
+
+// Availability is why a block can't take calls or input right now, as
+// Rex's API revision 42 has it.
+type Availability struct {
+	State   string    `json:"state" jsonschema:"What the block is doing: 'starting' (calls wait for it to start) or 'unavailable' (calls fail with block_unavailable). Treat a value you don't know as 'unavailable'."`
+	Reason  string    `json:"reason" jsonschema:"A short stable word that says why, such as plugin_crashed. More reasons may come later. Show a reason you don't know as it is, or show message."`
+	Message string    `json:"message,omitempty" jsonschema:"The reason as a short sentence for people, such as 'the plugin crashed'. Show it as it is. It may be left out."`
+	RetryAt time.Time `json:"retry_at,omitzero" jsonschema:"When the server will next try to bring the block back by itself, as an RFC 3339 timestamp. Left out when no time is set."`
 }
 
 // Event is one of Rex's events, as "rex events --json" prints it: a
@@ -135,6 +146,9 @@ const (
 	CodeRevisionTooLow    = "revision_too_low"
 	CodeTimeout           = "timeout"
 	CodeInternal          = "internal"
+	// CodeBlockUnavailable is a call to a block that is unavailable, as
+	// API revision 42's; an older connection gets conflict.
+	CodeBlockUnavailable = "block_unavailable"
 	// CodeBlockedByDevicePolicy is a feature the machine's device policy
 	// turns off, as Rex 1.0.2-preview.2's.
 	CodeBlockedByDevicePolicy = "blocked_by_device_policy"
@@ -154,6 +168,7 @@ var statusOf = map[string]int{
 	CodeRevisionTooLow:        400,
 	CodeTimeout:               504,
 	CodeInternal:              500,
+	CodeBlockUnavailable:      409,
 	CodeBlockedByDevicePolicy: 403,
 }
 

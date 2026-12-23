@@ -22,6 +22,8 @@ import (
 type revConn struct {
 	ws *websocket.Conn
 	n  int
+	// events are the events the calls skipped, as they came.
+	events []json.RawMessage
 }
 
 // dialRevision sends hello on a new control connection to sock and
@@ -65,7 +67,25 @@ func (c *revConn) call(t *testing.T, method, payload string) (json.RawMessage, *
 		if res.Type == "response" && res.ID == id {
 			return res.Payload, res.Error
 		}
+		if res.Type != "response" {
+			c.events = append(c.events, res.Payload)
+		}
 	}
+}
+
+// sessionEvents returns the session events the connection's calls
+// skipped, in order, and forgets them.
+func (c *revConn) sessionEvents() []Event {
+	var out []Event
+	for _, raw := range c.events {
+		var e Event
+		var se SessionEvent
+		if json.Unmarshal(raw, &e) == nil && e.Type == "session_event" && json.Unmarshal(e.Payload, &se) == nil {
+			out = append(out, se.Event)
+		}
+	}
+	c.events = nil
+	return out
 }
 
 func mustRead(t *testing.T, ws *websocket.Conn) []byte {
@@ -153,7 +173,7 @@ func revisionOutcomes(t *testing.T, sock, dir string) []string {
 	writeFile(t, filepath.Join(dir, "init.lua"), string(text))
 	now.call(t, "server.config_reload", `{}`)
 
-	for _, rev := range []int{0, 1, 8, 9, 16, 17, 24, 31, 32, 33, 35, 36, 37, 38} {
+	for _, rev := range []int{0, 1, 8, 9, 16, 17, 24, 31, 32, 33, 35, 36, 37, 38, 41, 42, 46, 47} {
 		c, _ := dialRevision(t, sock, fmt.Sprintf(`{"type":"hello","api_revision":%d,"client":{"kind":"app","name":"revisions"}}`, rev))
 		note := func(what string) func(json.RawMessage, *wireError) {
 			return func(res json.RawMessage, e *wireError) {
@@ -175,6 +195,11 @@ func revisionOutcomes(t *testing.T, sock, dir string) []string {
 		w, _ := json.Marshal(view.View.Windows[0])
 		out = append(out, fmt.Sprintf("%d session.attach's window: %s", rev, memberNames(w)),
 			fmt.Sprintf("%d session.attach's floating layer: %s", rev, memberNames(layers[1])))
+		var tiled struct {
+			Blocks []json.RawMessage `json:"blocks"`
+		}
+		json.Unmarshal(layers[0], &tiled)
+		out = append(out, fmt.Sprintf("%d session.attach's block: %s", rev, memberNames(tiled.Blocks[0])))
 		note("session.set_layer_state")(c.call(t, "session.set_layer_state", in(`,"layer_id":"`+layer.LayerID+`","state":"minimized"`)))
 		note("session.new_split by anchor_block_id")(c.call(t, "session.new_split", in(`,"anchor_block_id":"`+block+`","direction":"horizontal","side":"after","layout":`+sh)))
 		note("session.new_split by both")(c.call(t, "session.new_split", in(`,"anchor_block_id":"`+block+`","anchor_id":"`+block+`","direction":"horizontal","side":"after","layout":`+sh)))
@@ -196,6 +221,34 @@ func revisionOutcomes(t *testing.T, sock, dir string) []string {
 		}
 		json.Unmarshal(res, &listed)
 		out = append(out, fmt.Sprintf("%d session.list_blocks' first block: %s", rev, memberNames(listed.Blocks[0])))
+		res, _ = c.call(t, "session.describe_block", in(`,"block_id":"`+block+`"`))
+		var described struct {
+			Block json.RawMessage `json:"block"`
+		}
+		json.Unmarshal(res, &described)
+		out = append(out, fmt.Sprintf("%d session.describe_block's block: %s", rev, memberNames(described.Block)))
+		res, _ = c.call(t, "block_creator.list", `{}`)
+		var listedCreators struct {
+			Creators []struct {
+				Name    string            `json:"name"`
+				Flavors []json.RawMessage `json:"flavors"`
+			} `json:"creators"`
+		}
+		json.Unmarshal(res, &listedCreators)
+		var shell json.RawMessage
+		for _, cr := range listedCreators.Creators {
+			if cr.Name == TerminalCreator {
+				shell = cr.Flavors[0]
+			}
+		}
+		out = append(out, fmt.Sprintf("%d block_creator.list's shell flavor: %s", rev, memberNames(shell)))
+		var created []string
+		for _, e := range c.sessionEvents() {
+			if e.Type == "block_created" {
+				created = append(created, memberNames(e.Payload))
+			}
+		}
+		out = append(out, fmt.Sprintf("%d block_created: %v", rev, created))
 		var made struct {
 			BlockIDs []string `json:"block_ids"`
 		}
