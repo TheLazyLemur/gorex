@@ -36,9 +36,13 @@ recorded lines; the tests replay them.
   `REX_SERVER` (the server's endpoint).
 - fd 3 is the plugin's input, fd 4 its output (Rex names them
   `rex-plugin-in` and `rex-plugin-out`). Each message is one JSON object on
-  one line, ended by `\n`, `type` first. Rex writes no HTML escaping.
+  one line, ended by `\n`, `type` first. Whether Rex escapes `<`, `>` and
+  `&` (as `\u003c` and so on) is not recorded: no recorded line has them.
+  GoRex does not escape them.
 - Each line the plugin writes on stderr is logged as
   `msg=<line> plugin=<name> stream=stderr`.
+- The plugin's directories (`plugins/`, `<hash8>/`, `<server pid>/`) are
+  mode 0700. GoRex also makes the data socket 0600.
 - A line Rex cannot read is skipped and logged: `skipping a line from the
   plugin that could not be read … error="bad plugin protocol message: …"`.
   A reply to no waiting request is logged and dropped: `dropping a reply to
@@ -51,8 +55,9 @@ Rex writes `hello` first:
     {"type":"hello","api_revision":64,"rex_version":"1.1.0-preview.2","name":"counter","state_dir":"<state>/servers/<hash>/plugins/state/counter","scratch_dir":"<state>/servers/<hash>/plugins/run/<server pid>/scratch/counter","host_id":"<uuid>","sessions_saved":true,"settings":{"a":1},"data_endpoint":"<config dir>/plugins/<hash8>/<server pid>/<n>.sock"}
 
 `sessions_saved` is left out when the server runs with `--restore=false`,
-`settings` when the entry has none. `<n>` counts the plugin starts of the
-server, from 0. The plugin answers `welcome`:
+`settings` when the entry has none. `<n>` numbers the server's plugins from
+0, in the order they are declared, and stays the same when a plugin
+restarts. The plugin answers `welcome`:
 
     {"type":"welcome","api_revision":64,"version":"v0.0.0-…","creators":[{"name":"com.example.counter","title":"Counter","description":"Counts presses of j.","flavors":[{"name":"counter","title":"Counter","description":"Counts presses of j.","ui":["terminal"]}],"api":{"events":{…},"methods":{"bump":{"description":"Add one.","actions":[{"name":"bump","title":"Bump Counter","description":"Add one."}]},"get":{…}}}}]}
 
@@ -65,8 +70,8 @@ What Rex does with the answer:
 | `welcome` with `"creators":[]` | Up, with no creators (a command plugin). |
 | a creator without a description | Up; that creator is left out: `leaving out a block creator the plugin offers … error="creator description is required"`. |
 | `bye` | `the plugin refused to start: <reason>`. A Lua plugin with no valid block type sends `{"type":"bye","reason":"the plugin's block creators are not valid: the plugin offers no block creators"}` and exits 1. |
-| nothing for 10 s | `the plugin did not answer hello in time (10s)`, then it is killed. |
-| exits | `the plugin closed its pipe without saying goodbye (exit status 3)` (or `(signal: killed)` when Rex killed it after its pipe closed). |
+| nothing for 10 s | it is killed: `the plugin did not answer hello in time (10s) (signal: killed)`. |
+| exits | `the plugin closed its pipe without saying goodbye (exit status 3)` (#311's probe), or `(signal: killed)` when Rex killed it after its pipe closed (all six exits of the scripted fake). |
 
 The data endpoint must be absolute and fit a Unix socket: `the data stream
 socket path %q is %d bytes, longer than the %d bytes this system allows for
@@ -108,7 +113,8 @@ Rex sends each block the server events it hears, numbered per block from 1:
     {"type":"block.event","block_id":"block:…","seq":1,"event":{"type":"session_attached","payload":{"session_id":"session:…","block_id":"block:…"}}}
 
 Seen: `session_attached`, `owner_changed`, `session_view_changed`,
-`client_connected`, `client_disconnected`, and `block_event` (any block's
+`client_connected`, `client_connection_changed` (`client_id`,
+`connection_state`), `client_disconnected`, and `block_event` (any block's
 event, the plugin's own included, with `block_id`, `creator_name`, `name`,
 `payload`). The plugin acks with the highest `seq` it has handled; one ack
 may cover several events:
@@ -127,9 +133,10 @@ Rex then sends the event back as a `block_event`, as to every block.
 
 A plugin block with `"ui":["terminal"]` has a terminal that Rex runs: the
 block's API gets the terminal's methods (`resize`, `input`, `write`,
-`format`, `size`, …) next to the plugin's own. The first client that opens
-the block's terminal stream, or the first size that applies, makes Rex send
-`terminal.open` with a fresh `stream_id` (server-wide) and a token. After
+`format`, `size`, …) next to the plugin's own. The first input to the
+block (`send-key`, the `input` method; the UI then opens at 80×24 with
+8×16 cells) or the first client that opens the block's terminal stream
+makes Rex send `terminal.open` with a fresh `stream_id` (server-wide) and a token. After
 the reply, the plugin connects to `data_endpoint` and sends 0x01 then the
 token's 16 bytes (the token in `terminal.open` is their base64url without
 padding: `ddMB0ZgQPH6OSY7_tm5_4w` → `75d301d1…7fe3`). From then on:
@@ -141,6 +148,11 @@ padding: `ddMB0ZgQPH6OSY7_tm5_4w` → `75d301d1…7fe3`). From then on:
   bracketed, `ESC[200~hi ESC[201~ CR`); kind 2 is a resize, four big-endian
   uint32s: columns, rows, cell width, cell height
   (`02 00000010 00000064 0000001e 00000008 00000010` for 100×30, 8×16).
+  From Rex's binary (#311): the plugin uses a resize only when its payload
+  is exactly 16 bytes, and ignores kinds it does not know. Rex
+  1.1.0-preview.3 adds kind 3, watched: byte 0 non-zero means a client
+  watches the UI, and an empty payload is ignored. preview.2 has no
+  watched frame.
 
 The terminal UI stays open while no client watches it. Closing it, Rex
 closes the connection, then sends `data.cancel`; the plugin answers
@@ -150,7 +162,11 @@ closes the connection, then sends `data.cancel`; the plugin answers
     {"type":"data.closed","block_id":"block:…","stream_id":4,"code":1,"count":250,"message":"context canceled","terminal_result":"failed"}
 
 (`code` 7, `"message":"EOF"` when the connection closed first.) Rex closes
-it before `block.close`, and at a restart after `shutdown`. After a restore,
+it before `block.close`, and at a restart after `shutdown`. At a server
+stop Rex sends no `data.cancel`: it closes the connection after `shutdown`,
+and the plugin still sends `data.closed` before `bye`. The `cause` of a
+`data.*` message is `block_closed`, `client_closed` or `client_aborted`;
+any other value means `other` (from the binary). After a restore,
 Rex opens the terminal UI again at its last size.
 
 ## Shutdown
@@ -160,27 +176,30 @@ Rex opens the terminal UI again at its last size.
 - Stopping the server: `{"type":"stopping"}`, `block.snapshot` for each
   block when sessions are saved, then `{"type":"shutdown","grace_ms":1000}`.
 
-The plugin answers `{"type":"bye","reason":"shutdown"}` and exits 0. On the
-next start, Rex says hello with `sessions_saved` and sends `block.restore`
-for each saved block before anything else.
+The plugin answers `{"type":"bye","reason":"shutdown"}` and exits 0. After
+a `bye`, including one that refuses to start, Rex closes the plugin's
+fd 3. On the next start Rex sends `block.restore` for each saved block
+before anything else, whether or not the hello has `sessions_saved`.
 
 ## Not recorded yet
 
 Rex's SDK (`sdk/blockplugin/protocol`) has these too, which the Lua plugin
-never sent and GoRex does not implement yet:
+never sent. `internal/blockplugin` has message types for `cancel` and
+`block.fault`, but nothing sends or handles them yet:
 
-- `cancel` {`id`, `cause`}: the causes are not known.
+- `cancel` {`id`, `cause`?}: `cause` is `deadline` or `shutdown`, and any
+  other value means `abandoned` (from the binary).
 - `block.fault` {`block_id`, `message`, `stack`?}: a Lua draw error is logged
   on stderr instead.
-- A terminal "watched" frame (`AppendTerminalWatched`): its kind and payload
-  did not appear with a viewer connected or gone. Needs Rex's binary
-  decompiled to settle.
-- Data streams of blocks (`data.open` {`block_id`, `stream_id`, `ref`,
-  `client_id`, `nonce`, `subprotocol`, `token`}, `data.input_end`,
-  `data.output_end`, `data.stop_input`, with `count` and `lost`) and
-  `host.issue_ticket` {`call_id`, `block_id`, `ref`, `subprotocol`?}: for
-  plugins that serve `rex.data.bytes.v1`, such as a file browser.
-- `net.status`, `net.accept`, `net.dial`, `net.who_is`.
+- Data streams of blocks (`data.open` {`id`, `timeout_ms`, `block_id`,
+  `stream_id`, `ref`, `client_id`, `nonce`, `subprotocol`, `token`},
+  `data.input_end`, `data.output_end`, `data.stop_input`, with `count` and
+  `lost`) and `host.issue_ticket` {`id`, `timeout_ms`, `call_id`,
+  `block_id`, `ref`, `subprotocol`?}: for plugins that serve
+  `rex.data.bytes.v1`, such as a file browser. `data.open` and
+  `host.issue_ticket` are requests; their shapes come from the binary's
+  type strings.
+- `net.status`, and the requests `net.accept`, `net.dial` and `net.who_is`.
 - How Rex treats a plugin that breaks the protocol repeatedly ("the plugin
   broke the protocol too often").
 

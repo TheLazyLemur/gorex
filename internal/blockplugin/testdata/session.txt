@@ -1,6 +1,9 @@
 # A block plugin session recorded from Rex 1.1.0-preview.2 (API revision 64)
 # through a logging pass-through around its Lua module plugin (rex __internal
-# lua-plugin). Each line is exactly what crossed the wire; request ids are
+# lua-plugin). Each line is exactly what crossed the wire, but the session is
+# put together from several recorded runs: the restore, the "boom" call and
+# the ending (block.close, stopping, shutdown) come from other runs, so its
+# order is not Rex's (the spec gives the recorded orders). Request ids are
 # renumbered in the order this session sends them, and the token and
 # data_endpoint differ from run to run.
 #   > LINE   Rex to the plugin, on the plugin's fd 3

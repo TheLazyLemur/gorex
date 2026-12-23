@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -36,7 +37,9 @@ type Config struct {
 	// OnMessage gets, in order and on the reading goroutine, each line the
 	// plugin sends after its welcome that is not a reply: acks, block
 	// actions and faults, data.closed, bye, and types this package does
-	// not know.
+	// not know. It may run before Start returns. It must not wait on the
+	// plugin (Request, OpenTerminal, Shutdown, Err): only the goroutine it
+	// runs on reads the plugin's answers.
 	OnMessage func(Message)
 }
 
@@ -68,6 +71,10 @@ func Start(cfg Config) (*Plugin, error) {
 	if len(cfg.Command) == 0 {
 		return nil, errors.New("a block plugin's program is missing")
 	}
+	hello, err := Encode(&cfg.Hello)
+	if err != nil {
+		return nil, err
+	}
 	ln, err := listenData(cfg.Hello.DataEndpoint)
 	if err != nil {
 		return nil, err
@@ -97,6 +104,7 @@ func Start(cfg Config) (*Plugin, error) {
 	cmd.Env = append(append(os.Environ(), cfg.Env...), "REX_PLUGIN_PIPES=3,4")
 	cmd.ExtraFiles = []*os.File{toR, fromW}
 	cmd.Stderr = errW
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // so a kill reaches the processes it starts
 	err = cmd.Start()
 	toR.Close()
 	fromW.Close()
@@ -115,14 +123,13 @@ func Start(cfg Config) (*Plugin, error) {
 	}
 	go p.logStderr(errR)
 	go p.serveData()
-	go p.read(fromR)
+	go p.run(fromR)
 
-	if err := p.send(&cfg.Hello); err != nil {
-		p.kill()
-		return nil, err
-	}
 	timer := time.NewTimer(helloTimeout)
 	defer timer.Stop()
+	// Its answer or its exit says why a write fails; a plugin that does
+	// not read hello is killed at the timeout, which ends the write.
+	go p.write(hello, time.Time{})
 	var m Message
 	select {
 	case m = <-p.started:
@@ -134,7 +141,7 @@ func Start(cfg Config) (*Plugin, error) {
 		}
 	case <-timer.C:
 		p.kill()
-		return nil, fmt.Errorf("the plugin did not answer hello in time (%s)", helloTimeout)
+		return nil, fmt.Errorf("the plugin did not answer hello in time (%s) (%s)", helloTimeout, p.state)
 	}
 	if bye, ok := m.(*Bye); ok {
 		p.kill()
@@ -160,23 +167,33 @@ func (p *Plugin) Err() error {
 	return p.err
 }
 
-// Send sends a message that has no reply, such as a block event.
-func (p *Plugin) Send(m Message) error { return p.send(m) }
-
-func (p *Plugin) send(m Message) error {
+// Send sends a message that has no reply, such as a block event. It
+// waits while the plugin's pipe is full.
+func (p *Plugin) Send(m Message) error {
 	line, err := Encode(m)
 	if err != nil {
 		return err
 	}
+	return p.write(line, time.Time{})
+}
+
+// write writes one line to the plugin by deadline, or with none when it is
+// zero. A line cut short leaves nothing the plugin could read next, so the
+// plugin is killed.
+func (p *Plugin) write(line []byte, deadline time.Time) error {
 	p.wmu.Lock()
 	defer p.wmu.Unlock()
-	_, err = p.to.Write(line)
+	p.to.SetWriteDeadline(deadline)
+	n, err := p.to.Write(line)
+	if err != nil && n > 0 {
+		p.killGroup()
+	}
 	return err
 }
 
-// Request sends r with the next request id and waits for its reply: its
-// result, or its *Error. The header's TimeoutMS, when set, also bounds the
-// wait.
+// Request sends r with the next request id, which it sets in r, and waits
+// for its reply: its result, or its *Error. The header's TimeoutMS, when
+// set, also bounds the wait. r must not be in two requests at once.
 func (p *Plugin) Request(ctx context.Context, r Request) (json.RawMessage, error) {
 	h := r.header()
 	if h.TimeoutMS > 0 {
@@ -187,29 +204,53 @@ func (p *Plugin) Request(ctx context.Context, r Request) (json.RawMessage, error
 	ch := make(chan *Reply, 1)
 	p.mu.Lock()
 	p.nextID++
-	h.ID = p.nextID
-	p.pending[h.ID] = ch
+	id := p.nextID
+	p.pending[id] = ch
 	p.mu.Unlock()
 	defer func() {
 		p.mu.Lock()
-		delete(p.pending, h.ID)
+		delete(p.pending, id)
 		p.mu.Unlock()
 	}()
-	if err := p.send(r); err != nil {
+	h.ID = id
+	line, err := Encode(r)
+	if err != nil {
 		return nil, err
+	}
+	deadline, _ := ctx.Deadline()
+	if err := p.write(line, deadline); err != nil {
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return nil, context.DeadlineExceeded
+		}
+		// The plugin closed its end: it is going, so say why.
+		select {
+		case <-p.done:
+			return nil, p.ended()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	select {
 	case rep := <-ch:
-		if rep.Error != nil {
-			return nil, rep.Error
-		}
-		return rep.Result, nil
+		return rep.outcome()
 	case <-ctx.Done():
-		// shortcut: the request is not cancelled with a cancel message, whose causes are not recorded yet; send one when they are.
+		// shortcut: the request is not cancelled with a cancel message; send one (cause "deadline") when #312 needs it.
 		return nil, ctx.Err()
 	case <-p.done:
-		return nil, p.ended()
+		select { // it may have answered before it exited
+		case rep := <-ch:
+			return rep.outcome()
+		default:
+			return nil, p.ended()
+		}
 	}
+}
+
+func (r *Reply) outcome() (json.RawMessage, error) {
+	if r.Error != nil {
+		return nil, r.Error
+	}
+	return r.Result, nil
 }
 
 func (p *Plugin) ended() error {
@@ -222,39 +263,54 @@ func (p *Plugin) ended() error {
 // Shutdown asks the plugin to say bye and exit, and kills it when it has
 // not within grace. It returns Err.
 func (p *Plugin) Shutdown(grace time.Duration) error {
-	p.send(&Shutdown{GraceMS: grace.Milliseconds()}) // it may be gone already
-	select {
-	case <-p.done:
-	case <-time.After(grace):
-		p.kill()
-	}
+	kill := time.AfterFunc(grace, p.killGroup) // also ends a write to a full pipe
+	defer kill.Stop()
+	p.Send(&Shutdown{GraceMS: grace.Milliseconds()}) // it may be gone already
 	return p.Err()
 }
 
 // kill kills the process and waits for it to be done.
 func (p *Plugin) kill() {
-	p.cmd.Process.Kill()
+	p.killGroup()
 	<-p.done
 }
 
-// read reads the plugin's lines until its pipe closes, then waits for the
-// process.
-func (p *Plugin) read(from *os.File) {
-	sc := bufio.NewScanner(from)
-	sc.Buffer(nil, 64<<20)
-	for sc.Scan() {
-		m, err := Decode(sc.Bytes())
-		if err != nil {
-			slog.Warn("skipping a line from the plugin that could not be read", "plugin", p.cfg.Hello.Name, "error", err)
-			continue
+// killGroup kills the plugin and the processes it started, unless it is
+// done.
+func (p *Plugin) killGroup() {
+	select {
+	case <-p.done: // its group id may belong to someone else by now
+	default:
+		syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	}
+}
+
+// run reads the plugin's lines until it has exited and its pipe has
+// closed, then says why it ended.
+func (p *Plugin) run(from *os.File) {
+	read := make(chan struct{})
+	go func() { p.read(from); close(read) }()
+	exited := make(chan error, 1)
+	go func() { exited <- p.cmd.Wait() }()
+	var werr error
+	select {
+	case <-read: // the pipe closed: give the process a moment to exit on its own
+		select {
+		case werr = <-exited:
+		case <-time.After(time.Second):
+			p.killGroup()
+			werr = <-exited
 		}
-		p.handle(m)
+	case werr = <-exited: // it exited: give a process it started that holds the pipe a moment
+		select {
+		case <-read:
+		case <-time.After(time.Second):
+			p.killGroup()
+			from.Close()
+			<-read
+		}
 	}
 	from.Close()
-	// The pipe closed: give the process a moment to exit on its own.
-	t := time.AfterFunc(time.Second, func() { p.cmd.Process.Kill() })
-	werr := p.cmd.Wait()
-	t.Stop()
 	p.to.Close()
 	p.ln.Close()
 	p.state = p.cmd.ProcessState.String()
@@ -270,11 +326,30 @@ func (p *Plugin) read(from *os.File) {
 	close(p.done)
 }
 
+// read reads the plugin's lines until its pipe closes.
+func (p *Plugin) read(from *os.File) {
+	sc := bufio.NewScanner(from)
+	sc.Buffer(nil, 64<<20)
+	for sc.Scan() {
+		m, err := Decode(sc.Bytes())
+		if err != nil {
+			slog.Warn("skipping a line from the plugin that could not be read", "plugin", p.cfg.Hello.Name, "error", err)
+			continue
+		}
+		p.handle(m)
+	}
+	if err := sc.Err(); err != nil && !errors.Is(err, os.ErrClosed) {
+		slog.Warn("stopped reading the plugin", "plugin", p.cfg.Hello.Name, "error", err)
+		p.killGroup() // nothing it says can be heard any more
+	}
+}
+
 func (p *Plugin) handle(m Message) {
 	p.mu.Lock()
 	welcomed := p.welcomed
 	if r, ok := m.(*Reply); ok {
 		ch := p.pending[r.ID]
+		delete(p.pending, r.ID) // one reply each: the channel holds it
 		p.mu.Unlock()
 		if ch == nil {
 			slog.Warn("dropping a reply to a request that is not waiting", "plugin", p.cfg.Hello.Name, "id", r.ID)
@@ -285,6 +360,7 @@ func (p *Plugin) handle(m Message) {
 	}
 	if _, ok := m.(*Bye); ok {
 		p.bye = true
+		p.to.Close() // as Rex does: the plugin may read to the end before it exits
 	}
 	_, isWelcome := m.(*Welcome)
 	if !welcomed && (isWelcome || p.bye) {
@@ -299,12 +375,19 @@ func (p *Plugin) handle(m Message) {
 	}
 }
 
-// logStderr logs each line the plugin writes on its stderr, as Rex does.
+// logStderr logs each line the plugin writes on its stderr, as Rex does,
+// and reads to the end so that the plugin never writes to a closed pipe.
 func (p *Plugin) logStderr(r *os.File) {
 	defer r.Close()
-	sc := bufio.NewScanner(r)
-	for sc.Scan() {
-		slog.Info(sc.Text(), "plugin", p.cfg.Hello.Name, "stream", "stderr")
+	br := bufio.NewReaderSize(r, 64<<10)
+	for {
+		line, err := br.ReadSlice('\n') // a longer line comes in pieces
+		if len(line) > 0 {
+			slog.Info(strings.TrimSuffix(string(line), "\n"), "plugin", p.cfg.Hello.Name, "stream", "stderr")
+		}
+		if err != nil && err != bufio.ErrBufferFull {
+			return
+		}
 	}
 }
 
@@ -319,7 +402,16 @@ func listenData(path string) (net.Listener, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	return net.Listen("unix", path)
+	os.Remove(path) // left by a server that did not stop cleanly
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
 }
 
 // serveData hands each data connection to the terminal waiting for its
@@ -327,8 +419,13 @@ func listenData(path string) (net.Listener, error) {
 func (p *Plugin) serveData() {
 	for {
 		c, err := p.ln.Accept()
-		if err != nil {
+		if errors.Is(err, net.ErrClosed) {
 			return
+		}
+		if err != nil { // such as too many open files: the next may work
+			slog.Warn("could not accept a plugin's data connection", "plugin", p.cfg.Hello.Name, "error", err)
+			time.Sleep(100 * time.Millisecond)
+			continue
 		}
 		go p.adopt(c)
 	}
@@ -343,14 +440,14 @@ func (p *Plugin) adopt(c net.Conn) {
 	}
 	c.SetReadDeadline(time.Time{})
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	ch := p.terms[string(h[1:])]
 	delete(p.terms, string(h[1:]))
-	p.mu.Unlock()
 	if ch == nil {
 		c.Close()
 		return
 	}
-	ch <- c
+	ch <- c // under the lock, so that OpenTerminal giving up sees it; one per token, so it never waits
 }
 
 // Terminal is a block's terminal UI: Read reads its output.
@@ -394,6 +491,9 @@ func (p *Plugin) OpenTerminal(ctx context.Context, open *TerminalOpen) (*Termina
 	case c := <-ch:
 		return &Terminal{conn: c, p: p, blockID: open.BlockID, streamID: open.StreamID}, nil
 	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, ctx.Err()
+		}
 		return nil, errors.New("the plugin did not open the data stream in time")
 	case <-p.done:
 		return nil, p.ended()
@@ -420,5 +520,5 @@ func (t *Terminal) frame(f []byte) error {
 // data.cancel, and answers with data.closed.
 func (t *Terminal) Close() error {
 	t.conn.Close()
-	return t.p.send(&DataCancel{BlockID: t.blockID, StreamID: t.streamID, Cause: "other"})
+	return t.p.Send(&DataCancel{BlockID: t.blockID, StreamID: t.streamID, Cause: "other"})
 }

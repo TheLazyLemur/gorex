@@ -12,8 +12,8 @@ const (
 )
 
 // A frame to a terminal UI is its kind, its payload's length as a
-// big-endian uint32, then the payload. Rex also has a "watched" frame,
-// whose kind is not recorded yet.
+// big-endian uint32, then the payload. Rex 1.1.0-preview.3 also has kind
+// 3, watched, which preview.2 does not.
 const (
 	frameInput  = 0x01 // payload: bytes the user typed
 	frameResize = 0x02 // payload: columns, rows, cell width, cell height, each a big-endian uint32

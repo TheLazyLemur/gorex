@@ -1,6 +1,7 @@
 # One recorded line of each message shape Rex 1.1.0-preview.2 and its Lua
 # module plugin exchanged (both directions), for the codec test. The last
-# hello is from a command plugin declared with settings.
+# hello is from a command plugin declared with settings. One caller's user
+# name is replaced with "me".
 {"type":"hello","api_revision":64,"rex_version":"1.1.0-preview.2","name":"counter","state_dir":"/tmp/r311/st/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/state/counter","scratch_dir":"/tmp/r311/st/servers/c312ca4f5b2c2ffa2a52fbf82976c31ab1cf9bfa874b2c9cf65ed05fa6ea0b37/plugins/run/83259/scratch/counter","host_id":"969ac9e2-149d-46da-ab71-ff6d11fc336a","data_endpoint":"/tmp/r311/h/Library/Application Support/rex/plugins/c312ca4f/83259/0.sock"}
 {"type":"welcome","api_revision":64,"version":"v0.0.0-20261221201302-be7e4dfeaaa3","creators":[{"name":"com.example.counter","title":"Counter","description":"Counts presses of j.","flavors":[{"name":"counter","title":"Counter","description":"Counts presses of j.","ui":["terminal"]}],"api":{"events":{"changed":{"type":"object","properties":{"n":{"type":"number"}},"required":["n"],"additionalProperties":false}},"methods":{"bump":{"description":"Add one.","actions":[{"name":"bump","title":"Bump Counter","description":"Add one."}]},"get":{"description":"Get the count."}}}}]}
 {"type":"ping","id":1,"timeout_ms":10000}

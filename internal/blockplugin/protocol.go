@@ -8,6 +8,7 @@ package blockplugin
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -246,7 +247,7 @@ func (DataClosed) MessageType() string    { return "data.closed" }
 func (Stopping) MessageType() string      { return "stopping" }
 func (Shutdown) MessageType() string      { return "shutdown" }
 func (Bye) MessageType() string           { return "bye" }
-func (u Unknown) MessageType() string     { return u.Type }
+func (u *Unknown) MessageType() string    { return u.Type }
 
 var types = map[string]func() Message{
 	"hello":          func() Message { return &Hello{} },
@@ -299,6 +300,9 @@ func Decode(line []byte) (Message, error) {
 	}
 	if err := json.Unmarshal(line, &head); err != nil {
 		return nil, fmt.Errorf("bad plugin protocol message: %w", err)
+	}
+	if head.Type == "" {
+		return nil, errors.New(`bad plugin protocol message: missing "type"`)
 	}
 	mk := types[head.Type]
 	if mk == nil {

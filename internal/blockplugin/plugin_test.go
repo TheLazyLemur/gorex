@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -37,7 +38,8 @@ func TestMain(m *testing.M) {
 // fake plays the plugin's side of a script in testdata/session.txt's
 // form: it sends the < lines, and logs what it reads at the > lines.
 func fake(script, logPath string) int {
-	in := bufio.NewReader(os.NewFile(3, "rex-plugin-in"))
+	inFile := os.NewFile(3, "rex-plugin-in")
+	in := bufio.NewReader(inFile)
 	out := os.NewFile(4, "rex-plugin-out")
 	log, err := os.Create(logPath)
 	if err != nil {
@@ -82,6 +84,23 @@ func fake(script, logPath string) int {
 				return 13
 			}
 			fmt.Fprintf(log, "d %x\n", b)
+		case "<dialbad": // a connection with a token it was not given
+			bad, err := net.Dial("unix", endpoint)
+			if err != nil {
+				return 12
+			}
+			bad.Write(append([]byte{dataHeaderVersion}, make([]byte, tokenSize)...))
+			bad.SetReadDeadline(time.Now().Add(5 * time.Second))
+			_, err = bad.Read(make([]byte, 1))
+			fmt.Fprintf(log, "bad token: %v\n", err)
+		case "child": // leaves a process that holds its pipes
+			c := exec.Command("sleep", "60")
+			c.ExtraFiles = []*os.File{inFile, out}
+			if c.Start() != nil {
+				return 14
+			}
+		case "hang":
+			time.Sleep(time.Hour)
 		case "stderr":
 			fmt.Fprintln(os.Stderr, arg)
 		case "wait":
@@ -135,7 +154,9 @@ func shortDir(t *testing.T) string {
 func startFake(t *testing.T, script string, hello Hello, onMessage func(Message)) (*Plugin, string, error) {
 	t.Helper()
 	log := filepath.Join(t.TempDir(), "read.log")
-	hello.DataEndpoint = filepath.Join(shortDir(t), "0.sock")
+	if hello.DataEndpoint == "" {
+		hello.DataEndpoint = filepath.Join(shortDir(t), "0.sock")
+	}
 	p, err := Start(Config{
 		Command:   []string{os.Args[0]},
 		Env:       []string{fakeEnv + "=" + script, fakeLogEnv + "=" + log},
@@ -332,36 +353,46 @@ func TestEncodeWritesRexLines(t *testing.T) {
 }
 
 func TestStartFails(t *testing.T) {
-	helloTimeout = 300 * time.Millisecond
-	t.Cleanup(func() { helloTimeout = 10 * time.Second })
 	tests := []struct {
-		name   string
-		script []string
-		want   string
+		name    string
+		script  []string
+		timeout time.Duration
+		want    string
 	}{
-		{"refused", []string{">", `< {"type":"bye","reason":"the plugin's block creators are not valid: the plugin offers no block creators"}`},
+		{"refused", []string{">", `< {"type":"bye","reason":"the plugin's block creators are not valid: the plugin offers no block creators"}`}, 10 * time.Second,
 			"the plugin refused to start: the plugin's block creators are not valid: the plugin offers no block creators"},
-		{"newer", []string{">", `< {"type":"welcome","api_revision":99,"creators":[{"name":"com.example.f"}]}`, "wait"},
+		{"newer", []string{">", `< {"type":"welcome","api_revision":99,"creators":[{"name":"com.example.f"}]}`, "wait"}, 10 * time.Second,
 			"plugin protocol version mismatch: the host speaks API revisions 0..64 and the plugin chose 99 (the plugin and Rex are probably different versions, so update Rex)"},
-		{"exited", []string{">", "stderr going away", "exit 3"},
+		{"exited", []string{">", "stderr going away", "exit 3"}, 10 * time.Second,
 			"the plugin closed its pipe without saying goodbye (exit status 3)"},
-		{"silent", []string{">", "wait"},
-			"the plugin did not answer hello in time (300ms)"},
+		{"silent", []string{">", "wait"}, 300 * time.Millisecond,
+			"the plugin did not answer hello in time (300ms) (signal: killed)"},
+		{"silent with a child", []string{"child", "hang"}, 300 * time.Millisecond,
+			"the plugin did not answer hello in time (300ms) (signal: killed)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// given
 			// ... a plugin that answers hello as the script says
+			helloTimeout = tt.timeout
+			t.Cleanup(func() { helloTimeout = 10 * time.Second })
 			script := writeScript(t, tt.script...)
+			endpoint := filepath.Join(shortDir(t), "0.sock")
 
 			// when
 			// ... GoRex starts it
-			_, _, err := startFake(t, script, Hello{APIRevision: 64, Name: tt.name}, nil)
+			err := within(t, 5*time.Second, func() error {
+				_, _, err := startFake(t, script, Hello{APIRevision: 64, Name: tt.name, DataEndpoint: endpoint}, nil)
+				return err
+			})
 
 			// then
-			// ... it fails as Rex does
+			// ... it fails as Rex does, and nothing of it is left listening
 			if err == nil || err.Error() != tt.want {
 				t.Errorf("Start = %v, want %s", err, tt.want)
+			}
+			if _, err := os.Stat(endpoint); !os.IsNotExist(err) {
+				t.Errorf("the data socket is still there: %v", err)
 			}
 		})
 	}
@@ -399,5 +430,126 @@ func TestStartRefusesALongDataPath(t *testing.T) {
 	// ... it refuses, as Rex does
 	if err == nil || !strings.HasPrefix(err.Error(), fmt.Sprintf("the data stream socket path %q is 208 bytes, longer than the ", path)) {
 		t.Errorf("Start = %v", err)
+	}
+}
+
+// welcome is a fake plugin's welcome line.
+const welcome = `< {"type":"welcome","api_revision":64,"creators":[{"name":"com.example.f"}]}`
+
+// within fails the test when f has not returned in time.
+func within[T any](t *testing.T, d time.Duration, f func() T) T {
+	t.Helper()
+	ch := make(chan T, 1)
+	go func() { ch <- f() }()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(d):
+		t.Fatalf("still waiting after %s", d)
+		panic("unreachable")
+	}
+}
+
+func TestRepliesReachTheirRequest(t *testing.T) {
+	// given
+	// ... a plugin that answers the first request late, and the second three times
+	script := writeScript(t, ">", welcome, ">", ">",
+		`< {"type":"reply","id":1,"result":1}`,
+		`< {"type":"reply","id":2,"result":2}`, `< {"type":"reply","id":2,"result":2}`, `< {"type":"reply","id":2,"result":2}`,
+		">", `< {"type":"bye","reason":"shutdown"}`)
+	p, _, err := startFake(t, script, Hello{APIRevision: 64, Name: "replies"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... the first request gives up before its reply, then a second is made
+	_, firstErr := p.Request(context.Background(), &Ping{RequestHeader{TimeoutMS: 100}})
+	second, secondErr := p.Request(context.Background(), &Ping{})
+	shutdownErr := within(t, 5*time.Second, func() error { return p.Shutdown(time.Second) })
+
+	// then
+	// ... the second gets its own reply, and the plugin is still heard to its bye
+	if firstErr != context.DeadlineExceeded {
+		t.Errorf("first = %v, want %v", firstErr, context.DeadlineExceeded)
+	}
+	if secondErr != nil || string(second) != "2" {
+		t.Errorf("second = %s, %v; want 2", second, secondErr)
+	}
+	if shutdownErr != nil {
+		t.Errorf("Shutdown = %v", shutdownErr)
+	}
+}
+
+func TestAPluginThatStoppedReadingIsNotWaitedFor(t *testing.T) {
+	// given
+	// ... a plugin that stops reading after its welcome, and a pipe to it that a block event fills
+	p, _, err := startFake(t, writeScript(t, ">", welcome, "hang"), Hello{APIRevision: 64, Name: "hung"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go p.Send(&BlockEvent{BlockID: "block:1", Event: json.RawMessage(`"` + strings.Repeat("x", 1<<20) + `"`)})
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+
+	// when
+	// ... GoRex makes a request with a deadline, then shuts it down
+	requestErr := within(t, 5*time.Second, func() error { _, err := p.Request(ctx, &Ping{}); return err })
+	shutdownErr := within(t, 5*time.Second, func() error { return p.Shutdown(200 * time.Millisecond) })
+
+	// then
+	// ... the request gives up at its deadline, and the plugin is killed after the grace
+	if requestErr != context.DeadlineExceeded {
+		t.Errorf("Request = %v, want %v", requestErr, context.DeadlineExceeded)
+	}
+	if want := "the plugin closed its pipe without saying goodbye (signal: killed)"; shutdownErr == nil || shutdownErr.Error() != want {
+		t.Errorf("Shutdown = %v, want %s", shutdownErr, want)
+	}
+}
+
+func TestDoneWhenAPluginExitsLeavingAChild(t *testing.T) {
+	// given
+	// ... a plugin that leaves a process holding its pipes and exits
+	p, _, err := startFake(t, writeScript(t, ">", welcome, "child", "exit 3"), Hello{APIRevision: 64, Name: "parent"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... GoRex waits for it to end
+	err = within(t, 5*time.Second, p.Err)
+
+	// then
+	// ... it ended with its own exit
+	if want := "the plugin closed its pipe without saying goodbye (exit status 3)"; err == nil || err.Error() != want {
+		t.Errorf("Err = %v, want %s", err, want)
+	}
+}
+
+func TestOpenTerminalRefusesAnotherToken(t *testing.T) {
+	// given
+	// ... a plugin that connects with a token it was not given before the one it was
+	script := writeScript(t, ">", welcome, ">", "<dialbad", `< {"type":"reply","id":1}`, "<dial", ">", `< {"type":"bye","reason":"shutdown"}`)
+	p, log, err := startFake(t, script, Hello{APIRevision: 64, Name: "tokens"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... GoRex opens a terminal UI
+	_, openErr := p.OpenTerminal(context.Background(), &TerminalOpen{BlockID: "block:1", StreamID: 1})
+	p.Shutdown(time.Second)
+
+	// then
+	// ... the wrong connection was closed, and the right one opened it
+	if openErr != nil {
+		t.Fatal(openErr)
+	}
+	read, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(read), "bad token: EOF\n") {
+		t.Errorf("the plugin read\n%s\nwant the bad token's connection closed", read)
 	}
 }
