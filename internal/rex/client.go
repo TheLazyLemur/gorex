@@ -114,10 +114,10 @@ func DialCLIAnyRevision(ctx context.Context, sock string) (*Client, error) {
 
 // DialCLIVia connects as DialCLI does, through dial, which opens a new
 // connection to the server each time it is called: through an ssh
-// forward, say.
-func DialCLIVia(ctx context.Context, dial func(context.Context) (net.Conn, error)) (*Client, error) {
+// forward, say. It takes a server whose API revision is oldest or newer.
+func DialCLIVia(ctx context.Context, oldest int, dial func(context.Context) (net.Conn, error)) (*Client, error) {
 	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}}
-	return sayHello(ctx, hc, socketBase, cliInfo(), "")
+	return sayHelloFrom(ctx, hc, socketBase, cliInfo(), "", oldest)
 }
 
 // DialURL connects, as DialCLI does, to the server whose TCP endpoint is
@@ -190,11 +190,22 @@ type RevisionError struct{ Reason string }
 
 func (e *RevisionError) Error() string { return e.Reason }
 
+// AppOldestRevision is the oldest API revision GoRex's app works with,
+// Rex 1.0.2's: an update of the app leaves its previous build's server
+// running, and the servers of other hosts have their own versions. Raise
+// it only when the app needs what a newer revision added.
+const AppOldestRevision = 37
+
 // sayHello opens a control connection to the server at base through hc,
 // says hello as info, with token to reconnect when it is not empty, and
-// reads the welcome.
+// reads the welcome. The app takes a server as old as AppOldestRevision,
+// the command line only one of its own revision or newer.
 func sayHello(ctx context.Context, hc *http.Client, base string, info clientInfo, token string) (*Client, error) {
-	return sayHelloFrom(ctx, hc, base, info, token, apiRevision)
+	oldest := apiRevision
+	if info.Kind == "app" {
+		oldest = AppOldestRevision
+	}
+	return sayHelloFrom(ctx, hc, base, info, token, oldest)
 }
 
 // sayHelloFrom is sayHello asking for no older API revision than oldest.

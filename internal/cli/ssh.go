@@ -60,6 +60,8 @@ type sshRoute struct {
 	// a route that may ask waits longer: no batch mode, a connect timeout
 	// and keepalives that tolerate more.
 	ask *askServer
+	// oldest is the oldest API revision the host's server may speak.
+	oldest int
 
 	mu       sync.Mutex
 	forward  *exec.Cmd
@@ -94,7 +96,7 @@ func newRoute(endpoint string, ask *askServer) (*sshRoute, error) {
 	}
 	b := make([]byte, 4)
 	rand.Read(b)
-	r := &sshRoute{dest: endpoint, host: u.Hostname(), dir: dir, control: filepath.Join(dir, "c"+hex.EncodeToString(b)+".0"), ask: ask}
+	r := &sshRoute{dest: endpoint, host: u.Hostname(), dir: dir, control: filepath.Join(dir, "c"+hex.EncodeToString(b)+".0"), ask: ask, oldest: rex.APIRevision}
 	routes.Lock()
 	routes.list = append(routes.list, r)
 	routes.Unlock()
@@ -380,7 +382,7 @@ func (r *sshRoute) forwardTo(ctx context.Context) (c *rex.Client, refused bool, 
 	if err := r.startForward(ctx); err != nil {
 		return nil, false, err
 	}
-	c, err = rex.DialCLIVia(ctx, func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", r.local) })
+	c, err = rex.DialCLIVia(ctx, r.oldest, func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", r.local) })
 	if err != nil && !r.refused() {
 		return nil, false, err
 	}
@@ -400,7 +402,7 @@ func (r *sshRoute) dial(ctx context.Context) (*rex.Client, error) {
 		return c, err
 	}
 	r.stdio = true
-	return rex.DialCLIVia(ctx, r.dialStdio)
+	return rex.DialCLIVia(ctx, r.oldest, r.dialStdio)
 }
 
 // dialSSH connects to the server an ssh:// endpoint names, as dialEndpoint

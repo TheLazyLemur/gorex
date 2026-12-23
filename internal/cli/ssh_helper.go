@@ -146,6 +146,7 @@ func sshTunnelCmd() *cobra.Command {
 				h.send(helperOut{Type: "exit", Reason: err.Error(), ErrorKind: "invalid_endpoint"})
 				return nil
 			}
+			r.oldest = rex.AppOldestRevision // the tunnel is the app's
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			go h.read(os.Stdin)
@@ -289,7 +290,7 @@ func (r *sshRoute) reconnect(ctx context.Context) error {
 	if err := r.startForward(ctx); err != nil {
 		return err
 	}
-	c, err := rex.DialCLIVia(ctx, func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", r.local) })
+	c, err := rex.DialCLIVia(ctx, r.oldest, func(ctx context.Context) (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", r.local) })
 	if err == nil {
 		c.Close()
 		return nil
