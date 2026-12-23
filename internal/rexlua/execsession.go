@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -21,7 +23,10 @@ func init() {
 }
 
 // sessionExecOptions are what rex.exec.session's options table may hold.
-var sessionExecOptions = []string{"cwd", "env", "timeout"}
+var sessionExecOptions = []string{"block", "cwd", "env", "interactive", "max_bytes", "timeout"}
+
+// nilBlock is the ID Rex reads as no block.
+const nilBlock = "block:00000000-0000-0000-0000-000000000000"
 
 // sessionRunner is the script /bin/sh runs in the terminal, Rex's own: it
 // clears what the login shell printed, sets and unsets the variables
@@ -124,6 +129,14 @@ func (r *run) execSession(L *lua.LState) int {
 	default:
 		return fail("env must be a table, got %s", e.Type())
 	}
+	interactive := false
+	switch v := opts.RawGetString("interactive"); v.Type() {
+	case lua.LTNil:
+	case lua.LTBool:
+		interactive = lua.LVAsBool(v)
+	default:
+		return fail("interactive must be a boolean, got %s", v.Type())
+	}
 	var timeout time.Duration
 	switch t := opts.RawGetString("timeout"); t.Type() {
 	case lua.LTNil:
@@ -134,6 +147,32 @@ func (r *run) execSession(L *lua.LState) int {
 		timeout = duration(t.(lua.LNumber))
 	default:
 		return fail("timeout must be a number, got %s", t.Type())
+	}
+	maxBytes := 0
+	switch v := opts.RawGetString("max_bytes"); v.Type() {
+	case lua.LTNil:
+	case lua.LTNumber:
+		n := float64(v.(lua.LNumber))
+		if n != math.Trunc(n) || n < 1 || n > math.MaxInt32 {
+			return fail("max_bytes must be a whole number from 1 to %d, got %v", math.MaxInt32, v)
+		}
+		maxBytes = int(n)
+	default:
+		return fail("max_bytes must be a number, got %s", v.Type())
+	}
+	blockID := ""
+	if v := opts.RawGetString("block"); v != lua.LNil {
+		if t, ok := v.(*lua.LTable); ok {
+			v = t.RawGetString("id")
+		}
+		id, ok := v.(lua.LString)
+		if !ok {
+			return fail("block must be a block ID or a table with an id field, got %s", v.Type())
+		}
+		if msg := IDError("block", string(id)); msg != "" {
+			return fail("block: %s", msg)
+		}
+		blockID = CanonicalID("block", string(id))
 	}
 	if r.ctx == configLoad {
 		return fail("this script cannot make API calls, so it cannot create a terminal")
@@ -152,6 +191,27 @@ func (r *run) execSession(L *lua.LState) int {
 			return err
 		}
 		return json.Unmarshal(raw, out)
+	}
+	// A block's program's directory is where the command starts, unless
+	// cwd says. The all-zero ID, which Rex reads as no block, is not asked.
+	if blockID != "" && cwd == "" && blockID != nilBlock {
+		var p struct {
+			Foreground *struct {
+				CWD string `json:"cwd"`
+			} `json:"foreground"`
+		}
+		err := call("block.method", struct {
+			SessionID string   `json:"session_id"`
+			BlockID   string   `json:"block_id"`
+			Method    string   `json:"method"`
+			Args      struct{} `json:"args"`
+		}{r.scope.SessionID, blockID, "process", struct{}{}}, &p)
+		if err != nil {
+			return failed(L, fmt.Sprintf("reading the working directory of %s: %v", blockID, err))
+		}
+		if p.Foreground != nil {
+			cwd = p.Foreground.CWD
+		}
 	}
 	var version struct {
 		Platform string `json:"platform"`
@@ -192,12 +252,13 @@ func (r *run) execSession(L *lua.LState) int {
 		Options   any    `json:"options"`
 		Label     string `json:"label"`
 	}{r.scope.SessionID, "com.superlogical.terminal.shell", struct {
-		Command []string       `json:"command"`
-		Cwd     string         `json:"cwd,omitempty"`
-		Env     map[string]any `json:"env"`
-		Size    size           `json:"size"`
-		Exit    exit           `json:"exit"`
-	}{command, cwd, env, size{250, 50}, exit{false}}, "exec"}, &made)
+		Command     []string       `json:"command"`
+		Cwd         string         `json:"cwd,omitempty"`
+		Env         map[string]any `json:"env"`
+		Interactive bool           `json:"interactive,omitempty"`
+		Size        size           `json:"size"`
+		Exit        exit           `json:"exit"`
+	}{command, cwd, env, interactive, size{250, 50}, exit{false}}, "exec"}, &made)
 	if err != nil {
 		return failed(L, fmt.Sprintf("creating a terminal to run %s: %v", argv[0], err))
 	}
@@ -247,15 +308,41 @@ func (r *run) execSession(L *lua.LState) int {
 			break
 		}
 	}
+	// Asking for one byte more than max_bytes shows whether any was cut.
+	// A reply is measured as JSON, so what comes may be shorter than that
+	// with more to read, which blob_read gives.
+	const maxPart = 983040
+	want := maxPart
+	if maxBytes > 0 {
+		want = maxBytes + 1
+	}
 	var text struct {
 		Content string `json:"content"`
+		ID      uint64 `json:"id"`
 	}
 	if err := method("format", struct {
 		Trim     bool `json:"trim"`
 		Unwrap   bool `json:"unwrap"`
 		MaxBytes int  `json:"max_bytes"`
-	}{true, true, 983040}, &text); err != nil {
+	}{true, true, min(want, maxPart)}, &text); err != nil {
 		return fail("%v", err)
+	}
+	for maxBytes > 0 && text.ID != 0 && len(text.Content) < want {
+		var part struct {
+			Data string `json:"data"`
+			EOF  bool   `json:"eof"`
+		}
+		if err := method("blob_read", struct {
+			ID       uint64 `json:"id"`
+			Offset   int    `json:"offset"`
+			MaxBytes int    `json:"max_bytes"`
+		}{text.ID, len(text.Content), min(want, maxPart)}, &part); err != nil {
+			return fail("%v", err)
+		}
+		if part.EOF || part.Data == "" {
+			text.ID = 0
+		}
+		text.Content += part.Data
 	}
 	t := L.NewTable()
 	t.RawSetString("code", lua.LNumber(code))
@@ -263,6 +350,14 @@ func (r *run) execSession(L *lua.LState) int {
 	t.RawSetString("output", lua.LString(text.Content))
 	if timedOut {
 		t.RawSetString("timed_out", lua.LTrue)
+	}
+	if maxBytes > 0 && len(text.Content) > maxBytes {
+		n := maxBytes
+		for !utf8.RuneStart(text.Content[n]) {
+			n--
+		}
+		t.RawSetString("output", lua.LString(text.Content[:n]))
+		t.RawSetString("truncated", lua.LTrue)
 	}
 	L.Push(t)
 	L.Push(lua.LNil)

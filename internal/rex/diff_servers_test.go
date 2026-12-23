@@ -40,6 +40,15 @@ var serversCases = []serversCase{
 	{action: "exec", listed: true, server: "other", session: true},
 	{action: "exec", listed: true},
 	{action: "exectimeout", listed: true, server: "other", session: true},
+	{action: "execmax", listed: true, server: "other", session: true},
+	{action: "execinteractive", listed: true, server: "other", session: true},
+	{action: "execblock", listed: true, server: "other", session: true, otherBlock: true},
+	{action: "execblocktable", listed: true, server: "other", session: true, otherBlock: true},
+	{action: "execblockcwd", listed: true, server: "other", session: true, otherBlock: true},
+	{action: "execbadblock", listed: true, server: "other", session: true, otherBlock: true},
+	{action: "execbadopts", listed: true, server: "other", session: true},
+	{action: "execmaxcuts", listed: true, server: "other", session: true},
+	{action: "execinteractivefalse", listed: true, server: "other", session: true},
 }
 
 // TestDifferentialServers checks configuration file actions that call
