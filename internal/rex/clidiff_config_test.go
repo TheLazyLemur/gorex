@@ -67,6 +67,7 @@ func checkCases() []cliCase {
 		checkWords(fixture("failsthenerror.lua")),
 		checkWords(fixture("execsession.lua")),
 		checkWords(fixture("execfail.lua")),
+		check(fixture("plugins.lua")), check(fixture("plugins.lua"), "--json"),
 		check("a", "b"),
 		check("--bogus"),
 	}

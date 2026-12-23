@@ -66,6 +66,7 @@ type Server struct {
 	focusSeq    uint64
 	configGen   uint64
 	plugins     pluginCreators // its own lock, taken after mu
+	supervisor  *supervisor    // runs the block plugins; its lock comes after mu
 	config      *rexlua.Config
 	keyConfig   *rexlua.Config // the load whose key bindings the keymap has
 	configMu    sync.Mutex     // one config load at a time
@@ -320,6 +321,7 @@ func ServeWith(o ServeOptions) error {
 		tsStatus: tailscaleStatus{State: "disabled"},
 		agents:   openAgentSocks(sock),
 	}
+	s.supervisor = newSupervisor(s)
 	if serving != nil {
 		serving(s)
 	}
@@ -355,6 +357,9 @@ func ServeWith(o ServeOptions) error {
 	log.Printf("rex: serving on %s (pid %d)", listeners[0].Endpoint, os.Getpid())
 	notifyReady()
 	s.startConfigTimers()
+	s.configMu.Lock() // a timer of the file's may be loading it again
+	s.supervisor.start(s.config)
+	s.configMu.Unlock()
 	s.serve()
 
 	// The timers of the configuration file end with the server.
@@ -363,6 +368,7 @@ func ServeWith(o ServeOptions) error {
 	s.mu.Unlock()
 	cfg.Close()
 	s.save()
+	s.supervisor.stop()
 	s.saveMu.Lock()
 	s.saved = true
 	s.saveMu.Unlock()

@@ -36,9 +36,9 @@ recorded lines; the tests replay them.
   `REX_SERVER` (the server's endpoint).
 - fd 3 is the plugin's input, fd 4 its output (Rex names them
   `rex-plugin-in` and `rex-plugin-out`). Each message is one JSON object on
-  one line, ended by `\n`, `type` first. Whether Rex escapes `<`, `>` and
-  `&` (as `\u003c` and so on) is not recorded: no recorded line has them.
-  GoRex does not escape them.
+  one line, ended by `\n`, `type` first. Rex escapes `<`, `>` and `&` in the
+  hello's `settings` (as `\u003c` and so on), and so does GoRex; elsewhere
+  it is not recorded, and GoRex does not.
 - Each line the plugin writes on stderr is logged as
   `msg=<line> plugin=<name> stream=stderr`.
 - The plugin's directories (`plugins/`, `<hash8>/`, `<server pid>/`) are
@@ -181,6 +181,34 @@ a `bye`, including one that refuses to start, Rex closes the plugin's
 fd 3. On the next start Rex sends `block.restore` for each saved block
 before anything else, whether or not the hello has `sessions_saved`.
 
+## Supervising
+
+GoRex's side is `internal/rex/plugins.go`. All of this was recorded with
+scripted plugins declared in the configuration file (#312).
+
+- An entry's own `REX_SERVER` wins over the server's; `REX_PLUGIN_PIPES` is
+  always the server's.
+- A crash, a hello that is not answered in 10 s, a program that cannot be
+  started and a plugin that stops answering are tried again after 1, 2, 4, 8
+  and 16 s. The sixth failure within 10 minutes is the last:
+  `plugin_failed`, until a restart is asked for or the file is loaded again.
+- A `bye` in answer to hello, or a revision Rex does not speak, is
+  `plugin_failed` at once; a `bye` while running is `plugin_exited`. Neither
+  is tried again.
+- Rex sends `ping` every 15 s, and kills a plugin that has not answered in
+  10 s (`plugin_unresponsive`).
+- Loading the file again leaves an unchanged plugin that runs alone,
+  restarts one whose command, environment or settings changed, and starts
+  one that had stopped. An entry with a mistake keeps its plugin as it was;
+  one with no readable name keeps every plugin; a file that fails changes
+  none, except at the server's start, when the plugins declared before the
+  error run.
+- A program whose content changed on disk is noticed within a minute, and
+  the plugin restarted.
+- `version` and `plugin_message` are the plugin's words on one line of at
+  most 256 bytes, control characters replaced by spaces.
+- What a plugin started ends with it, unless it left the process group.
+
 ## Not recorded yet
 
 Rex's SDK (`sdk/blockplugin/protocol`) has these too, which the Lua plugin
@@ -203,5 +231,5 @@ never sent. `internal/blockplugin` has message types for `cancel` and
 - How Rex treats a plugin that breaks the protocol repeatedly ("the plugin
   broke the protocol too often").
 
-Running a Lua module plugin (`rex __internal lua-plugin`), declaring plugins
-with `rex.plugin` and supervising them are #312.
+GoRex does not run a Lua module plugin (`rex __internal lua-plugin`) yet, nor
+start plugins' blocks.

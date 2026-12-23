@@ -25,6 +25,9 @@ type blockCreator struct {
 	// actions are the methods a key may run as they are, with no
 	// arguments, which client.keymap lists by their titles.
 	actions []clientAction
+	// declared is the methods and events a plugin's creator says its
+	// blocks have, nil for one built into GoRex.
+	declared *blockAPI
 }
 
 // creators are the creators built into GoRex, sorted by name.
@@ -100,8 +103,7 @@ func (s *Server) creatorAvailability(c *blockCreator) *Availability {
 }
 
 // setPluginCreators makes a block plugin's creators cs, none taking them
-// away, as the account's configuration adds or removes the plugin; the
-// plugin issues call it.
+// away, as the account's configuration adds or removes the plugin.
 func (s *Server) setPluginCreators(plugin string, cs []*blockCreator) {
 	if plugin == "" {
 		panic("rex: a plugin needs a name")
@@ -125,8 +127,7 @@ func (s *Server) setPluginCreators(plugin string, cs []*blockCreator) {
 }
 
 // setCreatorAvailability says why a plugin's creator can't make blocks
-// now, nil once it can; the plugin issues call it. A creator built into
-// GoRex never has one.
+// now, nil once it can. A creator built into GoRex never has one.
 func (s *Server) setCreatorAvailability(name string, a *Availability) {
 	if a != nil && a.State != "unavailable" {
 		panic("rex: a creator's availability is always unavailable, not " + a.State)
@@ -258,6 +259,9 @@ func (c *blockCreator) eventSet() map[string]any {
 
 // api is the methods and events of the creator's blocks.
 func (c *blockCreator) api() blockAPI {
+	if c.declared != nil {
+		return *c.declared
+	}
 	api := blockAPI{Methods: map[string]apiMethod{}}
 	api.Events = c.eventSet()
 	for _, m := range c.methodSet() {

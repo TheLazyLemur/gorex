@@ -25,24 +25,6 @@ import (
 // helloTimeout is how long a plugin has to answer hello, as in Rex.
 var helloTimeout = 10 * time.Second
 
-// Config is how to start a plugin.
-type Config struct {
-	// Command is the program and its arguments.
-	Command []string
-	// Env is added to the server's environment, such as REX_SERVER.
-	Env []string
-	// Hello is the first line the plugin reads. Start listens on its
-	// DataEndpoint for the plugin's data connections.
-	Hello Hello
-	// OnMessage gets, in order and on the reading goroutine, each line the
-	// plugin sends after its welcome that is not a reply: acks, block
-	// actions and faults, data.closed, bye, and types this package does
-	// not know. It may run before Start returns. It must not wait on the
-	// plugin (Request, OpenTerminal, Shutdown, Err): only the goroutine it
-	// runs on reads the plugin's answers.
-	OnMessage func(Message)
-}
-
 // Plugin is a running plugin process.
 type Plugin struct {
 	cfg     Config
@@ -63,11 +45,14 @@ type Plugin struct {
 
 	done  chan struct{}
 	err   error  // why it ended, nil after bye; set before done closes
-	state string // how the process exited
+	state string // how the process exited, set before done closes
+	// reason is the bye's, set before done closes.
+	reason string
 }
 
-// Start starts a plugin, says hello and waits for its welcome.
-func Start(cfg Config) (*Plugin, error) {
+// Start starts a plugin, says hello and waits for its welcome; the plugin
+// is killed when ctx ends first.
+func Start(ctx context.Context, cfg Config) (*Plugin, error) {
 	if len(cfg.Command) == 0 {
 		return nil, errors.New("a block plugin's program is missing")
 	}
@@ -121,6 +106,9 @@ func Start(cfg Config) (*Plugin, error) {
 		pending: map[uint64]chan *Reply{}, terms: map[string]chan net.Conn{},
 		started: make(chan Message, 1), done: make(chan struct{}),
 	}
+	if cfg.OnStart != nil {
+		cfg.OnStart(cmd.Process.Pid)
+	}
 	go p.logStderr(errR)
 	go p.serveData()
 	go p.run(fromR)
@@ -140,17 +128,20 @@ func Start(cfg Config) (*Plugin, error) {
 			return nil, p.err
 		}
 	case <-timer.C:
-		p.kill()
-		return nil, fmt.Errorf("the plugin did not answer hello in time (%s) (%s)", helloTimeout, p.state)
+		p.Kill()
+		return nil, &ExitError{Msg: fmt.Sprintf("the plugin did not answer hello in time (%s)", helloTimeout), State: p.state}
+	case <-ctx.Done():
+		p.Kill()
+		return nil, ctx.Err()
 	}
 	if bye, ok := m.(*Bye); ok {
-		p.kill()
-		return nil, fmt.Errorf("the plugin refused to start: %s", bye.Reason)
+		p.Kill()
+		return nil, &RefusedError{Reason: bye.Reason}
 	}
 	p.welcome = *m.(*Welcome)
 	if got, host := p.welcome.APIRevision, cfg.Hello.APIRevision; got > host {
-		p.kill()
-		return nil, fmt.Errorf("plugin protocol version mismatch: the host speaks API revisions 0..%d and the plugin chose %d (the plugin and Rex are probably different versions, so update Rex)", host, got)
+		p.Kill()
+		return nil, &RevisionError{Host: host, Plugin: got}
 	}
 	return p, nil
 }
@@ -165,6 +156,13 @@ func (p *Plugin) Done() <-chan struct{} { return p.done }
 func (p *Plugin) Err() error {
 	<-p.done
 	return p.err
+}
+
+// Exit waits for the plugin to end, and says how its process did, as "exit
+// status 0", and the reason in its bye, if it gave one.
+func (p *Plugin) Exit() (state, reason string) {
+	<-p.done
+	return p.state, p.reason
 }
 
 // Send sends a message that has no reply, such as a block event. It
@@ -234,7 +232,7 @@ func (p *Plugin) Request(ctx context.Context, r Request) (json.RawMessage, error
 	case rep := <-ch:
 		return rep.outcome()
 	case <-ctx.Done():
-		// shortcut: the request is not cancelled with a cancel message; send one (cause "deadline") when #312 needs it.
+		// shortcut: the request is not cancelled with a cancel message; send one (cause "deadline") once plugins' blocks take calls.
 		return nil, ctx.Err()
 	case <-p.done:
 		select { // it may have answered before it exited
@@ -269,8 +267,9 @@ func (p *Plugin) Shutdown(grace time.Duration) error {
 	return p.Err()
 }
 
-// kill kills the process and waits for it to be done.
-func (p *Plugin) kill() {
+// Kill kills the plugin and the processes it started, and waits for it to
+// be done.
+func (p *Plugin) Kill() {
 	p.killGroup()
 	<-p.done
 }
@@ -310,6 +309,9 @@ func (p *Plugin) run(from *os.File) {
 			<-read
 		}
 	}
+	// What it started ends with it. Processes left in its group keep the
+	// group's ID from being given to another.
+	syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
 	from.Close()
 	p.to.Close()
 	p.ln.Close()
@@ -320,7 +322,7 @@ func (p *Plugin) run(from *os.File) {
 	}
 	p.mu.Lock()
 	if !p.bye {
-		p.err = fmt.Errorf("the plugin closed its pipe without saying goodbye (%s)", p.state)
+		p.err = &ExitError{Msg: "the plugin closed its pipe without saying goodbye", State: p.state}
 	}
 	p.mu.Unlock()
 	close(p.done)
@@ -358,8 +360,8 @@ func (p *Plugin) handle(m Message) {
 		ch <- r
 		return
 	}
-	if _, ok := m.(*Bye); ok {
-		p.bye = true
+	if bye, ok := m.(*Bye); ok {
+		p.bye, p.reason = true, bye.Reason
 		p.to.Close() // as Rex does: the plugin may read to the end before it exits
 	}
 	_, isWelcome := m.(*Welcome)

@@ -67,6 +67,8 @@ var where = []struct {
 	{[]string{"action"}, [6]rule{works, raises, works, raises, works, raises}},
 	{[]string{"host"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
 	{[]string{"set"}, [6]rule{works, raises, checked, raises, noEffect, raises}},
+	{[]string{"plugin"}, [6]rule{works, raises, checked, raises, noEffect, raises}},
+	{[]string{"plugin.restart"}, [6]rule{fails, works, works, works, works, works}},
 	{[]string{"match.*"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"on"}, [6]rule{warns, raises, works, raises, works, raises}},
 	{[]string{"call", "session.*", "client.*", "block.call"}, [6]rule{fails, works, works, works, works, works}},
@@ -142,6 +144,12 @@ type run struct {
 	settings []setting
 	// hosts are the hosts rex.host declared, in order.
 	hosts []DeclaredHost
+	// plugins are the block plugins rex.plugin declared, in order, and
+	// pluginSources where each name was first used, by an entry with a
+	// mistake too; pluginUnnamed is whether one had no readable name.
+	plugins       []DeclaredPlugin
+	pluginSources map[string]string
+	pluginUnnamed bool
 	// named keeps the names of files as given in the places it reports,
 	// as a script's are, rather than from dir.
 	named bool
@@ -490,8 +498,8 @@ func (r *run) ruled(L *lua.LState, name string, ru rule, body func(*run, *lua.LS
 		return nil
 	case checked:
 		return L.NewFunction(func(L *lua.LState) int {
-			kept := len(r.settings)
-			defer func() { r.settings = r.settings[:kept] }()
+			settings, plugins := len(r.settings), len(r.plugins)
+			defer func() { r.settings, r.plugins = r.settings[:settings], r.plugins[:plugins] }()
 			return body(r, L)
 		})
 	case noEffect:
@@ -539,6 +547,7 @@ var raisedLater = map[string]string{
 	"rex.modes":    "modes are listed while the file loads and cannot be listed while it runs",
 	"rex.action":   "an action is defined when the file loads and cannot be added while it runs",
 	"rex.host":     "hosts can only be declared while the file loads",
+	"rex.plugin":   "plugins can only be declared while the file loads",
 	"rex.set":      "settings can only be set while the file loads",
 	"rex.on":       "handlers are registered while the script loads",
 }

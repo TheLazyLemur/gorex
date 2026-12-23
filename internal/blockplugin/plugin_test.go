@@ -157,7 +157,7 @@ func startFake(t *testing.T, script string, hello Hello, onMessage func(Message)
 	if hello.DataEndpoint == "" {
 		hello.DataEndpoint = filepath.Join(shortDir(t), "0.sock")
 	}
-	p, err := Start(Config{
+	p, err := Start(context.Background(), Config{
 		Command:   []string{os.Args[0]},
 		Env:       []string{fakeEnv + "=" + script, fakeLogEnv + "=" + log},
 		Hello:     hello,
@@ -424,7 +424,7 @@ func TestStartRefusesALongDataPath(t *testing.T) {
 
 	// when
 	// ... GoRex starts a plugin with it
-	_, err := Start(Config{Command: []string{"/bin/true"}, Hello: Hello{DataEndpoint: path}})
+	_, err := Start(context.Background(), Config{Command: []string{"/bin/true"}, Hello: Hello{DataEndpoint: path}})
 
 	// then
 	// ... it refuses, as Rex does
