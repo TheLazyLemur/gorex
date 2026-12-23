@@ -523,6 +523,10 @@ func (fc *funcContext) ConstIndex(value LValue) int {
 	ctype := value.Type()
 	for i, lv := range fc.Proto.Constants {
 		if lv.Type() == ctype && lv == value {
+			// 0 == -0.0, but the constants differ: 1/0 is inf and 1/-0.0 is -inf.
+			if n, ok := value.(LNumber); ok && math.Signbit(float64(n)) != math.Signbit(float64(lv.(LNumber))) {
+				continue
+			}
 			return i
 		}
 	}
