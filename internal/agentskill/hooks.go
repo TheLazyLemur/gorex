@@ -98,7 +98,15 @@ func readHooks(path string) (*hookDoc, error) {
 	if _, ok := d.v.Value.(*hujson.Object); !ok {
 		return nil, fmt.Errorf("%s: this is no JSON object; mend the file by hand", path)
 	}
+	// What setup would add to is refused when it is of another type, as
+	// Rex refuses it: a patch would write into it.
+	if _, ok := d.find("/hooks").(*hujson.Object); !ok && d.find("/hooks") != nil {
+		return nil, fmt.Errorf(`%s: "hooks" is not an object; fix it or edit it by hand`, path)
+	}
 	for _, k := range hookKinds {
+		if _, ok := d.find("/hooks/" + k.event).(*hujson.Array); !ok && d.find("/hooks/"+k.event) != nil {
+			return nil, fmt.Errorf(`%s: "hooks.%s" is not an array; fix it or edit it by hand`, path, k.event)
+		}
 		for i := range d.array("/hooks/" + k.event) {
 			g := fmt.Sprintf("/hooks/%s/%d/hooks", k.event, i)
 			for j := range d.array(g) {
@@ -120,12 +128,16 @@ func (d *hookDoc) array(ptr string) []hujson.ArrayElement {
 	return nil
 }
 
-// find is the value at ptr, or nil.
+// find is the value at ptr, or nil, as also for a null there.
 func (d *hookDoc) find(ptr string) hujson.ValueTrimmed {
-	if v := d.v.Find(ptr); v != nil {
-		return v.Value
+	v := d.v.Find(ptr)
+	if v == nil {
+		return nil
 	}
-	return nil
+	if l, ok := v.Value.(hujson.Literal); ok && l.Kind() == 'n' {
+		return nil
+	}
+	return v.Value
 }
 
 // state is the state of hook k in d for a, naming the session or not.
@@ -182,9 +194,12 @@ func (d *hookDoc) install(k hookKind, a *agent, naming bool) (string, error) {
 }
 
 // uninstall takes away every handler setup installed, and each group,
-// event and hooks it leaves empty.
+// event and hooks that leaves empty. Those the user left empty stay.
 func (d *hookDoc) uninstall() error {
 	for _, k := range hookKinds {
+		if len(d.owned[k]) == 0 {
+			continue
+		}
 		var ops []any
 		for i := len(d.owned[k]) - 1; i >= 0; i-- {
 			ops = append(ops, map[string]any{"op": "remove", "path": d.owned[k][i]})
@@ -195,7 +210,9 @@ func (d *hookDoc) uninstall() error {
 		event := "/hooks/" + k.event
 		ops = nil
 		for i := len(d.array(event)) - 1; i >= 0; i-- {
-			if hs, ok := d.find(fmt.Sprintf("%s/%d/hooks", event, i)).(*hujson.Array); ok && len(hs.Elements) == 0 {
+			g := fmt.Sprintf("%s/%d/", event, i)
+			had := slices.ContainsFunc(d.owned[k], func(p string) bool { return strings.HasPrefix(p, g) })
+			if hs, ok := d.find(g + "hooks").(*hujson.Array); had && ok && len(hs.Elements) == 0 {
 				ops = append(ops, map[string]any{"op": "remove", "path": fmt.Sprintf("%s/%d", event, i)})
 			}
 		}
