@@ -51,8 +51,8 @@ type command struct {
 	mu      sync.Mutex
 	timeout bool
 	err     error
-	// group is set when the program leads a process group of its own, which
-	// Windows has none of.
+	// group is set when the program leads a process group of its own, or on
+	// Windows has no part in this process's console.
 	group bool
 	// job is the handle of the program's job on Windows, 0 once closed,
 	// which mu guards.

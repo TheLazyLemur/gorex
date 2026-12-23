@@ -14,13 +14,12 @@ import (
 var procNtResumeProcess = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtResumeProcess")
 
 // start starts cmd in a job, so that stopping it stops the programs it
-// started, and shares this process's console with it, or without one, as a
-// server started in the background is, opens it no window, all as Rex does.
-// It is suspended until it is in the job, so that it can start none outside
-// it.
+// started, and without a console window, but in a rex do that has a console
+// shares that, all as Rex does. It is suspended until it is in the job, so
+// that it can start none outside it.
 func (c *command) start(cmd *exec.Cmd) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED}
-	if _, err := windows.GetConsoleCP(); err != nil { // there is no console
+	if _, err := windows.GetConsoleCP(); c.group || err != nil { // err: there is no console
 		cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
 	}
 	if err := cmd.Start(); err != nil {

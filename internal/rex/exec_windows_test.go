@@ -167,21 +167,3 @@ func startWith(t *testing.T, bin, dir string, attr *syscall.SysProcAttr, env str
 		}
 	}
 }
-
-// TestTemporaryPing is #444's own command, for one run.
-func TestTemporaryPing(t *testing.T) {
-	dir := testDir(t)
-	c, _ := serveAt(t, dir)
-	defer c.Shutdown()
-	writeFile(t, filepath.Join(dir, "init.lua"), `rex.action{ name = "ping", title = "ping", run = function()
-  return rex.exec({"cmd", "/c", "start /b ping -t 127.0.0.1 & ping -n 30 127.0.0.1"}, { timeout = 1 })
-end }`)
-	must(t, c, "server.config_reload", map[string]any{}, nil)
-	var res map[string]any
-	must(t, c, "client.action", map[string]any{"action": "ping"}, &res)
-	out, err := exec.Command("tasklist", "/fi", "imagename eq ping.exe").CombinedOutput()
-	t.Logf("%v\n%v\n%s", res, err, out)
-	if exec.Command("taskkill", "/f", "/im", "ping.exe").Run() == nil {
-		t.Error("ping was left running")
-	}
-}
