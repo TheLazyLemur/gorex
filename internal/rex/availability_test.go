@@ -84,8 +84,18 @@ func TestBlockAvailability(t *testing.T) {
 	if got, want := fmt.Sprint(oldErr.Code, " ", oldErr.Status), "conflict 409"; got != want {
 		t.Errorf("revision 41's call: %s, want %s", got, want)
 	}
-	if want := `"availability":{"state":"unavailable","reason":"plugin_crashed","message":"the plugin crashed"}`; !strings.Contains(string(nowView), want) {
-		t.Errorf("revision 47's view has no %s: %s", want, nowView)
+	var view struct {
+		Windows []struct {
+			Layers []struct {
+				Blocks []struct {
+					Availability *Availability `json:"availability"`
+				} `json:"blocks"`
+			} `json:"layers"`
+		} `json:"windows"`
+	}
+	json.Unmarshal(nowView, &view)
+	if got, want := fmt.Sprintf("%+v", view.Windows[0].Layers[0].Blocks[0].Availability), fmt.Sprintf("%+v", &Availability{State: "unavailable", Reason: "plugin_crashed", Message: "the plugin crashed"}); got != want {
+		t.Errorf("revision 47's view has availability %s, want %s: %s", got, want, nowView)
 	}
 	if strings.Contains(string(oldView), "availability") {
 		t.Errorf("revision 41's view shows availability: %s", oldView)
