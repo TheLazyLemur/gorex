@@ -84,7 +84,8 @@ jobs:
         run: |
           curl -fsSL -o "$RUNNER_TEMP/rex.zip" "$REX_URL"
           echo "$REX_SHA256  $RUNNER_TEMP/rex.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/rex.zip" -d "$RUNNER_TEMP/rex"
+          # Git Bash on the runner has no unzip.
+          powershell -NoProfile -Command 'Expand-Archive -LiteralPath "$env:RUNNER_TEMP\rex.zip" -DestinationPath "$env:RUNNER_TEMP\rex"'
           echo "$RUNNER_TEMP/rex" >> "$GITHUB_PATH"
       - id: test
         name: Test
