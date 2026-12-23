@@ -222,7 +222,7 @@ func (s *Server) serverConfigReload(*ctrl, struct{}) (configReloadOut, error) {
 func (s *Server) loadConfig() (uint64, *rexlua.Config) {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
-	c := rexlua.LoadConfig(s.opts.Config, s.luaLog)
+	c := rexlua.LoadConfig(s.opts.Config, s.luaLog, s.login.get)
 	// The configuration let go closes outside the server's lock: its
 	// action, which closing ends, may be calling the server.
 	var old *rexlua.Config

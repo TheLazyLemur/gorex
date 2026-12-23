@@ -42,7 +42,7 @@ func configCheckCmd() *cobra.Command {
 			if len(args) == 1 {
 				path = args[0]
 			}
-			c := rexlua.LoadConfig(path, nil)
+			c := rexlua.LoadConfig(path, nil, nil)
 			defer c.Close()
 			r := checkReport{
 				Path: c.Path, Exists: c.Exists, SettingsIncomplete: c.Failed, ResumeRules: c.ResumeRules,

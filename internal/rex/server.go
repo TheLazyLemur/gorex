@@ -70,6 +70,7 @@ type Server struct {
 	keyConfig   *rexlua.Config // the load whose key bindings the keymap has
 	configMu    sync.Mutex     // one config load at a time
 	luaLog      *rexlua.Logger // where rex.log in the configuration file writes
+	login       loginPath      // the login shell's PATH, once a script asks
 	rules       atomic.Pointer[ruleSet]
 	limits      serverLimits
 	idleFrom    time.Time // since when the server has had no blocks

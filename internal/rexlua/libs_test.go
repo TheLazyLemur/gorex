@@ -37,7 +37,7 @@ func TestExtensionsWorkWhereLuaRuns(t *testing.T) {
 
 		// when
 		// ... it loads
-		c := LoadConfig(path, nil)
+		c := LoadConfig(path, nil, nil)
 		defer c.Close()
 
 		// then

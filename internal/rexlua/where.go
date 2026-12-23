@@ -79,7 +79,7 @@ var where = []struct {
 	// elsewhere for a server the request did not list.
 	{[]string{"server", "servers"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"client.queue"}, [6]rule{raises, actionsOnly, works, works, works, actionsOnly}},
-	{[]string{"exec", "exec.start", "exec.session", "fs.*"}, [6]rule{works, works, works, works, missing, missing}},
+	{[]string{"exec", "exec.start", "exec.session", "exec.login_path", "fs.*"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"layout.*", "json.*", "text.*", "log", "lock"}, [6]rule{works, works, works, works, works, works}},
 	{[]string{"time.*"}, [6]rule{works, works, works, works, missing, missing}},
 	{[]string{"sleep", "wait", "stop", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
@@ -163,6 +163,9 @@ type run struct {
 	// rex.fs has warned of.
 	files    map[string]bool
 	fsWarned map[string]bool
+	// login finds the login shell's PATH for rex.exec.login_path, nil
+	// where the run is not the server's: the PATH it has is then used.
+	login LoginPath
 	// started are the programs the running work started, which end with
 	// it.
 	started []*command
