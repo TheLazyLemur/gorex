@@ -517,13 +517,15 @@ type state struct {
 	shortcuts    []shortcut
 	delivered    []shortcut
 
-	// input, caret and takesText are those of the last frame's element
-	// (HandleInput, TextCaret).
+	// input, caret, takesText and the Alt keys are those of the last frame's
+	// element (HandleInput, TextCaret, AltKeys).
 	input       func(InputEvent) bool
 	textClient  TextInputClient
 	textAdapter *textInputAdapter
 	caret       Rect
 	takesText   bool
+	leftAlt     bool
+	rightAlt    bool
 	// scope is the dialog the element was in, 0 for none, and anchor the
 	// element it was a popover of (AttachTo, PopoverBase).
 	scope, anchor uint64

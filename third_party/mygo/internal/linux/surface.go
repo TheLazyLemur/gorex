@@ -450,7 +450,7 @@ func (s *surface) SetFocusKeys([]platform.KeyCombo) {}
 
 func (s *surface) SetTextInput(t platform.TextInputState) {
 	active, caret := t.Active, t.Caret
-	if s.textInput && (!active || s.input.Client != t.Client) {
+	if s.textInput && (!active || s.input.Client != t.Client || s.input.Target != t.Target) {
 		s.clientComposition.Reset()
 		gtkIMContextReset(s.im)
 	}

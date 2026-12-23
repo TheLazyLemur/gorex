@@ -2159,6 +2159,19 @@ func (_handle Element) AlignSelf(a Align) Element {
 	return wrapElement(_node.AlignSelf(a))
 }
 
+// AltKeys has the keys pressed with the left or right Option key go to an
+// element with a TextCaret as keys alone, where they type characters and
+// start accents otherwise, as Option-e does (macOS).
+func (_handle Element) AltKeys(left bool, right bool) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.AltKeys(left, right))
+}
+
 // Animate returns a value that moves to target over d, easing out, and
 // keeps frames coming while it moves; key tells apart the animations of
 // the element. The value starts at the first target. When the desktop asks

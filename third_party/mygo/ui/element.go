@@ -262,6 +262,8 @@ type node struct {
 	textClient TextInputClient
 	caret      Rect
 	takesText  bool
+	// leftAlt and rightAlt are AltKeys'.
+	leftAlt, rightAlt bool
 
 	// Content.
 	text     string

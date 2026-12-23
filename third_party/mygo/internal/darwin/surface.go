@@ -123,7 +123,10 @@ type surface struct {
 	focusKeys []platform.KeyCombo // the focus's shortcuts, before the menus'
 	marked    string
 	markedSel nsRange
-	keyDown   bool // in interpretKeyEvents: text typed with the key
+	// typing is the key press the input method has, nil for none: its event,
+	// what the content gets of it, held back while a composition is open, and
+	// whether the input method passed it on.
+	typing *typing
 
 	// Accessibility: whether the content describes its frames, the last
 	// tree, the elements of its nodes and those at the top (an NSArray).
@@ -398,13 +401,15 @@ func (s *surface) SetCursor(c platform.Cursor) {
 func (s *surface) SetFocusKeys(keys []platform.KeyCombo) { s.focusKeys = keys }
 
 func (s *surface) SetTextInput(t platform.TextInputState) {
-	if s.input.Client != t.Client && s.input.Active {
+	if s.input.Active && (s.input.Client != t.Client || s.marked != "" && s.input.Target != t.Target) {
+		context := send(s.view, "inputContext")
+		send(context, "discardMarkedText")
+		if s.marked != "" && t.Active {
+			// A context can give no text after it dropped a composition,
+			// until it is active anew.
+			send(context, "activate")
+		}
 		s.marked = ""
-		send(send(s.view, "inputContext"), "discardMarkedText")
-	}
-	if s.input.Active && !t.Active && s.marked != "" {
-		s.marked = ""
-		send(send(s.view, "inputContext"), "discardMarkedText")
 	}
 	moved := t.Active != s.input.Active || t.Caret != s.input.Caret
 	s.input = t
@@ -781,20 +786,29 @@ func registerSurfaceClass() {
 				return
 			}
 			mods := eventMods(ev)
-			ime := s.input.Active && mods&(platform.ModSuper|platform.ModCtrl) == 0
+			alt := mods&platform.ModAlt != 0 && (rightAlt(ev) && s.input.RightAlt || !rightAlt(ev) && s.input.LeftAlt)
+			ime := s.input.Active && mods&platform.ModSuper == 0 && (mods&platform.ModCtrl == 0 || s.hasMarkedText()) && !alt
+			press := platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), Mods: mods, RightAlt: rightAlt(ev), Repeat: sendBool(ev, "isARepeat")}
 			// A key typed while the input method composes is the input
 			// method's alone, as Enter choosing a candidate or Escape
 			// giving the composition up, as GTK's and IMM32's filtering
 			// keeps them on Linux and Windows.
-			if !ime || !s.hasMarkedText() {
-				s.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), Mods: mods, RightAlt: rightAlt(ev), Repeat: sendBool(ev, "isARepeat")})
+			key := &typing{ev: ev, press: press, held: ime && s.hasMarkedText()}
+			if !key.held {
+				s.send(press)
 			}
 			// Input methods see the key while a text input has the focus;
-			// they answer with insertText: or setMarkedText:.
+			// they answer with insertText: or setMarkedText:, and with
+			// doCommandBySelector: for a key they leave alone, which is a key
+			// of its own after what they committed, as Enter after a Korean
+			// syllable.
 			if ime {
-				s.keyDown = true
+				s.typing = key
 				send(self, "interpretKeyEvents:", uintptr(nsArray(ev)))
-				s.keyDown = false
+				s.typing = nil
+				if key.held && key.passed {
+					s.send(press)
+				}
 			}
 		}),
 		// AppKit offers a key with Command or Control to the key window's
@@ -905,7 +919,11 @@ func registerSurfaceClass() {
 			screen := msgRectToRect(s.w.win, sel("convertRectToScreen:"), inWindow)
 			return cgRect{X: screen.Origin.X, Y: screen.Origin.Y, W: screen.Size.Width, H: screen.Size.Height}
 		}),
-		method("doCommandBySelector:", func(self id, _ objc.SEL, cmd objc.SEL) {}),
+		method("doCommandBySelector:", func(self id, _ objc.SEL, cmd objc.SEL) {
+			if s := b().surfaceOf(self); s != nil && s.typing != nil {
+				s.typing.passed = true
+			}
+		}),
 	}...))
 }
 

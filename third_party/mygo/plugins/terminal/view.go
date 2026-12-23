@@ -29,6 +29,9 @@ func View(c *ui.Context, t *Terminal) ui.Element {
 	v.build(c, e)
 	e.HandleInput(v.input)
 	e.TextCaret(v.caret())
+	t.mu.Lock()
+	e.AltKeys(t.opts.OptionAsAlt.alt(false), t.opts.OptionAsAlt.alt(true))
+	t.mu.Unlock()
 	e.Draw(v.paint)
 	e.ContextMenu(v.menu)
 	return e
@@ -90,6 +93,9 @@ type view struct {
 	pending      *pendingKey
 	preedit      string
 	preeditCaret int
+	// composed is a composition the text to come may end: its text is no
+	// key's.
+	composed bool
 	// source is the keyboard input source the user last typed in this
 	// terminal with, "" until another terminal took the focus from it.
 	source string
@@ -127,6 +133,16 @@ type pendingKey struct {
 	// sent is a key sent already, as Option as Alt on macOS, whose text
 	// the input method still types: dropped.
 	sent bool
+}
+
+// types reports whether the key itself types text, and not an input method
+// for it: a character of ASCII, Space only a space, as the keys MyGo names
+// have those on every layout, or with Option or AltGr any.
+func (p *pendingKey) types(text string) bool {
+	if p.mods&ui.Alt != 0 {
+		return true
+	}
+	return len(text) == 1 && (p.key != vt.KeySpace || text == " ")
 }
 
 // build updates the view as a frame builds.
@@ -180,7 +196,7 @@ func (v *view) build(c *ui.Context, e ui.Element) {
 		}
 		if !focused {
 			// Input methods drop their composition with the focus.
-			v.preedit, v.pending = "", nil
+			v.preedit, v.pending, v.composed = "", nil, false
 		}
 	}
 	// The cursor blinks, every 600 ms unless set, while the terminal has
@@ -292,7 +308,7 @@ func (v *view) input(ev ui.InputEvent) bool {
 	case ui.InputKeyUp:
 		return v.keyUp(ev)
 	case ui.InputText:
-		v.typed(ev.Text)
+		v.typed(ev.Text, ev.Alone)
 		return true
 	case ui.InputCompose:
 		if p := v.pending; p != nil && ev.Text != "" {
@@ -305,6 +321,7 @@ func (v *view) input(ev ui.InputEvent) bool {
 			v.sendKey(vt.KeyEvent{Action: action, Key: p.key, Mods: vtMods(p.mods), Unshifted: p.unshifted, Composing: true})
 		}
 		v.preedit, v.preeditCaret, v.pending = ev.Text, ev.Caret, nil
+		v.composed = v.composed || ev.Text != ""
 		return true
 	case ui.InputCommand:
 		switch ev.Text {
@@ -331,6 +348,7 @@ func (v *view) keyDown(ev ui.InputEvent) bool {
 	mac := runtime.GOOS == "darwin"
 	mods, key := ev.Mods, ev.Key
 	v.rightAlt = ev.RightAlt
+	v.composed = v.preedit != ""
 	copyMods := ui.Ctrl | ui.Shift
 	if mac {
 		copyMods = ui.Super
@@ -399,6 +417,9 @@ func (v *view) scrollPage(up bool) bool {
 
 func (v *view) keyUp(ev ui.InputEvent) bool {
 	v.rightAlt = ev.RightAlt
+	if v.preedit == "" {
+		v.composed = false // given up without text
+	}
 	k, unshifted := vtKey(ev.Key)
 	if k == vt.KeyUnidentified || ev.Mods&ui.Super != 0 {
 		return false
@@ -425,12 +446,19 @@ func (v *view) keyUp(ev ui.InputEvent) bool {
 	return v.encodeKey(vt.KeyEvent{Action: vt.KeyRelease, Key: k, Mods: vtMods(ev.Mods), Unshifted: unshifted}, false)
 }
 
-// typed sends text typed or committed by an input method.
-func (v *view) typed(text string) {
+// typed sends text typed or committed by an input method. Text a key does
+// not type goes without one, a "pure text event" of the Kitty protocol: a
+// program that has every key as an escape code would read the key, a full
+// stop for the 。 an input method makes of it.
+func (v *view) typed(text string, alone bool) {
 	v.preedit = ""
-	p := v.pending
-	v.pending = nil
-	if p != nil && p.sent {
+	p, composed := v.pending, v.composed
+	v.pending, v.composed = nil, false
+	if text == "" || p != nil && p.sent && !composed {
+		return
+	}
+	if alone || composed || p != nil && !p.types(text) {
+		v.sendText(text)
 		return
 	}
 	if p == nil {
@@ -449,7 +477,7 @@ func (v *view) typed(text string) {
 		p = &pendingKey{key: k, unshifted: unshifted, mods: mods}
 	}
 	if utf8.RuneCountInString(text) > 1 {
-		v.sendText(text)
+		v.sendText(text) // Option's or AltGr's
 		return
 	}
 	var consumed vt.Mods

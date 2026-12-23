@@ -22,6 +22,7 @@ type editEvent struct {
 	mods  Modifiers
 	key   Key
 	text  string
+	alone bool
 	caret int
 	// replace makes an insertion or a composition take the runes from to
 	// to instead of the selection, as an input method asked.

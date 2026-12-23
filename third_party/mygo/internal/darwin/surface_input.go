@@ -3,6 +3,7 @@
 package darwin
 
 import (
+	"cmp"
 	"unicode/utf16"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -143,7 +144,9 @@ func (s *surface) insertText(text string, replacement nsRange) {
 		c.ReplaceText(clientRange(replacement), text)
 		return
 	}
-	ev := platform.SurfaceEvent{Kind: platform.TextInput, Text: text}
+	key := s.typing
+	typed := key != nil && key.types(text)
+	ev := platform.SurfaceEvent{Kind: platform.TextInput, Text: text, Alone: !typed}
 	if replacement.Location != nsNotFound {
 		ev.Replace = true
 		ev.From, ev.To = s.textRange(replacement)
@@ -152,9 +155,33 @@ func (s *surface) insertText(text string, replacement nsRange) {
 		s.marked = ""
 		s.send(platform.SurfaceEvent{Kind: platform.TextComposition})
 	}
+	if typed && key.held {
+		// What the key types itself, as the x after an accent it takes none
+		// of.
+		key.held = false
+		s.send(key.press)
+	}
 	if text != "" || ev.Replace {
 		s.send(ev)
 	}
+}
+
+// typing is a key press on its way through the input method.
+type typing struct {
+	ev           id
+	press        platform.SurfaceEvent
+	held, passed bool
+}
+
+// types reports whether text is what the key types on its own, by the
+// keyboard layout, with the modifiers held, or, for a key that types nothing
+// there, what the event says. Rex's app tells a key's text the same way.
+func (k *typing) types(text string) bool {
+	own := stringOf(send(k.ev, "characters"))
+	if respondsTo(k.ev, "charactersByApplyingModifiers:") {
+		own = cmp.Or(stringOf(send(k.ev, "charactersByApplyingModifiers:", uintptr(send(k.ev, "modifierFlags")))), own)
+	}
+	return text != "" && text == own
 }
 
 func clientRange(r nsRange) *platform.TextRange {
