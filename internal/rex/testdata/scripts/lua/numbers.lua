@@ -98,3 +98,9 @@ p("int ops", function() return 7 / 2, 2^31, 2^31 + 1 end)
 p("big int", function() return 9007199254740993 end)
 p("big literal", function() return 18446744073709551616 end)
 p("big literal2", function() return 99999999999999999999 end)
+-- #343: a fraction or a whole number past int64 is spelt in digits from 1e-4 up to below 1e21, by tostring, .., %s and print alike.
+for _, n in ipairs({1234567.5, 123456789012.5, 1000000000000000.5, 2^63, 2^64, -2^64, 1e19, 1e20, 999999999999999868928, 1e21, -1e21, 12345678901234567890, 0.0001, 0.00012345, 0.00009999, 1e-5, 1.5e-300, 1e100}) do
+  p("spell " .. string.format("%.17g", n), function() return tostring(n) .. "|" .. n .. "|" .. string.format("%s", n) end)
+end
+print(1234567.5, 2^63, 1e20, 1e21, 0.0001, 1e-5)
+p("json decode big", function() return rex.json.decode("12345678901234567890"), rex.json.decode("[1234567.5]")[1] end)
