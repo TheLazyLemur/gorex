@@ -43,6 +43,7 @@ local calls = {
   { "exec", function(f) return f{ "true" } end },
   { "exec.start", function(f) return f{ "true" }:wait() end },
   { "layout.block", function(f) return f{ flavor = "com.superlogical.terminal.shell" } end },
+  { "fs.exists", function(f) return f("/") end },
   { "json.encode", function(f) return f{ 1 } end },
   { "json.decode", function(f) return f("[1]") end },
   { "log", function(f) return f("probe") end },

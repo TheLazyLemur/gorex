@@ -36,6 +36,9 @@ type cliCase struct {
 	// paths from it, before the command runs; one whose text is gone is
 	// removed. The server's configuration file is init.lua there.
 	files map[string]string
+	// prepare makes more of that directory, with what files cannot: links,
+	// fifos and modes.
+	prepare func(t *testing.T, dir string)
 	// notes compares the notes rex config check writes under its counts
 	// by place alone, and words the messages of diagnostics too, where
 	// each CLI says them in its own words.
@@ -358,6 +361,9 @@ func runLane(t *testing.T, sock string, c *Client, cases []cliCase, bin string) 
 		dir := socketDir(sock)
 		for name, text := range cc.files {
 			writeFile(t, filepath.Join(dir, name), text)
+		}
+		if cc.prepare != nil {
+			cc.prepare(t, dir)
 		}
 		placed := strings.NewReplacer("<endpoint>", Endpoint(sock), "<dir>", dir, "<tcp>", tcp)
 		var env []string
