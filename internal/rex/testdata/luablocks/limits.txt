@@ -1,0 +1,199 @@
+=== endless method
+$PRE methods={m=function() while true do end end, q=function() return 1 end}}
+--- steps
+new a
+new a
+raw {"type":"block.call","id":70,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"m"}
+call 2 q
+call 1 q
+wait 300
+call 1 q
+=== endless method caught
+$PRE methods={m=function() while true do pcall(function() while true do end end) end end, q=function() return 1 end}}
+--- steps
+new a
+new a
+raw {"type":"block.call","id":70,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"m"}
+call 2 q
+wait 2000
+alive
+=== endless draw
+$PRE draw=function() while true do end end, methods={q=function() return 1 end}, keys={j=function() end}}
+--- steps
+new a
+new a
+ui 1 60 8
+wait 3000
+call 2 q
+type 1 j
+wait 2000
+=== endless timer
+$PRE methods={m=function(self) self:every(0.01, function() while true do end end) end, q=function() return 1 end}}
+--- steps
+new a
+call 1 m
+wait 12000
+call 1 q
+alive
+=== endless in Go
+$PRE methods={m=function() return ("a"):rep(40):find(("a*"):rep(40) .. "b") end, q=function() return 1 end}}
+--- steps
+new a
+raw {"type":"block.call","id":70,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"m"}
+wait 3000
+alive
+call 1 q
+wait 12000
+alive
+=== endless at load
+while true do end
+=== endless create
+$PRE create=function() while true do end end, methods={q=function() return 1 end}}
+--- steps
+new a
+call 1 q
+=== endless close
+$PRE close=function() while true do end end}
+--- steps
+new a
+close 1
+wait 1500
+=== callback limits by kind
+$PRE draw=function() end, methods={m=function() print("m", rex.time_left()) end}, create=function() print("create", rex.time_left()) end, close=function() print("close", rex.time_left()) end, keys={j=function() print("key", rex.time_left()) end},
+ on={focus=function() print("focus", rex.time_left()) end, client_connected=function(self) print("event", rex.time_left()) self:after(0, function() print("after", rex.time_left()) end) end}}
+rex.after(0, function() print("rex.after", rex.time_left()) end)
+--- steps
+new a
+call 1 m
+ui 1 10 2
+type 1 j
+type 1 \u001b[I
+event 1 client_connected {}
+close 1
+=== timeouts in a row
+$PRE methods={m=function(self) self:after(0, function() while true do end end) end}, keys={}, draw=function() end}
+--- steps
+new a
+call 1 m
+wait 1200
+call 1 m
+wait 1200
+call 1 m
+wait 1200
+call 1 m
+wait 1200
+call 1 m
+wait 1200
+call 1 m
+alive
+=== close waits
+$PRE draw=function(s, f) end, methods={m=function(self) rex.sleep(30) return 1 end, e=function() rex.exec{"sleep", "30"} end}, keys={j=function(self) print("j", self:input{title="J"}) end}, close=function() print("close") end}
+--- steps
+new a
+raw {"type":"block.call","id":70,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"m"}
+close 1
+new a
+raw {"type":"block.call","id":71,"block_id":"block:01a2a519-615e-7b12-93c7-000000000002","method":"e"}
+raw {"type":"cancel","id":71}
+wait 300
+close 2
+=== many calls wait
+$PRE methods={m=function(self) rex.sleep(1) return 1 end, q=function() return 2 end}, on={client_connected=function(self) rex.sleep(0.5) print("ev") end}}
+--- steps
+new a
+raw {"type":"block.call","id":70,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"m"}
+event 1 client_connected {}
+event 1 client_connected {}
+call 1 q
+wait 2500
+=== recursion
+$PRE methods={m=function(self) local function f() return 1 + f() end return f() end, c=function(self) local s = "x" for i = 1, 100 do s = "(" .. s .. ")" end return loadstring("return " .. s) == nil end, g=function() local t = setmetatable({}, {}) getmetatable(t).__index = function(t, k) return t[k .. "x"] end return t.a end}}
+--- steps
+new a
+call 1 m
+call 1 g
+alive
+=== coroutines
+$PRE methods={m=function(self) local co = coroutine.wrap(function() coroutine.yield(1) print("in", pcall(rex.sleep, 0.1)) rex.sleep(0.1) end) print(co()) print(pcall(co)) end, y=function() return coroutine.yield(5) end}}
+--- steps
+new a
+call 1 m
+call 1 y
+=== prints flood
+$PRE methods={m=function(self) for i = 1, 20000 do print(i) end return 1 end, e=function(self) for i = 1, 2000 do self:emit("e") end return 2 end}, events={e={}}}
+--- steps
+new a
+call 1 m
+wait 1000
+=== who holds the queue
+$PRE draw=function(s, f) end, methods={sl=function() print("sl") rex.sleep(1) print("sl end") return 1 end, ask=function(self) return self:input{title="M"} end, q=function() print("q") return 1 end, tm=function(self) self:after(0.05, function() print("t") end) end, ts=function(self) self:after(0, function() print("ts") rex.sleep(1) print("ts end") end) end}, keys={j=function() print("j") end, k=function() print("k") rex.sleep(1) print("k end") end}, on={client_connected=function() print("ev") end}}
+--- steps
+new a
+ui 1 20 3
+bg 1 sl
+type 1 j
+event 1 client_connected {}
+call 1 tm
+wait 1200
+bg 1 sl
+bg 1 q
+wait 1200
+call 1 ts
+type 1 j
+call 1 q
+wait 1200
+call 1 tm
+type 1 k
+wait 1200
+call 1 tm
+bg 1 ask
+event 1 client_connected {}
+bg 1 q
+wait 300
+type 1 x\r
+wait 300
+=== timers while a prompt is open
+$PRE draw=function(s, f) end, methods={q=function() return 1 end, two=function(self) self:after(0.3, function() print("t", self:input{title="T"}) end) end}, keys={j=function(self) self:every(0.2, function(t) self.state.n = 1 end) print("J", self:input{title="J"}) end}}
+--- steps
+new a
+ui 1 20 3
+type 1 j
+wait 700
+type 1 x\r
+wait 300
+call 1 two
+wait 400
+type 1 y\r
+close 1
+=== close while busy
+$PRE draw=function(s, f) end, methods={sl=function() rex.sleep(4) print("sl end") return 1 end, q=function() return 1 end}, keys={j=function() rex.sleep(4) print("j end") end}, close=function() print("close") end}
+--- steps
+new a
+bg 1 sl
+close 1
+call 1 q
+new a
+ui 2 20 3
+type 2 j
+close 2
+wait 300
+=== close slow
+$PRE methods={q=function() return 1 end}, close=function() print("close") rex.sleep(20) print("close end") end}
+--- steps
+new a
+closebg 1 1000
+wait 1500
+call 1 q
+=== emit flood
+$PRE methods={e=function(self) for i = 1, 2000 do self:emit("e") end return 2 end}, events={e={}}}
+--- steps
+new a
+call 1 e
+wait 1500
+=== event queue flood
+$PRE methods={n=function(self) return self.n or 0 end}, on={client_connected=function(self) self.n = (self.n or 0) + 1 if self.n == 1 then rex.sleep(2) end end}}
+--- steps
+new a
+many 1 20000 client_connected
+wait 2500
+call 1 n

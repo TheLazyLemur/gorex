@@ -79,13 +79,18 @@ var signals = map[syscall.Signal]string{
 // exec is rex.exec(argv[, opts]): the program's result once it ends, or
 // nil and why it never ran.
 func (r *run) exec(L *lua.LState) int {
+	if r.ctx == pluginLater {
+		if why := r.whyNoWait(L, ""); why != "" {
+			L.RaiseError("rex.exec: cannot wait here: %s", why)
+		}
+	}
 	c, msg := r.startCommand(L, "rex.exec", false)
 	if c == nil {
 		return failed(L, msg)
 	}
 	// An action or key function waits for it paused, as for rex.sleep,
 	// where it can.
-	if r.ctx == configLater && r.thread != nil && r.whyNoPause(L) == "" {
+	if (r.ctx == configLater || r.ctx == pluginLater) && r.thread != nil && r.whyNoPause(L) == "" {
 		r.paused = &pause{done: c.done, values: func(L *lua.LState) []lua.LValue { return []lua.LValue{c.result(L)} }}
 		return L.Yield()
 	}
@@ -136,6 +141,9 @@ func (r *run) startCommand(L *lua.LState, fn string, start bool) (c *command, ms
 			r.warn(r.where(L), fn+": "+strings.TrimPrefix(msg, fn+": "))
 		}
 	}()
+	if r.ctx == pluginLater && r.thread == nil {
+		L.RaiseError("rex.exec: draw cannot run a command or wait for one. Run it in a callback, such as create, and draw the result")
+	}
 	argvT, ok := L.Get(1).(*lua.LTable)
 	if !ok {
 		return nil, fmt.Sprintf("%s: argv must be a table of strings, got %s", fn, L.Get(1).Type())
@@ -444,8 +452,19 @@ func handleMeta(L *lua.LState, c *command) *lua.LTable {
 		if c.stdin == nil {
 			return failed(L, "h:write: stdin is closed or was never open: start the command with stdin = true to write to it")
 		}
-		if _, err := io.WriteString(c.stdin, L.CheckString(2)); err != nil {
-			return failed(L, "h:write: "+err.Error())
+		text, stdin, wrote := L.CheckString(2), c.stdin, make(chan error, 1)
+		go func() {
+			_, err := io.WriteString(stdin, text)
+			wrote <- err
+		}()
+		select {
+		case err := <-wrote:
+			if err != nil {
+				return failed(L, "h:write: "+err.Error())
+			}
+		case <-cancelled(L): // the program reads nothing
+			c.stop()
+			L.RaiseError("%v", L.Context().Err())
 		}
 		L.Push(lua.LTrue)
 		return 1

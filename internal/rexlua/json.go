@@ -119,8 +119,14 @@ func goValue(v lua.LValue, seen ...*lua.LTable) (any, error) {
 	return nil, fmt.Errorf("cannot encode Lua %s as JSON", v.Type())
 }
 
-// jsonDepth is how deeply tables may nest in JSON, as in Rex.
-const jsonDepth = 10000
+// jsonDepth is how deeply tables may nest in JSON, and jsonValues how many
+// values there may be, as in Rex.
+const (
+	jsonDepth  = 10000
+	jsonValues = 8 << 20
+)
+
+var errJSONValues = fmt.Errorf("cannot encode more than %d values, counting a table once for every place it appears", jsonValues)
 
 // jsonEncoder writes a Lua value as JSON straight into buf, as Rex's
 // does: a first pass finds the first error in the order pairs visits,
@@ -128,6 +134,7 @@ const jsonDepth = 10000
 type jsonEncoder struct {
 	buf     []byte
 	stack   []*lua.LTable // the tables the pass is in, outermost first
+	values  int           // how many the first pass has seen
 	members []jsonMember  // the members of the objects being written
 }
 
@@ -166,6 +173,7 @@ func encodeJSON(v lua.LValue, indent bool) ([]byte, error) {
 
 // encode writes v to e.buf, or says why it has no JSON form.
 func (e *jsonEncoder) encode(v lua.LValue, indent bool) error {
+	e.values = 0
 	if err := e.check(v); err != nil {
 		return err
 	}
@@ -176,6 +184,9 @@ func (e *jsonEncoder) encode(v lua.LValue, indent bool) error {
 // check is the first error writing v would meet, in the order pairs
 // visits a table's members, a table's own cycle before its depth.
 func (e *jsonEncoder) check(v lua.LValue) error {
+	if e.values++; e.values > jsonValues {
+		return errJSONValues
+	}
 	switch v := v.(type) {
 	case *lua.LNilType, lua.LBool, lua.LString:
 		return nil

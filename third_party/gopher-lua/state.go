@@ -802,7 +802,11 @@ func (ls *LState) where(level int, skipg bool) string {
 	}
 	line := ""
 	if proto != nil {
-		line = fmt.Sprintf("%v:", proto.DbgSourcePositions[cf.Pc-1])
+		at := proto.LineDefined
+		if cf.Pc > 0 { // a tail call that fails as it begins has run nothing
+			at = proto.DbgSourcePositions[cf.Pc-1]
+		}
+		line = fmt.Sprintf("%v:", at)
 	}
 	return fmt.Sprintf("%v:%v", sourcename, line)
 }
@@ -816,10 +820,11 @@ func (ls *LState) stackTrace(level int) string {
 			cf := dbg.frame
 			buf = append(buf, fmt.Sprintf("\t%v in %v", ls.Where(i), ls.formattedFrameFuncName(cf)))
 			if !cf.Fn.IsG && cf.TailCall > 0 {
-				for tc := cf.TailCall; tc > 0; tc-- {
+				// A loop of tail calls has millions; a few fill what is kept below.
+				for range min(cf.TailCall, 20) {
 					buf = append(buf, "\t(tailcall): ?")
-					i++
 				}
+				i += cf.TailCall
 			}
 			i++
 		}
@@ -857,6 +862,8 @@ func (ls *LState) frameFuncName(fr *callFrame) (string, bool) {
 	if frame == nil {
 		if ls.Parent == nil {
 			return "main chunk", true
+		} else if fr.TailCall > 0 && ls.resumedByGo && !fr.Fn.IsG {
+			return fmt.Sprintf("<%v:%v>", fr.Fn.Proto.SourceName, fr.Fn.Proto.LineDefined), false
 		} else {
 			return "corountine", true
 		}
@@ -2228,6 +2235,7 @@ func (ls *LState) Resume(th *LState, fn *LFunction, args ...LValue) (ResumeState
 		cf.NArgs = len(args)
 		th.initCallFrame(cf)
 		th.Panic = panicWithoutTraceback
+		th.resumedByGo = true
 	} else {
 		for _, arg := range args {
 			th.Push(arg)
@@ -2247,7 +2255,9 @@ func (ls *LState) Resume(th *LState, fn *LFunction, args ...LValue) (ResumeState
 	ls.SetTop(top)
 
 	if haserror {
-		return ResumeError, newApiError(ApiErrorRun, ret[0]), nil
+		err := newApiError(ApiErrorRun, ret[0])
+		err.StackTrace = th.failedAt
+		return ResumeError, err, nil
 	} else if th.stack.IsEmpty() {
 		return ResumeOK, nil, ret
 	}

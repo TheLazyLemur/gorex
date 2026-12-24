@@ -358,6 +358,76 @@ with a schema that has both `$defs` and `definitions` is left out, where Rex
 offers it without its methods; and the arguments of a method are not checked
 against a schema whose references may lead back to themselves.
 
+## Lua modules
+
+`rex.plugin{ name = "p", module = "m" }` names a file as `require` finds it,
+from the configuration's directory: `m.lua`, `m/init.lua`, or `a/m.lua` for
+`a.m`. Rex starts its own program for it, `rex __internal lua-plugin`, and
+GoRex the `rex` of its `BinDir` (the app is its server too, and has no such
+command). It is a plugin like any other that offers the block types its file
+declares with `rex.block_type`. Measured on Rex 1.1.0-preview.2 with that
+program driven by hand and with throwaway servers. The cases of the program are
+kept in `internal/rex/testdata/luablocks`, and run on both by
+`TestLuaBlocksMatchRex`; the servers' are in `TestLuaBlocksServedLikeRex`.
+
+**Files.** Each `.lua` file in the directory of a module that has one of its
+own is parsed as the configuration is read. One that does not parse leaves the
+entry out, and its plugin as it was. A reload restarts the plugin when one of
+them changed, also when only its time did, and nothing else.
+`rex config check` names the module's file.
+
+**Callbacks.** `create`, `close`, `key`, `keys`, `on`, methods and timers of a
+block run one at a time, in the order they came; `rex.sleep`, `rex.exec`,
+`self:input` and API calls let other blocks run meanwhile. All blocks of a
+plugin share a Lua state, so one that computes holds up the others of its
+plugin, and no other plugin. A callback may compute for 1 s (`draw` for
+0.25 s, the file for 8 s as it loads) and is then stopped, inside `pcall` too;
+the third of one callback in a row to be stopped fails the block
+(`block.fault`). A callback in a call that cannot be stopped, such as opening a
+pipe nobody writes to, ends the process after about 11 s. `draw` runs once
+after the callbacks that may have changed something, at most 120 times a
+second, and cannot wait.
+
+**State.** `self.state` is saved as JSON in `state.json` of a snapshot. What
+JSON cannot hold (a function, a cycle, NaN) fails the snapshot, and the last
+good one stays. A table with other keys than 1 to n is an object, and its
+numbers come back as strings. `create` runs again for a block that is brought
+back, with its state in place. A state that is not a JSON object starts empty,
+with a warning.
+
+**Reach.** From a callback of a block, `rex.session`, `rex.block` and
+`rex.client` go to the block's own session alone, without a client:
+
+- the methods of the session but `attach`, `attach_all`, `bootstrap`,
+  `create`, `destroy`, `detach`, `list`, `move` and `transfer_window`
+  (`method not found`), and `own_block` and `disown_block` (`the caller must
+  be a client attached to the session`);
+- the methods of the other blocks in it, not its own (it would wait for
+  itself), `block.close`, `block.event` or `client.*` (`a block cannot call
+  …`).
+
+`rex.call` and `rex.invoke`, and everything from the file's own timers and
+`rex.on` handlers, use a connection of the plugin's own. It is attached to no
+session unless the file sets a `rex.on` handler, or calls `session.attach`; it
+then reaches what any client of the server's does. A module also has `io`,
+`os` and `rex.exec`, as the configuration file has.
+
+**Differences from Rex 1.1.0-preview.2**, on purpose:
+
+- State is saved about 2 s after a change as well, with a `checkpoint` action,
+  as 1.1.0-preview.3 does. preview.2 loses it in a crash.
+- A JSON `null` in the state is saved (as preview.3), though it is gone once
+  the state is read again, as in Rex, and a state that is a list
+  comes back as it was saved, where Rex starts empty.
+- A module's process that keeps more than 1 GiB of Lua values ends, and the
+  server starts it again. Rex sets no limit.
+- A screen is drawn at 2000×2000 at most.
+- `ctx` of a method that a block calls names the plugin's own connection as
+  its client; Rex's is empty.
+- `rex.tui.field`, `rex.tui.text_view`, `frame:list`, `frame:field`,
+  `frame:hints` and `frame:text_view` raise an error that says so: they are not
+  done yet.
+
 ## Not recorded yet
 
 Rex's SDK (`sdk/blockplugin/protocol`) has these too, which no plugin here
@@ -375,13 +445,8 @@ sent. GoRex sends `cancel` (`cause` `deadline`, or left to mean `abandoned`).
 - `net.status`, and the requests `net.accept`, `net.dial` and `net.who_is`.
 - When Rex counts its five warnings of a kind anew in a plugin that runs on.
 
-Rex checks every Lua file beside a module that is in a directory of its own
-(`module = "factory.blocks"`), and leaves the entry out when one does not
-compile; GoRex checks the module alone until it runs them.
-
 For `rex.json.null` as a member of an entry, Rex 1.1.0-preview.2 takes it as
 not set and 1.1.0-preview.3 refuses the entry (`got userdata`). GoRex does as
 preview.3.
 
-GoRex does not run a Lua module plugin (`rex __internal lua-plugin`) yet
-(#313), nor send the watched frame of preview.3.
+GoRex does not send the watched frame of preview.3.

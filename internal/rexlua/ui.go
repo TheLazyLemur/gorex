@@ -106,12 +106,26 @@ func (r *run) whyNoPause(L *lua.LState) string {
 	switch {
 	case r.depth > r.base:
 		return "inside an action run by rex.invoke"
+	case r.plugin != nil && L != r.thread:
+		return "inside a coroutine the callback made"
 	case L != r.thread:
 		return "inside a coroutine the action made"
 	case !r.inActionBody(L):
 		return "inside pcall, a metamethod, an iterator, or a function a library function calls"
 	}
 	return ""
+}
+
+// whyNoWait is why the running function cannot pause a plugin's callback to
+// wait for something, "" when it can: draw is why within a draw.
+func (r *run) whyNoWait(L *lua.LState, draw string) string {
+	switch {
+	case r.ctx == pluginLoad:
+		return "the file is still loading, and nothing can wait for an answer until it has. To make a call when the plugin starts, put it in rex.after(0, function() ... end)"
+	case r.thread == nil:
+		return draw
+	}
+	return r.whyNoPause(L)
 }
 
 // inActionBody reports whether the running function was called from an

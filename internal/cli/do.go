@@ -571,6 +571,9 @@ type cliHost struct {
 	scope  rexlua.Scope
 	origin string
 	calls  atomic.Int64
+	// plugin is whether the calls are a plugin's, whose rex.invoke is told
+	// of a failure as its other calls are.
+	plugin bool
 }
 
 // Call calls a method, a failure reported as Rex's CLI reports one: the
@@ -584,13 +587,17 @@ func (h *cliHost) Call(method string, args json.RawMessage) (json.RawMessage, er
 	var api *rex.APIError
 	switch {
 	case errors.As(err, &api) && api.Code == rex.CodeMethodNotFound:
-		return nil, &rexlua.NoMethod{Msg: fmt.Sprintf("stream response \"control-%d\" failed: %s (status=%d code=%s)", n, api.Msg, api.Status, api.Code)}
+		return nil, &rexlua.NoMethod{Msg: requestFailed(n, api).Error()}
 	case errors.As(err, &api):
-		return nil, fmt.Errorf("stream response \"control-%d\" failed: %s (status=%d code=%s)", n, api.Msg, api.Status, api.Code)
+		return nil, requestFailed(n, api)
 	case err != nil:
 		return nil, err
 	}
 	return out, nil
+}
+
+func requestFailed(n int64, e *rex.APIError) error {
+	return fmt.Errorf("stream response \"control-%d\" failed: %s (status=%d code=%s)", n, e.Msg, e.Status, e.Code)
 }
 
 // Invoke runs an action of the server's with client.action, then the
@@ -609,9 +616,12 @@ func (h *cliHost) Invoke(name string, args json.RawMessage, scope rexlua.Scope) 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), actionWait(h.s.g.timeout))
 	defer cancel()
+	n := h.calls.Add(1)
 	err := h.s.CallContext(ctx, "client.action", in, &out)
 	var api *rex.APIError
 	switch {
+	case errors.As(err, &api) && h.plugin:
+		return nil, requestFailed(n, api)
 	case errors.As(err, &api):
 		return nil, errors.New(api.Msg)
 	case err != nil:

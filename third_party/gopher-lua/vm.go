@@ -340,6 +340,9 @@ func threadRun(L *LState) {
 					L.Push(lv)
 					parent.Panic(L)
 				} else {
+					if L.resumedByGo {
+						L.failedAt = L.stackTrace(0)
+					}
 					L.SetTop(0)
 					L.Push(lv)
 					switchToParentThread(L, 1, true, true)

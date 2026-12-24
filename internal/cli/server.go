@@ -141,7 +141,7 @@ func serverRunCmd() *cobra.Command {
 			r.logTo(os.Stderr)
 			err = rex.ServeWith(rex.ServeOptions{
 				Dir: rex.ServerDir(r.stateDir, cmp.Or(primary.Endpoint, rex.Endpoint(sock))), Socket: sock, Primary: primary, Restore: r.restore, Config: r.config,
-				ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode), NoFS: r.noFS,
+				Program: program(), ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode), NoFS: r.noFS,
 				MaxSessions: r.maxSessions, MaxBlocks: r.maxBlocks, MaxWindows: r.maxWindows, MaxPanes: r.maxPanes,
 				BinDir: binDir(), Extra: extra, StateDir: cmp.Or(rex.MachineDir(r.stateDir), rex.Dir()), Tailscale: ts,
 				Tailscaled: r.tailscaledSocket, TailnetAllowIdentified: r.tailnetAllowIdentified, AllowAnonymous: r.allowAnonymous,
@@ -284,11 +284,20 @@ func (r runFlags) tailscaleOptions() (rex.TailscaleOptions, error) {
 // binDir is the directory of this rex, which the terminals of a server it
 // runs find first on their PATH, as Rex's do.
 func binDir() string {
+	if exe := program(); exe != "" {
+		return filepath.Dir(exe)
+	}
+	return ""
+}
+
+// program is this rex itself, whatever its file is called: the rex beside it
+// may be Rex's.
+func program() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
 	}
-	return filepath.Dir(exe)
+	return exe
 }
 
 // logTo sends the server's log to w as the flags ask.

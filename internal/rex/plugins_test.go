@@ -213,6 +213,41 @@ func TestPluginStates(t *testing.T) {
 	}
 }
 
+// TestLuaPluginRunsOnTheCLI runs a Lua module on a server whose own program is
+// not rex, as the app's is not (here it is the test's): the rex CLI in its
+// BinDir runs the module, and without one the plugin fails.
+func TestLuaPluginRunsOnTheCLI(t *testing.T) {
+	// given
+	// ... a server without a CLI, and a module
+	bin := gorexCLIBin(t)
+	ps := servePlugins(t, "", nil)
+	writeFile(t, filepath.Join(ps.dir, "m.lua"), `rex.block_type{name="com.example.p.page", title="T"}`)
+	module := `rex.plugin{ name = "p", module = "m" }`
+
+	// when
+	// ... the module is declared
+	ps.reload(module)
+
+	// then
+	// ... it fails, and starts nothing
+	ps.await(`{"name":"p","availability":{"state":"unavailable","reason":"plugin_failed","message":"the plugin failed to start"},"last_error":{"message":"this GoRex has no rex CLI to run the plugin's Lua with","at":"X"}}`)
+
+	// when
+	// ... the server has a CLI, and the module is declared anew
+	ps.reload("")
+	ps.await("")
+	ps.opts.BinDir = filepath.Dir(bin)
+	ps.reload(module)
+
+	// then
+	// ... it runs
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(ps.states(), `"creators":["com.example.p"]`); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the plugin is %s", ps.states())
+		}
+	}
+}
+
 // TestPluginReload checks what a new load of the configuration file does
 // to plugins that run.
 func TestPluginReload(t *testing.T) {

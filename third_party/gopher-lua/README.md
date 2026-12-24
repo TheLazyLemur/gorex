@@ -11,6 +11,9 @@ The changes make its Lua 5.1 compute, print and fail as Rex's does
 `buffer` (`bufferlib.go`), and the sampling profiler behind `rex.profile`
 (`profile.go`, with the main loops of `vm.go` turning to `profiledLoop` only
 while a profile runs);
+A string pattern that would take for ever ends with its state's context
+(`pattern.go`), and an error in a coroutine `LState.Resume` runs has its
+traceback (`failedAt` in `vm.go` and `state.go`).
 `internal/rexlua/libs_test.go` checks them against what Rex printed for
 the scripts of `internal/rexlua/testdata/libs`. Upstream's tests, command,
 tools and the templates `vm.go` and `state.go` were generated from are left

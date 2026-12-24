@@ -141,11 +141,14 @@ func argsSchema(v lua.LValue) (json.RawMessage, error) {
 	props := map[string]any{}
 	required := []string{}
 	var err error
-	t.ForEach(func(k, v lua.LValue) {
+	eachNamed(t, func(name string, v lua.LValue, wrong lua.LValueType) {
 		if err != nil {
 			return
 		}
-		name := lua.LVAsString(k)
+		if wrong != lua.LTNil {
+			err = fmt.Errorf(": shorthand names must be strings, got %s", wrong)
+			return
+		}
 		s, ok := v.(lua.LString)
 		if !ok {
 			err = fmt.Errorf(": shorthand type for %q must be a string, got %s", name, v.Type())

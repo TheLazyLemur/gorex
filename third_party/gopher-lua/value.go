@@ -257,6 +257,8 @@ type LState struct {
 	alloc        *allocator
 	currentFrame *callFrame
 	wrapped      bool
+	resumedByGo  bool   // a coroutine Resume runs, which keeps where it failed
+	failedAt     string // the traceback of its error
 	uvcache      *Upvalue
 	hasErrorFunc bool
 	// cCalls counts the Lua a Go function runs on this thread, as pcall,

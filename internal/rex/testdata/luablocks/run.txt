@@ -1,0 +1,351 @@
+=== handler gone
+$PRE methods={m=function(self) self.on = {} return self.on == nil end, n=function(self) return type(self.emit), type(self.draw), type(self.methods), type(self.keys) end}, keys={j=function() print("j") end}, on={block_event=function(self, e) print(rex.json.encode(e)) end}}
+--- steps
+new a
+call 1 m
+call 1 n
+=== sleep and redraw
+$PRE draw=function(s, f) print("draw", s.n) f:print(1, 1, tostring(s.n)) end, methods={m=function(self) self.n = 1 self:redraw() rex.sleep(0.4) self.n = 2 return 1 end, w=function(self) self.n = 5 rex.sleep(0.4) return 1 end}}
+--- steps
+new a
+ui 1 20 3
+call 1 m
+bg 1 w
+size 1 21 3
+wait 500
+=== cancel a call
+$PRE methods={m=function(self) print("m") rex.sleep(3) print("m end") return 1 end, e=function() print(rex.exec{"sleep", "3"}) print("e end") end, q=function() print("q") return 1 end}}
+--- steps
+new a
+bg 1 m
+raw {"type":"cancel","id":2}
+call 1 q
+bg 1 e
+raw {"type":"cancel","id":4}
+call 1 q
+wait 100
+=== call with a deadline
+$PRE methods={m=function(self) print("m", rex.time_left()) rex.sleep(3) print("m end") return 1 end, q=function() print("q") return 1 end}}
+--- steps
+new a
+ping
+=== returned prototype
+local P = rex.block_type{name="com.example.p.a", title="T", draw=function() end, methods={m=function(self) return {x=self:hello("q"), id=self.id, title=self.title, draw=type(self.draw), name=self.name, m=type(self.m)} end}}
+local n = 0 for k, v in pairs(P) do n = n + 1 print(k, v) end print("n", n, getmetatable(P))
+function P:hello(x) return "hi" .. x end
+function P:emit() return "mine" end
+print(P.name, P.title)
+--- steps
+new a
+call 1 m
+=== self functions
+$PRE methods={m=function(self)
+  local mt = getmetatable(self) print(type(mt), mt and type(mt.__index))
+  if type(mt.__index) == "function" then print("fn index") else for k, v in pairs(mt.__index) do print("idx", k, type(v)) end end
+  for _, k in ipairs{"emit","after","every","input","close","redraw","draw","notify","title","set_title","copy","call","block","session","session_id","block_id","id","name","flavor","creator","options","state","cache","size","width","height","log","open","bell","focus","settings","clipboard","checkpoint","save","invoke","exec","pick","confirm","message","host"} do
+    if self[k] ~= nil then print(k, type(self[k]), type(self[k]) ~= "function" and tostring(self[k])) end
+  end
+  print(tostring(self), type(self))
+end}}
+--- steps
+new a
+call 1 m
+=== settings
+print(rex.json.encode(rex.settings)) print(pcall(function() return rex.settings() end)) print(rex.settings.a, rex.settings.b and rex.settings.b.c)
+rex.settings.a = 5 print(rex.settings.a)
+--- settings
+{"a":1,"b":{"c":[1,2]},"n":null}
+=== no settings
+print(type(rex.settings), rex.json.encode(rex.settings))
+=== options state caller
+$PRE options={start="number?"}, create=function(self, ...) print("create", rex.json.encode(self.options), rex.json.encode(self.state), select("#", ...), (...) and rex.json.encode((...))) self.state.x = 1 self.cache.c = 2 end,
+close=function(self, ...) print("close", rex.json.encode(self.state), select("#", ...)) end,
+methods={get=function(self, args, ctx) print(select("#", args, ctx), rex.json.encode(args), ctx and rex.json.encode(ctx)) return {o=self.options, s=self.state, c=self.cache} end}}
+--- steps
+new a
+call 1 get
+new a {"start":3}
+call 2 get {"q":1}
+new a {"start":"x"}
+new a {"zzz":1}
+new a [1]
+new a null
+raw {"type":"block.call","id":99,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"get","caller":{"client_id":"client:01a2a519-615e-7b12-93c7-000000000009","principal":{"kind":"peer","transport":"unix","display":"uid 501","uid":501,"gid":20,"pid":7}}}
+close 1
+close 2
+=== options undeclared
+$PRE create=function(self) print("create", rex.json.encode(self.options)) end}
+--- steps
+new a {"start":3}
+new a [1,2]
+new a "x"
+new a 5
+=== create fails
+$PRE create=function(self) error("no " .. "way") end, close=function() print("closed") end, draw=function(s, f) print("draw") end}
+--- steps
+new a
+close 1
+=== create fails otherwise
+$PRE create=function(self) if self.options.k == 1 then error({}) elseif self.options.k == 2 then error() elseif self.options.k == 3 then error({code="conflict", message="m"}) elseif self.options.k == 4 then return nil, "why" elseif self.options.k == 5 then return false elseif self.options.k == 6 then self:close() end end}
+--- steps
+new a {"k":1}
+new a {"k":2}
+new a {"k":3}
+new a {"k":4}
+new a {"k":5}
+new a {"k":6}
+=== unknown flavor
+$PRE}
+--- steps
+new b
+=== method results
+$PRE methods={m=function(self, a)
+  local k = a.k
+  if k == "nil" then return end if k == "true" then return true end if k == "false" then return false end if k == "num" then return 1.5 end if k == "str" then return "s" end
+  if k == "empty" then return {} end if k == "arr" then return {1,2} end if k == "fn" then return function() end end if k == "nan" then return 0/0 end if k == "two" then return 1, 2 end
+  if k == "nilerr" then return nil, "why not" end if k == "falseerr" then return false, "why" end if k == "cyc" then local t = {} t.t = t return t end if k == "null" then return rex.json.null end
+  if k == "err" then error("bad") end if k == "err0" then error("bad", 0) end if k == "errt" then error({code="conflict", message="m"}) end if k == "erru" then error() end if k == "mixed" then return {1, a=2} end
+  if k == "errs" then error(setmetatable({}, {__tostring=function() return "str" end})) end if k == "nil3" then return nil, {1} end if k == "huge" then return ("x"):rep(9*1024*1024) end
+  if k == "deep" then local t = {} local r = t for i=1,2000 do t.a = {} t = t.a end return r end
+  if k == "utf" then return "\255\254" end if k == "idx" then local x = nil return x.y end
+end}}
+--- steps
+new a
+call 1 m {"k":"nil"}
+call 1 m {"k":"true"}
+call 1 m {"k":"false"}
+call 1 m {"k":"num"}
+call 1 m {"k":"str"}
+call 1 m {"k":"empty"}
+call 1 m {"k":"arr"}
+call 1 m {"k":"fn"}
+call 1 m {"k":"nan"}
+call 1 m {"k":"two"}
+call 1 m {"k":"nilerr"}
+call 1 m {"k":"falseerr"}
+call 1 m {"k":"cyc"}
+call 1 m {"k":"null"}
+call 1 m {"k":"err"}
+call 1 m {"k":"err0"}
+call 1 m {"k":"errt"}
+call 1 m {"k":"erru"}
+call 1 m {"k":"errs"}
+call 1 m {"k":"mixed"}
+call 1 m {"k":"nil3"}
+call 1 m {"k":"huge"}
+call 1 m {"k":"deep"}
+call 1 m {"k":"utf"}
+call 1 m {"k":"idx"}
+call 1 nosuch
+=== emit
+$PRE events={e={n="number"}, z={}, any={type="object"}}, methods={m=function(self, a)
+  local k = a.k
+  local function t(...) print(k, pcall(self.emit, self, ...)) end
+  t("e", {n=1}) t("e", {n="x"}) t("e", {}) t("e") t("e", {n=1,q=2}) t("e", 1) t("z") t("z", {}) t("z", {a=1}) t("nosuch", {}) t(1, {}) t() t("any", {1,2}) t("any", {}) t("any", {f=function() end}) t("com.example.p.z", {})
+  print(pcall(self.emit)) print(pcall(self.emit, {}, "z"))
+end}}
+--- steps
+new a
+call 1 m {"k":1}
+=== close self
+$PRE close=function(self) print("close") end, methods={m=function(self) print(self:close()) print("after") return 1 end}}
+--- steps
+new a
+call 1 m
+call 1 m
+close 1
+=== method results
+$PRE methods={m={args={k="string"}, run=function(self, a)
+  local k = a.k
+  if k == "nil" then return end if k == "true" then return true end if k == "false" then return false end if k == "num" then return 1.5 end if k == "str" then return "s" end
+  if k == "empty" then return {} end if k == "arr" then return {1,2} end if k == "fn" then return function() end end if k == "nan" then return 0/0 end if k == "two" then return 1, 2 end
+  if k == "nilerr" then return nil, "why not" end if k == "falseerr" then return false, "why" end if k == "cyc" then local t = {} t.t = t return t end if k == "null" then return rex.json.null end
+  if k == "err" then error("bad") end if k == "err0" then error("bad", 0) end if k == "errt" then error({code="conflict", message="m"}) end if k == "erru" then error() end if k == "mixed" then return {1, a=2} end
+  if k == "errs" then error(setmetatable({}, {__tostring=function() return "str" end})) end if k == "nil3" then return nil, {1} end if k == "huge" then return ("x"):rep(9*1024*1024) end
+  if k == "deep" then local t = {} local r = t for i=1,2000 do t.a = {} t = t.a end return r end
+  if k == "utf" then return "\255\254" end if k == "idx" then local x = nil return x.y end
+end}}}
+--- steps
+new a
+call 1 m {"k":"nil"}
+call 1 m {"k":"true"}
+call 1 m {"k":"false"}
+call 1 m {"k":"num"}
+call 1 m {"k":"str"}
+call 1 m {"k":"empty"}
+call 1 m {"k":"arr"}
+call 1 m {"k":"fn"}
+call 1 m {"k":"nan"}
+call 1 m {"k":"two"}
+call 1 m {"k":"nilerr"}
+call 1 m {"k":"falseerr"}
+call 1 m {"k":"cyc"}
+call 1 m {"k":"null"}
+call 1 m {"k":"err"}
+call 1 m {"k":"err0"}
+call 1 m {"k":"errt"}
+call 1 m {"k":"erru"}
+call 1 m {"k":"errs"}
+call 1 m {"k":"mixed"}
+call 1 m {"k":"nil3"}
+call 1 m {"k":"huge"}
+call 1 m {"k":"deep"}
+call 1 m {"k":"utf"}
+call 1 m {"k":"idx"}
+call 1 nosuch
+=== method args and ctx
+$PRE methods={none=function(self, a, c) print(rex.json.encode(a), rex.json.encode(c)) end, obj={args={type="object"}, run=function(self, a, c) print(rex.json.encode(a), rex.json.encode(c)) end}, def={args={type="object",properties={a={type="number",default=4}}}, run=function(self, a, c) print(rex.json.encode(a), rex.json.encode(c)) end}, big={args={n="number"}, run=function(self, a) print(a.n) return a end}}}
+--- steps
+new a
+call 1 none {"x":1}
+call 1 obj {"x":[1,null,{"y":null}]}
+call 1 def {}
+call 1 big {}
+call 1 big {"n":"x"}
+call 1 big {"n":12345678901234567890}
+raw {"type":"block.call","id":99,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"none","caller":{"client_id":"client:01a2a519-615e-7b12-93c7-000000000009","principal":{"kind":"peer","transport":"unix","display":"uid 501","uid":501,"gid":20,"pid":7}}}
+raw {"type":"block.call","id":98,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"none"}
+=== same name priority
+local P = rex.block_type{name="com.example.p.a", title="T", methods={m=function(self) print(self:emit(), self.id, self.foo, self.state, self.cache) self.foo = 2 self.id = "x" print(self.foo, self.id) end}}
+function P:emit() return "mine" end
+P.id = "pid" P.foo = 1 P.state = 3 P.cache = 4
+--- steps
+new a
+call 1 m
+call 1 m
+=== prototype metatable
+local P = rex.block_type{name="com.example.p.a", title="T", methods={m=function(self) print(self:hey(), self.zip) end}}
+setmetatable(P, {__index = {hey = function() return "hey" end, zip = 3}})
+--- steps
+new a
+call 1 m
+=== changing the prototype
+local P = rex.block_type{name="com.example.p.a", title="T", draw=function(s, f) f:print(1, 1, "old") end, keys={}, methods={m=function(self) end}}
+function P:draw(f) f:print(1, 1, "new") end
+P.keys.j = function() print("j") end
+P.methods.late = function() return "late" end
+P.methods.m = function() return "m2" end
+P.create = function() print("created") end
+P.on.focus = function() print("focus") end
+P.events.e = {n="number"}
+--- steps
+new a
+call 1 m
+call 1 late
+ui 1 20 3
+type 1 j
+=== bad prototype
+local P = rex.block_type{name="com.example.p.a", title="T"}
+P.draw = 1
+local Q = rex.block_type{name="com.example.q.a", title="T"}
+Q.keys = {j = 1}
+Q.keys["nokey"] = function() end
+Q.wrong = 1
+Q.title = "x"
+=== timers
+$PRE draw=function() end, methods={m=function(self)
+  local t = self:after(0.1, function(...) print("after", select("#", ...), (...) == self) end)
+  print(type(t), getmetatable(t)) print(pcall(function() return t.stop, t.cancel, t.active end))
+  local n = 0 local e e = self:every(0.05, function() n = n + 1 print("tick", n) if n == 3 then print(e:stop()) end end)
+  for _, a in ipairs{{}, {1}, {"x", print}, {-1, print}, {0/0, print}, {1/0, print}, {1, 2}, {0, function()  end}} do print(pcall(self.after, self, unpack(a))) end
+  print(pcall(self.every, self, 0, print)) print(pcall(self.every, self, -1, print)) print(pcall(self.every, self, 0.00001, print)) print(pcall(self.every, self)) print(pcall(self.after))
+  print(pcall(t.stop)) print(pcall(function() t:stop() t:stop() end))
+end, many=function(self) local n = 0 local ok, e = pcall(function() for i = 1, 5000 do self:after(1000, print) n = n + 1 end end) print(n, e) end}}
+--- steps
+new a
+call 1 m
+wait 400
+call 1 many
+=== timer errors
+$PRE methods={m=function(self) self:after(0, function() error("in timer") end) local n = 0 self:every(0.02, function() n = n + 1 if n < 5 then error("tick " .. n) end end) end}}
+--- steps
+new a
+call 1 m
+wait 300
+=== timers after close
+$PRE methods={m=function(self) self:every(0.05, function() print("tick") end) end}, close=function(self) print("close", pcall(self.after, self, 0, function() print("late") end)) end}
+--- steps
+new a
+call 1 m
+close 1
+wait 200
+=== sleeping
+$PRE methods={m=function(self) print("a", rex.time_left()) rex.sleep(0.3) print("b", rex.time_left()) return 1 end, q=function() return 2 end, p=function() print(pcall(rex.sleep, 0.2)) print("p") end, neg=function() rex.sleep(-1) end}}
+--- steps
+new a
+raw {"type":"block.call","id":70,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"m"}
+call 1 q
+wait 300
+call 1 p
+call 1 neg
+=== sleep in other callbacks
+$PRE create=function(self) rex.sleep(0.2) print("created") end, methods={m=function() print("m") end}, keys={j=function(self) print("j1") rex.sleep(0.2) print("j2") end, k=function() print("k") end},
+ draw=function(self, f) print("draw", pcall(rex.sleep, 0.1)) end, on={focus=function(self, ev) print("focus") rex.sleep(0.2) print("focus2") end}, close=function() print("close1") rex.sleep(0.2) print("close2") end}
+--- steps
+new a
+call 1 m
+ui 1 20 3
+type 1 jk
+type 1 jk
+wait 500
+event 1 focus {"action":"in"}
+event 1 focus {"action":"out"}
+wait 500
+close 1
+=== exec
+$PRE draw=function() print(pcall(rex.exec, {"echo", "x"})) print(pcall(rex.exec.start, {"echo", "x"})) end, methods={m=function(self) local r, e = rex.exec{"sh", "-c", "echo hi; pwd; echo err >&2; exit 3"} print(rex.json.encode(r), e) print(rex.exec{"nosuchprogram"}) print(pcall(rex.exec)) end,
+ bg=function(self) local h = rex.exec.start{"sh", "-c", "sleep 0.3; echo done"} print(type(h)) self.cache.h = h end, w=function(self) print(pcall(function() return type(self.cache.h:wait()) end)) end, env=function() print(rex.exec{"sh","-c","env | grep -E 'REX|HOME' | sed 's/=.*//' | sort | tr '\\n' ' '"}.stdout) end}}
+--- steps
+new a
+call 1 m
+call 1 bg
+call 1 w
+call 1 env
+ui 1 10 2
+=== rex functions at load
+local function t(n, f, ...) print(n, pcall(f, ...)) end
+t("call", rex.call, "session.list_blocks") t("session", function() return rex.session.view() end) t("client", function() return rex.client.inspect() end)
+t("block.call", rex.block.call, "com.superlogical.terminal", "write", {data="x"}) t("invoke", rex.invoke, "x") t("block", rex.block) t("queue", rex.client.queue, "x")
+t("bind", rex.bind, "a", "b") t("action", rex.action, {name="x", title="t", run=print}) t("mode", rex.mode, "x") t("unbind", rex.unbind, "x") t("on", rex.on, "focus", print) t("servers", rex.servers) t("server", rex.server, "x")
+t("after", rex.after, 0, function() print("rex.after") end) t("every", rex.every, 100, print) t("lock", rex.lock, "n") t("bindings", rex.bindings) t("modes", rex.modes) t("time_left", rex.time_left) t("settings", rex.settings)
+rex.block_type{name="com.example.p.a", title="T"}
+--- steps
+wait 300
+=== exit stdin
+$PRE methods={m=function() print(pcall(os.exit, 1)) print(pcall(io.read)) print(pcall(io.popen, "ls")) print(pcall(os.execute, "ls")) print(io.open("/etc/hosts") ~= nil) print(rex.json.encode(rex.time.now() > 1)) io.stderr:write("to stderr\n") end}}
+--- steps
+new a
+call 1 m
+=== time after a sleep
+$PRE methods={m=function(self) local t = rex.time.monotonic() while rex.time.monotonic() - t < 0.4 do end local a = rex.time_left() rex.sleep(0.2) local b = rex.time_left() t = rex.time.monotonic() while rex.time.monotonic() - t < 0.7 do end return {a = math.floor(a * 10 + 0.5), b = math.floor(b * 10 + 0.5)} end}}
+--- steps
+new a
+call 1 m
+=== a callback in another's way
+$PRE draw=function(s, f) end, keys={j=function(self) for i = 1, 3 do self:after(i * 0.05, function() print("t", i) end) end print("j") end, k=function(self) self:close() print("closed") rex.sleep(0.1) print("after") end}, methods={t=function(self) local t t = self:every(0.02, function() self.n = (self.n or 0) + 1 print(self.n) if self.n == 3 then t:stop() print(pcall(t.stop, t), tostring(t), type(t)) end end) end, bad=function(self) self:every(0.05, function() error("x") end) end}}
+--- steps
+new a
+ui 1 10 2
+type 1 jj
+call 1 t
+wait 200
+call 1 bad
+wait 180
+type 1 k
+wait 100
+=== unknown types and calls
+$PRE methods={["then"]=function() return 1 end}, create=function(self) print(rex.time_left() > 0.5, self.id) end}
+--- steps
+raw {"type":"nosuch.thing","id":8}
+new a
+call 1 then
+ping
+=== file timers
+local n = 0
+rex.after(0, function(...) print("a", select("#", ...), pcall(rex.sleep, 0)) rex.sleep(0.1) print("slept") error("oh") end)
+local t t = rex.every(0.05, function() n = n + 1 if n <= 10 then print("e", n) end if n == 6 then t:cancel() print(t:active()) end end)
+rex.after(0.02, function() local x = rex.time.monotonic() while true do end end)
+print(tostring(t):gsub("0x.*", "P"), pcall(function() return t.stop end))
+$PRE}
+--- steps
+wait 1500

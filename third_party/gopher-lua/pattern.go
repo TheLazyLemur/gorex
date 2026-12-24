@@ -22,6 +22,7 @@ type patCapture struct {
 }
 
 type matchState struct {
+	steps  uint // of match so far
 	L      *LState
 	src, p string
 	// anchor is a leading ^, which p no longer has.
@@ -118,6 +119,10 @@ func (ms *matchState) skip(s int) int {
 func (ms *matchState) raise(message string) { ms.L.RaiseError(message) }
 
 func (ms *matchState) match(s, p int) int {
+	// Some patterns take longer than anyone waits: the context ends them.
+	if ms.steps++; ms.steps&1023 == 0 && ms.L.ctx != nil && ms.L.ctx.Err() != nil {
+		ms.raise(ms.L.ctx.Err().Error())
+	}
 	if ms.depth == 0 {
 		ms.raise("pattern too complex")
 	}
