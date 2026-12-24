@@ -44,7 +44,6 @@ var (
 // output the log takes the start of each line, and no more than
 // outputPerSecond.
 const (
-	maxLine         = 8 << 20
 	maxViolations   = 20
 	violationWindow = time.Minute
 	maxWarnings     = 5 // of each kind that are logged
@@ -423,7 +422,7 @@ func (p *Plugin) read(from *os.File) {
 	}()
 	br := bufio.NewReaderSize(from, 64<<10)
 	for !p.flooded {
-		line, tooLong, err := readLine(br, maxLine)
+		line, tooLong, err := readLine(br, MaxLine)
 		if err != nil {
 			if err != io.EOF && !errors.Is(err, os.ErrClosed) {
 				slog.Warn("stopped reading the plugin", "plugin", p.cfg.Hello.Name, "error", err)
@@ -436,7 +435,7 @@ func (p *Plugin) read(from *os.File) {
 		}
 		var m Message
 		if tooLong {
-			err = fmt.Errorf("bad plugin protocol message: plugin protocol line too long: longer than %d bytes", maxLine)
+			err = fmt.Errorf("bad plugin protocol message: plugin protocol line too long: longer than %d bytes", MaxLine)
 		} else {
 			// As the values that Decode reads itself: what it passes on as
 			// JSON may go to clients, which end a connection for it.

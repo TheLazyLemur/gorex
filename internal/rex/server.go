@@ -121,6 +121,8 @@ type ServeOptions struct {
 	// BinDir is the directory of the rex CLI the server's terminals run:
 	// their REX_BIN_DIR, first on their PATH. None when empty.
 	BinDir string
+	// Program is the rex CLI that runs a Lua module: BinDir's rex when empty.
+	Program string
 	// Shell is the shell a terminal whose options name none starts; the
 	// account's login shell, as Rex's, when empty.
 	Shell string

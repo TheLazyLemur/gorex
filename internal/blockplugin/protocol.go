@@ -12,6 +12,9 @@ import (
 	"fmt"
 )
 
+// MaxLine is how long a line of the protocol may be.
+const MaxLine = 8 << 20
+
 // Message is one line of the protocol: a JSON object whose type names it.
 type Message interface{ MessageType() string }
 

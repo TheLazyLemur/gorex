@@ -26,6 +26,10 @@ const (
 	scriptLater
 	clientLoad
 	clientLater
+	// A Lua module that rex.plugin names, in a process of its own: as it
+	// loads, and in the callbacks of its blocks and timers.
+	pluginLoad
+	pluginLater
 )
 
 // rule is what a function does in a context.
@@ -49,47 +53,55 @@ const (
 	functionsOnly
 	// actionsOnly works inside an action alone.
 	actionsOnly
+	// loadOnly works while the file loads and raises an error later, a
+	// plugin's module having one rex table for both.
+	loadOnly
 )
 
 // where is Rex's "Where Each Function Works" table: the rule of each
-// function of the rex table in each context, in context order. A name
+// function of the rex table in each context, in context order, a plugin's
+// two in one, as measured on Rex 1.1.0-preview.2. A name
 // ending in .* stands for every member of its table. Where Rex's table says
 // rex.bind and rex.unbind have no effect in a script, they work on keys of
 // the script's own, which reach no keymap: rex.unbind counts what it took
 // off them, as Rex's does.
 var where = []struct {
 	names []string
-	rules [6]rule
+	rules [7]rule
 }{
-	{[]string{"bind"}, [6]rule{works, functionsOnly, works, functionsOnly, works, functionsOnly}},
-	{[]string{"unbind"}, [6]rule{works, functionsOnly, works, works, works, functionsOnly}},
-	{[]string{"mode", "bindings", "modes"}, [6]rule{works, raises, works, raises, works, raises}},
-	{[]string{"action"}, [6]rule{works, raises, works, raises, works, raises}},
-	{[]string{"host"}, [6]rule{works, raises, noEffect, raises, noEffect, raises}},
-	{[]string{"set"}, [6]rule{works, raises, checked, raises, noEffect, raises}},
-	{[]string{"plugin"}, [6]rule{works, raises, checked, raises, noEffect, raises}},
-	{[]string{"plugin.restart"}, [6]rule{fails, works, works, works, works, works}},
-	{[]string{"match.*"}, [6]rule{works, works, works, works, works, works}},
-	{[]string{"on"}, [6]rule{warns, raises, works, raises, works, raises}},
-	{[]string{"call", "session.*", "client.*", "block.call"}, [6]rule{fails, works, works, works, works, works}},
+	{[]string{"bind"}, [7]rule{works, functionsOnly, works, functionsOnly, works, functionsOnly, loadOnly}},
+	{[]string{"unbind"}, [7]rule{works, functionsOnly, works, works, works, functionsOnly, works}},
+	{[]string{"mode", "bindings", "modes"}, [7]rule{works, raises, works, raises, works, raises, loadOnly}},
+	{[]string{"action"}, [7]rule{works, raises, works, raises, works, raises, loadOnly}},
+	{[]string{"host"}, [7]rule{works, raises, noEffect, raises, noEffect, raises, missing}},
+	{[]string{"set"}, [7]rule{works, raises, checked, raises, noEffect, raises, missing}},
+	{[]string{"plugin"}, [7]rule{works, raises, checked, raises, noEffect, raises, missing}},
+	{[]string{"plugin.restart"}, [7]rule{fails, works, works, works, works, works, missing}},
+	{[]string{"match.*"}, [7]rule{works, works, works, works, works, works, missing}},
+	{[]string{"on"}, [7]rule{warns, raises, works, raises, works, raises, loadOnly}},
+	{[]string{"call", "session.*", "client.*", "block.call"}, [7]rule{fails, works, works, works, works, works, works}},
 	// rex.block fails while the file loads, as Rex's table has it, but
 	// checks its argument first, as Rex's does, so its body fails it.
-	{[]string{"block"}, [6]rule{works, works, works, works, works, works}},
-	{[]string{"invoke"}, [6]rule{warns, works, works, works, warns, works}},
+	{[]string{"block"}, [7]rule{works, works, works, works, works, works, works}},
+	{[]string{"invoke"}, [7]rule{warns, works, works, works, warns, works, works}},
 	// Not in Rex's table: rex.server raises while the file loads, and
 	// elsewhere for a server the request did not list.
-	{[]string{"server", "servers"}, [6]rule{works, works, works, works, works, works}},
-	{[]string{"client.queue"}, [6]rule{raises, actionsOnly, works, works, works, actionsOnly}},
-	{[]string{"exec", "exec.start", "exec.session", "exec.login_path", "fs.*"}, [6]rule{works, works, works, works, missing, missing}},
-	{[]string{"layout.*", "json.*", "text.*", "log", "lock"}, [6]rule{works, works, works, works, works, works}},
-	{[]string{"time.*"}, [6]rule{works, works, works, works, missing, missing}},
-	{[]string{"sleep", "time_left"}, [6]rule{works, works, works, works, missing, missing}},
-	{[]string{"wait", "stop", "every"}, [6]rule{missing, missing, works, works, missing, missing}},
+	{[]string{"server", "servers"}, [7]rule{works, works, works, works, works, works, works}},
+	{[]string{"client.queue"}, [7]rule{raises, actionsOnly, works, works, works, actionsOnly, works}},
+	{[]string{"exec", "exec.start", "exec.login_path"}, [7]rule{works, works, works, works, missing, missing, works}},
+	{[]string{"exec.session", "fs.*"}, [7]rule{works, works, works, works, missing, missing, missing}},
+	{[]string{"layout.*", "json.*", "text.*", "log", "lock"}, [7]rule{works, works, works, works, works, works, works}},
+	{[]string{"time.*"}, [7]rule{works, works, works, works, missing, missing, works}},
+	{[]string{"sleep", "time_left"}, [7]rule{works, works, works, works, missing, missing, works}},
+	{[]string{"wait", "stop"}, [7]rule{missing, missing, works, works, missing, missing, missing}},
+	{[]string{"every"}, [7]rule{missing, missing, works, works, missing, missing, works}},
+	{[]string{"block_type"}, [7]rule{missing, missing, missing, missing, missing, missing, loadOnly}},
+	{[]string{"tui.*"}, [7]rule{missing, missing, missing, missing, missing, missing, works}},
 	// Not in Rex's table, which calls it Missing in the configuration file.
-	{[]string{"after"}, [6]rule{works, works, works, works, missing, missing}},
-	{[]string{"args", "session_id", "block_id", "client_id"}, [6]rule{missing, missing, works, works, missing, missing}},
-	{[]string{"ui.*"}, [6]rule{works, works, works, works, missing, missing}},
-	{[]string{"profile.*"}, [6]rule{works, works, works, works, missing, missing}},
+	{[]string{"after"}, [7]rule{works, works, works, works, missing, missing, works}},
+	{[]string{"args", "session_id", "block_id", "client_id"}, [7]rule{missing, missing, works, works, missing, missing, missing}},
+	{[]string{"ui.*"}, [7]rule{works, works, works, works, missing, missing, missing}},
+	{[]string{"profile.*"}, [7]rule{works, works, works, works, missing, missing, missing}},
 }
 
 // bodies are the functions that do each one's work, by name. A function
@@ -111,6 +123,7 @@ var members = map[string][]string{
 	"fs":      {"exists", "home_dir", "list", "mkdir", "read", "realpath", "remove", "script_dir", "stat", "symlink", "write"},
 	"time":    {"now", "monotonic", "format", "parse"},
 	"profile": {"start", "stop"},
+	"tui":     {"style", "field", "text_view"},
 }
 
 // forwarded are the tables of rex whose every name calls the server's
@@ -202,6 +215,11 @@ type run struct {
 	thread *lua.LState
 	asked  *asked
 	paused *pause
+	// types are the block types rex.block_type declared, in order, and
+	// plugin the process that runs them, both a plugin's alone.
+	types  []*blockType
+	selves map[*lua.LTable]*luaBlock // by the self of each
+	plugin *luaPlugin
 	// L is the run's state, whose profile a call to a server pauses.
 	L *lua.LState
 }
@@ -230,14 +248,17 @@ func (r *run) state() *lua.LState {
 			return 0
 		}))
 	}
-	if r.script != nil {
+	switch {
+	case r.script != nil:
 		L.SetField(L.GetGlobal("os"), "exit", L.NewFunction(func(L *lua.LState) int { return r.exit(L, "os.exit") }))
-	} else {
+	case r.ctx == pluginLoad:
+		r.pluginLibs(L)
+	default:
 		L.SetField(L.GetGlobal("os"), "exit", L.NewFunction(func(L *lua.LState) int {
 			L.RaiseError("os.exit: Lua here cannot end the program it runs in; return, or call error(), instead")
 			return 0
 		}))
-		noStdin(L)
+		noStdin(L, "GoRex's configuration")
 	}
 	// The files dofile and loadfile load are files too.
 	for _, name := range []string{"dofile", "loadfile"} {
@@ -272,10 +293,10 @@ func (r *run) file(name string) {
 }
 
 // noStdin makes what would read stdin fail, as in Rex's configuration
-// file, where nothing could answer it: io.read and the stdin file's read
-// and lines while stdin is the input, and io.lines, dofile and loadfile
+// file, where nothing could answer it, who being what cannot: io.read
+// and the stdin file's read and lines while stdin is the input, and io.lines, dofile and loadfile
 // given no file.
-func noStdin(L *lua.LState) {
+func noStdin(L *lua.LState, who string) {
 	io := L.GetGlobal("io").(*lua.LTable)
 	stdin := L.GetField(io, "stdin")
 	wrap := func(t *lua.LTable, name string, refuse func(L *lua.LState) bool, why string) {
@@ -302,13 +323,18 @@ func noStdin(L *lua.LState) {
 		L.Pop(1)
 		return in == stdin
 	}
+	needFile := who + " cannot read stdin, so name a file"
+	if who == "" { // a module's process, of which Rex says it so
+		who = "this script"
+		needFile = "a file name is required, because this script cannot read stdin"
+	}
 	methods := L.GetField(L.GetMetatable(stdin), "__index").(*lua.LTable)
-	wrap(methods, "read", isStdin, "io.stdin:read: GoRex's configuration cannot read stdin")
-	wrap(methods, "lines", isStdin, "io.stdin:lines: GoRex's configuration cannot read stdin")
-	wrap(io, "read", inputIsStdin, "io.read: GoRex's configuration cannot read stdin; open a file with io.open or io.input first")
-	wrap(io, "lines", noArgs, "io.lines: GoRex's configuration cannot read stdin, so name a file")
-	wrap(L.G.Global, "dofile", func(L *lua.LState) bool { return L.Get(1) == lua.LNil }, "dofile: GoRex's configuration cannot read stdin, so name a file")
-	wrap(L.G.Global, "loadfile", noArgs, "loadfile: GoRex's configuration cannot read stdin, so name a file")
+	wrap(methods, "read", isStdin, "io.stdin:read: "+who+" cannot read stdin")
+	wrap(methods, "lines", isStdin, "io.stdin:lines: "+who+" cannot read stdin")
+	wrap(io, "read", inputIsStdin, "io.read: "+who+" cannot read stdin, so open a file with io.open or io.input first")
+	wrap(io, "lines", noArgs, "io.lines: "+needFile)
+	wrap(L.G.Global, "dofile", func(L *lua.LState) bool { return L.Get(1) == lua.LNil }, "dofile: "+needFile)
+	wrap(L.G.Global, "loadfile", noArgs, "loadfile: "+needFile)
 }
 
 // loadModule is require's loader of Lua files: package.path's, as
@@ -347,7 +373,7 @@ func (r *run) loadModule(L *lua.LState) int {
 func (r *run) rexTable(L *lua.LState) *lua.LTable {
 	rex := L.NewTable()
 	for _, row := range where {
-		ru := row.rules[r.ctx]
+		ru := row.rules[min(r.ctx, pluginLoad)]
 		for _, name := range row.names {
 			if base, ok := strings.CutSuffix(name, ".*"); ok {
 				if base == "match" && ru != missing {
@@ -496,6 +522,13 @@ func (r *run) ruled(L *lua.LState, name string, ru rule, body func(*run, *lua.LS
 			return L.NewFunction(func(L *lua.LState) int { return body(r, L) })
 		}
 		return nil
+	case loadOnly:
+		return L.NewFunction(func(L *lua.LState) int {
+			if r.ctx != pluginLoad {
+				L.RaiseError("%s: %s", name, raisedLater[name])
+			}
+			return body(r, L)
+		})
 	case checked:
 		return L.NewFunction(func(L *lua.LState) int {
 			settings, plugins := len(r.settings), len(r.plugins)
@@ -542,14 +575,16 @@ var raised = [6]string{
 // raisedLater is why those that raise do once the configuration file has
 // loaded, as Rex words each.
 var raisedLater = map[string]string{
-	"rex.mode":     "a mode is declared when the file loads and cannot be declared while it runs",
-	"rex.bindings": "bindings are listed while the file loads and cannot be listed while it runs",
-	"rex.modes":    "modes are listed while the file loads and cannot be listed while it runs",
-	"rex.action":   "an action is defined when the file loads and cannot be added while it runs",
-	"rex.host":     "hosts can only be declared while the file loads",
-	"rex.plugin":   "plugins can only be declared while the file loads",
-	"rex.set":      "settings can only be set while the file loads",
-	"rex.on":       "handlers are registered while the script loads",
+	"rex.block_type": "a block type is declared when the file loads and cannot be added while it runs",
+	"rex.bind":       "a binding to an action is read when the file loads and cannot be added while it runs",
+	"rex.mode":       "a mode is declared when the file loads and cannot be declared while it runs",
+	"rex.bindings":   "bindings are listed while the file loads and cannot be listed while it runs",
+	"rex.modes":      "modes are listed while the file loads and cannot be listed while it runs",
+	"rex.action":     "an action is defined when the file loads and cannot be added while it runs",
+	"rex.host":       "hosts can only be declared while the file loads",
+	"rex.plugin":     "plugins can only be declared while the file loads",
+	"rex.set":        "settings can only be set while the file loads",
+	"rex.on":         "handlers are registered while the script loads",
 }
 
 // warning is what a function that warns does: rex.on counts a handler
@@ -582,6 +617,10 @@ func (r *run) warn(source, msg string) {
 // report reports a diagnostic: printed as it comes in a script, kept
 // for the file's report otherwise.
 func (r *run) report(d Diagnostic) {
+	if r.plugin != nil {
+		r.plugin.report(d)
+		return
+	}
 	if r.out == nil {
 		r.diags = append(r.diags, d)
 		return

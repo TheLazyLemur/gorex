@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -305,7 +306,7 @@ func (sv *supervisor) add(e rexlua.DeclaredPlugin) *plugin {
 func (sv *supervisor) update(p *plugin, e rexlua.DeclaredPlugin) {
 	old := p.entry
 	p.entry = e
-	same := slices.Equal(old.Command, e.Command) && old.Module == e.Module && old.ModuleFile == e.ModuleFile &&
+	same := slices.Equal(old.Command, e.Command) && old.Module == e.Module && old.ModuleFile == e.ModuleFile && old.ModuleRoot == e.ModuleRoot &&
 		slices.Equal(old.Env, e.Env) && string(old.Settings) == string(e.Settings)
 	a := p.status.Availability
 	why := ""
@@ -320,6 +321,8 @@ func (sv *supervisor) update(p *plugin, e rexlua.DeclaredPlugin) {
 		return
 	case !old.Enabled:
 		why = "its entry enables it again"
+	case same && old.ModuleSum != e.ModuleSum:
+		why = "its Lua files changed. Its blocks are saved first, and come back when it is running again"
 	case a != nil && a.State == "unavailable" && a.Reason != pluginRestarting.Reason:
 		why = "it had stopped, and its entry was set again"
 	case !same:
@@ -525,15 +528,25 @@ func (sv *supervisor) ended(p *plugin, a Availability, failure pluginError) {
 // it then can't run blocks.
 func (sv *supervisor) run(ctx context.Context, p *plugin, e rexlua.DeclaredPlugin, r *pluginRun) (Availability, pluginError) {
 	if e.Module != "" {
-		// shortcut: no runner for Lua block types; start `rex __internal lua-plugin` here once #313 adds it.
-		slog.Warn("the plugin failed to start", "plugin", e.Name, "error", "GoRex can't run block plugins written in Lua yet")
-		return pluginFailed, pluginError{Message: "GoRex can't run block plugins written in Lua yet"}
+		// Not the server's own program: the app is its server too, and would
+		// open. Nor a rex found on PATH, which may be Rex's.
+		rex := sv.s.opts.Program
+		if rex == "" && sv.s.opts.BinDir != "" {
+			rex = filepath.Join(sv.s.opts.BinDir, "rex")
+		}
+		if _, err := exec.LookPath(rex); err != nil {
+			slog.Warn("the plugin failed to start", "plugin", e.Name, "error", "no rex CLI beside the server", "directory", sv.s.opts.BinDir)
+			return pluginFailed, pluginError{Message: "this GoRex has no rex CLI to run the plugin's Lua with"}
+		}
+		e.Command = []string{rex, "__internal", "lua-plugin", "--root=" + e.ModuleRoot, "--file=" + e.ModuleFile, "--endpoint=" + sv.endpoint}
+		slog.Info("starting a block plugin written in Lua", "plugin", e.Name, "module", e.Module, "file", e.ModuleFile, "program", rex)
+	} else {
+		info, _ := os.Stat(e.Command[0]) // Start says what is wrong with it
+		sv.mu.Lock()
+		p.program = programFile{e.Command[0], info}
+		sv.mu.Unlock()
+		slog.Info("starting a block plugin", "plugin", e.Name, "program", e.Command[0])
 	}
-	info, _ := os.Stat(e.Command[0]) // Start says what is wrong with it
-	sv.mu.Lock()
-	p.program = programFile{e.Command[0], info}
-	sv.mu.Unlock()
-	slog.Info("starting a block plugin", "plugin", e.Name, "program", e.Command[0])
 	hello, err := sv.hello(p, e)
 	if err != nil {
 		slog.Warn("the plugin failed to start", "plugin", e.Name, "error", err)

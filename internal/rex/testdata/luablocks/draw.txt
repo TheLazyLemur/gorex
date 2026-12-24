@@ -1,0 +1,288 @@
+=== text rest
+$PRE draw=function(s, f) f:print(1, 1, "e\204\129", "|", "👨‍👩‍👧", "|", "🇬🇧", "|", "☺️", "|", "é", "|", "\0", "|", "ﷺ", "|") print(f:print(1, 2, "👨‍👩‍👧")) print(f:print(1, 2, "🇬🇧")) print(f:print(1,2,"☺️")) print(f:print(1,2,"e\204\129")) f:print(1, 3, "가각힣") f:print(9, 3, "日本") f:print_right(2, "日本") print(f:print_right(1, "abcdefghijklmnopqrstuvwxyz")) end}
+--- steps
+new a
+ui 1 20 3
+=== frame pieces
+$PRE draw=function(s, f) local a, b = f:cut_left(5) a:fill(rex.tui.style{reverse=true}) b:print(1, 1, "right part long") a:print(-1, 2, "abcdefgh") b:print(-1, 2, "abcdefghi") local t, r = b:cut_top(2) r:print(1, 1, "日本日本日本日本") r:print_right(1, "Z") local x, y = r:cut_right(3) y:print(1, 1, "日本") print(a.width, a.height, b.width, x.width, y.width) print(pcall(f.row, f, "x")) print(pcall(f.cut_left, f, -1)) print(pcall(f.cut_left, f, 1.5)) print(f:row(9).width, f:row(9).height) print(f.nope, pcall(function() f.x = 1 end)) print(pcall(f.fill, f, 5)) print(pcall(f.apply, f)) print(pcall(f.fill, f)) end}
+--- steps
+new a
+ui 1 20 3
+=== apply over
+local S = rex.tui.style
+$PRE draw=function(s, f)
+ f:print(1, 1, S{fg="red", bg="blue", underline=true, link="https://a.b/c"}("abc"), "def") f:row(1):apply(S{fg="green", italic=true})
+ f:print(1, 2, S{underline="curly"}("abc")) f:row(2):apply(S{underline="none", bold=true, link="https://a.b/d"})
+ f:print(1, 3, "ab") f:row(3):apply(S{fg="default", bg={light="red", dark="blue"}}) f:row(4):fill(S{bg="red"}) f:row(4):fill()
+ f:print(1, 5, S{fg={light="red", dark="blue"}}:over(S{bg="default"})("q"), S{fg="default"}:over(S{fg="red"})("r"), S{bold=true}(S{fg="red"}("z")), S{fg="green"}(S{fg="red"}("w")))
+end}
+--- steps
+new a
+ui 1 10 5
+=== calls in draw
+$PRE draw=function(self, f)
+ for _, c in ipairs{{"call", function() rex.call("x") end}, {"view", function() rex.session.view() end}, {"inv", function() rex.invoke("x") end}, {"blk", function() rex.block("x") end}, {"input", function() self:input{} end}, {"every", function() self:every(1, print):stop() end}, {"after", function() rex.after(1, print):cancel() end}, {"lock", function() print(rex.lock("a")) end}, {"left", function() print(rex.time_left() < 0.26, rex.time_left() > 0.2) end}, {"startx", function() print(rex.exec.start{"/bin/echo"}) end}, {"q", function() rex.client.queue("x") end}} do print(c[1], pcall(c[2])) end
+end}
+--- steps
+new a
+ui 1 10 2
+=== two screens
+$PRE draw=function(self, f) f:print(1, 1, f.width .. "x" .. (self.state.n or 0)) end, keys={j=function(self) self.state.n = (self.state.n or 0) + 1 end}}
+--- steps
+new a
+ui 1 10 2
+raw {"type":"terminal.open","id":77,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","stream_id":2,"token":"AAAAAAAAAAAAAAAAAAAAAA","size":{"columns":12,"rows":2,"cell_width":8,"cell_height":16}}
+wait 200
+type 1 j
+raw {"type":"data.cancel","block_id":"block:01a2a519-615e-7b12-93c7-000000000001","stream_id":1,"cause":"gone"}
+wait 100
+call 1 write
+=== no screen
+$PRE}
+--- steps
+new a
+raw {"type":"terminal.open","id":77,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","stream_id":2,"token":"AAAAAAAAAAAAAAAAAAAAAA","size":{"columns":12,"rows":2,"cell_width":8,"cell_height":16}}
+raw {"type":"terminal.open","id":78,"block_id":"block:01a2a519-615e-7b12-93c7-000000000002","stream_id":2,"token":"AAAAAAAAAAAAAAAAAAAAAA","size":{"columns":12,"rows":2,"cell_width":8,"cell_height":16}}
+raw {"type":"block.close","id":79,"block_id":"block:01a2a519-615e-7b12-93c7-000000000002"}
+raw {"type":"block.snapshot","id":80,"block_id":"block:01a2a519-615e-7b12-93c7-000000000002","dir":"/tmp"}
+raw {"type":"block.create","id":81,"session_id":"session:01a2a519-615e-7b12-93c7-6d527f9b3e00","block_id":"block:01a2a519-615e-7b12-93c7-000000000001","creator":"com.example.p","flavor":"a"}
+raw {"type":"block.create","id":82,"session_id":"session:01a2a519-615e-7b12-93c7-6d527f9b3e00","block_id":"block:01a2a519-615e-7b12-93c7-000000000003","creator":"com.example.zz","flavor":"a"}
+=== styles printed
+local s = {}
+for _, k in ipairs{"bold","dim","faint","italic","underline","blink","reverse","inverse","strikethrough","strike","overline","hidden","conceal"} do s[#s+1] = {k, true} end
+for _, c in ipairs{"red","bright_red","default","black","white","gray","grey","orange","#ff8800","#f80","ff8800","rgb(1,2,3)","5","accent","muted","foreground","background","bright_black","","RED"} do s[#s+1] = {"fg", c} s[#s+1] = {"bg", c} end
+s[#s+1] = {"fg", 5} s[#s+1] = {"fg", 255} s[#s+1] = {"fg", 256} s[#s+1] = {"fg", -1} s[#s+1] = {"fg", 1.5} s[#s+1] = {"fg", {1,2,3}} s[#s+1] = {"fg", true} s[#s+1] = {"bold", 1} s[#s+1] = {"bold", false}
+for _, u in ipairs{"single","double","curly","dotted","dashed","none","x"} do s[#s+1] = {"underline", u} end
+s[#s+1] = {"underline_color", "red"} s[#s+1] = {"link", "https://x.y"} s[#s+1] = {"url", "https://x.y"} s[#s+1] = {"color", "red"} s[#s+1] = {"foreground", "red"} s[#s+1] = {1, "bold"} s[#s+1] = {"min_width", 3} s[#s+1] = {"max_width", 3} s[#s+1] = {"width", 3}
+$PRE draw=function(self, f)
+  for i, p in ipairs(s) do local ok, e = pcall(function() f:print(((i-1) % 20) * 4 + 1, math.floor((i-1) / 20) + 1, rex.tui.style{[p[1]] = p[2]}(string.format("%03d", i))) end) if not ok then print(i, p[1], tostring(p[2]), e) end end
+end}
+--- steps
+new a
+ui 1 80 6
+=== spans
+local st = rex.tui.style{fg="red", bold=true}
+print(pcall(st)) print(pcall(st, 1, "b")) print(pcall(st, {})) print(pcall(st, true)) print(pcall(st, nil)) print(tostring(st), tostring(st("x"))) print(type(st("x")), getmetatable(st("x")))
+print(pcall(st.over, st, st)) print(pcall(st.over, st, {})) print(pcall(st.over, st))
+local ul = rex.tui.style{italic=true, bg="blue"}
+$PRE draw=function(self, f)
+  print(f:print(1, 1, "a", st("b"), 5, ul("c"), "d"))
+  f:print(1, 2, ul(st("nested"), "plain")) f:print(1, 3, st:over(ul)("over")) f:print(1, 4, ul:over(st)("over2")) f:print(1, 5, rex.tui.style{fg="green"}:over(st)("green"))
+  print(f:print_right(6, st("right"), "x")) 
+  f:fill(ul) 
+  f:print(5, 5, "p") f:row(6):apply(st) f:print(1, 7, "日本", st("語")) print(#tostring(st("a")))
+end}
+--- steps
+new a
+ui 1 20 7
+=== cut pairs
+$PRE draw=function(self, f)
+  for _, k in ipairs{"cut_top","cut_bottom","cut_left","cut_right"} do for _, n in ipairs{0, 1, 2, 99, -3} do local r = {f[k](f, n)} local s = {} for i, x in ipairs(r) do s[i] = tostring(x) end print(k, n, table.concat(s, " ")) end end
+  local a, b = f:cut_right(5) b:print(1, 1, "B") a:print(1, 1, "A") local c, d = b:cut_bottom(1) d:print(1, 1, "日本語") c:print(5, 2, "日") a:print(-1, 2, "日x") print(f.width, a.width, b.width) a:fill(rex.tui.style{bg="red"})
+end}
+--- steps
+new a
+ui 1 20 4
+=== banner and screens
+$PRE draw=function(s, f) f:print(1, 1, "hi") f:print(1, 3, "bottom") end, create=function(self) error("ab\ncd\tef") end, methods={s=function(self) self:set_title("one\ntwo\27]") self:copy("a") self:copy("b") end}}
+--- steps
+new a
+ui 1 40 3
+call 1 s
+call 1 s
+size 1 30 3
+=== frame members
+$PRE draw=function(self, f)
+  for _, k in ipairs{"print","print_right","print_center","fill","row","rows","column","col","cut_left","cut_right","cut_top","cut_bottom","apply","width","height","x","y","list","field","hints","text_view","image","clear","box","border","cursor","sub","split","pad","inset","style","text","link","link_at","wrap","title","set_title","line","rect","area","region","clip","scroll","theme","focused","columns","size","cell_width","cell_height","draw","bg","fg","center","print_wrapped","progress","spinner","table","tabs","button","mouse","on_click","click","hit","canvas","cells"} do
+    local ok, v = pcall(function() return f[k] end) if not ok or v ~= nil then print(k, ok and type(v) or v, type(v) == "number" and v or "") end end
+  print(tostring(f):gsub("0x%x+", "P"), getmetatable(f)) print(pcall(function() f.x = 1 end)) print(pcall(function() return #f end)) print(pcall(function() return f[1] end))
+  self.cache.f = f
+end, methods={m=function(self) print(pcall(function() self.cache.f:print(1, 1, "late") end)) print(pcall(function() return self.cache.f.width end)) end}}
+--- steps
+new a
+ui 1 20 5
+call 1 m
+=== print args
+$PRE draw=function(self, f)
+  local function t(...) print(pcall(f.print, f, ...)) end
+  t() t(1) t(1, 1) t(1, 1, nil) t(1, 1, 5) t(1, 2, true) t(1, 2, {}) t("1", 1, "x") t(1.5, 1, "x") t(0, 1, "zero") t(-2, 3, "minus") t(1, 0, "x") t(1, 99, "x") t(99, 1, "x") t(18, 4, "clipped") t(0/0, 1, "x") t(1/0, 1, "x") t(1, 5, "a", 1) t(1, 5, "a", "bold") t(1, 5, "a", {nosuch=1})
+  print(pcall(f.print)) print(pcall(f.print, {}, 1, 1, "x"))
+end}
+--- steps
+new a
+ui 1 20 5
+=== text
+$PRE draw=function(self, f)
+  f:print(1, 1, "a日本b") f:print(1, 2, "a\tb\nc\rd") f:print(1, 3, "e\27[31mred\7") f:print(1, 4, "e\204\129x 👨‍👩‍👧 y") f:print(1, 5, "bad\255\254z") f:print(9, 6, "日本語") f:print(0, 7, "日本") f:print(1, 8, "") f:print(1, 9, "\226\128\174rtl\226\128\139z\194\133")
+end}
+--- steps
+new a
+ui 1 10 9
+=== styles
+local s = {}
+for _, k in ipairs{"bold","dim","faint","italic","underline","blink","reverse","inverse","strikethrough","strike","overline","hidden","conceal"} do s[#s+1] = {k, true} end
+for _, c in ipairs{"red","bright_red","default","black","white","gray","grey","orange","#ff8800","#f80","ff8800","rgb(1,2,3)","5","accent","muted","foreground","background","bright_black","","RED"} do s[#s+1] = {"fg", c} s[#s+1] = {"bg", c} end
+s[#s+1] = {"fg", 5} s[#s+1] = {"fg", 255} s[#s+1] = {"fg", 256} s[#s+1] = {"fg", -1} s[#s+1] = {"fg", 1.5} s[#s+1] = {"fg", {1,2,3}} s[#s+1] = {"fg", true} s[#s+1] = {"bold", 1} s[#s+1] = {"bold", false}
+for _, u in ipairs{"single","double","curly","dotted","dashed","none","x"} do s[#s+1] = {"underline", u} end
+s[#s+1] = {"underline_color", "red"} s[#s+1] = {"link", "https://x.y"} s[#s+1] = {"href", "https://x.y"} s[#s+1] = {"color", "red"} s[#s+1] = {"foreground", "red"} s[#s+1] = {"attrs", "bold"} s[#s+1] = {1, "bold"} s[#s+1] = {"style", "bold"}
+$PRE draw=function(self, f)
+  local x = 1
+  for i, p in ipairs(s) do local ok, e = pcall(f.print, f, ((i-1) % 20) * 4 + 1, math.floor((i-1) / 20) + 1, string.format("%03d", i), {[p[1]] = p[2]}) if not ok then print(i, p[1], tostring(p[2]), e) end end
+end}
+--- steps
+new a
+ui 1 80 6
+=== tui style
+print(pcall(rex.tui.style)) print(pcall(rex.tui.style, {bold=true})) print(pcall(rex.tui.style, {nope=true})) print(pcall(rex.tui.style, "x"))
+local st = rex.tui.style{fg="red", bold=true}
+print(type(st), getmetatable(st)) if type(st) == "table" then for k, v in pairs(st) do print("st", k, v) end end
+for _, k in ipairs{"over","fg","bold","render","text","with","merge"} do local ok, v = pcall(function() return st[k] end) print(k, ok, type(v)) end
+$PRE draw=function(self, f)
+  f:print(1, 1, "a", st) f:print(1, 2, st("called")) f:print(1, 3, {"x", st("y"), "z"}) f:print(1, 4, st:over{italic=true}("over"))
+  f:print(1, 5, st("in"), {bg="blue"}) f:print(1, 6, {st("a"), {"b", "c"}})
+end}
+--- steps
+new a
+ui 1 20 6
+=== cuts
+$PRE draw=function(self, f)
+  local function d(n, r) print(n, type(r), r and r.width, r and r.height) end
+  d("f", f)
+  local top = f:cut_top(1) d("top", top) d("rest", f) local bot = f:cut_bottom(2) d("bot", bot) d("rest", f)
+  local l = f:cut_left(3) d("l", l) local r = f:cut_right(4) d("r", r) d("rest", f)
+  top:print(1, 1, "toptoptoptoptoptoptop") bot:print(1, 2, "bot") bot:print(1, 3, "out") l:print(1, 1, "left") r:print(1, 1, "right") f:print(1, 1, "middlemiddlemiddle") f:print(0, 2, "m")
+  local big = f:cut_top(99) d("big", big) d("rest", f) f:print(1, 1, "none") d("neg", select(2, pcall(f.cut_left, f, -1))) d("zero", f:cut_left(0)) print(pcall(f.cut_left, f, 1.5)) print(pcall(f.cut_left, f, "a")) print(pcall(f.cut_left, f))
+end}
+--- steps
+new a
+ui 1 20 6
+=== fill row right apply
+$PRE draw=function(self, f)
+  local function t(n, ...) print(n, pcall(f[n], f, ...)) end
+  t("fill") t("fill", "x") t("fill", {bg="blue"}) t("fill", ".", {fg="red"}) t("fill", "日") t("fill", "ab") t("fill", 1)
+  t("print_right", 1, "r") t("print_right", 1, 1, "r") t("print_right", 2, "right", {bold=true}) t("print_right") t("print_right", 10, 3, "r3")
+  t("row") t("row", 1) t("row", 9) t("row", 0) t("row", 2, 1) local ok, r = pcall(f.row, f, 4) if ok and r then print("row", type(r), r.width, r.height) r:print(1, 1, "inrow") end
+  t("apply") t("apply", {bold=true}) t("apply", 1, 1, 3, 1, {reverse=true}) t("apply", "x")
+end}
+--- steps
+new a
+ui 1 12 5
+=== draw count
+local n = 0
+$PRE draw=function(self, f) n = n + 1 print("draw", n) f:print(1, 1, "n" .. (self.state.n or 0)) end, keys={j=function(self) self.state.n = (self.state.n or 0) + 1 end, k=function() end},
+ on={focus=function() end}, methods={m=function(self) end, r=function(self) print(self:redraw()) self:redraw() end, slow=function(self) self.state.n = 5 rex.sleep(0.2) self.state.n = 6 end, ev=function(self) self:every(0.005, function() self.state.n = self.state.n + 1 end) end}}
+--- steps
+new a
+call 1 m
+ui 1 20 3
+wait 100
+type 1 j
+type 1 k
+type 1 x
+call 1 m
+call 1 r
+event 1 focus {"action":"in"}
+event 1 session_view_changed {}
+size 1 20 3
+size 1 10 3
+size 1 0 0
+call 1 slow
+wait 300
+=== draw fails
+$PRE draw=function(self, f) f:print(1, 1, "before") if self.state.ok then f:print(1, 2, "fine") return end local function deep() error("draw broke") end deep() end, keys={j=function(self) self.state.ok = true end}}
+--- steps
+new a
+ui 1 60 12
+type 1 k
+size 1 20 4
+type 1 j
+=== draw fails with table
+$PRE draw=function(self, f) error({}) end}
+--- steps
+new a
+ui 1 60 12
+=== title and copy
+$PRE draw=function(self, f) if self.drawn then return end self.drawn = true print(pcall(self.set_title, self, "in draw")) print(pcall(self.copy, self, "x")) print(pcall(self.redraw, self)) print(pcall(self.after, self, 1, print)) print(pcall(self.emit, self, "e")) self.state.z = 1 end, events={e={}},
+ methods={t=function(self) print(self:set_title("hello\27]\n x")) print(pcall(self.set_title, self)) print(pcall(self.set_title, self, 5)) print(pcall(self.set_title, self, "")) self:set_title("two") end, c=function(self) print(self:copy("text\n")) print(pcall(self.copy, self)) end}}
+--- steps
+new a
+call 1 t
+call 1 c
+ui 1 10 2
+wait 200
+call 1 t
+wait 200
+call 1 c
+wait 200
+snap 1
+=== draw closes
+$PRE draw=function(self, f) f:print(1, 1, "bye") print("draw", pcall(self.close, self)) end, close=function() print("close") end}
+--- steps
+new a
+ui 1 10 2
+snap 1
+close 1
+=== no draw calls
+$PRE methods={t=function(self) print(pcall(self.set_title, self, "x")) print(pcall(self.copy, self, "x")) print(pcall(self.redraw, self)) print(pcall(self.input, self, {title="x"})) end}}
+--- steps
+new a
+call 1 t
+=== failure banner
+$PRE draw=function(s, f) f:print(1, 1, "x" .. (s.state.n or 0)) f:print(1, 3, "bottom line here") end, keys={j=function(self) error("oh no") end, k=function(self) self.state.n = (self.state.n or 0) + 1 end, t=function(self) self:after(0.05, function() error("timer broke") end) end, s=function() while true do end end},
+ methods={m=function() error("method broke") end, ok=function() end, sleepy=function() rex.sleep(5) end, fault=function(self) self:every(0, print) end}, on={focus=function() error("focus broke") end, client_connected=function() error("event broke") end}, key=function() error("any key") end, create=function() error("create broke") end}
+--- steps
+new a
+ui 1 60 3
+type 1 j
+wait 200
+type 1 k
+type 1 j
+type 1 j
+type 1 t
+wait 200
+type 1 q
+call 1 m
+type 1 \u001b[I
+event 1 client_connected {}
+size 1 20 3
+call 1 ok
+type 1 k
+type 1 s
+wait 1500
+type 1 k
+wait 6000
+=== light and dark
+local st = rex.tui.style{fg={light="red", dark="#00ff00"}}
+print(pcall(rex.tui.style, {fg={light="red"}})) print(pcall(rex.tui.style, {fg={light="nope", dark="red"}})) print(pcall(rex.tui.style, {fg={light={light=1,dark=2}, dark="red"}}))
+$PRE draw=function(s, f) f:print(1, 1, st("x")) print("draw") end}
+--- steps
+new a
+ui 1 24 3
+type 1 \u001b[?997;2n
+type 1 \u001b[?997;2n
+type 1 \u001b[?997;1n
+=== styles over
+local S = rex.tui.style
+$PRE draw=function(s, f)
+ f:print(1, 1, S{fg="red", bold=true}:over(S{bg="blue", fg="green", italic=true})("a"), S{bold=false}:over(S{bold=true})("b"), S{underline="curly"}:over(S{underline=true})("c"), S{link="https://a.b/c"}("link"), S{link="https://a.b/c"}("two"), S{link="https://a.b/d"}("three"))
+ f:print(1, 2, S{fg="red"}("x"), "y", S{fg="red"}("z"), S{fg="red", bg=17}(" "), S{}(" "), S{bg="#123"}("  "), "k")
+ f:print(1, 3, S{fg="default"}("d"), S{bg="default"}("e"), S{fg="bright_white", bg="bright_black"}("f"), S{fg=0}("0"), S{fg=7}("7"), S{fg=8}("8"), S{fg=15}("9"), S{fg=16}("6"), S{bg=9}("B"))
+ f:print(1, 4, S{dim=true}("d"), S{reverse=true}("r"), S{strikethrough=true}("s"), S{underline="double"}("u"), S{underline="dotted"}("o"), S{underline="dashed"}("a"), S{underline="none"}("n"), S{underline="single"}("i"))
+ f:row(5):fill(S{bg="red"}) f:row(5):print(2, 1, "on fill", S{fg="blue"}("blue"))
+ f:row(6):print(1, 1, "apply") f:row(6):apply(S{bold=true, reverse=true}) f:print(3, 6, S{dim=true}("q"))
+ f:print(20, 1, "日本") f:print(21, 1, "x") f:print(1, 7, S{link=""}("nolink"), S{bold=true}(5, " ", 6.5))
+end}
+--- steps
+new a
+ui 1 40 8
+=== style checks
+local S = rex.tui.style
+for i, a in ipairs{ {bold=1}, {underline="wavy"}, {underline=1}, {link=5}, {fg="nope"}, {fg=256}, {fg=-1}, {fg=1.5}, {fg="#12"}, {fg="#12345g"}, {fg="RED"}, {fg=true}, {fg={}}, {fg={light="red"}}, {zz=1, aa=2}, {1}, {link="a\27b"}, {link="a b"}, {fg="bright-red"}, {fg="brightred"}, {fg="gray"}, {fg=""} } do print(i, pcall(S, a)) end
+print(pcall(S)) print(pcall(S, 5)) print(pcall(S, "x")) print(pcall(S{}, {})) print(pcall(S{}, nil)) print(pcall(S{}, true)) print(pcall(S{})) print(pcall(S{}.over, S{}, 5)) print(pcall(S{}.over)) print(pcall(function() return S{}.nope end)) print(pcall(function() S{}.x = 1 end)) print(tostring(S{}), tostring(S{}("x")), S{} == S{}, type(S{}), type(S{}("x"))) print(pcall(function() return S{}("a") .. "b" end)) print(pcall(function() return #S{}("abc") end)) print(pcall(S{}, S{bold=true}("x")))
+print(pcall(function() return rex.text.width(S{}("abc")) end))
+$PRE}
+=== tostring in print
+$PRE draw=function(s, f) f:print(1, 1, 1, 1.5, 1e20, -0, 1/3, 100000000000000) f:print(1, 2, "a\tb\nc") print(f:print(1, 3, "")) print(f:print(5, 3)) print(f:print(-3, 3, "abcdef")) print(f:print(99, 3, "x")) print(f:print(1, 9, "row")) print(f:print(1.5, 1, "x")) end}
+--- steps
+new a
+ui 1 60 3

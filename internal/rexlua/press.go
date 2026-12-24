@@ -350,7 +350,7 @@ func (k *Runtime) Handle(e Event, host Host) []error {
 	L := k.L
 	k.r.host, k.r.scope = host, Scope{SessionID: e.SessionID, BlockID: e.BlockID}
 	var errs []error
-	for _, fn := range k.r.listening(e.Names) {
+	for _, l := range k.r.listening(e.Names) {
 		ctx, cancel := gocontext.WithTimeout(gocontext.Background(), 5*time.Second)
 		L.SetContext(ctx)
 		c := L.NewTable()
@@ -358,7 +358,7 @@ func (k *Runtime) Handle(e Event, host Host) []error {
 		if e.BlockID != "" {
 			c.RawSetString("block_id", lua.LString(e.BlockID))
 		}
-		if err := L.CallByParam(lua.P{Fn: fn, Protect: true}, c, fromJSON(L, e.Fields)); err != nil {
+		if err := L.CallByParam(lua.P{Fn: l.fn, Protect: true}, c, fromJSON(L, e.Fields)); err != nil {
 			errs = append(errs, k.r.luaError(err))
 		}
 		L.RemoveContext()

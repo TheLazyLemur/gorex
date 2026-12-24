@@ -1,0 +1,631 @@
+=== error values
+$PRE methods={n=function() error(nil) end, ts=function() error(setmetatable({}, {__tostring=function() return "TS" end})) end, m=function() error({message="msg"}) end, me=function() error({message="a\27[31mb\n\tc"}) end, num=function() error(5) end, lv=function() error("lv", 2) end, l0=function() error("l0", 0) end, b=function() error(true) end, f=function() error(print) end, rn=function() return nil, {1} end, rf=function() return nil, setmetatable({}, {__tostring=function() return "WHY" end}) end, rfalse=function() return false, "no" end, r3=function() return 1, 2, 3 end, r0=function() return end}, create=function(self) self:after(0, function() error(setmetatable({}, {__tostring=function() while true do end end})) end) end}
+--- steps
+new a
+call 1 n
+call 1 ts
+call 1 m
+call 1 me
+call 1 num
+call 1 lv
+call 1 l0
+call 1 b
+call 1 f
+call 1 rn
+call 1 rf
+call 1 rfalse
+call 1 r3
+call 1 r0
+alive
+=== states apart
+local kept
+$PRE methods={share=function(self) if kept then self.state = kept else kept = self.state end self.state.by = self.id end, set=function(self) self.state.x = (self.state.x or 0) + 1 return self.state end, meta=function(self) self.state = setmetatable({a=1}, {__index={b=2}, __pairs=function() error("p") end, __len=function() return 9 end}) return self.state.b end}}
+--- steps
+new a
+new a
+call 1 set
+call 2 set
+call 1 share
+call 2 share
+call 1 set
+snap 1
+snap 2
+call 1 meta
+snap 1
+snap 2
+=== self changed
+$PRE methods={id=function(self) self.id = "other" self.options = nil return self.id end, emit=function(self) self:emit("e") return self.id end, unmeta=function(self) setmetatable(self, nil) return self.emit == nil end, get=function(self) return {self.id, self.options == nil, self.emit == nil} end}, events={e={}}}
+--- steps
+new a {}
+call 1 id
+call 1 emit
+snap 1
+call 1 unmeta
+call 1 get
+snap 1
+close 1
+=== titles hostile
+$PRE draw=function() end, methods={t=function(self, a) self:set_title(a.t) end, tn=function(self, a) return {pcall(self.set_title, self, a.v)} end, raw=function(self) self:set_title("a\156b\157c\7d\27\\e\127f\0g") end, long=function(self) self:set_title(("é"):rep(5000)) end}}
+--- steps
+new a
+ui 1 20 3
+call 1 t {"t":"plain"}
+call 1 t {"t":"a\u001b]0;evil\u0007b"}
+call 1 t {"t":"a\u001b\\b\nc\rd\te"}
+call 1 t {"t":"c1 \u009c\u009d\u0090 x"}
+call 1 t {"t":"\u202e rtl \u2066 \u200b \ue000 \ufeff \u2028"}
+call 1 raw
+call 1 long
+call 1 t {"t":""}
+call 1 t {"t":"after"}
+call 1 tn {"v":5}
+call 1 tn {"v":{}}
+call 1 tn {}
+size 1 30 3
+=== copies hostile
+$PRE draw=function() end, methods={c=function(self) self:copy("a\27\\b\7\0\255") end, many=function(self) for i = 1, 20 do self:copy("c" .. i) end end, empty=function(self) self:copy("") end, bad=function(self) return {pcall(self.copy, self, {}), pcall(self.copy, self)} end, num=function(self) self:copy(12) end}}
+--- steps
+new a
+ui 1 10 2
+call 1 c
+call 1 many
+call 1 empty
+call 1 num
+call 1 bad
+=== links hostile
+local S = rex.tui.style
+$PRE draw=function(self, f) for i, l in ipairs{"http://a;b", "a\7b", "a\27\\b", "a\156b", "a\194\156b", "", "日本", "a\nb", ("x"):rep(3000), "a\226\128\174b"} do print(i, pcall(function() f:print(1, i, S{link=l}("l" .. i)) end)) end end}
+--- steps
+new a
+ui 1 10 10
+=== errors hostile
+$PRE draw=function(self, f) f:print(1, 1, "partial") error(self.e or "e\27]0;x\7\n\nsecond\226\128\174 line\194\155 \255 " .. ("wide日"):rep(20)) end, methods={m=function(self) self.e = {message=("long "):rep(500)} end, z=function(self) self.e = "" end}, keys={["j"]=function() error("key\27[31m\7 日本 \194\155") end}}
+--- steps
+new a
+ui 1 20 6
+call 1 m
+call 1 z
+type 1 j
+size 1 1 1
+size 1 200 40
+=== banner hostile
+$PRE draw=function(self, f) f:print(1, 1, "ok") end, keys={["j"]=function() error("key\27[31m\7 日本 \194\155" .. ("x"):rep(100)) end, k=function() error({message="t\nu"}) end}, on={paste=function(_, p) error(p.text) end}}
+--- steps
+new a
+ui 1 40 3
+type 1 j
+type 1 k
+type 1 \u001b[200~a\u001bb\u0007c\u009bd\r\ne\u001b[201~
+size 1 10 1
+=== sizes odd
+$PRE draw=function(self, f) f:print(1, 1, f.width .. "x" .. f.height) f:print(f.width, f.height, "日") end, on={resize=function(self, s) print(s.width, s.height) end}}
+--- steps
+new a
+ui 1 0 0
+size 1 0 5
+size 1 5 0
+size 1 1 1
+size 1 2 1
+size 1 300 1
+size 1 2 1
+=== timer values
+$PRE methods={m=function(self) for i, v in ipairs{-1, 0/0, 1/0, 1e18, 1e300, "1", "x", true, 0.0000001} do print(i, pcall(self.after, self, v, function() print("t", i) end)) print(i, pcall(self.every, self, v, function() end)) end end, s=function(self) local n = 0 local t t = self:every(0.02, function() n = n + 1 print("n", n) if n == 2 then t:stop() t:stop() end end) end, x=function(self) local t = self:after(0.05, function() print("no") end) t:stop() print(pcall(t.stop)) print(pcall(t.stop, {})) print(pcall(function() return t.nope end)) print(pcall(function() t.x = 1 end)) end, full=function(self) local n, why = 0 while true do local ok, e = pcall(self.after, self, 60, print) if not ok then why = e break end n = n + 1 end return {n, why} end}}
+--- steps
+new a
+call 1 m
+wait 200
+new a
+call 2 s
+call 2 x
+wait 300
+call 2 full
+=== encoding limits
+$PRE methods={loop=function() return setmetatable({1}, {__index=function() while true do end end}) end, deep=function() local t = {} for i = 1, 5000 do t = {t} end return t end, d200=function() local t = {} for i = 1, 200 do t = {t} end return t end, bad=function() return "a\255b\0c" end, badkey=function() return {["a\255"]=1} end, big=function() return ("x"):rep(9 * 1024 * 1024) end, mixed=function() return {1, 2, x=3} end, holes=function() return {1, nil, 3} end, empty=function() return {} end, num=function() return {1e15, 1e21, 0.1, -0, 1e-7, 123456789012345678} end, inf=function() return 1/0 end}}
+--- steps
+new a
+call 1 loop
+call 1 deep
+call 1 d200
+call 1 bad
+call 1 badkey
+call 1 big
+call 1 mixed
+call 1 holes
+call 1 empty
+call 1 num
+call 1 inf
+alive
+=== restore hostile
+$PRE methods={g=function(self) return self.state end}}
+--- steps
+restore a {"files":{"state.json":"{\"a\":1,\"a\":2}"}}
+call 1 g
+restore a {"files":{"state.json":"{\"a\":1} trailing"}}
+call 2 g
+restore a {"files":{"state.json":"  {\"a\":1}\n"}}
+call 3 g
+restore a {"files":{"state.json":"{\"a\":1e999}"}}
+call 4 g
+restore a {"files":{"state.json":"{\"a\":\"\\u0000\\ud800\"}"}}
+call 5 g
+restore a {"files":{"state.json":"{\"\":{\"\":[[],{}]}}"}}
+call 6 g
+snap 6
+restore a {"files":{"state.json":"{\"a\":-0,\"b\":0.1,\"c\":1E2}"}}
+snap 7
+=== require
+package.path = "/nowhere"
+print(pcall(require, "one"))
+print(pcall(require, "sub.two"))
+print(pcall(require, "../m"))
+print(pcall(require, ""))
+print(pcall(require, "cyc"))
+print(pcall(require, "bad"))
+print(pcall(require, "bad"))
+$PRE methods={r=function() return {pcall(require, "late")} end, one=function() return require("one") == require("one") end, d=function() return {pcall(dofile, "one.lua")} end, no=function() return {pcall(require, "nosuch")} end}}
+--- file one.lua
+return {n=1}
+--- file cyc.lua
+return require("cyc")
+--- file bad.lua
+error("bad file")
+--- file late.lua
+rex.block_type{name="com.example.p.late", title="T"} return 7
+--- steps
+new a
+call 1 r
+call 1 r
+call 1 one
+call 1 d
+call 1 no
+=== prompt misuse
+$PRE draw=function(s, f) f:print(1, 1, "d") end, methods={a=function(self) print("a", self:input{title="A\27[31m\7日本"}) return 1 end, no=function(self) return {pcall(self.input, self)} end, w=function(self) return {pcall(coroutine.wrap(function() return self:input{title="C"} end))} end}, keys={j=function(self) print("j", self:input{title=("T"):rep(200)}) end, k=function(self) print("k", self:input{}) end}}
+--- steps
+new a
+bg 1 a
+wait 200
+ui 1 30 2
+type 1 \u001b[200~x\u001b[31my\nz\u0000é\u001b[201~
+type 1 👨‍👩‍👧
+type 1 \u007f
+type 1 \u001b[D
+type 1 \u0301
+type 1 \r
+type 1 j
+type 1 abc
+size 1 3 1
+size 1 1 1
+size 1 30 2
+type 1 \u0003
+type 1 k
+type 1 q
+close 1
+wait 200
+new a
+call 2 no
+call 2 w
+=== frame odd values
+$PRE draw=function(s, f) for i, v in ipairs{-1e308, 1e308, 2^31, 2^53, -2^63, 0.5, "2", true} do print(i, pcall(f.print, f, v, 1, "x")) print(i, pcall(f.print, f, 1, v, "x")) print(i, pcall(f.print_right, f, v, "x")) print(i, select("#", pcall(f.row, f, v)), (select(2, pcall(f.row, f, v)) or 0) and pcall(f.row, f, v)) print(i, pcall(f.cut_top, f, v) == true) end print(pcall(function() f.width = 5 end)) print(pcall(function() return f.nope end)) end}
+--- steps
+new a
+ui 1 10 5
+=== print to the log
+print("a\27[31mb\7\0c\nd\255e", nil, true, 1/0, 0/0, 1e100, {} ~= nil, "\226\128\174")
+io.write("no newline") io.write("\n") io.stdout:write("x", 1, "\n") io.stderr:write("err\n") print()
+print(("L"):rep(70000):len()) print(pcall(io.read)) print(pcall(io.lines)) print(pcall(os.exit)) print(pcall(io.stdin.read, io.stdin))
+$PRE}
+=== input huge
+$PRE draw=function(s, f) end, key=function(self, k) print(rex.json.encode(k)) end, on={paste=function(self, p) print("paste", #p.text) end, mouse=function(self, m) print("mouse", rex.json.encode(m)) end}}
+--- steps
+new a
+ui 1 20 2
+type 1 \u001b[99999999999999999999;1u
+type 1 \u001b[-5;1u
+type 1 \u001b[;;;;;;;;;;;;;u
+type 1 \u001b[<0;99999999999;99999999999M
+type 1 \u001b[<M
+type 1 \u001b[1114112u
+type 1 \u001b[55296u
+type 1 \u001b[0u
+type 1 \u001b[106;0u
+type 1 \u001b[106;999999u
+type 1 \u001b[106;1;1114112u
+type 1 \u001b[106;1;0:0u
+type 1 \u001b[M !!
+type 1 \u001b[200~\u001b[200~a\u001b[201~b\u001b[201~
+type 1 \u001bO
+wait 200
+type 1 j
+=== links
+local S = rex.tui.style
+$PRE draw=function(self, f) for i, l in ipairs{"a b", "a\"<>^`{|}~b", "a%zz%20", "a\\b", "a\127b", ("x"):rep(2000), ("x"):rep(2048), ("x"):rep(2049), ("x"):rep(2083), ("x"):rep(2084), ("é"):rep(700), ("é"):rep(400), "\255"} do f:print(1, i, S{link=l}("l" .. i)) end end}
+--- steps
+new a
+ui 1 10 14
+=== titles
+$PRE draw=function() end, methods={t=function(self, a) self:set_title(("é"):rep(a.n)) end, a=function(self, a) self:set_title(("x"):rep(a.n) .. "END") end}}
+--- steps
+new a
+ui 1 20 3
+call 1 t {"n":100}
+call 1 t {"n":300}
+call 1 t {"n":5000}
+call 1 a {"n":5000}
+=== errors
+$PRE draw=function(self, f) error(self.e or "one  two\n\n three\r\nfour\tfive ") end, methods={t=function(self) self.e = {message="tab\n le  x"} end, s=function() error("one  two\n\n three\r\nfour\tfive ") end, m=function() error({message=" one  two\n\n three\r\nfour\tfive "}) end, ts=function() error(setmetatable({}, {__tostring=function() return "a  b\nc" end})) end, r=function() return nil, " a  b\nc " end, sl=function() rex.sleep(0.01) error("one  two\n three") end}, keys={j=function() error("one  two\n three") end, k=function() error({message="one  two\n three"}) end}}
+--- steps
+new a
+ui 1 40 9
+call 1 t
+call 1 s
+call 1 m
+call 1 ts
+call 1 r
+call 1 sl
+type 1 j
+type 1 k
+=== banners
+$PRE draw=function(self, f) end, keys={j=function() error("one  two\n three") end, k=function() error({message="one  two\n three\r\nx"}) end}}
+--- steps
+new a
+ui 1 60 3
+type 1 j
+type 1 k
+=== inputs one
+$PRE draw=function(s, f) end, key=function(self, k) print(rex.json.encode(k)) end}
+--- steps
+new a
+ui 1 20 2
+type 1 \u001b[99999999999999999999;1uA
+type 1 \u001b[-5;1uB
+type 1 \u001b[;;;;;;;;;;;;;uC
+type 1 \u001b[1114112uD
+type 1 \u001b[55296uE
+type 1 \u001b[0uF
+type 1 \u001b[106;0uG
+type 1 \u001b[106;999999uH
+type 1 \u001b[106;257uH
+type 1 \u001b[106;1;1114112uI
+type 1 \u001b[106;1;0:0uJ
+type 1 \u001b[M !!K
+type 1 \u001bO
+wait 200
+type 1 L
+=== input mouse
+$PRE draw=function(s, f) end, key=function(self, k) print(rex.json.encode(k)) end, on={mouse=function(self, m) print("mouse", rex.json.encode(m)) end}}
+--- steps
+new a
+ui 1 20 2
+type 1 \u001b[<0;99999999999;99999999999MA
+type 1 \u001b[<0;0;0MB
+type 1 \u001b[<0;21;3MC
+type 1 \u001b[<0;-1;1MD
+type 1 \u001b[<999;1;1ME
+type 1 \u001b[<MF
+type 1 \u001b[M !!G
+=== prompt text
+$PRE draw=function(s, f) end, keys={j=function(self) print(self:input{title="T"}) end}}
+--- steps
+new a
+ui 1 40 2
+type 1 j
+type 1 \u001b[200~a\u001bb\u0000c\u0007d\u009be\u007ff\u202eg\u200bh\tI\u001b[201~
+type 1 \r
+type 1 j
+type 1 \u001b[200~l1\nl2\r\nl3\rl4\u001b[201~
+type 1 \r
+type 1 j
+type 1 \t\u0007x
+type 1 \r
+=== prompt order
+$PRE draw=function() end, methods={a=function(self) return {pcall(self.input, self)} end, b=function(self) return {pcall(self.input, self, {})} end, c=function(self) return {pcall(self.input, self, {title=5})} end, d=function(self) return self:input() end}}
+--- steps
+new a
+call 1 a
+call 1 b
+call 1 c
+call 1 d
+=== stdin words
+print(pcall(io.lines)) print(pcall(dofile)) print(pcall(loadfile)) print(pcall(io.read)) print(pcall(io.stdin.lines, io.stdin)) print(pcall(rex.sleep, 0.1))
+rex.after(0, function() print("timer", pcall(rex.sleep, 0.01)) print(pcall(coroutine.wrap(function() rex.sleep(0.01) end))) end)
+$PRE draw=function() end, methods={s=function() return {pcall(rex.sleep, 0.01)} end}}
+--- steps
+new a
+call 1 s
+=== wide units
+$PRE draw=function(self, f) f:print(1, 1, "\216\128日x") f:print(1, 2, "zzzzzzzz") f:print(1, 2, "\216\128日x") f:print(7, 3, "\216\128日x") f:print(1, 4, "\216\128\216\128\216\128ab") f:print(1, 5, "\216\128日") f:print(2, 5, "q") f:print(0, 6, "\216\128日x") print(f:print(1, 7, "\216\128日x")) end}
+--- steps
+new a
+ui 1 8 7
+=== long texts
+$PRE draw=function(self, f) print(pcall(f.print, f, 1, 1, ("\0"):rep(70000))) print(pcall(f.print, f, 1, 2, ("日"):rep(40000))) print(pcall(f.print, f, 1, 3, ("x"):rep(300000) .. "é")) print(pcall(f.print, f, 1, 4, ("e\204\129"):rep(40000))) print(pcall(rex.text.width, ("日"):rep(40000))) print("done") end}
+--- steps
+new a
+ui 1 8 4
+wait 3000
+=== generator kept
+$PRE create=function(self) self.cache.g = coroutine.wrap(function() for i = 1, 9 do coroutine.yield(i) end end) self.cache.g() end, methods={n=function(self) return self.cache.g() end, one=function() local g = coroutine.wrap(function() for i = 1, 3 do coroutine.yield(i) end end) g() rex.sleep(0.01) return g() end}}
+--- steps
+new a
+call 1 n
+call 1 n
+call 1 one
+=== long error
+$PRE methods={m=function() error(("x"):rep(9 * 1024 * 1024)) end, n=function() return nil, ("\1"):rep(1500000) end, q=function() return 1 end}}
+--- steps
+new a
+bg 1 m
+wait 1000
+bg 1 n
+wait 1000
+call 1 q
+=== close from outside
+local all = {}
+$PRE create=function(self) all[#all + 1] = self end, draw=function(self, f) f:print(1, 1, "n" .. (self.state.n or 0)) end, methods={c=function(self, a) all[1]:close() end, t=function() rex.after(0.05, function() all[1]:close() end) end}, close=function() print("close") end}
+--- steps
+new a
+new a
+ui 1 10 2
+call 2 c
+wait 300
+new a
+=== close from the file
+local all = {}
+$PRE create=function(self) all[#all + 1] = self end, draw=function(self, f) f:print(1, 1, "x") end, methods={t=function() rex.after(0.05, function() all[1]:close() end) end}, close=function() print("close") end}
+--- steps
+new a
+ui 1 10 2
+call 1 t
+wait 400
+=== input replaced
+local all = {}
+$PRE create=function(self) all[#all + 1] = self end, draw=function(self, f) end, methods={o=function(self) return {all[1]:input{title="O"}} end, q=function() return 1 end}, keys={j=function(self) print("j", self:input{title="J"}) end}, close=function() print("close") end}
+--- steps
+new a
+new a
+ui 1 20 3
+type 1 j
+wait 100
+bg 2 o
+wait 200
+type 1 x\r
+wait 200
+type 1 y\r
+wait 200
+bg 2 o
+wait 200
+close 1
+wait 300
+bg 2 q
+wait 300
+=== input at close
+$PRE draw=function(self, f) end, keys={j=function(self) print("j", self:input{title="J"}) end}, close=function(self) print("close") print("in", self:input{title="C"}) print("end") end, methods={q=function() return 1 end}}
+--- steps
+new a
+ui 1 20 3
+type 1 j
+close 1
+wait 300
+=== timeouts between
+$PRE methods={m=function(self, a) if a.k == "t" then while true do end elseif a.k == "e" then error("e") end return 1 end}}
+--- steps
+new a
+call 1 m {"k":"t"}
+call 1 m {"k":"e"}
+call 1 m {"k":"t"}
+call 1 m {"k":"e"}
+call 1 m {"k":"t"}
+wait 200
+call 1 m {"k":"o"}
+=== moved session
+$PRE methods={s=function(self) return {pcall(rex.session.list_blocks, {session_id="session:01a2a519-0000-7b12-93c7-6d527f9b3e00"})} end}, on={session_attached=function(self, e) print("att", rex.json.encode(e)) end}}
+--- steps
+new a
+call 1 s
+event 1 session_attached {"session_id":"session:01a2a519-0000-7b12-93c7-6d527f9b3e00"}
+call 1 s
+=== long run of paste
+$PRE draw=function(s, f) end, keys={j=function(self) local t = self:input{title="T"} print(t and #t) end}}
+--- steps
+new a
+ui 1 40 2
+type 1 j
+type 1 \u001b[200~日本語日本語日本語日本語日本語日本語日本語日本語日本語日本語\u001b[201~
+type 1 \r
+=== long error answered
+$PRE methods={m=function() error(("x"):rep(9 * 1024 * 1024)) end, n=function() return nil, ("\1"):rep(1500000) end, q=function() return 1 end}}
+--- steps
+new a
+call 1 m
+call 1 n
+call 1 q
+=== json many
+print(#rex.json.encode((function() local t = {} for i = 1, 20 do t = {t, t} end return t end)()))
+print(pcall(rex.json.encode, (function() local t = {} for i = 1, 24 do t = {t, t} end return t end)()))
+print(pcall(rex.json.encode, (function() local t = {} for i = 1, 23 do t = {t, t} end return t end)()))
+$PRE methods={e=function(self) local t = {} for i = 1, 30 do t = {t, t} end self:emit("e", {x=t}) end, k=function() local t = {} for i = 1, 24 do t = {t, t} end return {a=1, zz={b=t}} end}, events={e={x="any"}}}
+--- steps
+new a
+call 1 e
+call 1 k
+=== loops elsewhere
+$PRE methods={j=function() return rex.json.encode((function() local t = {} for i = 1, 200000 do t[i] = {i} end return t end)()):len() end, fifo=function() os.execute("mkfifo ff") local f = io.open("ff") return "opened" end, pop=function() local f = io.popen("sleep 100") return f:read("*a") end, osx=function() return os.execute("sleep 100") end, q=function() return 1 end}}
+--- steps
+new a
+call 1 j
+new a
+bg 2 pop
+wait 3000
+bg 2 q
+wait 200
+alive
+=== title order
+$PRE draw=function() end, methods={t=function(self, a) self:set_title(a.t) end, raw=function(self) self:set_title("a\156b\157c\7d\27\\e\127f\0g") end, long=function(self) self:set_title(("é"):rep(5000)) end, l2=function(self) self:set_title(("é"):rep(5000) .. "END") end}}
+--- steps
+new a
+ui 1 20 3
+call 1 t {"t":"a\u001b]0;evil\u0007b"}
+call 1 t {"t":"a\u001b\\b\nc\rd\te"}
+call 1 t {"t":"c1 \u009c\u009d\u0090 x"}
+call 1 t {"t":"\u202e rtl \u2066 \u200b \ue000 \ufeff \u2028"}
+call 1 raw
+call 1 long
+call 1 l2
+call 1 t {"t":""}
+call 1 t {"t":"after"}
+size 1 30 3
+=== prompt without screen
+$PRE draw=function() end, methods={a=function(self) return {self:input{title="A"}} end}}
+--- steps
+new a
+bg 1 a
+wait 300
+ui 1 20 2
+wait 200
+type 1 z\r
+wait 200
+=== long run paste
+$PRE draw=function(s, f) end, keys={j=function(self) local t = self:input{title="T"} print(t and #t, t and t:sub(1, 5)) end}, methods={q=function() return 1 end}}
+--- steps
+new a
+ui 1 40 2
+type 1 j
+type 1 \u001b[200~\u200dab\u0301\u001b[201~
+type 1 \r
+type 1 j
+type 1 \u001b[200~\u001b[201~
+type 1 \u001b[200~ \u2028x\u001b[201~
+type 1 \r
+=== mouse limit
+$PRE draw=function() end, on={mouse=function(self, m) print(m.x, m.y) end}}
+--- steps
+new a
+ui 1 20 2
+type 1 \u001b[<0;1048575;1048577M
+=== link limits
+local S = rex.tui.style
+$PRE draw=function(self, f) for i, l in ipairs{("x"):rep(2047), ("x"):rep(2048), ("x"):rep(1000) .. ("é"):rep(180), ("x"):rep(1001) .. ("é"):rep(180), "a%", "~", "a b;c", "\127"} do f:print(1, i, S{link=l}("l" .. i)) end end}
+--- steps
+new a
+ui 1 10 8
+=== prompt cursor
+$PRE draw=function(s, f) end, keys={j=function(self) print(rex.json.encode(self:input{title="T"})) end}}
+--- steps
+new a
+ui 1 40 2
+type 1 j
+type 1 \u001b[200~a\u200bb\u001b[201~
+type 1 \u001b[D
+type 1 \u001b[D
+type 1 X
+type 1 \r
+type 1 j
+type 1 \u001b[200~a\u200bb\u001b[201~
+type 1 \u007f
+type 1 \u007f
+type 1 X
+type 1 \r
+type 1 j
+type 1 \u001b[200~foo\u200bbar baz\u001b[201~
+type 1 \u0017
+type 1 \u0017
+type 1 Z\r
+=== titles3
+$PRE draw=function() end, methods={t={args={c="string",n="number"}, run=function(self, a) self:set_title(a.c:rep(a.n) .. "END") end}, s={args={t="string"}, run=function(self, a) self:set_title(a.t) end}, raw=function(self) self:set_title("a\156b\157c\7d\27\\e\127f\0g") end}}
+--- steps
+new a
+ui 1 20 3
+call 1 t {"c":"x","n":500}
+call 1 t {"c":"x","n":1100}
+call 1 t {"c":"x","n":2045}
+call 1 t {"c":"x","n":2050}
+call 1 t {"c":"x","n":4100}
+call 1 t {"c":"é","n":500}
+call 1 t {"c":"é","n":3000}
+call 1 t {"c":"日","n":3000}
+call 1 s {"t":"a\u001b]0;evil\u0007b"}
+call 1 s {"t":"a\u001b\\b\nc\rd\te"}
+call 1 s {"t":"c1 \u009c\u009d\u0090 x"}
+call 1 s {"t":"\u202e rtl \u2066 \u200b \ue000 \ufeff \u2028 \udb40\udc41 \ud83d\ude00"}
+call 1 raw
+call 1 s {"t":"  "}
+call 1 s {"t":""}
+call 1 s {"t":"after"}
+=== states apart args
+local kept
+$PRE methods={m={args={k="string"}, run=function(self, a) if a.k == "t" then while true do end elseif a.k == "e" then error("e") end return 1 end}}}
+--- steps
+new a
+call 1 m {"k":"t"}
+call 1 m {"k":"e"}
+call 1 m {"k":"t"}
+call 1 m {"k":"e"}
+call 1 m {"k":"t"}
+wait 200
+call 1 m {"k":"o"}
+=== links6
+local S = rex.tui.style
+$PRE draw=function(self, f) for i, u in ipairs{"aaa" .. ("x"):rep(1984), "aac" .. ("x"):rep(1984), "aei" .. ("x"):rep(1984), "aaa" .. ("x"):rep(1985), "aac" .. ("x"):rep(1985), "abb" .. ("x"):rep(1985), "aaa" .. ("x"):rep(1986), "aab" .. ("x"):rep(1986), "adb" .. ("x"):rep(1986)} do f:print(1, i, S{link=u}("l" .. i)) end end}
+--- steps
+new a
+ui 1 10 10
+=== prompt zero width
+$PRE draw=function() end, methods={i=function(self) return self:input{} end}}
+--- steps
+new a
+ui 1 20 3
+bg 1 i
+type 1 \u001b[200~a\u200bb\u200b c\u001b[201~
+type 1 \u001b[D
+type 1 \u001b[D
+type 1 \u001b[D
+type 1 \u001b[D
+type 1 \u001b[D
+type 1 \u001b[F\u001b[1;5D
+type 1 \u0017
+type 1 \r
+=== failure empty rows
+$PRE draw=function() error({message="a\n\nb\n"}) end, methods={x=function() error("  q  \n r ") end}, keys={j=function() error{message=" t \n u "} end}}
+--- steps
+new a
+ui 1 40 14
+type 1 j
+call 1 x
+=== stuck in a call
+$PRE methods={fifo=function() local ok, e = rex.exec{"mkfifo", "ff"} local f, e = io.open("ff") return tostring(f) .. tostring(e) end, q=function() return 1 end}}
+--- steps
+new a
+bg 1 fifo
+wait 13000
+alive
+=== long text measured
+$PRE methods={w=function() local w = rex.text.width return {w(("日"):rep(40000)), w(("e\204\129"):rep(70000)), w("e" .. ("\204\129"):rep(70000)), w(("🇬🇧"):rep(35001))} end}}
+--- steps
+new a
+call 1 w
+=== schema refers to itself in options
+$PRE options={type="object",["$ref"]="#"}, methods={m=function() return 1 end}}
+--- steps
+new a {"x":1}
+call 1 m
+=== schema refers to itself in args
+$PRE methods={m={run=function() return 1 end, args={type="object",["$ref"]="#"}}, q=function() return 2 end}}
+--- steps
+new a
+call 1 m {"x":1}
+call 1 q
+=== schema refers to itself in event
+$PRE events={e={type="object",["$ref"]="#"}}, methods={m=function(self) print(pcall(self.emit, self, "e", {x=1})) return 1 end, q=function() return 2 end}}
+--- steps
+new a
+call 1 m
+call 1 q
+=== timers keep their beat
+local t0, n = rex.time.monotonic(), 0
+local function at(by) return math.floor((rex.time.monotonic() - t0) / by + 0.5) end
+rex.every(0.05, function() n = n + 1 if n == 24 then print("on time", at(0.05)) end end)
+$PRE create=function(self) t0 = rex.time.monotonic() self.n = 0 self:every(0.1, function() self.n = self.n + 1 if self.n < 6 then print("slow", at(0.1)) rex.sleep(0.13) end end) end}
+--- steps
+wait 1500
+new a
+wait 1500

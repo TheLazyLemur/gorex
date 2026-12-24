@@ -1,0 +1,746 @@
+=== each field as num
+rex.block_type{name="com.example.p.api", title="T", description="D", api=1}
+rex.block_type{name="com.example.p.actions", title="T", description="D", actions=1}
+rex.block_type{name="com.example.p.action", title="T", description="D", action=1}
+rex.block_type{name="com.example.p.open", title="T", description="D", open=1}
+rex.block_type{name="com.example.p.drop", title="T", description="D", drop=1}
+rex.block_type{name="com.example.p.key", title="T", description="D", key=1}
+rex.block_type{name="com.example.p.keys", title="T", description="D", keys=1}
+rex.block_type{name="com.example.p.on", title="T", description="D", on=1}
+rex.block_type{name="com.example.p.create", title="T", description="D", create=1}
+rex.block_type{name="com.example.p.restore", title="T", description="D", restore=1}
+rex.block_type{name="com.example.p.close", title="T", description="D", close=1}
+rex.block_type{name="com.example.p.method", title="T", description="D", method=1}
+rex.block_type{name="com.example.p.methods", title="T", description="D", methods=1}
+rex.block_type{name="com.example.p.events", title="T", description="D", events=1}
+rex.block_type{name="com.example.p.event", title="T", description="D", event=1}
+rex.block_type{name="com.example.p.options", title="T", description="D", options=1}
+rex.block_type{name="com.example.p.state", title="T", description="D", state=1}
+rex.block_type{name="com.example.p.cache", title="T", description="D", cache=1}
+rex.block_type{name="com.example.p.paste", title="T", description="D", paste=1}
+rex.block_type{name="com.example.p.mouse", title="T", description="D", mouse=1}
+rex.block_type{name="com.example.p.wheel", title="T", description="D", wheel=1}
+rex.block_type{name="com.example.p.focus", title="T", description="D", focus=1}
+rex.block_type{name="com.example.p.blur", title="T", description="D", blur=1}
+rex.block_type{name="com.example.p.resize", title="T", description="D", resize=1}
+rex.block_type{name="com.example.p.ui", title="T", description="D", ui=1}
+rex.block_type{name="com.example.p.every", title="T", description="D", every=1}
+rex.block_type{name="com.example.p.after", title="T", description="D", after=1}
+rex.block_type{name="com.example.p.input", title="T", description="D", input=1}
+rex.block_type{name="com.example.p.extends", title="T", description="D", extends=1}
+rex.block_type{name="com.example.p.base", title="T", description="D", base=1}
+rex.block_type{name="com.example.p.copy", title="T", description="D", copy=1}
+rex.block_type{name="com.example.p.id", title="T", description="D", id=1}
+rex.block_type{name="com.example.p.icon", title="T", description="D", icon=1}
+rex.block_type{name="com.example.p.listen", title="T", description="D", listen=1}
+rex.block_type{name="com.example.p.tick", title="T", description="D", tick=1}
+rex.block_type{name="com.example.p.init", title="T", description="D", init=1}
+rex.block_type{name="com.example.p.start", title="T", description="D", start=1}
+rex.block_type{name="com.example.p.stop", title="T", description="D", stop=1}
+rex.block_type{name="com.example.p.save", title="T", description="D", save=1}
+rex.block_type{name="com.example.p.load", title="T", description="D", load=1}
+rex.block_type{name="com.example.p.destroy", title="T", description="D", destroy=1}
+rex.block_type{name="com.example.p.update", title="T", description="D", update=1}
+rex.block_type{name="com.example.p.view", title="T", description="D", view=1}
+rex.block_type{name="com.example.p.render", title="T", description="D", render=1}
+rex.block_type{name="com.example.p.click", title="T", description="D", click=1}
+rex.block_type{name="com.example.p.scroll", title="T", description="D", scroll=1}
+rex.block_type{name="com.example.p.hover", title="T", description="D", hover=1}
+rex.block_type{name="com.example.p.pwd", title="T", description="D", pwd=1}
+rex.block_type{name="com.example.p.cwd", title="T", description="D", cwd=1}
+rex.block_type{name="com.example.p.type", title="T", description="D", type=1}
+rex.block_type{name="com.example.p.flavor", title="T", description="D", flavor=1}
+rex.block_type{name="com.example.p.version", title="T", description="D", version=1}
+rex.block_type{name="com.example.p.author", title="T", description="D", author=1}
+rex.block_type{name="com.example.p.hidden", title="T", description="D", hidden=1}
+rex.block_type{name="com.example.p.size", title="T", description="D", size=1}
+rex.block_type{name="com.example.p.cursor", title="T", description="D", cursor=1}
+rex.block_type{name="com.example.p.background", title="T", description="D", background=1}
+rex.block_type{name="com.example.p.inherits", title="T", description="D", inherits=1}
+rex.block_type{name="com.example.p.prototype", title="T", description="D", prototype=1}
+rex.block_type{name="com.example.p.types", title="T", description="D", types=1}
+rex.block_type{name="com.example.p.flavors", title="T", description="D", flavors=1}
+rex.block_type{name="com.example.p.placement", title="T", description="D", placement=1}
+rex.block_type{name="com.example.p.layout", title="T", description="D", layout=1}
+rex.block_type{name="com.example.p.settings", title="T", description="D", settings=1}
+rex.block_type{name="com.example.p.timeout", title="T", description="D", timeout=1}
+rex.block_type{name="com.example.p.detach", title="T", description="D", detach=1}
+rex.block_type{name="com.example.p.attach", title="T", description="D", attach=1}
+rex.block_type{name="com.example.p.session", title="T", description="D", session=1}
+rex.block_type{name="com.example.p.client", title="T", description="D", client=1}
+rex.block_type{name="com.example.p.env", title="T", description="D", env=1}
+rex.block_type{name="com.example.p.help", title="T", description="D", help=1}
+rex.block_type{name="com.example.p.draw", title="T", description="D", draw=1}
+rex.block_type{name="com.example.p.title", title="T", description="D", title=1}
+rex.block_type{name="com.example.p.description", title="T", description="D", description=1}
+=== each field as fn
+rex.block_type{name="com.example.p.api", title="T", description="D", api=function() end}
+rex.block_type{name="com.example.p.actions", title="T", description="D", actions=function() end}
+rex.block_type{name="com.example.p.action", title="T", description="D", action=function() end}
+rex.block_type{name="com.example.p.open", title="T", description="D", open=function() end}
+rex.block_type{name="com.example.p.drop", title="T", description="D", drop=function() end}
+rex.block_type{name="com.example.p.key", title="T", description="D", key=function() end}
+rex.block_type{name="com.example.p.keys", title="T", description="D", keys=function() end}
+rex.block_type{name="com.example.p.on", title="T", description="D", on=function() end}
+rex.block_type{name="com.example.p.create", title="T", description="D", create=function() end}
+rex.block_type{name="com.example.p.restore", title="T", description="D", restore=function() end}
+rex.block_type{name="com.example.p.close", title="T", description="D", close=function() end}
+rex.block_type{name="com.example.p.method", title="T", description="D", method=function() end}
+rex.block_type{name="com.example.p.methods", title="T", description="D", methods=function() end}
+rex.block_type{name="com.example.p.events", title="T", description="D", events=function() end}
+rex.block_type{name="com.example.p.event", title="T", description="D", event=function() end}
+rex.block_type{name="com.example.p.options", title="T", description="D", options=function() end}
+rex.block_type{name="com.example.p.state", title="T", description="D", state=function() end}
+rex.block_type{name="com.example.p.cache", title="T", description="D", cache=function() end}
+rex.block_type{name="com.example.p.paste", title="T", description="D", paste=function() end}
+rex.block_type{name="com.example.p.mouse", title="T", description="D", mouse=function() end}
+rex.block_type{name="com.example.p.wheel", title="T", description="D", wheel=function() end}
+rex.block_type{name="com.example.p.focus", title="T", description="D", focus=function() end}
+rex.block_type{name="com.example.p.blur", title="T", description="D", blur=function() end}
+rex.block_type{name="com.example.p.resize", title="T", description="D", resize=function() end}
+rex.block_type{name="com.example.p.ui", title="T", description="D", ui=function() end}
+rex.block_type{name="com.example.p.every", title="T", description="D", every=function() end}
+rex.block_type{name="com.example.p.after", title="T", description="D", after=function() end}
+rex.block_type{name="com.example.p.input", title="T", description="D", input=function() end}
+rex.block_type{name="com.example.p.extends", title="T", description="D", extends=function() end}
+rex.block_type{name="com.example.p.base", title="T", description="D", base=function() end}
+rex.block_type{name="com.example.p.copy", title="T", description="D", copy=function() end}
+rex.block_type{name="com.example.p.id", title="T", description="D", id=function() end}
+rex.block_type{name="com.example.p.icon", title="T", description="D", icon=function() end}
+rex.block_type{name="com.example.p.listen", title="T", description="D", listen=function() end}
+rex.block_type{name="com.example.p.tick", title="T", description="D", tick=function() end}
+rex.block_type{name="com.example.p.init", title="T", description="D", init=function() end}
+rex.block_type{name="com.example.p.start", title="T", description="D", start=function() end}
+rex.block_type{name="com.example.p.stop", title="T", description="D", stop=function() end}
+rex.block_type{name="com.example.p.save", title="T", description="D", save=function() end}
+rex.block_type{name="com.example.p.load", title="T", description="D", load=function() end}
+rex.block_type{name="com.example.p.destroy", title="T", description="D", destroy=function() end}
+rex.block_type{name="com.example.p.update", title="T", description="D", update=function() end}
+rex.block_type{name="com.example.p.view", title="T", description="D", view=function() end}
+rex.block_type{name="com.example.p.render", title="T", description="D", render=function() end}
+rex.block_type{name="com.example.p.click", title="T", description="D", click=function() end}
+rex.block_type{name="com.example.p.scroll", title="T", description="D", scroll=function() end}
+rex.block_type{name="com.example.p.hover", title="T", description="D", hover=function() end}
+rex.block_type{name="com.example.p.pwd", title="T", description="D", pwd=function() end}
+rex.block_type{name="com.example.p.cwd", title="T", description="D", cwd=function() end}
+rex.block_type{name="com.example.p.type", title="T", description="D", type=function() end}
+rex.block_type{name="com.example.p.flavor", title="T", description="D", flavor=function() end}
+rex.block_type{name="com.example.p.version", title="T", description="D", version=function() end}
+rex.block_type{name="com.example.p.author", title="T", description="D", author=function() end}
+rex.block_type{name="com.example.p.hidden", title="T", description="D", hidden=function() end}
+rex.block_type{name="com.example.p.size", title="T", description="D", size=function() end}
+rex.block_type{name="com.example.p.cursor", title="T", description="D", cursor=function() end}
+rex.block_type{name="com.example.p.background", title="T", description="D", background=function() end}
+rex.block_type{name="com.example.p.inherits", title="T", description="D", inherits=function() end}
+rex.block_type{name="com.example.p.prototype", title="T", description="D", prototype=function() end}
+rex.block_type{name="com.example.p.types", title="T", description="D", types=function() end}
+rex.block_type{name="com.example.p.flavors", title="T", description="D", flavors=function() end}
+rex.block_type{name="com.example.p.placement", title="T", description="D", placement=function() end}
+rex.block_type{name="com.example.p.layout", title="T", description="D", layout=function() end}
+rex.block_type{name="com.example.p.settings", title="T", description="D", settings=function() end}
+rex.block_type{name="com.example.p.timeout", title="T", description="D", timeout=function() end}
+rex.block_type{name="com.example.p.detach", title="T", description="D", detach=function() end}
+rex.block_type{name="com.example.p.attach", title="T", description="D", attach=function() end}
+rex.block_type{name="com.example.p.session", title="T", description="D", session=function() end}
+rex.block_type{name="com.example.p.client", title="T", description="D", client=function() end}
+rex.block_type{name="com.example.p.env", title="T", description="D", env=function() end}
+rex.block_type{name="com.example.p.help", title="T", description="D", help=function() end}
+rex.block_type{name="com.example.p.draw", title="T", description="D", draw=function() end}
+rex.block_type{name="com.example.p.title", title="T", description="D", title=function() end}
+rex.block_type{name="com.example.p.description", title="T", description="D", description=function() end}
+=== each field as tab
+rex.block_type{name="com.example.p.api", title="T", description="D", api={}}
+rex.block_type{name="com.example.p.actions", title="T", description="D", actions={}}
+rex.block_type{name="com.example.p.action", title="T", description="D", action={}}
+rex.block_type{name="com.example.p.open", title="T", description="D", open={}}
+rex.block_type{name="com.example.p.drop", title="T", description="D", drop={}}
+rex.block_type{name="com.example.p.key", title="T", description="D", key={}}
+rex.block_type{name="com.example.p.keys", title="T", description="D", keys={}}
+rex.block_type{name="com.example.p.on", title="T", description="D", on={}}
+rex.block_type{name="com.example.p.create", title="T", description="D", create={}}
+rex.block_type{name="com.example.p.restore", title="T", description="D", restore={}}
+rex.block_type{name="com.example.p.close", title="T", description="D", close={}}
+rex.block_type{name="com.example.p.method", title="T", description="D", method={}}
+rex.block_type{name="com.example.p.methods", title="T", description="D", methods={}}
+rex.block_type{name="com.example.p.events", title="T", description="D", events={}}
+rex.block_type{name="com.example.p.event", title="T", description="D", event={}}
+rex.block_type{name="com.example.p.options", title="T", description="D", options={}}
+rex.block_type{name="com.example.p.state", title="T", description="D", state={}}
+rex.block_type{name="com.example.p.cache", title="T", description="D", cache={}}
+rex.block_type{name="com.example.p.paste", title="T", description="D", paste={}}
+rex.block_type{name="com.example.p.mouse", title="T", description="D", mouse={}}
+rex.block_type{name="com.example.p.wheel", title="T", description="D", wheel={}}
+rex.block_type{name="com.example.p.focus", title="T", description="D", focus={}}
+rex.block_type{name="com.example.p.blur", title="T", description="D", blur={}}
+rex.block_type{name="com.example.p.resize", title="T", description="D", resize={}}
+rex.block_type{name="com.example.p.ui", title="T", description="D", ui={}}
+rex.block_type{name="com.example.p.every", title="T", description="D", every={}}
+rex.block_type{name="com.example.p.after", title="T", description="D", after={}}
+rex.block_type{name="com.example.p.input", title="T", description="D", input={}}
+rex.block_type{name="com.example.p.extends", title="T", description="D", extends={}}
+rex.block_type{name="com.example.p.base", title="T", description="D", base={}}
+rex.block_type{name="com.example.p.copy", title="T", description="D", copy={}}
+rex.block_type{name="com.example.p.id", title="T", description="D", id={}}
+rex.block_type{name="com.example.p.icon", title="T", description="D", icon={}}
+rex.block_type{name="com.example.p.listen", title="T", description="D", listen={}}
+rex.block_type{name="com.example.p.tick", title="T", description="D", tick={}}
+rex.block_type{name="com.example.p.init", title="T", description="D", init={}}
+rex.block_type{name="com.example.p.start", title="T", description="D", start={}}
+rex.block_type{name="com.example.p.stop", title="T", description="D", stop={}}
+rex.block_type{name="com.example.p.save", title="T", description="D", save={}}
+rex.block_type{name="com.example.p.load", title="T", description="D", load={}}
+rex.block_type{name="com.example.p.destroy", title="T", description="D", destroy={}}
+rex.block_type{name="com.example.p.update", title="T", description="D", update={}}
+rex.block_type{name="com.example.p.view", title="T", description="D", view={}}
+rex.block_type{name="com.example.p.render", title="T", description="D", render={}}
+rex.block_type{name="com.example.p.click", title="T", description="D", click={}}
+rex.block_type{name="com.example.p.scroll", title="T", description="D", scroll={}}
+rex.block_type{name="com.example.p.hover", title="T", description="D", hover={}}
+rex.block_type{name="com.example.p.pwd", title="T", description="D", pwd={}}
+rex.block_type{name="com.example.p.cwd", title="T", description="D", cwd={}}
+rex.block_type{name="com.example.p.type", title="T", description="D", type={}}
+rex.block_type{name="com.example.p.flavor", title="T", description="D", flavor={}}
+rex.block_type{name="com.example.p.version", title="T", description="D", version={}}
+rex.block_type{name="com.example.p.author", title="T", description="D", author={}}
+rex.block_type{name="com.example.p.hidden", title="T", description="D", hidden={}}
+rex.block_type{name="com.example.p.size", title="T", description="D", size={}}
+rex.block_type{name="com.example.p.cursor", title="T", description="D", cursor={}}
+rex.block_type{name="com.example.p.background", title="T", description="D", background={}}
+rex.block_type{name="com.example.p.inherits", title="T", description="D", inherits={}}
+rex.block_type{name="com.example.p.prototype", title="T", description="D", prototype={}}
+rex.block_type{name="com.example.p.types", title="T", description="D", types={}}
+rex.block_type{name="com.example.p.flavors", title="T", description="D", flavors={}}
+rex.block_type{name="com.example.p.placement", title="T", description="D", placement={}}
+rex.block_type{name="com.example.p.layout", title="T", description="D", layout={}}
+rex.block_type{name="com.example.p.settings", title="T", description="D", settings={}}
+rex.block_type{name="com.example.p.timeout", title="T", description="D", timeout={}}
+rex.block_type{name="com.example.p.detach", title="T", description="D", detach={}}
+rex.block_type{name="com.example.p.attach", title="T", description="D", attach={}}
+rex.block_type{name="com.example.p.session", title="T", description="D", session={}}
+rex.block_type{name="com.example.p.client", title="T", description="D", client={}}
+rex.block_type{name="com.example.p.env", title="T", description="D", env={}}
+rex.block_type{name="com.example.p.help", title="T", description="D", help={}}
+rex.block_type{name="com.example.p.draw", title="T", description="D", draw={}}
+rex.block_type{name="com.example.p.title", title="T", description="D", title={}}
+rex.block_type{name="com.example.p.description", title="T", description="D", description={}}
+=== each field as str
+rex.block_type{name="com.example.p.api", title="T", description="D", api="s"}
+rex.block_type{name="com.example.p.actions", title="T", description="D", actions="s"}
+rex.block_type{name="com.example.p.action", title="T", description="D", action="s"}
+rex.block_type{name="com.example.p.open", title="T", description="D", open="s"}
+rex.block_type{name="com.example.p.drop", title="T", description="D", drop="s"}
+rex.block_type{name="com.example.p.key", title="T", description="D", key="s"}
+rex.block_type{name="com.example.p.keys", title="T", description="D", keys="s"}
+rex.block_type{name="com.example.p.on", title="T", description="D", on="s"}
+rex.block_type{name="com.example.p.create", title="T", description="D", create="s"}
+rex.block_type{name="com.example.p.restore", title="T", description="D", restore="s"}
+rex.block_type{name="com.example.p.close", title="T", description="D", close="s"}
+rex.block_type{name="com.example.p.method", title="T", description="D", method="s"}
+rex.block_type{name="com.example.p.methods", title="T", description="D", methods="s"}
+rex.block_type{name="com.example.p.events", title="T", description="D", events="s"}
+rex.block_type{name="com.example.p.event", title="T", description="D", event="s"}
+rex.block_type{name="com.example.p.options", title="T", description="D", options="s"}
+rex.block_type{name="com.example.p.state", title="T", description="D", state="s"}
+rex.block_type{name="com.example.p.cache", title="T", description="D", cache="s"}
+rex.block_type{name="com.example.p.paste", title="T", description="D", paste="s"}
+rex.block_type{name="com.example.p.mouse", title="T", description="D", mouse="s"}
+rex.block_type{name="com.example.p.wheel", title="T", description="D", wheel="s"}
+rex.block_type{name="com.example.p.focus", title="T", description="D", focus="s"}
+rex.block_type{name="com.example.p.blur", title="T", description="D", blur="s"}
+rex.block_type{name="com.example.p.resize", title="T", description="D", resize="s"}
+rex.block_type{name="com.example.p.ui", title="T", description="D", ui="s"}
+rex.block_type{name="com.example.p.every", title="T", description="D", every="s"}
+rex.block_type{name="com.example.p.after", title="T", description="D", after="s"}
+rex.block_type{name="com.example.p.input", title="T", description="D", input="s"}
+rex.block_type{name="com.example.p.extends", title="T", description="D", extends="s"}
+rex.block_type{name="com.example.p.base", title="T", description="D", base="s"}
+rex.block_type{name="com.example.p.copy", title="T", description="D", copy="s"}
+rex.block_type{name="com.example.p.id", title="T", description="D", id="s"}
+rex.block_type{name="com.example.p.icon", title="T", description="D", icon="s"}
+rex.block_type{name="com.example.p.listen", title="T", description="D", listen="s"}
+rex.block_type{name="com.example.p.tick", title="T", description="D", tick="s"}
+rex.block_type{name="com.example.p.init", title="T", description="D", init="s"}
+rex.block_type{name="com.example.p.start", title="T", description="D", start="s"}
+rex.block_type{name="com.example.p.stop", title="T", description="D", stop="s"}
+rex.block_type{name="com.example.p.save", title="T", description="D", save="s"}
+rex.block_type{name="com.example.p.load", title="T", description="D", load="s"}
+rex.block_type{name="com.example.p.destroy", title="T", description="D", destroy="s"}
+rex.block_type{name="com.example.p.update", title="T", description="D", update="s"}
+rex.block_type{name="com.example.p.view", title="T", description="D", view="s"}
+rex.block_type{name="com.example.p.render", title="T", description="D", render="s"}
+rex.block_type{name="com.example.p.click", title="T", description="D", click="s"}
+rex.block_type{name="com.example.p.scroll", title="T", description="D", scroll="s"}
+rex.block_type{name="com.example.p.hover", title="T", description="D", hover="s"}
+rex.block_type{name="com.example.p.pwd", title="T", description="D", pwd="s"}
+rex.block_type{name="com.example.p.cwd", title="T", description="D", cwd="s"}
+rex.block_type{name="com.example.p.type", title="T", description="D", type="s"}
+rex.block_type{name="com.example.p.flavor", title="T", description="D", flavor="s"}
+rex.block_type{name="com.example.p.version", title="T", description="D", version="s"}
+rex.block_type{name="com.example.p.author", title="T", description="D", author="s"}
+rex.block_type{name="com.example.p.hidden", title="T", description="D", hidden="s"}
+rex.block_type{name="com.example.p.size", title="T", description="D", size="s"}
+rex.block_type{name="com.example.p.cursor", title="T", description="D", cursor="s"}
+rex.block_type{name="com.example.p.background", title="T", description="D", background="s"}
+rex.block_type{name="com.example.p.inherits", title="T", description="D", inherits="s"}
+rex.block_type{name="com.example.p.prototype", title="T", description="D", prototype="s"}
+rex.block_type{name="com.example.p.types", title="T", description="D", types="s"}
+rex.block_type{name="com.example.p.flavors", title="T", description="D", flavors="s"}
+rex.block_type{name="com.example.p.placement", title="T", description="D", placement="s"}
+rex.block_type{name="com.example.p.layout", title="T", description="D", layout="s"}
+rex.block_type{name="com.example.p.settings", title="T", description="D", settings="s"}
+rex.block_type{name="com.example.p.timeout", title="T", description="D", timeout="s"}
+rex.block_type{name="com.example.p.detach", title="T", description="D", detach="s"}
+rex.block_type{name="com.example.p.attach", title="T", description="D", attach="s"}
+rex.block_type{name="com.example.p.session", title="T", description="D", session="s"}
+rex.block_type{name="com.example.p.client", title="T", description="D", client="s"}
+rex.block_type{name="com.example.p.env", title="T", description="D", env="s"}
+rex.block_type{name="com.example.p.help", title="T", description="D", help="s"}
+rex.block_type{name="com.example.p.draw", title="T", description="D", draw="s"}
+rex.block_type{name="com.example.p.title", title="T", description="D", title="s"}
+rex.block_type{name="com.example.p.description", title="T", description="D", description="s"}
+=== keys
+rex.block_type{name="com.example.p.f0", title="T", description="D", keys={["j"]=1}}
+rex.block_type{name="com.example.p.f1", title="T", description="D", keys={[1]=function() end}}
+rex.block_type{name="com.example.p.f2", title="T", description="D", keys={[true]=function() end}}
+rex.block_type{name="com.example.p.f3", title="T", description="D", keys={[""]=function() end}}
+rex.block_type{name="com.example.p.f4", title="T", description="D", keys={["J"]=function() end}}
+rex.block_type{name="com.example.p.f5", title="T", description="D", keys={["shift+j"]=function() end}}
+rex.block_type{name="com.example.p.f6", title="T", description="D", keys={["ctrl+c"]=function() end}}
+rex.block_type{name="com.example.p.f7", title="T", description="D", keys={["cmd+k"]=function() end}}
+rex.block_type{name="com.example.p.f8", title="T", description="D", keys={["alt+x"]=function() end}}
+rex.block_type{name="com.example.p.f9", title="T", description="D", keys={["opt+x"]=function() end}}
+rex.block_type{name="com.example.p.f10", title="T", description="D", keys={["option+x"]=function() end}}
+rex.block_type{name="com.example.p.f11", title="T", description="D", keys={["control+x"]=function() end}}
+rex.block_type{name="com.example.p.f12", title="T", description="D", keys={["super+x"]=function() end}}
+rex.block_type{name="com.example.p.f13", title="T", description="D", keys={["command+x"]=function() end}}
+rex.block_type{name="com.example.p.f14", title="T", description="D", keys={["meta+x"]=function() end}}
+rex.block_type{name="com.example.p.f15", title="T", description="D", keys={["enter"]=function() end}}
+rex.block_type{name="com.example.p.f16", title="T", description="D", keys={["return"]=function() end}}
+rex.block_type{name="com.example.p.f17", title="T", description="D", keys={["esc"]=function() end}}
+rex.block_type{name="com.example.p.f18", title="T", description="D", keys={["escape"]=function() end}}
+rex.block_type{name="com.example.p.f19", title="T", description="D", keys={["space"]=function() end}}
+rex.block_type{name="com.example.p.f20", title="T", description="D", keys={[" "]=function() end}}
+rex.block_type{name="com.example.p.f21", title="T", description="D", keys={["tab"]=function() end}}
+rex.block_type{name="com.example.p.f22", title="T", description="D", keys={["backspace"]=function() end}}
+rex.block_type{name="com.example.p.f23", title="T", description="D", keys={["delete"]=function() end}}
+rex.block_type{name="com.example.p.f24", title="T", description="D", keys={["up"]=function() end}}
+rex.block_type{name="com.example.p.f25", title="T", description="D", keys={["arrow_up"]=function() end}}
+rex.block_type{name="com.example.p.f26", title="T", description="D", keys={["arrowup"]=function() end}}
+rex.block_type{name="com.example.p.f27", title="T", description="D", keys={["pageup"]=function() end}}
+rex.block_type{name="com.example.p.f28", title="T", description="D", keys={["page_up"]=function() end}}
+rex.block_type{name="com.example.p.f29", title="T", description="D", keys={["pgup"]=function() end}}
+rex.block_type{name="com.example.p.f30", title="T", description="D", keys={["home"]=function() end}}
+rex.block_type{name="com.example.p.f31", title="T", description="D", keys={["insert"]=function() end}}
+rex.block_type{name="com.example.p.f32", title="T", description="D", keys={["f1"]=function() end}}
+rex.block_type{name="com.example.p.f33", title="T", description="D", keys={["f25"]=function() end}}
+rex.block_type{name="com.example.p.f34", title="T", description="D", keys={["f40"]=function() end}}
+rex.block_type{name="com.example.p.f35", title="T", description="D", keys={["plus"]=function() end}}
+rex.block_type{name="com.example.p.f36", title="T", description="D", keys={["+"]=function() end}}
+rex.block_type{name="com.example.p.f37", title="T", description="D", keys={["ctrl++"]=function() end}}
+rex.block_type{name="com.example.p.f38", title="T", description="D", keys={["g g"]=function() end}}
+rex.block_type{name="com.example.p.f39", title="T", description="D", keys={["ctrl+a b"]=function() end}}
+rex.block_type{name="com.example.p.f40", title="T", description="D", keys={["foo"]=function() end}}
+rex.block_type{name="com.example.p.f41", title="T", description="D", keys={["ctrl"]=function() end}}
+rex.block_type{name="com.example.p.f42", title="T", description="D", keys={["ctrl+"]=function() end}}
+rex.block_type{name="com.example.p.f43", title="T", description="D", keys={["hyper+a"]=function() end}}
+rex.block_type{name="com.example.p.f44", title="T", description="D", keys={["é"]=function() end}}
+rex.block_type{name="com.example.p.f45", title="T", description="D", keys={["1"]=function() end}}
+rex.block_type{name="com.example.p.f46", title="T", description="D", keys={["!"]=function() end}}
+rex.block_type{name="com.example.p.f47", title="T", description="D", keys={["?"]=function() end}}
+rex.block_type{name="com.example.p.f48", title="T", description="D", keys={["shift+1"]=function() end}}
+rex.block_type{name="com.example.p.f49", title="T", description="D", keys={["CTRL+A"]=function() end}}
+rex.block_type{name="com.example.p.f50", title="T", description="D", keys={["ctrl+shift+A"]=function() end}}
+rex.block_type{name="com.example.p.f51", title="T", description="D", keys={["key_a"]=function() end}}
+rex.block_type{name="com.example.p.f52", title="T", description="D", keys={["digit_1"]=function() end}}
+rex.block_type{name="com.example.p.f53", title="T", description="D", keys={["numpad_1"]=function() end}}
+rex.block_type{name="com.example.p.f54", title="T", description="D", keys={["ctrl+ctrl+a"]=function() end}}
+rex.block_type{name="com.example.p.f55", title="T", description="D", keys={["日"]=function() end}}
+rex.block_type{name="com.example.p.f56", title="T", description="D", keys={["ab"]=function() end}}
+rex.block_type{name="com.example.p.f57", title="T", description="D", keys={["physical:a"]=function() end}}
+rex.block_type{name="com.example.p.f58", title="T", description="D", keys={["global:a"]=function() end}}
+=== same keys
+rex.block_type{name="com.example.p.f0", title="T", description="D", keys={["j"]=function() end,["J"]=function() end,["shift+j"]=function() end}}
+rex.block_type{name="com.example.p.f1", title="T", description="D", keys={["enter"]=function() end,["return"]=function() end}}
+rex.block_type{name="com.example.p.f2", title="T", description="D", keys={["ctrl+a"]=function() end,["control+a"]=function() end,["CTRL+a"]=function() end}}
+rex.block_type{name="com.example.p.f3", title="T", description="D", keys={["?"]=function() end,["shift+/"]=function() end}}
+=== on
+rex.block_type{name="com.example.p.f0", title="T", description="D", on={["focus"]=1}}
+rex.block_type{name="com.example.p.f1", title="T", description="D", on={[1]=function() end}}
+rex.block_type{name="com.example.p.f2", title="T", description="D", on={[""]=function() end}}
+rex.block_type{name="com.example.p.f3", title="T", description="D", on={["paste"]=function() end}}
+rex.block_type{name="com.example.p.f4", title="T", description="D", on={["mouse"]=function() end}}
+rex.block_type{name="com.example.p.f5", title="T", description="D", on={["wheel"]=function() end}}
+rex.block_type{name="com.example.p.f6", title="T", description="D", on={["key"]=function() end}}
+rex.block_type{name="com.example.p.f7", title="T", description="D", on={["resize"]=function() end}}
+rex.block_type{name="com.example.p.f8", title="T", description="D", on={["focus"]=function() end}}
+rex.block_type{name="com.example.p.f9", title="T", description="D", on={["Foo"]=function() end}}
+rex.block_type{name="com.example.p.f10", title="T", description="D", on={["foo_bar"]=function() end}}
+rex.block_type{name="com.example.p.f11", title="T", description="D", on={["foo bar"]=function() end}}
+rex.block_type{name="com.example.p.f12", title="T", description="D", on={["block_event"]=function() end}}
+rex.block_type{name="com.example.p.f13", title="T", description="D", on={["session_attached"]=function() end}}
+rex.block_type{name="com.example.p.f14", title="T", description="D", on={["com.example.p.changed"]=function() end}}
+rex.block_type{name="com.example.p.f15", title="T", description="D", on={["com.superlogical.terminal.bell"]=function() end}}
+rex.block_type{name="com.example.p.f16", title="T", description="D", on={["click"]=function() end}}
+rex.block_type{name="com.example.p.f17", title="T", description="D", on={["scroll"]=function() end}}
+rex.block_type{name="com.example.p.f18", title="T", description="D", on={["foo.bar"]=function() end}}
+rex.block_type{name="com.example.p.f19", title="T", description="D", on={["window_focus_changed"]=function() end}}
+rex.block_type{name="com.example.p.f20", title="T", description="D", on={["clients_changed"]=function() end}}
+rex.block_type{name="com.example.p.f21", title="T", description="D", on={["blur"]=function() end}}
+rex.block_type{name="com.example.p.f22", title="T", description="D", on={["terminal.bell"]=function() end}}
+rex.block_type{name="com.example.p.f23", title="T", description="D", on={["bell"]=function() end}}
+rex.block_type{name="com.example.p.f24", title="T", description="D", on={["close"]=function() end}}
+rex.block_type{name="com.example.p.f25", title="T", description="D", on={["client_connected"]=function() end}}
+rex.block_type{name="com.example.p.f26", title="T", description="D", on={["drop"]=function() end}}
+rex.block_type{name="com.example.p.f27", title="T", description="D", on={["open"]=function() end}}
+=== same on
+rex.block_type{name="com.example.p.f0", title="T", description="D", on={["focus"]=function() end,["Focus"]=function() end,[" focus"]=function() end}}
+=== methods
+rex.block_type{name="com.example.p.f0", title="T", description="D", methods={m=1}}
+rex.block_type{name="com.example.p.f1", title="T", description="D", methods={m=function() end}}
+rex.block_type{name="com.example.p.f2", title="T", description="D", methods={[1]=function() end}}
+rex.block_type{name="com.example.p.f3", title="T", description="D", methods={["a b"]={run=function() end}}}
+rex.block_type{name="com.example.p.f4", title="T", description="D", methods={["1a"]={run=function() end}}}
+rex.block_type{name="com.example.p.f5", title="T", description="D", methods={M={run=function() end}}}
+rex.block_type{name="com.example.p.f6", title="T", description="D", methods={["a-b"]={run=function() end}}}
+rex.block_type{name="com.example.p.f7", title="T", description="D", methods={["a.b"]={run=function() end}}}
+rex.block_type{name="com.example.p.f8", title="T", description="D", methods={m={}}}
+rex.block_type{name="com.example.p.f9", title="T", description="D", methods={m={run=1}}}
+rex.block_type{name="com.example.p.f10", title="T", description="D", methods={m={run=function() end}}}
+rex.block_type{name="com.example.p.f11", title="T", description="D", methods={m={run=function() end,description=1}}}
+rex.block_type{name="com.example.p.f12", title="T", description="D", methods={m={run=function() end,description="",title=""}}}
+rex.block_type{name="com.example.p.f13", title="T", description="D", methods={m={run=function() end,title="X"}}}
+rex.block_type{name="com.example.p.f14", title="T", description="D", methods={m={run=function() end,title=1}}}
+rex.block_type{name="com.example.p.f15", title="T", description="D", methods={m={run=function() end,foo=1}}}
+rex.block_type{name="com.example.p.f16", title="T", description="D", methods={m={run=function() end,description="d",title="X",args={a="string",b="number?",c="integer",d="boolean",e="table",f="any",g="list",h="object",i="array"}}}}
+rex.block_type{name="com.example.p.f17", title="T", description="D", methods={m={run=function() end,description="d",title="X",args={a="string",b="number?"}}}}
+rex.block_type{name="com.example.p.f18", title="T", description="D", methods={m={run=function() end,description="d",args={a="str"}}}}
+rex.block_type{name="com.example.p.f19", title="T", description="D", methods={m={run=function() end,description="d",args=1}}}
+rex.block_type{name="com.example.p.f20", title="T", description="D", methods={m={run=function() end,description="d",args={type="object"}}}}
+rex.block_type{name="com.example.p.f21", title="T", description="D", methods={m={run=function() end,description="d",result={n="number"}}}}
+rex.block_type{name="com.example.p.f22", title="T", description="D", methods={m={run=function() end,description="d",returns={n="number"}}}}
+rex.block_type{name="com.example.p.f23", title="T", description="D", methods={m={run=function() end,description="d",output={n="number"}}}}
+rex.block_type{name="com.example.p.f24", title="T", description="D", methods={m={run=function() end,description="d",args={}}}}
+rex.block_type{name="com.example.p.f25", title="T", description="D", methods={write={run=function() end,description="d"}}}
+rex.block_type{name="com.example.p.f26", title="T", description="D", methods={resize={run=function() end,description="d"}}}
+rex.block_type{name="com.example.p.f27", title="T", description="D", methods={[""]={run=function() end}}}
+=== methods with draw
+rex.block_type{name="com.example.p.f0", title="T", description="D", draw=function() end, methods={write={run=function() end,description="d"}}}
+rex.block_type{name="com.example.p.f1", title="T", description="D", draw=function() end, methods={resize={run=function() end}}}
+rex.block_type{name="com.example.p.f2", title="T", description="D", draw=function() end, methods={title={run=function() end}}}
+rex.block_type{name="com.example.p.f3", title="T", description="D", draw=function() end, methods={ports={run=function() end}}}
+=== method fields
+rex.block_type{name="com.example.p.f0", title="T", description="D", methods={m={run=function() end,description="d",args={}}}}
+rex.block_type{name="com.example.p.f1", title="T", description="D", methods={m={run=function() end,description="d",args_schema={}}}}
+rex.block_type{name="com.example.p.f2", title="T", description="D", methods={m={run=function() end,description="d",arg={}}}}
+rex.block_type{name="com.example.p.f3", title="T", description="D", methods={m={run=function() end,description="d",params={}}}}
+rex.block_type{name="com.example.p.f4", title="T", description="D", methods={m={run=function() end,description="d",input={}}}}
+rex.block_type{name="com.example.p.f5", title="T", description="D", methods={m={run=function() end,description="d",input_schema={}}}}
+rex.block_type{name="com.example.p.f6", title="T", description="D", methods={m={run=function() end,description="d",output={}}}}
+rex.block_type{name="com.example.p.f7", title="T", description="D", methods={m={run=function() end,description="d",output_schema={}}}}
+rex.block_type{name="com.example.p.f8", title="T", description="D", methods={m={run=function() end,description="d",result={}}}}
+rex.block_type{name="com.example.p.f9", title="T", description="D", methods={m={run=function() end,description="d",returns={}}}}
+rex.block_type{name="com.example.p.f10", title="T", description="D", methods={m={run=function() end,description="d",result_schema={}}}}
+rex.block_type{name="com.example.p.f11", title="T", description="D", methods={m={run=function() end,description="d",actions={}}}}
+rex.block_type{name="com.example.p.f12", title="T", description="D", methods={m={run=function() end,description="d",action={}}}}
+rex.block_type{name="com.example.p.f13", title="T", description="D", methods={m={run=function() end,description="d",examples={}}}}
+rex.block_type{name="com.example.p.f14", title="T", description="D", methods={m={run=function() end,description="d",example={}}}}
+rex.block_type{name="com.example.p.f15", title="T", description="D", methods={m={run=function() end,description="d",notes={}}}}
+rex.block_type{name="com.example.p.f16", title="T", description="D", methods={m={run=function() end,description="d",since={}}}}
+rex.block_type{name="com.example.p.f17", title="T", description="D", methods={m={run=function() end,description="d",scope={}}}}
+rex.block_type{name="com.example.p.f18", title="T", description="D", methods={m={run=function() end,description="d",title={}}}}
+rex.block_type{name="com.example.p.f19", title="T", description="D", methods={m={run=function() end,description="d",key={}}}}
+rex.block_type{name="com.example.p.f20", title="T", description="D", methods={m={run=function() end,description="d",keys={}}}}
+rex.block_type{name="com.example.p.f21", title="T", description="D", methods={m={run=function() end,description="d",hidden={}}}}
+rex.block_type{name="com.example.p.f22", title="T", description="D", methods={m={run=function() end,description="d",icon={}}}}
+rex.block_type{name="com.example.p.f23", title="T", description="D", methods={m={run=function() end,description="d",errors={}}}}
+rex.block_type{name="com.example.p.f24", title="T", description="D", methods={m={run=function() end,description="d",timeout={}}}}
+rex.block_type{name="com.example.p.f25", title="T", description="D", methods={m={run=function() end,description="d",summary={}}}}
+rex.block_type{name="com.example.p.f26", title="T", description="D", methods={m={run=function() end,description="d",subtitle={}}}}
+rex.block_type{name="com.example.p.f27", title="T", description="D", methods={m={run=function() end,description="d",palette={}}}}
+rex.block_type{name="com.example.p.f28", title="T", description="D", methods={m={run=function() end,description="d",category={}}}}
+rex.block_type{name="com.example.p.f29", title="T", description="D", methods={m={run=function() end,description="d",when={}}}}
+rex.block_type{name="com.example.p.f30", title="T", description="D", methods={m={run=function() end,description="d",enabled={}}}}
+=== events
+rex.block_type{name="com.example.p.f0", title="T", description="D", events={e=1}}
+rex.block_type{name="com.example.p.f1", title="T", description="D", events={e={}}}
+rex.block_type{name="com.example.p.f2", title="T", description="D", events={e={n=1}}}
+rex.block_type{name="com.example.p.f3", title="T", description="D", events={e={n="number"}}}
+rex.block_type{name="com.example.p.f4", title="T", description="D", events={e={n="foo"}}}
+rex.block_type{name="com.example.p.f5", title="T", description="D", events={e=true}}
+rex.block_type{name="com.example.p.f6", title="T", description="D", events={e=function() end}}
+rex.block_type{name="com.example.p.f7", title="T", description="D", events={[1]={}}}
+rex.block_type{name="com.example.p.f8", title="T", description="D", events={["a b"]={}}}
+rex.block_type{name="com.example.p.f9", title="T", description="D", events={E={}}}
+rex.block_type{name="com.example.p.f10", title="T", description="D", events={e={["a b"]="string"}}}
+rex.block_type{name="com.example.p.f11", title="T", description="D", events={e={n="number?"}}}
+rex.block_type{name="com.example.p.f12", title="T", description="D", events={e={[1]="number"}}}
+rex.block_type{name="com.example.p.f13", title="T", description="D", events={e={description="Some text"}}}
+rex.block_type{name="com.example.p.f14", title="T", description="D", events={e={description="Some text",n="number"}}}
+rex.block_type{name="com.example.p.f15", title="T", description="D", events={e={description="Some text",fields={n="number"}}}}
+rex.block_type{name="com.example.p.f16", title="T", description="D", events={e={description="d",schema={n="number"}}}}
+rex.block_type{name="com.example.p.f17", title="T", description="D", events={e={n={type="string"}}}}
+rex.block_type{name="com.example.p.f18", title="T", description="D", events={e={n={"string"}}}}
+rex.block_type{name="com.example.p.f19", title="T", description="D", events={e="text"}}
+rex.block_type{name="com.example.p.f20", title="T", description="D", events={bell={}}}
+rex.block_type{name="com.example.p.f21", title="T", description="D", events={e={type="object"}}}
+rex.block_type{name="com.example.p.f22", title="T", description="D", events={e={type="string"}}}
+=== events with draw
+rex.block_type{name="com.example.p.f0", title="T", description="D", draw=function() end, events={bell={}}}
+rex.block_type{name="com.example.p.f1", title="T", description="D", draw=function() end, events={title_changed={}}}
+=== options
+rex.block_type{name="com.example.p.f0", title="T", description="D", options={}}
+rex.block_type{name="com.example.p.f1", title="T", description="D", options={a="string"}}
+rex.block_type{name="com.example.p.f2", title="T", description="D", options={a="string?"}}
+rex.block_type{name="com.example.p.f3", title="T", description="D", options={a="foo"}}
+rex.block_type{name="com.example.p.f4", title="T", description="D", options={a=1}}
+rex.block_type{name="com.example.p.f5", title="T", description="D", options={a={}}}
+rex.block_type{name="com.example.p.f6", title="T", description="D", options={a={type="string"}}}
+rex.block_type{name="com.example.p.f7", title="T", description="D", options={a={type="string",description="x",default="y"}}}
+rex.block_type{name="com.example.p.f8", title="T", description="D", options={a={"string"}}}
+rex.block_type{name="com.example.p.f9", title="T", description="D", options={[1]="string"}}
+rex.block_type{name="com.example.p.f10", title="T", description="D", options={["a b"]="string"}}
+rex.block_type{name="com.example.p.f11", title="T", description="D", options={a={type="foo"}}}
+rex.block_type{name="com.example.p.f12", title="T", description="D", options={type="object"}}
+rex.block_type{name="com.example.p.f13", title="T", description="D", options={type="object",properties={a={type="string"}}}}
+rex.block_type{name="com.example.p.f14", title="T", description="D", options={type="object",properties={a={type="string"}},required={"a"}}}
+rex.block_type{name="com.example.p.f15", title="T", description="D", options={a={type="number?",min=1}}}
+rex.block_type{name="com.example.p.f16", title="T", description="D", options={a="integer",b="number",c="boolean",h="string?"}}
+rex.block_type{name="com.example.p.f17", title="T", description="D", options={a="table"}}
+rex.block_type{name="com.example.p.f18", title="T", description="D", options={a="any"}}
+rex.block_type{name="com.example.p.f19", title="T", description="D", options={a="list"}}
+rex.block_type{name="com.example.p.f20", title="T", description="D", options={a="object"}}
+rex.block_type{name="com.example.p.f21", title="T", description="D", options={a="string[]"}}
+rex.block_type{name="com.example.p.f22", title="T", description="D", options={a="array"}}
+rex.block_type{name="com.example.p.f23", title="T", description="D", options={a=true}}
+rex.block_type{name="com.example.p.f24", title="T", description="D", options={a={enum={"x","y"}}}}
+rex.block_type{name="com.example.p.f25", title="T", description="D", options={a={type="object",properties={x={type="number"}}}}}
+rex.block_type{name="com.example.p.f26", title="T", description="D", options={["$ref"]="#"}}
+rex.block_type{name="com.example.p.f27", title="T", description="D", options={properties={a={type="string"}}}}
+rex.block_type{name="com.example.p.f28", title="T", description="D", options={type="array"}}
+=== methods own creators
+rex.block_type{name="com.example.p0.f0", title="T", description="D", methods={m={run=function() end,title="X"}}}
+rex.block_type{name="com.example.p1.f1", title="T", description="D", methods={m={run=function() end,title="X",description="d",category="C"}}}
+rex.block_type{name="com.example.p2.f2", title="T", description="D", methods={m={run=function() end,category="C"}}}
+rex.block_type{name="com.example.p3.f3", title="T", description="D", methods={m={run=function() end,title="X",category=""}}}
+rex.block_type{name="com.example.p4.f4", title="T", description="D", methods={m={run=function() end,description="d",title="X",args={b="number?"}}}}
+rex.block_type{name="com.example.p5.f5", title="T", description="D", methods={m={run=function() end,args={type="object"}}}}
+rex.block_type{name="com.example.p6.f6", title="T", description="D", methods={m={run=function() end,args={type="object",properties={a={type="foo"}}}}}}
+rex.block_type{name="com.example.p7.f7", title="T", description="D", methods={m={run=function() end,args={type="string"}}}}
+rex.block_type{name="com.example.p8.f8", title="T", description="D", methods={m={run=function() end,args={type=1}}}}
+rex.block_type{name="com.example.p9.f9", title="T", description="D", methods={m={run=function() end,args={a="string",b="number?",c="integer",d="boolean",e="any",f="object",g="array"}}}}
+rex.block_type{name="com.example.p10.f10", title="T", description="D", methods={m={run=function() end,args={type="object",required="a"}}}}
+rex.block_type{name="com.example.p11.f11", title="T", description="D", methods={m={run=function() end,args={type="object",["$ref"]="#/foo"}}}}
+rex.block_type{name="com.example.p12.f12", title="T", description="D", methods={m={run=function() end,title=" ",description=" "}}}
+rex.block_type{name="com.example.p13.f13", title="T", description="D", methods={m={run=function() end,[1]=2}}}
+rex.block_type{name="com.example.p14.f14", title="T", description="D", methods={m={run=function() end,description="  a\nb "}}}
+rex.block_type{name="com.example.p15.f15", title="T", description="D", methods={m={run=function() end,args={type="object",properties={a={type="string",default=1}}}}}}
+=== method actions
+rex.block_type{name="com.example.p0.f0", title="T", description="D", methods={m={run=function() end,actions={x={title="X"}}}}}
+rex.block_type{name="com.example.p1.f1", title="T", description="D", methods={m={run=function() end,actions={x={}}}}}
+rex.block_type{name="com.example.p2.f2", title="T", description="D", methods={m={run=function() end,actions={x=1}}}}
+rex.block_type{name="com.example.p3.f3", title="T", description="D", methods={m={run=function() end,actions={x="X"}}}}
+rex.block_type{name="com.example.p4.f4", title="T", description="D", methods={m={run=function() end,actions={[1]={title="X"}}}}}
+rex.block_type{name="com.example.p5.f5", title="T", description="D", methods={m={run=function() end,actions={{name="x",title="X"}}}}}
+rex.block_type{name="com.example.p6.f6", title="T", description="D", methods={m={run=function() end,actions={["a b"]={title="X"}}}}}
+rex.block_type{name="com.example.p7.f7", title="T", description="D", methods={m={run=function() end,actions={x={title="X",description="d",category="c",args={a=1}}}}}}
+rex.block_type{name="com.example.p8.f8", title="T", description="D", methods={m={run=function() end,args={a="number"},actions={x={title="X",args={a=1}}}}}}
+rex.block_type{name="com.example.p9.f9", title="T", description="D", methods={m={run=function() end,args={a="number"},actions={x={title="X",args={a="s"}}}}}}
+rex.block_type{name="com.example.p10.f10", title="T", description="D", methods={m={run=function() end,args={a="number"},actions={x={title="X"}}}}}
+rex.block_type{name="com.example.p11.f11", title="T", description="D", methods={m={run=function() end,actions={x={title="X",args=1}}}}}
+rex.block_type{name="com.example.p12.f12", title="T", description="D", methods={m={run=function() end,actions={x={title="X",foo=1}}}}}
+rex.block_type{name="com.example.p13.f13", title="T", description="D", methods={m={run=function() end,title="T",actions={x={title="X"}}}}}
+rex.block_type{name="com.example.p14.f14", title="T", description="D", methods={m={run=function() end,title="T",actions={m={title="X"}}}}}
+rex.block_type{name="com.example.p15.f15", title="T", description="D", methods={m={run=function() end,actions={x={title=""}}}}}
+rex.block_type{name="com.example.p16.f16", title="T", description="D", methods={m={run=function() end,actions={x={title="X",description=1}}}}}
+rex.block_type{name="com.example.p17.f17", title="T", description="D", methods={m={run=function() end,actions={x={title="X",icon="i",keys="k"}}}}}
+rex.block_type{name="com.example.p18.f18", title="T", description="D", methods={m={run=function() end,actions={b={title="B"},a={title="A"}}}}}
+rex.block_type{name="com.example.p19.f19", title="T", description="D", methods={m={run=function() end,actions=1}}}
+rex.block_type{name="com.example.p20.f20", title="T", description="D", methods={m={run=function() end,actions={}}}}
+rex.block_type{name="com.example.p21.f21", title="T", description="D", methods={m={run=function() end,title="T",category="c",description="d",actions={x={title="X"}}}}}
+rex.block_type{name="com.example.p22.f22", title="T", description="D", methods={m={run=function() end,actions={x={title="X",run=function() end}}}}}
+rex.block_type{name="com.example.p23.f23", title="T", description="D", methods={m={run=function() end,args={a="object"},actions={x={title="X",args={a={}}}}}}}
+rex.block_type{name="com.example.p24.f24", title="T", description="D", methods={m={run=function() end,args={a="any"},actions={x={title="X",args={a=function() end}}}}}}
+=== two methods same action
+rex.block_type{name="com.example.p0.f0", title="T", description="D", methods={m={run=function() end,actions={x={title="X"}}},n={run=function() end,actions={x={title="Y"}}}}}
+rex.block_type{name="com.example.p1.f1", title="T", description="D", methods={m={run=function() end,actions={n={title="X"}}},n={run=function() end,title="Y"}}}
+rex.block_type{name="com.example.p2.f2", title="T", description="D", methods={m={run=function() end,actions={n={title="X"}}},n={run=function() end}}}
+=== events own creators
+rex.block_type{name="com.example.p0.f0", title="T", description="D", events={e={n="number"}}}
+rex.block_type{name="com.example.p1.f1", title="T", description="D", events={e={n="number?"}}}
+rex.block_type{name="com.example.p2.f2", title="T", description="D", events={e={type="object"}}}
+rex.block_type{name="com.example.p3.f3", title="T", description="D", events={e={type="string"}}}
+rex.block_type{name="com.example.p4.f4", title="T", description="D", events={e={type="object",properties={n={type="number"}},description="x"}}}
+rex.block_type{name="com.example.p5.f5", title="T", description="D", events={e={["a b"]="string"}}}
+rex.block_type{name="com.example.p6.f6", title="T", description="D", events={e={a="any",b="string"}}}
+rex.block_type{name="com.example.p7.f7", title="T", description="D", events={e={type="foo"}}}
+rex.block_type{name="com.example.p8.f8", title="T", description="D", events={b={},a={}}}
+rex.block_type{name="com.example.p9.f9", title="T", description="D", events={e={type="any"}}}
+rex.block_type{name="com.example.p10.f10", title="T", description="D", events={e={type="number"}}}
+rex.block_type{name="com.example.p11.f11", title="T", description="D", events={e={type="string",n="number"}}}
+rex.block_type{name="com.example.p12.f12", title="T", description="D", events={e={type="array"}}}
+rex.block_type{name="com.example.p13.f13", title="T", description="D", events={e={type="object?"}}}
+=== options more
+rex.block_type{name="com.example.p0.f0", title="T", description="D", options={type="string"}}
+rex.block_type{name="com.example.p1.f1", title="T", description="D", options={type="number",n="string"}}
+rex.block_type{name="com.example.p2.f2", title="T", description="D", options={type="integer"}}
+rex.block_type{name="com.example.p3.f3", title="T", description="D", options={type="boolean"}}
+rex.block_type{name="com.example.p4.f4", title="T", description="D", options={type="foo"}}
+rex.block_type{name="com.example.p5.f5", title="T", description="D", options={type="any"}}
+rex.block_type{name="com.example.p6.f6", title="T", description="D", options={type="string?"}}
+rex.block_type{name="com.example.p7.f7", title="T", description="D", options={type={"object","null"}}}
+rex.block_type{name="com.example.p8.f8", title="T", description="D", options={properties="string"}}
+rex.block_type{name="com.example.p9.f9", title="T", description="D", options={["$schema"]="https://json-schema.org/draft/2020-12/schema",type="object"}}
+rex.block_type{name="com.example.p10.f10", title="T", description="D", options={type="object",additionalProperties=false}}
+rex.block_type{name="com.example.p11.f11", title="T", description="D", options={type="object",properties={a={type="string",default="x"}}}}
+rex.block_type{name="com.example.p12.f12", title="T", description="D", options={type="object",default={}}}
+rex.block_type{name="com.example.p13.f13", title="T", description="D", options={type="null"}}
+rex.block_type{name="com.example.p14.f14", title="T", description="D", options={oneOf={}}}
+rex.block_type{name="com.example.p15.f15", title="T", description="D", options={type="object",properties={a={pattern="["}}}}
+rex.block_type{name="com.example.p16.f16", title="T", description="D", options={type="object",f=function() end}}
+rex.block_type{name="com.example.p17.f17", title="T", description="D", options=rex.json.decode("{}")}
+rex.block_type{name="com.example.p18.f18", title="T", description="D", options={["a?"]="string"}}
+rex.block_type{name="com.example.p19.f19", title="T", description="D", options={a="STRING"}}
+rex.block_type{name="com.example.p20.f20", title="T", description="D", options={a=" string"}}
+rex.block_type{name="com.example.p21.f21", title="T", description="D", options={a=""}}
+rex.block_type{name="com.example.p22.f22", title="T", description="D", options={a="?"}}
+=== order of mistakes
+rex.block_type{name="com.example.p0.f0", title="T", description="D", title=1, draw=1, keys=1}
+rex.block_type{name="com.example.p1.f1", title="T", description="D", draw=1, keys=1, title=nil}
+rex.block_type{name="com.example.p2.f2", title="T", description="D", foo=1, draw=1}
+rex.block_type{name="com.example.p3.f3", title="T", description="D", draw=1, zed=1}
+rex.block_type{name="com.example.p4.f4", title="T", description="D", keys={j=1}, methods=1}
+rex.block_type{name="com.example.p5.f5", title="T", description="D", methods={a=1,b=1}, options=1}
+rex.block_type{name="com.example.p6.f6", title="T", description="D", options=1, events=1, methods=1, on=1}
+rex.block_type{name="com.example.p7.f7", title="T", description="D", keys=1,on=1,key=1,create=1,close=1,draw=1}
+rex.block_type{name="com.example.p8.f8", title="T", description="D", zz=1,aa=1}
+=== inheritance
+local base = { title = "Base", description = "BD", draw = function() end, keys = { j = function() end }, foo = 1, methods = { a = { run = function() end } } }
+base.__index = base
+rex.block_type(setmetatable({ name = "com.example.i1.a" }, base))
+rex.block_type(setmetatable({ name = "com.example.i2.a", methods = { b = { run = function() end } }, keys = setmetatable({}, { __index = base.keys }) }, { __index = base }))
+rex.block_type(setmetatable({ name = "com.example.i3.a" }, { __index = function(t, k) return base[k] end }))
+rex.block_type(setmetatable({ name = "com.example.i4.a", title = "x" }, { __index = 1 }))
+local loop = {} setmetatable(loop, { __index = loop })
+rex.block_type(setmetatable({ name = "com.example.i5.a", title = "x" }, { __index = loop }))
+rex.block_type(setmetatable({ name = "com.example.i6.a", title = "x" }, { __index = function() error("boo") end }))
+rex.block_type(setmetatable({ name = "com.example.i7.a", title = "x" }, { __metatable = false, __index = base }))
+=== args of block_type
+print(pcall(rex.block_type)) print(pcall(rex.block_type, "x")) print(pcall(rex.block_type, 1)) print(pcall(rex.block_type, {name="com.a.b",title="T"}, 2)) print(select("#", rex.block_type{name="com.a.c",title="T"}))
+rex.block_type(io.stdout)
+rex.block_type(function() end)
+=== late declaration
+rex.block_type{name="com.example.p.a", title="T", methods={m=function() print(pcall(rex.block_type, {name="com.example.p.late",title="T"})) end}}
+--- steps
+new a
+call 1 m
+=== nothing declared
+print("x")
+=== error at load
+rex.block_type{name="com.example.p.a", title="T"}
+error("boom")
+=== error table at load
+error({})
+=== error in required
+rex.block_type{name="com.example.p.a", title="T"}
+require("sub")
+--- file sub.lua
+local function f() error("deep") end
+f()
+=== missing require
+require("nosuch")
+=== syntax
+rex.block_type{
+=== os.exit at load
+os.exit(3)
+=== exec at load
+print(pcall(rex.exec, {"echo", "hi"}))
+=== sleep at load
+print(pcall(rex.sleep, 0.1))
+rex.block_type{name="com.example.p.a", title="T"}
+=== stop at load
+print(rex.stop)
+=== yield at load
+print(pcall(coroutine.yield, 1))
+coroutine.yield(1)
+=== error values
+$PRE methods={m=function(self, a) local k = self.options.k end}, keys={a=function() error(setmetatable({message="m"}, {__tostring=function() return "ts" end})) end, b=function() error(setmetatable({}, {__tostring=function() return "ts" end})) end, c=function() error({message=5}) end, d=function() error(setmetatable({}, {__tostring=function() error("x") end})) end, e=function() error({message=""}) end, f=function() error(true) end, g=function() error(5) end, h=function() error("a\n\tb") end}, draw=function(self, f) f:print(1, 1, f.width .. "x" .. f.height) end}
+--- steps
+new a
+ui 1 60 3
+type 1 a
+type 1 b
+type 1 c
+type 1 d
+type 1 e
+type 1 f
+type 1 g
+type 1 h
+size 1 0 0
+size 1 1 0
+size 1 0 3
+=== shared actions across types
+rex.block_type{name="com.example.p.a", title="T", methods={m={run=print, actions={x={title="X"}}}}}
+rex.block_type{name="com.example.p.b", title="T", methods={n={run=print, actions={x={title="Y"}}}}}
+rex.block_type{name="com.example.p.c", title="T", methods={x={run=print}}}
+--- steps
+=== load error in object
+error({message="m"})
+--- steps
+=== mixed order of load warnings
+rex.block_type{name="com.example.p.a", title="T", zz=1}
+rex.sleep(1)
+rex.tui.style{aa=1}
+rex.block_type{name="com.example.p.a", title="T", yy=1, keys={["nosuch+x"]=print}}
+rex.sleep(1) rex.sleep(1)
+for i = 1, 3 do rex.tui.style{bb=1} rex.tui.style{cc=1} end
+--- steps
+=== warnings failing load
+rex.sleep(1)
+error("x")
+--- steps
+=== fields 1
+$PRE methods={a={run=print, keywords="x"}, b={run=print, title="B"}}}
+=== fields 2
+$PRE methods={b={run=print, repeats=true}}}
+=== fields 3
+$PRE methods={c={run=print, title="C", keywords="x y", repeats=true, category="Cat", description="D"}, h={run=print, title="H", keywords="", category="", description=""}, i={run=print, title="I", icon="x", confirm=true}}}
+=== fields 4
+$PRE methods={f={run=print, title="F", repeats=1}}}
+=== fields 5
+$PRE methods={j={run=print, category="x"}}}
+=== fields 6
+$PRE methods={k={run=print, title=5}}}
+=== fields 7
+$PRE methods={k={run=5, title="K"}}}
+=== fields 8
+$PRE methods={k={run=print, description=5}}}
+=== fields 9
+$PRE methods={k={run=print, args=5}}}
+=== actions 1
+$PRE methods={a={run=print, args={n="number"}, actions={x={title="X", args={n=1}, keywords="k", repeats=true, category="C", description="D"}, w={title="W", args={n=2}, nope=1}}}}}
+=== actions 2
+$PRE methods={d={run=print, actions={only={}}}}}
+=== actions 3
+$PRE methods={f={run=print, actions={q=5}}}}
+=== actions 4
+$PRE methods={g={run=print, args={n="number"}, actions={gg={title="G", args={n="s"}}}}}}
+=== actions 5
+$PRE methods={h={run=print, title="H", description="d", actions={hh={title="HH"}, aa={title="AA", args={}}}}}}
+=== actions 6
+$PRE methods={h={run=print, args={n="number"}, actions={hh={title="HH"}}}}}
+=== actions 7
+$PRE methods={h={run=print, actions=5}}}
+=== actions 8
+$PRE methods={h={run=print, actions={["a b"]={title="x"}}}}}
+=== actions 9
+$PRE methods={h={run=print, actions={}}}}
+=== actions 10
+$PRE methods={h={run=print, actions={x={title="x", args=5}}}}}
+=== actions 11
+$PRE methods={h={run=print, actions={x={title="x", args={k=1}}}}}}
+=== every event name
+$PRE on={active_window_changed=print, block_closed=print, block_owner_changed=print, client_changed=print, client_connection_changed=print, client_disconnected=print, client_joined=print, client_left=print, creator_changed=print, hosts_changed=print, keymap_changed=print, session_created=print, session_destroyed=print, session_label_changed=print, tailscale_status_changed=print, window_closed=print, window_created=print, window_label_changed=print, blur=print, input=print, scroll=print, layout_changed=print, block_moved=print, block_resized=print, block_title_changed=print, title_changed=print, method_called=print, notification=print, window_moved=print, window_reordered=print, session_view_changed=print, block_created=print, client_connected=print, block_event=print}}
+=== method fields
+$PRE methods={a={run=print, keywords={"x"}}, b={run=print, repeats=true}, c={run=print, title="C", keywords={"x", "y"}, repeats=true, category="Cat", description="D"}, d={run=print, title="D", keywords="x"}, e={run=print, title="E", keywords={1}}, f={run=print, title="F", repeats=1}, g={run=print, title="G", keywords={""}}, h={run=print, title="H", keywords={}}, i={run=print, title="I", icon="x", confirm=true}, j={run=print, category="x"}, k={run=print, title="K", hidden=true}}}
+=== actions fields
+$PRE methods={a={run=print, args={n="number"}, actions={{name="x", title="X", args={n=1}, keywords={"k"}, repeats=true, category="C", description="D"}}}, b={run=print, actions={{name="z", title="Z", nope=1}}}, c={run=print, actions={}}, d={run=print, actions={{title="only"}}}, e={run=print, actions={{name="only"}}}, f={run=print, actions={5}}, g={run=print, args={n="number"}, actions={{name="gg", title="G", args={n="s"}}}}, h={run=print, title="H", actions={{name="hh", title="HH"}}}}}

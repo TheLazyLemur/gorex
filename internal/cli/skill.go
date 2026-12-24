@@ -385,7 +385,7 @@ func internalCmd(g *globals) *cobra.Command {
 		},
 	}
 	skill.Flags().BoolVar(&guideNaming, "feature-session-naming", true, "tell the agent to label the session after its task")
-	cmd.AddCommand(start, prompt, skill, dialStdioCmd(g), askpassCmd(), sshTunnelCmd())
+	cmd.AddCommand(start, prompt, skill, dialStdioCmd(g), askpassCmd(), sshTunnelCmd(), luaPluginCmd())
 	return cmd
 }
 

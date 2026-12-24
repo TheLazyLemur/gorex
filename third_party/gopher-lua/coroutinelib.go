@@ -97,6 +97,9 @@ func coResume(L *LState) int {
 	}
 	th.Parent = L
 	L.G.CurrentThread = th
+	// What ends the thread that resumes it ends it too, not what would have
+	// ended the one that made it.
+	th.mainLoop, th.ctx, th.done = L.mainLoop, L.ctx, L.done
 	if !th.isStarted() {
 		cf := th.stack.Last()
 		th.currentFrame = cf

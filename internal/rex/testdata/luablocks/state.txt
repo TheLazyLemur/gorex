@@ -1,0 +1,129 @@
+=== state
+$PRE methods={s={args={k="string"}, run=function(self, a)
+  local s, k = self.state, a.k
+  if k == "ok" then s.n = 1 s.t = {1, 2, {a = true}} s.e = {} end
+  if k == "fn" then s.f = function() end end if k == "nofn" then s.f = nil end
+  if k == "cyc" then s.c = s end if k == "nocyc" then s.c = nil end
+  if k == "nan" then s.nan = 0/0 end if k == "nonan" then s.nan = nil end
+  if k == "replace" then self.state = {r = 1} end if k == "number" then self.state = 5 end if k == "nil" then self.state = nil end if k == "arr" then self.state = {1, 2, 3} end if k == "str" then self.state = "x" end
+  if k == "mixed" then self.state = {1, a = 2} end if k == "numkey" then self.state = {[5] = 1} end if k == "ud" then self.state = {u = io.stdout} end if k == "utf" then self.state = {u = "\255"} end if k == "deepfn" then self.state = {a = {b = {print}}} end
+  if k == "huge" then self.state = {h = ("x"):rep(20 * 1024 * 1024)} end if k == "boolkey" then self.state = {[true] = 1} end if k == "null" then self.state = {n = rex.json.null} end if k == "emptyarr" then self.state = {e = rex.json.array{}} end
+end}}}
+--- steps
+new a
+snap 1
+call 1 s {"k":"ok"}
+wait 2500
+snap 1
+call 1 s {"k":"ok"}
+wait 2500
+call 1 s {"k":"fn"}
+snap 1
+wait 2500
+call 1 s {"k":"nofn"}
+call 1 s {"k":"cyc"}
+snap 1
+call 1 s {"k":"nocyc"}
+call 1 s {"k":"nan"}
+snap 1
+call 1 s {"k":"nonan"}
+call 1 s {"k":"replace"}
+snap 1
+call 1 s {"k":"number"}
+snap 1
+call 1 s {"k":"nil"}
+snap 1
+call 1 s {"k":"arr"}
+snap 1
+call 1 s {"k":"str"}
+snap 1
+call 1 s {"k":"mixed"}
+snap 1
+call 1 s {"k":"numkey"}
+snap 1
+call 1 s {"k":"ud"}
+snap 1
+call 1 s {"k":"utf"}
+snap 1
+call 1 s {"k":"deepfn"}
+snap 1
+call 1 s {"k":"huge"}
+call 1 s {"k":"boolkey"}
+snap 1
+call 1 s {"k":"emptyarr"}
+snap 1
+=== huge state
+$PRE methods={s={args={n="number"}, run=function(self, a) self.state = {h = ("x"):rep(a.n)} end}}}
+--- steps
+new a
+call 1 s {"n":1000000}
+snap 1
+call 1 s {"n":17000000}
+wait 2500
+=== restore
+$PRE create=function(self) print("create", rex.json.encode(self.options), rex.json.encode(self.state)) end, methods={g=function(self) return {o=self.options, s=self.state} end}, options={a="number?"}}
+--- steps
+restore a {"files":{"state.json":"{\"n\":1,\"e\":[],\"o\":{},\"z\":null}"},"options":{"a":1}}
+call 1 g
+snap 1
+restore a {"files":{"state.json":"{broken"}}
+call 2 g
+snap 2
+restore a {"files":{"state.json":"true"}}
+call 3 g
+restore a {"files":{"state.json":"5"}}
+call 4 g
+restore a {"files":{}}
+call 5 g
+restore a
+call 6 g
+restore a {"files":{"state.json":"{}"},"options":{"a":"bad"}}
+call 7 g
+restore gone {"files":{"state.json":"{}"}}
+restore a {"files":{"state.json":"null"}}
+call 9 g
+restore a {"files":{"state.json":""}}
+restore a {"files":{"state.json":"{\"big\":12345678901234567890,\"f\":1.5e300}","other":"x"}}
+snap 11
+=== state saved on its own
+$PRE methods={inc=function(self) self.state.n = (self.state.n or 0) + 1 end, no=function() end, every=function(self) self:every(0.1, function() self.state.n = (self.state.n or 0) + 1 end) end}, create=function(self) self.state.c = 1 end}
+--- steps
+new a
+wait 2500
+call 1 no
+wait 2500
+call 1 inc
+wait 500
+call 1 inc
+wait 2500
+call 1 every
+wait 7000
+=== bad state saved on its own
+$PRE methods={bad=function(self) self.state.f = print end, good=function(self) self.state = {ok=1} end}}
+--- steps
+new a
+call 1 bad
+wait 2500
+call 1 bad
+wait 2500
+call 1 good
+wait 2500
+=== shutdown
+$PRE close=function(self) print("close") end, methods={m=function(self) self:every(0.05, function() print("tick") end) end}}
+--- steps
+new a
+ping
+call 1 m
+raw {"type":"stopping"}
+wait 200
+raw {"type":"shutdown","grace_ms":1000}
+wait 300
+alive
+=== order of events
+$PRE create=function(self) print("create") rex.sleep(0.1) print("created") end, methods={m=function(self) print("m") end}, on={client_connected=function(self, ev) print("event", ev.n) if ev.n == 1 then rex.sleep(0.1) end print("event end", ev.n) end}, close=function() print("close") end}
+--- steps
+raw {"type":"block.create","id":50,"session_id":"session:01a2a519-615e-7b12-93c7-6d527f9b3e00","block_id":"block:01a2a519-615e-7b12-93c7-000000000001","creator":"com.example.p","flavor":"a"}
+raw {"type":"block.event","block_id":"block:01a2a519-615e-7b12-93c7-000000000001","seq":1,"event":{"type":"client_connected","payload":{"n":1}}}
+raw {"type":"block.event","block_id":"block:01a2a519-615e-7b12-93c7-000000000001","seq":2,"event":{"type":"client_connected","payload":{"n":2}}}
+raw {"type":"block.call","id":51,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"m"}
+wait 500

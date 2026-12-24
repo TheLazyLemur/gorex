@@ -300,14 +300,14 @@ func (s *Script) fire() (int, bool) {
 
 // handle runs an event's handlers.
 func (s *Script) handle(e Event) (int, bool) {
-	for _, fn := range s.r.listening(e.Names) {
+	for _, l := range s.r.listening(e.Names) {
 		ctx := s.L.NewTable()
 		ctx.RawSetString("origin", lua.LString("event"))
 		ctx.RawSetString("session_id", lua.LString(e.SessionID))
 		if e.BlockID != "" {
 			ctx.RawSetString("block_id", lua.LString(e.BlockID))
 		}
-		if code, done := s.work(fn, Scope{SessionID: e.SessionID, BlockID: e.BlockID}, ctx, fromJSON(s.L, e.Fields)); done {
+		if code, done := s.work(l.fn, Scope{SessionID: e.SessionID, BlockID: e.BlockID}, ctx, fromJSON(s.L, e.Fields)); done {
 			return code, true
 		}
 	}
@@ -384,6 +384,10 @@ func (r *run) log(L *lua.LState) int {
 	}
 	msg := strings.Join(parts, "\t")
 	switch {
+	case r.plugin != nil:
+		var lv slog.Level
+		lv.UnmarshalText([]byte(level))
+		r.plugin.log.Log(gocontext.Background(), lv, msg)
 	case r.out == nil:
 		var lv slog.Level
 		lv.UnmarshalText([]byte(level))
@@ -425,10 +429,12 @@ func duration(seconds lua.LNumber) time.Duration {
 func (r *run) sleep(L *lua.LState) int {
 	d := seconds(L, "rex.sleep", "seconds", 1)
 	switch {
-	case r.ctx == configLoad:
+	case r.ctx == configLoad || r.ctx == pluginLoad:
 		r.warn(r.where(L), "rex.sleep does nothing while the file loads: it pauses only an action")
 		return 0
-	case r.ctx == configLater && r.thread != nil:
+	case r.ctx == pluginLater && r.thread == nil:
+		L.RaiseError("rex.sleep: cannot pause here: outside an action or a callback")
+	case (r.ctx == configLater || r.ctx == pluginLater) && r.thread != nil:
 		if why := r.whyNoPause(L); why != "" {
 			L.RaiseError("rex.sleep: cannot pause here: %s", why)
 		}
@@ -507,6 +513,9 @@ func (r *run) exit(L *lua.LState, fn string) int {
 // configuration file, which has rex.after alone, the timers are the run's,
 // run by its Runtime, and its errors are worded as Rex words them there.
 func (r *run) startTimer(L *lua.LState, fn string, every bool) int {
+	if r.plugin != nil {
+		return r.plugin.file.startTimer(L, fn, 1, every)
+	}
 	s := r.script
 	d := seconds(L, fn, "seconds", 1)
 	if every && d == 0 {
@@ -562,6 +571,7 @@ func (r *run) startTimer(L *lua.LState, fn string, every bool) int {
 type listener struct {
 	fn *lua.LFunction
 	n  int
+	at string // where it was set
 }
 
 // on is rex.on(event, fn).
@@ -570,7 +580,7 @@ func (r *run) on(L *lua.LState) int {
 	if r.listeners == nil {
 		r.listeners = map[string][]listener{}
 	}
-	r.listeners[name] = append(r.listeners[name], listener{fn, r.nListen})
+	r.listeners[name] = append(r.listeners[name], listener{fn, r.nListen, r.where(L)})
 	r.nListen++
 	return 0
 }
@@ -578,7 +588,7 @@ func (r *run) on(L *lua.LState) int {
 // listening are the handlers of an event known by names, in the order
 // Rex's run them: those set for its own names in the order they were
 // set, then those set for block_event.
-func (r *run) listening(names []string) []*lua.LFunction {
+func (r *run) listening(names []string) []listener {
 	var own, all []listener
 	for _, name := range names {
 		if name == "block_event" {
@@ -588,11 +598,7 @@ func (r *run) listening(names []string) []*lua.LFunction {
 		}
 	}
 	slices.SortFunc(own, func(a, b listener) int { return a.n - b.n })
-	var out []*lua.LFunction
-	for _, l := range append(own, all...) {
-		out = append(out, l.fn)
-	}
-	return out
+	return append(own, all...)
 }
 
 // wait is rex.wait(event[, filter][, timeout]): the first event of that

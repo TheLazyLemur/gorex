@@ -630,6 +630,12 @@ func TestMain(m *testing.M) {
 	if code, ok := fakessh.Run(); ok {
 		os.Exit(code)
 	}
+	// Started as a module's process, which only the rex CLI may be, it would
+	// run every test again, and each would start another.
+	if os.Getenv("REX_PLUGIN_PIPES") != "" {
+		fmt.Fprintln(os.Stderr, "the server started its own program to run a module")
+		os.Exit(1)
+	}
 	// A test binary a test starts again uses the programs its starter
 	// built, or, run as serveProcess's server, none.
 	build := os.Getenv(programsVar) == "" && os.Getenv("GOREX_SERVE_PROCESS") == ""

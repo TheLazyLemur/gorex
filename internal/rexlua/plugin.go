@@ -2,9 +2,12 @@ package rexlua
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -24,6 +27,9 @@ type DeclaredPlugin struct {
 	// for a plugin written in Lua, whose Module is in ModuleFile.
 	Command            []string
 	Module, ModuleFile string
+	// ModuleRoot is the directory the module was found in, and ModuleSum
+	// changes with the Lua files that come with it.
+	ModuleRoot, ModuleSum string
 	// Env is NAME=value pairs, sorted.
 	Env []string
 	// Settings is a JSON value, nil when the entry has none.
@@ -136,7 +142,7 @@ func (r *run) pluginEntry(t *lua.LTable, p *DeclaredPlugin) string {
 	case module == lua.LNil:
 		p.Command, why = pluginCommand(command)
 	default:
-		p.Module, p.ModuleFile, why = r.pluginModule(module)
+		why = r.pluginModule(module, p)
 	}
 	if why == "" {
 		p.Env, why = pluginEnv(t.RawGetString("env"))
@@ -198,18 +204,19 @@ func pluginCommand(v lua.LValue) (command []string, wrong string) {
 
 // pluginModule finds a Lua module by package.path, through absolute
 // patterns alone, as the server's directory is not the file's, and checks
-// that it compiles, without running it.
-func (r *run) pluginModule(v lua.LValue) (module, file, wrong string) {
+// that it compiles, without running it, as every Lua file of a directory it
+// has of its own.
+func (r *run) pluginModule(v lua.LValue, p *DeclaredPlugin) (wrong string) {
 	s, ok := v.(lua.LString)
 	if !ok {
-		return "", "", fmt.Sprintf(`member "module" must be a string, got %s`, v.Type())
+		return fmt.Sprintf(`member "module" must be a string, got %s`, v.Type())
 	}
-	module = string(s)
+	module := string(s)
 	if module == "" {
-		return "", "", `member "module" must not be empty`
+		return `member "module" must not be empty`
 	}
 	if strings.ContainsAny(module, "/\\\x00") || slices.Contains(strings.Split(module, "."), "") {
-		return "", "", fmt.Sprintf(`member "module": %q is not a Lua module name, which is parts separated by dots, as in "factory.blocks"`, module)
+		return fmt.Sprintf(`member "module": %q is not a Lua module name, which is parts separated by dots, as in "factory.blocks"`, module)
 	}
 	var path lua.LString
 	if p, ok := r.L.GetGlobal("package").(*lua.LTable); ok {
@@ -227,34 +234,86 @@ func (r *run) pluginModule(v lua.LValue) (module, file, wrong string) {
 			continue
 		}
 		if !filepath.IsAbs(file) {
-			return "", "", fmt.Sprintf(`member "module": %q was found as %s, through the package.path pattern %q, which is not an absolute path`, module, file, pattern)
+			return fmt.Sprintf(`member "module": %q was found as %s, through the package.path pattern %q, which is not an absolute path`, module, file, pattern)
 		}
+		p.Module, p.ModuleFile, p.ModuleRoot = module, filepath.Clean(file), filepath.Dir(root+"x")
 		if !os.IsPathSeparator(root[len(root)-1]) { // such as /x/pre_?.lua, whose modules Rex does not check
-			return module, filepath.Clean(file), ""
+			return ""
 		}
-		name := file[len(root):]
-		src, err := os.ReadFile(file)
-		if err != nil {
-			return "", "", fmt.Sprintf(`member "module": cannot read %s: %v`, name, err)
+		files := []string{file[len(root):]}
+		if dir, _, ok := strings.Cut(files[0], string(os.PathSeparator)); ok {
+			files = luaFiles(root, dir, nil)
 		}
-		if bytes.HasPrefix(src, []byte("#")) { // such as #!/usr/bin/env lua
-			src = append([]byte("--"), src...)
+		sum := sha256.New()
+		for _, name := range files {
+			if wrong := checkModuleFile(root, name, sum); wrong != "" {
+				return `member "module": ` + wrong
+			}
 		}
-		chunk, err := parse.Parse(bytes.NewReader(src), name)
-		does := "parse"
-		if err == nil {
-			does = "compile"
-			_, err = lua.Compile(chunk, name)
-		}
-		if err != nil {
-			return "", "", fmt.Sprintf(`member "module": %s does not %s: %s`, name, does, strings.Join(strings.Fields(err.Error()), " "))
-		}
-		return module, filepath.Clean(file), ""
+		p.ModuleSum = hex.EncodeToString(sum.Sum(nil))
+		return ""
 	}
 	if tried == nil {
-		return "", "", fmt.Sprintf(`member "module": %q cannot be found, because package.path has no pattern to look in`, module)
+		return fmt.Sprintf(`member "module": %q cannot be found, because package.path has no pattern to look in`, module)
 	}
-	return "", "", fmt.Sprintf(`member "module": %q cannot be found. Rex tried %s`, module, strings.Join(tried, ", "))
+	return fmt.Sprintf(`member "module": %q cannot be found. Rex tried %s`, module, strings.Join(tried, ", "))
+}
+
+// luaFiles are the Lua files in the directory dir of root and those below
+// it, hidden ones and those behind links too, sorted by their names from
+// root. in are the directories that lead to it, so that a link to one of
+// them ends there.
+func luaFiles(root, dir string, in []fs.FileInfo) (files []string) {
+	at, err := os.Stat(filepath.Join(root, dir))
+	if err != nil || slices.ContainsFunc(in, func(d fs.FileInfo) bool { return os.SameFile(d, at) }) {
+		return nil
+	}
+	in = append(slices.Clip(in), at)
+	entries, _ := os.ReadDir(filepath.Join(root, dir))
+	for _, e := range entries {
+		name := filepath.Join(dir, e.Name())
+		fi, err := os.Stat(filepath.Join(root, name))
+		switch {
+		case err != nil: // such as a link to nothing
+		case fi.IsDir():
+			files = append(files, luaFiles(root, name, in)...)
+		case fi.Mode().IsRegular() && strings.HasSuffix(name, ".lua"):
+			files = append(files, name)
+		}
+	}
+	return files
+}
+
+// checkModuleFile is what is wrong with the Lua file name of root, if
+// anything, and adds the file to sum.
+func checkModuleFile(root, name string, sum io.Writer) (wrong string) {
+	path := filepath.Join(root, name)
+	fi, err := os.Stat(path)
+	var src []byte
+	switch {
+	case err == nil && !fi.Mode().IsRegular() && !fi.IsDir(): // a pipe would be read for ever
+		err = errors.New("it is not a file")
+	case err == nil:
+		src, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return fmt.Sprintf("cannot read %s: %v", name, err)
+	}
+	fmt.Fprintf(sum, "%q %d %d ", name, len(src), fi.ModTime().UnixNano())
+	sum.Write(src)
+	if bytes.HasPrefix(src, []byte("#")) { // such as #!/usr/bin/env lua
+		src = append([]byte("--"), src...)
+	}
+	chunk, err := parse.Parse(bytes.NewReader(src), name)
+	does := "parse"
+	if err == nil {
+		does = "compile"
+		_, err = lua.Compile(chunk, name)
+	}
+	if err != nil {
+		return fmt.Sprintf("%s does not %s: %s", name, does, strings.Join(strings.Fields(err.Error()), " "))
+	}
+	return ""
 }
 
 func pluginEnv(v lua.LValue) (env []string, wrong string) {

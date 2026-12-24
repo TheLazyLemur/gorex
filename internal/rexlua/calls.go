@@ -130,6 +130,9 @@ func (r *run) server(L *lua.LState) int {
 	if r.ctx == configLoad {
 		L.RaiseError("rex.server: not while the file loads, as API calls run from actions and key handlers once it has loaded")
 	}
+	if r.ctx == pluginLoad {
+		L.RaiseError("rex.server cannot be used while the file loads: it chooses the server for an API call, and API calls run from actions and key handlers after the file has loaded")
+	}
 	if !slices.Contains(r.scope.Servers, name) {
 		L.RaiseError("rex.server: no server named %q: the request being handled did not list one", name)
 	}
@@ -185,6 +188,9 @@ func (r *run) blockCallOn(L *lua.LState, server string) int {
 	if _, ok := in["block_id"]; !ok && r.scope.BlockID != "" && server == r.scope.Server {
 		in["block_id"] = r.scope.BlockID
 	}
+	if r.ownMethod(in["block_id"]) {
+		return failed(L, callsItself)
+	}
 	if args != nil {
 		in["args"] = args
 	}
@@ -204,6 +210,9 @@ func (r *run) request(L *lua.LState, server, fn, method string, v lua.LValue, fi
 	}
 	if t, ok := args.(map[string]any); ok && fill != nil {
 		if err := fill(t); err != nil {
+			if r.ctx == pluginLoad {
+				r.warn(r.where(L), fn+": "+err.Error())
+			}
 			return failed(L, err.Error())
 		}
 	}
@@ -217,6 +226,9 @@ func (r *run) send(L *lua.LState, server, fn, method string, args any) int {
 	b, err := json.Marshal(args)
 	if err != nil {
 		return failed(L, err.Error())
+	}
+	if r.plugin != nil {
+		return r.await(L, fn, func(r *run) (json.RawMessage, error) { return r.reach(server, fn, method, b) }, fromJSON)
 	}
 	out, err := r.reach(server, fn, method, b)
 	var nm *NoMethod
@@ -239,9 +251,49 @@ func (r *run) send(L *lua.LState, server, fn, method string, args any) int {
 	return 1
 }
 
+// await is how a plugin's callback asks the server: it pauses, other
+// callbacks running meanwhile, until call has its answer, and then has what
+// value makes of it, or nil and why it failed. call is given a run of its
+// own, as the plugin's is not its goroutine's. What cannot pause raises an
+// error for the function fn.
+func (r *run) await(L *lua.LState, fn string, call func(*run) (json.RawMessage, error), value func(*lua.LState, json.RawMessage) lua.LValue) int {
+	if why := r.whyNoWait(L, "draw cannot wait for an answer, so make the call in another callback and keep what it returns"); why != "" {
+		L.RaiseError("%s: cannot call the API here: %s", fn, why)
+	}
+	var out json.RawMessage
+	var err error
+	done := make(chan struct{})
+	own := &run{host: r.host, plugin: r.plugin}
+	if r.scope.BlockID != "" && fn != "rex.call" && fn != "rex.invoke" {
+		own.host = blockHost{r.host.(PluginHost), r.scope.SessionID}
+	}
+	go func() {
+		defer close(done)
+		out, err = call(own)
+	}()
+	r.paused = &pause{done: done, values: func(L *lua.LState) []lua.LValue {
+		if err != nil {
+			return []lua.LValue{lua.LNil, lua.LString(err.Error())}
+		}
+		return []lua.LValue{value(L, out)}
+	}}
+	return L.Yield()
+}
+
+// callsItself is why a block's callback cannot call a method of the block.
+const callsItself = "a block cannot call its own methods, because it would wait for itself. Call the function on self instead"
+
+// ownMethod reports whether the running callback, a plugin's block's, would
+// wait for itself: the block is its own.
+func (r *run) ownMethod(block any) bool {
+	return r.plugin != nil && r.scope.BlockID != "" && block == r.scope.BlockID
+}
+
 // reach calls method on a server, "" for this one, for the function fn.
 func (r *run) reach(server, fn, method string, args json.RawMessage) (json.RawMessage, error) {
-	defer r.L.PauseProfile()()
+	if r.plugin == nil {
+		defer r.L.PauseProfile()()
+	}
 	if sc, ok := r.host.(ServerCaller); ok && server != "" {
 		return sc.CallServer(server, method, args)
 	}
@@ -293,6 +345,18 @@ func (r *run) invoke(L *lua.LState) int {
 	if r.ctx == configLater {
 		return failed(L, fmt.Sprintf("unknown action %q", name))
 	}
+	if r.plugin != nil {
+		switch why := r.whyNoWait(L, "draw"); {
+		case why == "draw":
+			L.RaiseError("rex.invoke: draw cannot wait for an answer, so run the action in another callback")
+		case why != "" && r.ctx == pluginLoad:
+			L.RaiseError("rex.invoke: cannot run %q here: %s", name, why)
+		case why != "":
+			L.RaiseError("rex.invoke: cannot wait here: %s", why)
+		}
+		scope := r.scope
+		return r.await(L, "rex.invoke", func(r *run) (json.RawMessage, error) { return r.host.Invoke(name, raw, scope) }, fromJSON)
+	}
 	resume := L.PauseProfile()
 	out, err := r.host.Invoke(name, raw, r.scope)
 	resume()
@@ -331,7 +395,9 @@ func (r *run) queue(L *lua.LState) int {
 		*r.queued = append(*r.queued, Queued{Action: name, Args: args})
 	case r.ctx == clientLoad:
 		L.RaiseError("rex.client.queue: no client asks for anything while the scripts load, so %q has none to perform it", name)
-	case r.inTimer:
+	case r.plugin != nil && r.thread == nil:
+		L.RaiseError("rex.client.queue: no client in scope to perform %q: nothing is being invoked", name)
+	case r.inTimer || r.plugin != nil:
 		L.RaiseError("rex.client.queue: no client in scope to perform %q: no client started this callback", name)
 	default:
 		L.RaiseError("rex.client.queue: only an action queues client actions, which its result carries; a function bound to a key cannot")

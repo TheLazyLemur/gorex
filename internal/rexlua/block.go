@@ -75,12 +75,32 @@ func (r *run) blockOn(L *lua.LState, server string) int {
 	if r.ctx == configLoad {
 		return r.cannotCall(L, "rex.block")
 	}
-	session, block := h.session, current
+	session, block, own := h.session, current, ""
+	if r.plugin != nil && current != "" {
+		own = h.session
+	}
 	if rest, ok := strings.CutPrefix(query, "block:"); ok && isUUID(rest) && server == "" {
 		// A full ID is found in any session of this server, as Rex
 		// 1.0.2-preview.2's; on a server the client calls for the work,
 		// it is still looked for in the work's session there.
 		session, block = "", ""
+	}
+	if r.plugin != nil {
+		return r.await(L, "rex.block", func(r *run) (json.RawMessage, error) {
+			var err error
+			h.session, h.block, err = r.findBlock(server, session, block, scope, query)
+			switch {
+			case err != nil || own == "" || h.session == own:
+			case scope != "":
+				err = fmt.Errorf("a block can only reach its own session, and %q does not name it", scope)
+			default:
+				err = notHere(query)
+			}
+			return nil, err
+		}, func(L *lua.LState, _ json.RawMessage) lua.LValue {
+			h.kind = kind
+			return h.value(L)
+		})
 	}
 	var err error
 	if h.session, h.block, err = r.findBlock(server, session, block, scope, query); err != nil {
@@ -255,8 +275,9 @@ func (h *blockHandle) value(L *lua.LState) *lua.LUserData {
 }
 
 // blockMethod is h:<name>(args): close closes the block, event sends it
-// an input event, and any other name calls its block method, or its
-// type's, giving the result, or nil and why it failed.
+// an input event, call(method[, args]) calls the block method it names, and
+// any other name is the block method, or its type's, it calls, giving the
+// result, or nil and why it failed.
 func blockMethod(L *lua.LState, name string) int {
 	ud, _ := L.Get(1).(*lua.LUserData)
 	var h *blockHandle
@@ -267,6 +288,17 @@ func blockMethod(L *lua.LState, name string) int {
 		L.RaiseError("block handle methods are called with a colon, as in pane:%s{...}, not pane.%s{...}", name, name)
 	}
 	in := map[string]any{"session_id": h.session, "block_id": h.block}
+	called := name == "call"
+	if called {
+		name = L.CheckString(2)
+	}
+	what := "rex.block"
+	if h.r.plugin != nil {
+		what = "rex.block():" + name
+	}
+	if called {
+		return h.method(L, what, name, L.Get(3), in)
+	}
 	switch name {
 	case "event":
 		t := L.CheckTable(2)
@@ -294,6 +326,10 @@ func blockMethod(L *lua.LState, name string) int {
 		if err != nil {
 			return failed(L, err.Error())
 		}
+		if h.r.plugin != nil {
+			return h.r.await(L, what, func(r *run) (json.RawMessage, error) { return r.reach(h.server, what, "block.event", b) },
+				func(*lua.LState, json.RawMessage) lua.LValue { return lua.LTrue })
+		}
 		if _, err := h.r.reach(h.server, "rex.block", "block.event", b); err != nil {
 			return failed(L, err.Error())
 		}
@@ -315,9 +351,17 @@ func blockMethod(L *lua.LState, name string) int {
 				}
 			}
 		}
-		return h.r.send(L, h.server, "rex.block", "block.close", in)
+		return h.r.send(L, h.server, what, "block.close", in)
 	}
-	args, err := goValue(L.Get(2))
+	return h.method(L, what, name, L.Get(2), in)
+}
+
+// method calls the block method name, or its type's, with v as its args.
+func (h *blockHandle) method(L *lua.LState, what, name string, v lua.LValue, in map[string]any) int {
+	if h.r.ownMethod(h.block) {
+		return failed(L, callsItself)
+	}
+	args, err := goValue(v)
 	if err != nil {
 		return failed(L, err.Error())
 	}
@@ -327,8 +371,8 @@ func blockMethod(L *lua.LState, name string) int {
 	if h.kind != "" {
 		// A type's method is called by its full name, as rex.block.call
 		// calls it.
-		return h.r.send(L, h.server, "rex.block", h.kind+"."+name, in)
+		return h.r.send(L, h.server, what, h.kind+"."+name, in)
 	}
 	in["method"] = name
-	return h.r.send(L, h.server, "rex.block", "block.method", in)
+	return h.r.send(L, h.server, what, "block.method", in)
 }

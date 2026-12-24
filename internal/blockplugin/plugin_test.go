@@ -585,7 +585,7 @@ func TestShutdownEndsAPluginThatLeftItsGroup(t *testing.T) {
 // TestProtocolBreaches checks which lines count against a plugin, and that
 // Rex's limit of 20 in a minute ends it, as recorded from Rex.
 func TestProtocolBreaches(t *testing.T) {
-	long := strings.Repeat("q", maxLine+1)
+	long := strings.Repeat("q", MaxLine+1)
 	tests := []struct {
 		name, says string
 		killed     bool

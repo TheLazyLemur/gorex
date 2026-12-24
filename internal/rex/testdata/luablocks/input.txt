@@ -1,0 +1,263 @@
+=== partial input
+$PRE draw=function(s, f) end, key=function(self, k) print(rex.json.encode(k)) end, on={paste=function(self, p) print(#p.text) end}}
+--- steps
+new a
+ui 1 10 2
+type 1 \u001b[
+wait 200
+type 1 A
+type 1 \u001b
+wait 200
+type 1 [A
+type 1 \u001bOA
+type 1 \u001b\u001b
+type 1 \u001b[1;2P
+type 1 \u001b[3;5~
+type 1 \u001b[6~
+type 1 \u001b[200~abc
+wait 300
+type 1 def\u001b[201~x
+type 1 \u001b[106;5:1u
+type 1 \u001b[1;1:3A
+type 1 \u001b[1;1:2A
+type 1 \u001b]11;rgb:0000/0000/0000\u001b\\
+type 1 \u001bP1$r0m\u001b\\y
+type 1 \u001b[127;5u
+type 1 \u001b[27u
+type 1 \u001b[9;2u
+type 1 \u001b[32;2u
+type 1 \u001b[57358u
+type 1 \u001b[57376u
+type 1 \u001b[1;9A
+type 1 \u001b[1;17A
+type 1 \u001b[106;65u
+type 1 \u001b[74u
+type 1 \u001b[49;2u
+type 1 \u001b[49:33;2u
+type 1 \u001b[1073;5u
+type 1 \u001b[1089::99;5u
+=== key args
+$PRE draw=function(s, f) end, keys={j=function(self, ...) print("j", select("#", ...), rex.json.encode((...))) return true end, J=function(self, ev) print("J", rex.json.encode(ev)) end, ["ctrl+a"]=function(self, ev) print("ctrl+a", rex.json.encode(ev)) end,
+ enter=function(self, ev) print("enter", rex.json.encode(ev)) end, ["alt+x"]=function(self, ev) print("alt+x", rex.json.encode(ev)) end, escape=function(self, ev) print("escape", rex.json.encode(ev)) end, up=function(self, ev) print("up", rex.json.encode(ev)) end, tab=function(self, ev) print("tab", rex.json.encode(ev)) end, ["shift+tab"]=function(self, ev) print("shift+tab", rex.json.encode(ev)) end, space=function(self, ev) print("space", rex.json.encode(ev)) end, ["é"]=print, ["cmd+k"]=function(self, ev) print("cmd+k", rex.json.encode(ev)) end, ["?"]=function(self, ev) print("?", rex.json.encode(ev)) end, ["shift+enter"]=function(self, ev) print("shift+enter", rex.json.encode(ev)) end, ["ctrl+shift+a"]=function(self, ev) print("ctrl+shift+a", rex.json.encode(ev)) end},
+ key=function(self, ...) print("key", select("#", ...), rex.json.encode((...))) end}
+--- steps
+new a
+ui 1 20 3
+type 1 j
+type 1 J
+type 1 \u0001
+type 1 \r
+type 1 \u001bx
+type 1 \u001b
+type 1 \u001b[A
+type 1 \t
+type 1 \u001b[Z
+type 1  
+type 1 \u00e9
+type 1 日
+type 1 ?
+type 1 \u001b[13;2u
+type 1 \u001b[107;9u
+type 1 \u001b[97;6u
+type 1 \u001b[106;1:3u
+type 1 \u001b[106;1:2u
+type 1 \u001b[122u
+type 1 \u001b[1;5A
+type 1 \u001bOP
+type 1 \u001b[15~
+type 1 \u007f
+type 1 \u0008
+type 1 \u0000
+type 1 \u001b[57399u
+type 1 \u001b[57441u
+type 1 \u001b[106:74:106;2u
+type 1 \u001b[?997;1n
+type 1 abc
+type 1 \u001b[200~pas\nted\u001b[201~
+type 1 \u001b[<0;3;2M
+type 1 \u001b[I
+type 1 \u001b[999z
+=== input listeners
+$PRE draw=function(s, f) end, on={paste=function(self, ...) print("paste", select("#", ...), rex.json.encode((...))) end, mouse=function(self, ...) print("mouse", select("#", ...), rex.json.encode((...))) end, focus=function(self, ...) print("focus", select("#", ...), rex.json.encode((...))) end, resize=function(self, ...) print("resize", select("#", ...), rex.json.encode((...))) end}}
+--- steps
+new a
+ui 1 20 6
+type 1 \u001b[200~pas\nted\u001b[201~
+type 1 \u001b[<0;3;2M
+type 1 \u001b[<0;3;2m
+type 1 \u001b[<2;3;2M
+type 1 \u001b[<1;3;2M
+type 1 \u001b[<32;4;2M
+type 1 \u001b[<35;4;3M
+type 1 \u001b[<64;4;3M
+type 1 \u001b[<65;4;3M
+type 1 \u001b[<66;4;3M
+type 1 \u001b[<20;4;3M
+type 1 \u001b[<0;400;300M
+type 1 \u001b[<128;4;3M
+type 1 \u001b[I
+type 1 \u001b[O
+type 1 j
+size 1 30 7
+size 1 30 7
+event 1 focus {"action":"in"}
+event 1 focus {"action":"out"}
+event 1 paste {"text":"x"}
+event 1 key {"action":"press","key":"j"}
+event 1 mouse {"action":"press","x":1,"y":1}
+=== event handlers
+$PRE on={block_event=function(self, ...) print("block_event", select("#", ...), rex.json.encode({...})) end, client_connected=function(self, ...) print("client_connected", rex.json.encode({...})) end, ["com.example.p.e"]=function(self, ...) print("own e", rex.json.encode({...})) end, block_created=function(self, ...) print("block_created", rex.json.encode({...})) end, owner_changed=function(self, ...) print("owner", rex.json.encode({...})) end, session_view_changed=function(self, ...) print("view", rex.json.encode({...})) end}, events={e={n="number"}}}
+--- steps
+new a
+event 1 client_connected {"client_id":"client:01a2a519-615e-7b12-93c7-000000000009"}
+event 1 block_event {"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","creator_name":"com.example.p","name":"e","payload":{"n":4}}
+event 1 block_event {"block_id":"block:01a2a519-615e-7b12-93c7-000000000008","creator_name":"com.superlogical.terminal","name":"bell"}
+event 1 block_created {"block_id":"block:01a2a519-615e-7b12-93c7-000000000008"}
+event 1 session_view_changed {}
+event 1 session_attached {"session_id":"session:01a2a519-615e-7b12-93c7-6d527f9b3e00","block_id":"block:01a2a519-615e-7b12-93c7-000000000001"}
+event 1 owner_changed {}
+event 1 made_up {}
+=== ascii keys
+$PRE draw=function(s, f) end, key=function(self, k) print(k.key, k.text and #k.text .. k.text) end}
+--- steps
+new a
+ui 1 10 2
+type 1 ~!@#$%^&*()_+{}|:<>?
+type 1 "\""
+type 1 `1234567890-=[];',./
+type 1 "\\ "
+type 1 \n
+type 1 \u001c\u001d\u001e\u001f
+type 1 \u00c9ß
+type 1 \u001b!
+type 1 \u001bA
+type 1 \u001b\u0001
+type 1 \u001b\r
+type 1 \u001b\t
+type 1 \u001b\u007f
+type 1 \u001b 
+type 1 \u001b[106;2u
+type 1 \u001b[33;2u
+type 1 \u001b[33u
+type 1 \u001b[63;6u
+type 1 \u001b[91;5u
+type 1 \u001b[233;2u
+type 1 e\u0301x
+type 1 👨‍👩‍👧
+type 1 \u001b[1;1P\u001b[1;1Q\u001b[1;1R\u001b[1;1S\u001bOQ\u001bOR\u001bOS
+type 1 \u001b[E\u001bOE\u001bOM\u001bOj\u001bOp
+type 1 \u001b[1~\u001b[2~\u001b[4~\u001b[5~\u001b[7~\u001b[8~\u001b[11~\u001b[12~\u001b[13~\u001b[14~\u001b[17~\u001b[18~\u001b[19~\u001b[20~\u001b[21~\u001b[23~\u001b[24~\u001b[25~\u001b[29~
+type 1 \u001b[I\u001b[O
+type 1 \u001b[27;5;106~
+type 1 \u001b[106;13u
+type 1 \u001b[106;16u
+type 1 \u001b[57414u
+type 1 \u001b[57417u
+type 1 \u001b[?997;1n
+type 1 \u001b[106;33u
+=== mouse more
+$PRE draw=function(s, f) end, on={mouse=function(self, m) print(rex.json.encode(m)) end}}
+--- steps
+new a
+ui 1 10 2
+type 1 \u001b[<128;4;3M\u001b[<129;4;3M\u001b[<130;4;3M\u001b[<131;4;3M\u001b[<160;4;3M\u001b[<3;4;3M\u001b[<3;4;3m
+type 1 \u001b[<8;4;3M\u001b[<28;4;3M\u001b[<68;4;3M\u001b[<80;4;3M\u001b[<67;4;3M\u001b[<64;4;3m
+type 1 \u001b[<0;0;0M
+type 1 \u001b[<0;4M
+type 1 \u001b[M !!
+=== prompt window
+$PRE draw=function(s, f) end, keys={j=function(self) print(self:input{title="A long title here"}) end}}
+--- steps
+new a
+ui 1 20 2
+type 1 j
+type 1 abcdefg
+type 1 h
+type 1 i
+type 1 jklmnopq
+type 1 \u001b[D
+type 1 \u001b[D\u001b[D\u001b[D
+type 1 \u001b[D\u001b[D\u001b[D\u001b[D
+type 1 \u001b[D
+type 1 \u001b[D
+type 1 \u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C\u001b[C
+type 1 \u001b[F
+type 1 \u007f\u007f\u007f
+type 1 \u001b[H
+size 1 5 2
+size 1 3 2
+size 1 1 2
+size 1 9 2
+type 1 \r
+=== input
+$PRE draw=function(s, f) f:print(1, 1, "x") f:print(1, 3, "bottom") end, keys={j=function(self) print("j", self:input{title="Filter", value="ab"}) end, k=function(self) print("k") end, p=function(self) print(pcall(self.input, self, {title="x"})) end, n=function(self) print(self:input()) end, t=function(self) print(self:input{}) end, u=function(self) print(self:input{title="T", placeholder="ph", confirm="ok", timeout=1, zzz=1}) end}}
+--- steps
+new a
+ui 1 30 3
+type 1 j
+type 1 cd
+type 1 \u001b[D
+type 1 X
+type 1 \u007f
+type 1 k
+type 1 \r
+type 1 j
+type 1 \u001b
+type 1 t
+type 1 u
+type 1 \u001b[200~pas\nted\u001b[201~
+size 1 12 2
+type 1 \r
+type 1 j
+type 1 \u0003
+type 1 j
+type 1 \u0001Z\u0005Y\u0015
+type 1 \r
+type 1 n
+=== input from a method and twice
+$PRE draw=function(s, f) f:print(1, 1, "x") end, methods={ask=function(self) return self:input{title="M"} end, q=function() return 1 end}, keys={j=function(self) print("j", self:input{title="J"}) end, a=function(self) self:after(0, function() print("timer", self:input{title="T"}) end) end}, close=function() print("close") end}
+--- steps
+raw {"type":"ping","id":5}
+new a
+raw {"type":"block.call","id":70,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"ask"}
+ui 1 30 3
+call 1 q
+type 1 hi
+raw {"type":"block.call","id":71,"block_id":"block:01a2a519-615e-7b12-93c7-000000000001","method":"ask"}
+wait 200
+type 1 \r
+type 1 two\r
+wait 200
+type 1 a
+type 1 j
+type 1 \u001b
+type 1 x\r
+close 1
+=== prompt keys
+$PRE draw=function(s, f) f:print(1, 1, "x") end, keys={j=function(self) print("[" .. tostring(self:input{title="J"}) .. "]") end}, on={mouse=function(self, ev) print("mouse", ev.kind) end, paste=function() print("paste") end, focus=function() print("focus") end}}
+--- steps
+new a
+ui 1 24 3
+type 1 j
+type 1 one two three
+type 1 \u0017
+type 1 \u001b\u007f
+type 1 \u0015
+type 1 abc def
+type 1 \u0001
+type 1 \u000b
+type 1 xyz\u001b[H1\u001b[F2\u001b[D\u001b[3~
+type 1 \u0002\u0006\u0004\u0008
+type 1 \u001bb\u001bf\u001bd
+type 1 日本\u001b[D
+type 1 \u001b[200~a very long text that goes past the end of the row for sure\u001b[201~
+type 1 \u001b[H
+type 1 \u001b[<0;3;2M
+type 1 \u001b[I
+type 1 \t
+type 1 \u001b[A
+type 1 \u001b[1;5D
+type 1 \u001b[1;3C
+type 1 \u0013
+type 1 \u001b[120;9u
+type 1 \r
