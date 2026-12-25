@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +37,31 @@ type blockHost struct {
 }
 
 const probeLua = `rex.plugin{ name = "probe", command = { %q, %q } }`
+
+func init() { // here, as Windows runs no plugins
+	if runtime.GOOS != "linux" {
+		return // Rex 1.1.0-preview.2, the Mac's, has no terminal methods for it; preview.3 has
+	}
+	farScenarios = append(farScenarios, struct{ name, script string }{"plugin's terminal", `
+conf 1 ` + fmt.Sprintf(probeLua, filepath.Join(sshDir, "blocks"), filepath.Join(sshDir, "far-log")) + `
+stop 1
+again 1
+sleep 500
+0? session.new_window {"session_id":"$S","layout":{"block":{"host":"$OTHER","flavor":"com.example.probe.screen"}}}
+save $B block:[0-9a-f-]{36}
+sleep 500
+0 block.method {"session_id":"$S","block_id":"$B","method":"resize","args":{"columns":70,"rows":5}}
+0 block.method {"session_id":"$S","block_id":"$B","method":"size","args":{}}
+0 block.method {"session_id":"$S","block_id":"$B","method":"title","args":{}}
+0 block.method {"session_id":"$S","block_id":"$B","method":"input_mode","args":{}}
+0 com.example.probe.size {"session_id":"$S","block_id":"$B"}
+0 block.method {"session_id":"$S","block_id":"$B","method":"nope","args":{}}
+0 session.describe_block {"session_id":"$S","block_id":"$B"}
+sleep 300
+sent
+events 0
+`})
+}
 
 func newBlockHost(t *testing.T, rex string) *blockHost {
 	h := &blockHost{t: t, rex: rex, dir: testDir(t), names: map[string]string{}, seq: map[string]float64{}}

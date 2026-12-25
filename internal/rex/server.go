@@ -63,7 +63,9 @@ type Server struct {
 	attaches  int    // attachments of clients to sessions
 
 	idempotency idempotency
-	stopping    bool // dropped clients no longer wait to reconnect
+	links       map[string]*hostLink // to the hosts that run blocks, by ID
+	hostWaits   hostLimits           // set as it starts
+	stopping    bool                 // dropped clients no longer wait to reconnect
 	tickets     map[string]*ticket
 	focusSeq    uint64
 	configGen   uint64
@@ -146,6 +148,9 @@ type ServeOptions struct {
 	// AllowAnonymous is --allow-anonymous: only the device policy reads
 	// it, the TCP endpoints of Extra already checked against it.
 	AllowAnonymous bool
+	// SSH makes a way to the server of an ssh:// host of the host list,
+	// which runs blocks; without it none can.
+	SSH func(endpoint string) (SSHRoute, error)
 	// DevicePolicy reads the machine's device policy, as each use of a
 	// feature it covers does; devicepolicy.Read's when nil.
 	DevicePolicy func() *devicepolicy.Policy
@@ -170,11 +175,11 @@ func terminalType() string {
 }
 
 // Serve runs the app's server until it is shut down, its terminals
-// running the rex CLI in binDir: it returns an error at once when another
-// server already runs.
-func Serve(binDir string) error {
+// running the rex CLI in binDir, and reaching hosts over ssh as ssh makes
+// it: it returns an error at once when another server already runs.
+func Serve(binDir string, ssh func(endpoint string) (SSHRoute, error)) error {
 	o := DefaultOptions(Dir())
-	o.BinDir = binDir
+	o.BinDir, o.SSH = binDir, ssh
 	return ServeWith(o)
 }
 
@@ -317,7 +322,8 @@ func ServeWith(o ServeOptions) error {
 	}
 	now := time.Now()
 	s := &Server{
-		blocks: map[string]*block{}, ctrls: map[*ctrl]struct{}{}, tickets: map[string]*ticket{},
+		hostWaits: hostWaits,
+		blocks:    map[string]*block{}, ctrls: map[*ctrl]struct{}{}, tickets: map[string]*ticket{},
 		started: now, idleFrom: now, quit: make(chan struct{}), instance: newUUID(), luaLog: rexlua.NewLogger(),
 		dir: o.Dir, sock: sock, hostID: hostID(o.Dir),
 		limits: serverLimits{unlimited(o.MaxSessions), unlimited(o.MaxBlocks), unlimited(o.MaxWindows), unlimited(o.MaxPanes)},
@@ -374,6 +380,17 @@ func ServeWith(o ServeOptions) error {
 	cfg := s.keyConfig
 	s.mu.Unlock()
 	cfg.Close()
+	// The blocks on hosts that are held for an undo end now, so that the state
+	// saved has those whose host is away.
+	s.mu.Lock()
+	var held []*block
+	for _, b := range s.blocks {
+		if b.far != nil && s.sessionHolding(b.id) == "" {
+			held = append(held, b)
+		}
+	}
+	s.mu.Unlock()
+	killNow(held)
 	s.save()
 	// A block that ends from here on stays among the saved ones: the
 	// plugins may take seconds to stop.
@@ -390,9 +407,16 @@ func ServeWith(o ServeOptions) error {
 		blocks = append(blocks, b)
 	}
 	s.mu.Unlock()
+	var far []*block // together: each may wait for its host
 	for _, b := range blocks {
+		if b.far != nil {
+			far = append(far, b)
+			continue
+		}
 		b.kill()
 	}
+	killNow(far)
+	s.closeLinks()
 	s.agents.close()
 	if sock != "" && !fromSystemd {
 		os.Remove(sock)

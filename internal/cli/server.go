@@ -143,7 +143,7 @@ func serverRunCmd() *cobra.Command {
 				Dir: rex.ServerDir(r.stateDir, cmp.Or(primary.Endpoint, rex.Endpoint(sock))), Socket: sock, Primary: primary, Restore: r.restore, Config: r.config,
 				Program: program(), ExitEmpty: r.exitEmpty, SocketMode: os.FileMode(r.mode), NoFS: r.noFS,
 				MaxSessions: r.maxSessions, MaxBlocks: r.maxBlocks, MaxWindows: r.maxWindows, MaxPanes: r.maxPanes,
-				BinDir: binDir(), Extra: extra, StateDir: cmp.Or(rex.MachineDir(r.stateDir), rex.Dir()), Tailscale: ts,
+				BinDir: binDir(), SSH: HostRoute, Extra: extra, StateDir: cmp.Or(rex.MachineDir(r.stateDir), rex.Dir()), Tailscale: ts,
 				Tailscaled: r.tailscaledSocket, TailnetAllowIdentified: r.tailnetAllowIdentified, AllowAnonymous: r.allowAnonymous,
 			})
 			if err != nil {

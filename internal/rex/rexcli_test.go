@@ -687,7 +687,7 @@ func TestServeProcess(t *testing.T) {
 	if os.Getenv("GOREX_SERVE_PROCESS") == "" {
 		t.Skip("serveProcess runs it")
 	}
-	if err := Serve(""); err != nil {
+	if err := Serve("", nil); err != nil {
 		t.Fatal(err)
 	}
 }

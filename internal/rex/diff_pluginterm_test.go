@@ -643,13 +643,7 @@ func clientSteps() []termStep {
 				{"block", "call", "-b", id, "size"}, {"block", "call", "-b", id, "pwd"}, {"block", "call", "-b", id, "title"}, {"block", "call", "-b", id, "process"}, {"block", "call", "-b", id, "program_status"}, {"block", "call", "-b", id, "ports"},
 				{"block", "call", "-b", id, "resize", `{"columns":60,"rows":6}`}, {"block", "call", "-b", id, "clear"}, {"block", "call", "-b", id, "get"}} {
 				theirs, ours := clis[0](args...), clis[1](args...)
-				if h.rex == "" && args[0] != "block" {
-					// shortcut: to a server before API revision 47 no plugin's block has a terminal, says Rex's command; compare here too once GoRex advertises 47.
-					if !strings.Contains(theirs, "which has no terminal") {
-						h.t.Errorf("%q on GoRex: Rex's command says\n%s\nIt has the block's ui now: compare it", args, theirs)
-					}
-					clis[1](args...) // in its place
-				} else if theirs != ours {
+				if theirs != ours {
 					h.t.Errorf("%q on %q: Rex's command says\n%s\nGoRex's says\n%s", args, h.rex, theirs, ours)
 				}
 				all += fmt.Sprintln(args) + ours

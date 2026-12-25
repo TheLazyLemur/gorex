@@ -994,10 +994,10 @@ func (s *Server) tellPlugins(rs *rsession, typ string, payload any) {
 	}
 }
 
-// typeToPlugin passes a client's key, mouse, wheel, paste or focus event
-// to a plugin's block, written out as Rex does: what was left out in its
-// place, and an event with a word nobody knows for its action not at all.
-func (s *Server) typeToPlugin(b *block, typ string, event any) error {
+// completeEvent puts in what a client's key, mouse, wheel or focus event left out,
+// as Rex does before it passes one on. It reports false for one with a word
+// nobody knows for its action, which goes nowhere.
+func completeEvent(event any) bool {
 	var action *string
 	var known []string // the first is what none means
 	switch e := event.(type) {
@@ -1022,7 +1022,13 @@ func (s *Server) typeToPlugin(b *block, typ string, event any) error {
 	if action != nil && *action == "" {
 		*action = known[0]
 	}
-	if action != nil && !slices.Contains(known, *action) {
+	return action == nil || slices.Contains(known, *action)
+}
+
+// typeToPlugin passes a client's key, mouse, wheel, paste or focus event
+// to a plugin's block.
+func (s *Server) typeToPlugin(b *block, typ string, event any) error {
+	if !completeEvent(event) {
 		return nil
 	}
 	s.mu.Lock()

@@ -26,7 +26,8 @@ GoRex is not affiliated with or endorsed by Superlogical or Rex.
   actions; `rex do` runs scripts against a running server.
 - **Remote hosts.** Connect to GoRex or Rex servers on other machines over
   SSH, a listener or Tailscale, install a server on a host with
-  `rex server install`, and forward ports from links.
+  `rex server install`, and forward ports from links. `rex split --host HOST`
+  puts a shell of another machine beside the local ones.
 - **Agents.** Programs report their status with OSC 7501, Rex's Program
   Status Protocol, and `rex skill setup` installs Rex's agent skill.
 

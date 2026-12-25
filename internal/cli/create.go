@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -21,9 +22,11 @@ type terminal struct {
 	env                   []string
 	interactive, keepOpen bool
 	command               []string
+	on                    onHost
 }
 
 func (o *terminal) flags(f *pflag.FlagSet) {
+	o.on.flag(f, "run the block on")
 	f.StringVarP(&o.cwd, "cwd", "c", "", "start the terminal in `DIR`")
 	f.BoolVar(&o.keepOpen, "keep-open", false, "leave the terminal open once its command has exited")
 	f.StringVar(&o.shell, "shell", "", "run the command through `SHELL`'s login environment; none runs it as it is")
@@ -37,6 +40,9 @@ func (o *terminal) args(cmd *cobra.Command, args []string, maxBefore int, requir
 	before := args
 	if at := cmd.ArgsLenAtDash(); at >= 0 {
 		before, o.command = args[:at], args[at:]
+	}
+	if err := o.on.check(cmd); err != nil {
+		return nil, err
 	}
 	switch {
 	case len(before) > maxBefore:
@@ -131,7 +137,7 @@ func newCmd(g *globals) *cobra.Command {
 			}
 			defer s.Close()
 			var out json.RawMessage
-			if err := s.call("session.create", in, &out); err != nil {
+			if err := o.on.make(s, "session.create", in, layout, &out); err != nil {
 				return err
 			}
 			if asJSON {
@@ -273,7 +279,7 @@ func (p *placement) place(g *globals, cmd *cobra.Command, layout func() (map[str
 		exits = s.watchExits()
 	}
 	var out json.RawMessage
-	if err := s.call(method, in, &out); err != nil {
+	if err := p.on.make(s, method, in, l, &out); err != nil {
 		return err
 	}
 	var made struct {
@@ -298,6 +304,20 @@ func (p *placement) place(g *globals, cmd *cobra.Command, layout func() (map[str
 type exited struct {
 	ExitCode int    `json:"exit_code"`
 	Error    string `json:"error"`
+}
+
+// text is how the program ended, in words that drive no terminal: a block on
+// a host may give any.
+func (e exited) text() string {
+	if e.Error == "" {
+		return fmt.Sprintf("exit status %d", e.ExitCode)
+	}
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, e.Error)
 }
 
 // exitWatch keeps the exits the connection hears of, by block, as they
@@ -350,11 +370,8 @@ func (x *exitWatch) wait(s *conn, block string) error {
 		case e.ExitCode == 0:
 			return nil
 		default:
-			if e.Error == "" {
-				e.Error = fmt.Sprintf("exit status %d", e.ExitCode)
-			}
 			// A program a signal ended has no status of its own.
-			return fail(max(e.ExitCode, exitFailed), "%s", e.Error)
+			return fail(max(e.ExitCode, exitFailed), "%s", e.text())
 		}
 		select {
 		case <-x.changed:

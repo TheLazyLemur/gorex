@@ -160,9 +160,18 @@ var revisions = []revision{
 		"server.status":     {"/plugins", "/plugins_generation"},
 		"session.bootstrap": {"/server_status/plugins", "/server_status/plugins_generation"},
 	}},
+	// 45 also added a layout's host, which Rex takes at every revision.
+	{at: 45, hidden: map[string][]string{"session.new_block": {"/host"}}},
+	// 46 also added a request's forwarded_for, which Rex takes at every
+	// revision, and issued_tickets, of 55 and 56, comes with it at every one.
+	{at: 46, hidden: map[string][]string{"data.connect": {"/channel_nonce"}}},
 	{at: 47, hidden: blockMember("ui", map[string][]string{
 		"block_created":      {"/ui"},
 		"block_creator.list": {"/creators/-/flavors/-/ui"},
+	})},
+	{at: 48, hidden: blockMember("host", map[string][]string{
+		"block_created": {"/host"},
+		"block_closed":  {"/host"},
 	})},
 }
 

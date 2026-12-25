@@ -346,6 +346,7 @@ type listedBlock struct {
 	Placement    string        `json:"placement" jsonschema:"placed when it is in a window, detached when not."`
 	WindowID     ID            `json:"window_id,omitempty" jsonschema:"Its window, left out when detached."`
 	LayerID      ID            `json:"layer_id,omitempty" jsonschema:"The layer the block is in, as session.view and session.set_layer_state name it. Left out when the block is detached."`
+	Host         string        `json:"host,omitempty" jsonschema:"The host of the host list it runs on, as in session.view. Left out for a block of the server's own."`
 	Owner        ID            `json:"owner,omitempty" jsonschema:"The client that owns it, left out when none does."`
 	UI           []string      `json:"ui,omitempty" jsonschema:"The kinds of user interface the block presents, as in session.view. Left out when it presents none."`
 	Availability *Availability `json:"availability,omitempty" jsonschema:"Why the block can't take calls or input right now, as in session.view. Left out when the block is available."`
@@ -380,7 +381,7 @@ func (s *Server) listBlocks(rs *rsession) []listedBlock {
 		}
 		creator, flavor := s.kindOf(b.ID)
 		blk := s.blocks[b.ID]
-		l := listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: creator, Flavor: flavor, HostID: s.hostID, Placement: "detached", Owner: s.ownerOf(b.ID),
+		l := listedBlock{BlockID: ID(b.ID), Label: label, CreatorName: creator, Flavor: flavor, HostID: s.hostOf(blk), Host: blk.farHost(), Placement: "detached", Owner: s.ownerOf(b.ID),
 			UI: blk.ui(), Availability: blk.availability}
 		if w != nil {
 			l.Placement, l.WindowID, l.LayerID = "placed", ID(w.ID), ID(w.layerOf(b.ID))
