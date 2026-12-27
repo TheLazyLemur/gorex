@@ -50,12 +50,23 @@ func (s *shared) registerGlobals() {
 // runGlobal runs an action a global shortcut pressed: in the front
 // window, or with none, in the window it opens.
 func (s *shared) runGlobal(act *action) {
-	if w := s.front(); w != nil {
+	if w := s.globalWindow(act); w != nil {
 		act.run(w, nil)
 		return
 	}
-	s.open()
+	s.activate()
 	mygo.App.Focus()
+}
+
+// globalWindow is the window a global shortcut runs an action in, nil when
+// none is open but the quick terminal, hidden, which only its own shortcut
+// shows.
+func (s *shared) globalWindow(act *action) *App {
+	w := s.front()
+	if w != nil && w.quick && act.name != "client.quick_terminal.toggle" && (w.win == nil || !w.win.IsVisible()) {
+		return nil
+	}
+	return w
 }
 
 // toggleVisibility hides the app when it is in front, else brings it to

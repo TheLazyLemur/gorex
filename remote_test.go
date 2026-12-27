@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -586,6 +588,73 @@ func TestReopenLastWindow(t *testing.T) {
 	b.newTab("")
 	if b.err != "" || len(b.tabs) != tabs+1 {
 		t.Errorf("a new tab leaves %d tabs and says %q, want %d tabs", len(b.tabs), b.err, tabs+1)
+	}
+}
+
+// TestReopenLastWindowAsItWas checks that a window opened after the last
+// one closed is as that one was: on its session, its sidebar as wide and
+// the same sessions collapsed. Closing it kept an empty list of windows.
+func TestReopenLastWindowAsItWas(t *testing.T) {
+	// given
+	// ... the app's one window on its second session, its sidebar wider and its first session collapsed
+	keepPrefs(t)
+	a, _ := newTestApp(t)
+	s, first := a.shared, a.session
+	a.showSession(a.createSession())
+	a.width = sidebarW + 60
+	a.setCollapsed(first, true)
+	want := a.saved()
+
+	// when
+	// ... it closes and another opens
+	a.closed()
+	s.conns = []*hostConn{{client: dial(t)}}
+	b := s.restoreWindows()
+	t.Cleanup(b.closed)
+
+	// then
+	// ... the new window is as the closed one was
+	if got := b.saved(); !reflect.DeepEqual(got, want) {
+		t.Errorf("reopened %+v, want %+v", got, want)
+	}
+}
+
+// TestDropHostWhileRead checks that a host let go while its blocks are read
+// leaves nothing of them behind: a block kept without its title counted as
+// read, and stayed without one when the host came back.
+func TestDropHostWhileRead(t *testing.T) {
+	// given
+	// ... the app, which knows nothing of its session, and lets the host go as it asks for the first title
+	a, tt := newTestApp(t)
+	h, session, block := a.local(), a.session, a.tab().Focus.Block
+	waitFor(t, tt, "the first read", func() bool {
+		a.world.mu.Lock()
+		defer a.world.mu.Unlock()
+		_, ok := a.world.infos[block]
+		return ok
+	})
+	a.world.forgetHost(h)
+	guard := rex.CheckCall
+	t.Cleanup(func() { rex.CheckCall = guard })
+	rex.CheckCall = func(c *rex.Client, method string, params json.RawMessage) error {
+		if method == "block.method" {
+			a.world.dropHost(h)
+		}
+		return guard(c, method, params)
+	}
+
+	// when
+	// ... it reads the session
+	a.refreshView(h, session)
+
+	// then
+	// ... it keeps nothing of the block
+	a.world.mu.Lock()
+	defer a.world.mu.Unlock()
+	_, title := a.world.titles[block]
+	_, info := a.world.infos[block]
+	if title || info {
+		t.Errorf("title kept %v, program kept %v", title, info)
 	}
 }
 
