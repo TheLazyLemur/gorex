@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 )
@@ -504,6 +505,12 @@ func (c *Client) exchange(ctx context.Context, req request, sent func()) (respon
 	c.pending[req.ID] = ch
 	c.mu.Unlock()
 	msg, err := json.Marshal(req)
+	if len(msg) > maxMessageBytes { // for which a server hangs up
+		c.mu.Lock()
+		delete(c.pending, req.ID)
+		c.mu.Unlock()
+		err = apiErr(CodeTooLarge, "%s is %d bytes, more than the %d of a message to the server", req.Method, len(msg), maxMessageBytes)
+	}
 	if err == nil {
 		err = c.ws.Write(ctx, websocket.MessageText, msg)
 	}
@@ -523,6 +530,19 @@ func (c *Client) exchange(ctx context.Context, req request, sent func()) (respon
 		c.mu.Unlock()
 		return response{}, fmt.Errorf("rex: %s timed out: %w", req.Method, ctx.Err())
 	}
+}
+
+// CutPaste halves a paste that does not fit in a block.event; rest is empty
+// when it does. A program that brackets pastes then reads more than one.
+func CutPaste(text string) (first, rest string) {
+	if b, _ := json.Marshal(text); len(b) <= maxMessageBytes-1024 {
+		return text, ""
+	}
+	i := len(text) / 2
+	for n := 1; n < utf8.UTFMax && !utf8.RuneStart(text[i]); n++ {
+		i--
+	}
+	return text[:i], text[i:]
 }
 
 // errConnectionLost is a request's that was not sent, and errAnswerLost one's
