@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -86,6 +87,9 @@ type Pane struct {
 	// title its program set.
 	info  rex.BlockInfo
 	title string
+	// folder is the one a block of another creator's than the terminal's
+	// last said it is in: Rex's file browser runs no process to ask.
+	folder string
 	// lastData and lastInput are when the block last printed and the user
 	// last typed into it, in Unix nanoseconds; the stream's goroutine
 	// writes lastData.
@@ -852,9 +856,16 @@ func (a *App) onEvent(h *hostConn, e rex.Event) {
 func (a *App) blockEvent(h *hostConn, id, name string, payload json.RawMessage) {
 	var ev struct {
 		Title string `json:"title"`
+		Pwd   string `json:"pwd"`
 	}
 	json.Unmarshal(payload, &ev)
 	switch name {
+	case "pwd_changed":
+		a.update(func() {
+			if p := a.panes[id]; p != nil && p.Creator != rex.TerminalCreator {
+				p.folder = folderOf(ev.Pwd)
+			}
+		})
 	case "title_changed":
 		a.update(func() {
 			if p := a.panes[id]; p != nil {
@@ -1118,7 +1129,7 @@ func (a *App) open(p *Pane) {
 	go func() {
 		has := hasTerminal(c, session, p.Block)
 		then(func() {
-			p.title, p.bare = "", !has
+			p.title, p.folder, p.bare = "", "", !has
 			if !has {
 				return
 			}
@@ -1134,7 +1145,29 @@ func (a *App) open(p *Pane) {
 				}
 			})
 		}
+		var in struct {
+			Pwd string `json:"pwd"`
+		}
+		if blockCall(c, session, p.Block, "pwd", &in) == nil {
+			then(func() {
+				if p.folder == "" {
+					p.folder = folderOf(in.Pwd)
+				}
+			})
+		}
 	}()
+}
+
+// folderOf is the folder a program's report names, a file:// URL or a
+// path, "" for neither.
+func folderOf(pwd string) string {
+	if u, err := url.Parse(pwd); err == nil && u.Scheme == "file" {
+		return pathOf(u)
+	}
+	if filepath.IsAbs(pwd) {
+		return pwd
+	}
+	return ""
 }
 
 // setAway takes why a pane's block can't take calls, nil once it can. The
@@ -1311,8 +1344,10 @@ func (a *App) newTab(dir string) *Tab {
 // currentDir is where new panes open: the focused pane's directory, else
 // home.
 func (a *App) currentDir() string {
-	if t := a.tab(); t != nil && t.Focus != nil && t.Focus.info.Dir != "" {
-		return t.Focus.info.Dir
+	if t := a.tab(); t != nil && t.Focus != nil {
+		if dir := cmpOr(t.Focus.info.Dir, t.Focus.folder); dir != "" {
+			return dir
+		}
 	}
 	home, _ := os.UserHomeDir()
 	return home
