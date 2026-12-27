@@ -60,7 +60,11 @@ func (a *App) view(c *ui.Context) {
 	if a.fade() != 1 {
 		root = ui.Transparent
 	}
-	c.Root().Background(root).Font(titleFamily)
+	// The theme's font is also that of the names tabs paint.
+	t := *c.Theme()
+	t.Font = titleFamily
+	c.SetTheme(&t)
+	c.Root().Background(root)
 
 	right := !tabsOnTop() && prefs.SidebarPosition == "right"
 	sidebar := !a.noSidebar
