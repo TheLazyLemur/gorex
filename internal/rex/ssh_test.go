@@ -135,6 +135,38 @@ func TestSSHReachesHostServer(t *testing.T) {
 	}
 }
 
+// TestSSHReachesNamedSocket checks that ssh://HOST/SOCKET reaches the server
+// at that socket, as Rex's does: with no rex of GoRex's on the host, which
+// may run Rex's alone, and none asked for.
+func TestSSHReachesNamedSocket(t *testing.T) {
+	// given
+	// ... a host without GoRex's rex, and a server at a socket there with a session
+	env, _, log := fakeSSH(t, false)
+	dir := testDir(t)
+	c, _ := serve(t, dir)
+	defer c.Shutdown()
+	sock := socketIn(dir)
+	if err := c.Call("session.create", map[string]any{"label": "named"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// when
+	// ... rex lists the sessions at that socket, and then at one no server has
+	stdout, stderr, err := sshCLI(t, env, "-S", "ssh://devbox"+sock, "session", "ls")
+	calls, _ := os.ReadFile(log)
+	_, none, noneErr := sshCLI(t, env, "-S", "ssh://devbox/tmp/none.sock", "session", "ls")
+
+	// then
+	// ... it lists the server's, through a forward to the socket alone, and
+	// says of the other what Rex says
+	if err != nil || !strings.Contains(stdout, "named") || !strings.Contains(string(calls), ":"+sock+" -- ssh://devbox\n") || strings.Contains(string(calls), " sh -c ") {
+		t.Errorf("rex -S ssh://devbox%s session ls: %v %q %q; ssh ran:\n%s", sock, err, stdout, stderr, calls)
+	}
+	if noneErr == nil || !strings.Contains(none, "no Rex server is running at /tmp/none.sock on devbox") {
+		t.Errorf("rex -S ssh://devbox/tmp/none.sock session ls: %v %q", noneErr, none)
+	}
+}
+
 // TestSSHWithoutTerminal checks that a command whose stdin and stderr are
 // /dev/null, a character device but no terminal, reaches the host with an
 // ssh that asks nothing, as Rex's does.
