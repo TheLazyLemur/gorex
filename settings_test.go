@@ -248,7 +248,7 @@ func TestShortcutsPage(t *testing.T) {
 	// ... Settings, its keymap loaded, the Shortcuts page chosen in its sidebar
 	keepPrefs(t)
 	a, tt := newTestApp(t)
-	a.loadKeymap(keymapArgs())
+	a.loadKeymap(a.keymapArgs())
 	tt.Frame()
 	st := openSettings(t, a)
 	st.Frame()
@@ -299,6 +299,30 @@ func TestResetShortcut(t *testing.T) {
 	// ... New Window has the key no more, and nothing is recorded for New Tab
 	if slices.Contains(a.keysOf("client.window.new", nil), key) || changed("client.tab.new") {
 		t.Errorf("layer %+v", prefs.Shortcuts)
+	}
+}
+
+// TestLateKeymapAnswer checks that the server's answer to an earlier change
+// of the shortcuts, landing after a later change's, does not undo it.
+func TestLateKeymapAnswer(t *testing.T) {
+	// given
+	// ... the app, about to ask for the keymap as its shortcuts are, which a change then overtakes
+	keepPrefs(t)
+	a, tt := newTestApp(t)
+	args, asked := a.keymapArgs()
+	a.addShortcut("client.window.close", "ctrl+alt+w")
+	shown := func() bool { return slices.Contains(a.keysOf("client.window.close", nil), "ctrl+alt+w") }
+	waitFor(t, tt, "the key", shown)
+
+	// when
+	// ... the earlier request's answer lands
+	a.loadKeymap(args, asked)
+	tt.Frame()
+
+	// then
+	// ... the key stays
+	if !shown() {
+		t.Error("the earlier answer took the recorded key away")
 	}
 }
 
@@ -393,7 +417,7 @@ func TestShortcutsPageConfigKeys(t *testing.T) {
 	// ... a configuration file binding ⌃⌥X to New Tab, and Settings on Shortcuts filtered to New Tab
 	keepPrefs(t)
 	a, tt := newConfiguredApp(t, func(string) string { return `rex.bind("ctrl+alt+x", "client.tab.new")` + "\n" })
-	a.loadKeymap(keymapArgs())
+	a.loadKeymap(a.keymapArgs())
 	tt.Frame()
 	st := openSettings(t, a)
 	a.settings.page = "shortcuts"
