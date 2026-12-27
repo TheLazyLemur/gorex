@@ -63,7 +63,8 @@ func (a *App) saved() savedWindow {
 
 // keepWorkspace writes the app's windows, but the quick terminal's, to
 // settings.json when one changed, for restoreWindows. Not while the app
-// quits: its windows close one by one, and are to come back.
+// quits: its windows close one by one, and are to come back. Once the last
+// has closed it stays kept, for the next to open as it was.
 func (s *shared) keepWorkspace() {
 	if s.appQuitting {
 		return
@@ -76,15 +77,16 @@ func (s *shared) keepWorkspace() {
 		}
 	}
 	s.winMu.Unlock()
-	if !reflect.DeepEqual(ws, prefs.Windows) {
+	if len(ws) > 0 && !reflect.DeepEqual(ws, prefs.Windows) {
 		prefs.Windows = ws
 		saveSettings()
 	}
 }
 
-// restoreWindows opens the windows open when the app last quit, each on
-// its session while the server has it and no other window shows it, with
-// its sidebar as it was; one window when none was. It returns the first.
+// restoreWindows opens the windows open when the app last quit, or the
+// last one closed since, each on its session while the server has it and
+// no other window shows it, with its sidebar as it was; one window when
+// none was. It returns the first.
 // shortcut: a window minimised, its space, and which window had the focus
 // are not kept, as Rex's are; mygo keeps no minimised state.
 func (s *shared) restoreWindows() *App {

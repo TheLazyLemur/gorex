@@ -372,8 +372,12 @@ func modTime(path string) int64 {
 
 // watchSettings takes up the recorded shortcuts settings.json holds when
 // another program changes it, as Rex's app takes up a change to its
-// shortcuts file, checking each second.
+// shortcuts file, checking each second. It runs once, for as long as the
+// app does.
 func (s *shared) watchSettings() {
+	if s.watching.Swap(true) {
+		return
+	}
 	for range time.Tick(time.Second) {
 		if modTime(settingsPath()) != settingsWritten.Load() {
 			if w := s.front(); w != nil {
