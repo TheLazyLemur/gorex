@@ -263,6 +263,10 @@ func (s *shared) refreshView(h *hostConn, id string) {
 	read := func(b string) {
 		title, records, _ := readBlock(h, id, b)
 		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.dropped[h] {
+			return // or the block would count as read when the host is back
+		}
 		if w.titles[b] == "" {
 			w.titles[b] = title
 		}
@@ -272,7 +276,6 @@ func (s *shared) refreshView(h *hostConn, id string) {
 				w.status[b][r.ID] = r
 			}
 		}
-		w.mu.Unlock()
 	}
 	// A plugin's block may keep a call waiting, which holds up no other.
 	for _, b := range others {
@@ -293,7 +296,7 @@ func (s *shared) refreshView(h *hostConn, id string) {
 	}
 	w.mu.Lock()
 	for _, in := range infos {
-		if _, ok := w.infos[in.ID]; !ok {
+		if _, ok := w.infos[in.ID]; !ok && !w.dropped[h] {
 			w.infos[in.ID] = in
 		}
 	}

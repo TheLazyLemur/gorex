@@ -323,6 +323,29 @@ func TestSettingsFileTakenUp(t *testing.T) {
 	waitFor(t, tt, "the key", func() bool { return slices.Contains(a.keysOf("client.window.close", nil), "ctrl+alt+w") })
 }
 
+// TestSettingsFileWatchedOnce checks that the app watches settings.json
+// once, however often its last window closes and another opens.
+func TestSettingsFileWatchedOnce(t *testing.T) {
+	// given
+	// ... the app
+	s := &shared{}
+	ended := make(chan bool, 2)
+
+	// when
+	// ... it starts the watch twice
+	for range 2 {
+		go func() { s.watchSettings(); ended <- true }()
+	}
+
+	// then
+	// ... one of them ends at once
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("two watches of settings.json run")
+	}
+}
+
 // TestRemoteControlOff checks that with Remote Control off the app
 // refuses actions other clients ask of it.
 func TestRemoteControlOff(t *testing.T) {

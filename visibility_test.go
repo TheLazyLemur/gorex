@@ -35,6 +35,28 @@ func TestGlobalShortcut(t *testing.T) {
 	}
 }
 
+// TestGlobalShortcutBesideHiddenQuickTerminal checks that Toggle
+// Visibility's global shortcut does not bring the hidden quick terminal
+// forward when no other window is open, which Toggle Quick Terminal's does.
+func TestGlobalShortcutBesideHiddenQuickTerminal(t *testing.T) {
+	// given
+	// ... the quick terminal, hidden, as the app's only window
+	q := &App{quick: true}
+	s := &shared{windows: []*App{q}, quickWin: q}
+	q.shared = s
+
+	// when
+	// ... each global shortcut looks for its window
+	visibility := s.globalWindow(actionNamed("client.visibility.toggle"))
+	quick := s.globalWindow(actionNamed("client.quick_terminal.toggle"))
+
+	// then
+	// ... Toggle Visibility has none, so opens one, and Toggle Quick Terminal has the quick terminal
+	if visibility != nil || quick != q {
+		t.Errorf("Toggle Visibility acts in %p, Toggle Quick Terminal in %p, want none and %p", visibility, quick, q)
+	}
+}
+
 // TestQuickTerminal checks that Toggle Quick Terminal opens a window of
 // its own on a session of its own, kept in settings.json, without the
 // sidebar, and that actions go on running in the other window.

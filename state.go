@@ -158,6 +158,8 @@ type shared struct {
 	// tray is the app's icon in the menu bar, nil when Show App Icon
 	// leaves it out.
 	tray *mygo.Tray
+	// watching is set once watchSettings runs.
+	watching atomic.Bool
 	// appQuitting is set once the app quits, whose windows then close to
 	// come back at the next launch (keepWorkspace).
 	appQuitting bool
@@ -486,6 +488,7 @@ func (a *App) goToSession(id string) {
 // connection with it, the blocks going on in the server.
 func (a *App) closed() {
 	a.quitting = true
+	a.keepWorkspace() // as it is now, before forget empties it
 	if from := a.tornFrom(); from != nil {
 		wid := a.only
 		defer from.update(func() { from.putBack(wid) })
