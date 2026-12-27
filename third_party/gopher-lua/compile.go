@@ -1861,6 +1861,36 @@ func patchCode(context *funcContext) { // {{{
 	context.Proto.NumUsedRegisters = uint8(maxreg)
 } // }}}
 
+// maxCompileDepth is how deep a chunk's statements and expressions may nest,
+// a chain such as a + b + c as deep as it is long.
+const maxCompileDepth = 20000
+
+// checkDepth raises an error for a chunk with more than left levels: compiling
+// recurses on each, and a goroutine's stack that is full ends the process.
+func checkDepth(context *funcContext, v reflect.Value, left int) { // {{{
+	switch v.Kind() {
+	case reflect.Interface, reflect.Ptr:
+		if v.IsNil() {
+			return
+		}
+		if v.Kind() == reflect.Ptr {
+			left--
+		}
+		if left < 0 {
+			raiseCompileError(context, 0, "chunk has too many syntax levels")
+		}
+		checkDepth(context, v.Elem(), left)
+	case reflect.Slice:
+		for i := 0; i < v.Len(); i++ {
+			checkDepth(context, v.Index(i), left)
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			checkDepth(context, v.Field(i), left)
+		}
+	}
+} // }}}
+
 func Compile(chunk []ast.Stmt, name string) (proto *FunctionProto, err error) { // {{{
 	defer func() {
 		if rcv := recover(); rcv != nil {
@@ -1879,6 +1909,7 @@ func Compile(chunk []ast.Stmt, name string) (proto *FunctionProto, err error) { 
 		funcexpr.SetLastLine(eline(chunk[len(chunk)-1]) + 1)
 	}
 	context := newFuncContext(name, nil)
+	checkDepth(context, reflect.ValueOf(chunk), maxCompileDepth)
 	compileFunctionExpr(context, funcexpr, ecnone(0))
 	proto = context.Proto
 	return
