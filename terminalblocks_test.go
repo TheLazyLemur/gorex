@@ -448,3 +448,47 @@ func TestRexBrowserAndViewer(t *testing.T) {
 		t.Errorf("the browser closed %v, texts %q", browser.closed, tt.Texts())
 	}
 }
+
+// TestRexBrowserSplitFolder checks that a split from Rex's file browser,
+// which runs no process and says its folder in pwd and pwd_changed, opens
+// in the folder the browser shows. It opened in the home folder.
+func TestRexBrowserSplitFolder(t *testing.T) {
+	// given
+	// ... Rex's browser on a folder with one in it, shown by a window that was not there as it opened
+	a, tt := newRexTestApp(t)
+	dir := filepath.Join(os.Getenv("GOREX_DIR"), "fi les")
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, session := addBlock(t, a, "com.superlogical.fs.browser", map[string]any{"working_dir": dir}).Block, a.session
+	waitFor(t, tt, "the browser", func() bool { p := a.panes[block]; return p.term != nil && strings.Contains(p.term.Text(), "sub") })
+	a.forget()
+	a.showSession(session)
+	waitFor(t, tt, "the browser again", func() bool { p := a.panes[block]; return p.term != nil && strings.Contains(p.term.Text(), "sub") })
+	browser := a.panes[block]
+	waitFor(t, tt, "its folder", func() bool { return browser.folder != "" })
+
+	// when
+	// ... its pane is split, it goes to the folder in it, and is split again
+	a.split(false)
+	first := a.tab().Focus
+	a.focus(browser)
+	a.focusReq = browser
+	tt.Frame()
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	waitFor(t, tt, "the folder in it", func() bool { return strings.HasSuffix(browser.folder, "/sub") })
+	a.split(false)
+	second := a.tab().Focus
+
+	// then
+	// ... the first shell is in the first folder and the second in the other
+	waitFor(t, tt, "the shells", func() bool { return first.info.Dir != "" && second.info.Dir != "" })
+	if first.info.Dir != dir || second.info.Dir != filepath.Join(dir, "sub") {
+		t.Errorf("the splits opened in %q and %q, want %q and its sub", first.info.Dir, second.info.Dir, dir)
+	}
+}
