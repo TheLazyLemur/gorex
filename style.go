@@ -224,13 +224,26 @@ var (
 	fontItalic []byte
 	//go:embed assets/fonts/JetBrainsMono-BoldItalic.ttf
 	fontBoldItalic []byte
+	// Nerd Font icons alone, of the font Rex ships: its other characters,
+	// as ⚡, would stand in for the system's emoji (SymbolsNerdFont.md).
+	//go:embed assets/fonts/SymbolsNerdFont-Regular.ttf
+	fontIcons []byte
 )
 
-// registerFonts makes the embedded fonts MyGo's "JetBrains Mono".
+// iconFamily is the family of the icons, which text falls back to, and
+// titleFamily that of text outside terminals, whose titles have icons too.
+const (
+	iconFamily  = "Symbols Nerd Font"
+	titleFamily = "system-ui, " + iconFamily
+)
+
+// registerFonts makes the embedded fonts MyGo's "JetBrains Mono" and
+// iconFamily.
 func registerFonts() {
 	for _, f := range [][]byte{fontRegular, fontBold, fontItalic, fontBoldItalic} {
 		ui.RegisterFont(f, "JetBrains Mono")
 	}
+	ui.RegisterFont(fontIcons, iconFamily)
 }
 
 var termFont = terminal.Font{Family: gorexFamily, Size: defaultFontSize, LineHeight: 1.0}

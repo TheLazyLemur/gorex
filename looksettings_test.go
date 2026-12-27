@@ -687,3 +687,59 @@ func TestProgramColours(t *testing.T) {
 		t.Errorf("automatic %v, always %v, with the header %v", automatic, always, header)
 	}
 }
+
+// TestIcons checks that Nerd Font icons, which JetBrains Mono and the
+// system's fonts lack, draw with the default settings in a terminal and in
+// a tab's title, rather than all as the box of a missing character.
+func TestIcons(t *testing.T) {
+	// given
+	// ... a pane showing a shell; Rex's browser's folder, file, image and
+	// archive, and U+F8F0, which no font has
+	keepPrefs(t)
+	registerFonts()
+	a, tt := newTestApp(t)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	icons := []string{"\uf8f0", "\uf07b", "\uf016", "\uf1c5", "\uf1c6"}
+	crop := func(r ui.Rect) string {
+		tt.Frame()
+		img, out := tt.Image(), []byte{}
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			for x := int(r.X); x < int(r.X+r.W); x++ {
+				c := img.RGBAAt(x, y)
+				out = append(out, c.R, c.G, c.B)
+			}
+		}
+		return string(out)
+	}
+
+	// when
+	// ... the terminal shows each, and then the tab is named each
+	terminal, title := map[string]bool{}, map[string]bool{}
+	for _, icon := range icons {
+		tt.Type(standinLine(hexStep(clearScreen + icon + "\n")))
+		tt.Key(0, ui.KeyEnter)
+		waitFor(t, tt, "the icon", func() bool { return strings.HasPrefix(p.term.Text(), icon) })
+		r, _ := tt.Find("Terminal")
+		terminal[crop(ui.Rect{X: r.X, Y: r.Y, W: 20, H: 20})] = true
+	}
+	for _, icon := range icons {
+		name := icon + "tab"
+		if err := a.client.Call("session.set_window_label", map[string]any{"session_id": a.session, "window_id": a.tabs[0].WID, "label": name}, nil); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, tt, "the tab's name", func() bool { return tt.HasText(name) })
+		r, ok := tt.Find(name + " ") // and no detail
+		if !ok {
+			t.Fatalf("no tab is named %q: %q", name, tt.Texts())
+		}
+		// The half with the name, not the dot of an active shell.
+		title[crop(ui.Rect{X: r.X, Y: r.Y, W: r.W / 2, H: r.H})] = true
+	}
+
+	// then
+	// ... no two look the same
+	if len(terminal) != len(icons) || len(title) != len(icons) {
+		t.Errorf("%d icons look %d ways in the terminal and %d in the tab's title", len(icons), len(terminal), len(title))
+	}
+}

@@ -88,6 +88,7 @@ is none.
 | [Lucide](https://lucide.dev) icons | `assets/icons` | ISC |
 | Brand icons | `assets/brands` | CC0 1.0 |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | `assets/fonts` | SIL Open Font Licence 1.1 |
+| Symbols Nerd Font, of [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts), cut to its icons | `assets/fonts` | MIT, and those of its icon sets in `SymbolsNerdFont.md` |
 | OpenConsole.exe, [Windows Terminal](https://github.com/microsoft/terminal)'s console host, from Microsoft's ConPTY package, which `tools/mkrex` downloads | beside the Windows build's executables, with `LICENSE-OpenConsole.txt` | MIT |
 
 Each directory holds its licence. Go modules GoRex depends on are listed
