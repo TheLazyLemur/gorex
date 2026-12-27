@@ -146,6 +146,9 @@ type shared struct {
 	// nil until it has.
 	bound    []keyBinding
 	keyModes map[string]keyMode
+	// keymapAsked counts the requests for the keymap, and keymapShown is
+	// the number of the one it answers; main thread only.
+	keymapAsked, keymapShown int
 	// serverActions are the server's actions the keymap lists: the
 	// configuration file's and the blocks'.
 	serverActions []serverAction
@@ -452,7 +455,7 @@ func (s *shared) openWindow(a *App, session string) *App {
 		s.listening = true
 		h := s.local()
 		h.client.OnEvent(func(e rex.Event) { s.onEvent(h, e) })
-		a.loadKeymap(keymapArgs())
+		a.loadKeymap(a.keymapArgs())
 		go s.watch(h)
 	}
 	if session == "" {
@@ -705,7 +708,7 @@ func (s *shared) onEvent(h *hostConn, e rex.Event) {
 	case "keymap_changed":
 		// The keymap is this machine's server's (keymap.go).
 		if w := s.front(); w != nil && h.remote == nil {
-			w.update(func() { go w.loadKeymap(keymapArgs()) })
+			w.update(func() { go w.loadKeymap(w.keymapArgs()) })
 		}
 		return
 	case "session_destroyed":

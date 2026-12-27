@@ -51,8 +51,9 @@ type activeMode struct {
 // in the order to try them. It runs off the main thread, so its
 // arguments, which read prefs, are taken on the main thread.
 // The keymap is the home server's, this machine's, on every host, as
-// Rex's app installs its home server's keymap.
-func (a *App) loadKeymap(args map[string]any) {
+// Rex's app installs its home server's keymap. Two requests may be under
+// way at once: an answer to one asked before the one shown is let go.
+func (a *App) loadKeymap(args map[string]any, asked int) {
 	var km struct {
 		Bindings []keyBinding   `json:"bindings"`
 		Modes    []keyMode      `json:"modes"`
@@ -64,6 +65,10 @@ func (a *App) loadKeymap(args map[string]any) {
 		return
 	}
 	a.update(func() {
+		if asked < a.keymapShown {
+			return
+		}
+		a.keymapShown = asked
 		a.serverActions = km.Actions
 		a.bound, a.keyModes = km.Bindings, map[string]keyMode{}
 		for _, m := range km.Modes {
@@ -76,8 +81,9 @@ func (a *App) loadKeymap(args map[string]any) {
 }
 
 // keymapArgs are client.keymap's arguments: the app's actions, Rex's
-// default keys and the shortcuts recorded with Change Shortcut….
-func keymapArgs() map[string]any {
+// default keys and the shortcuts recorded with Change Shortcut…; and the
+// request's number, in the order the main thread asks.
+func (s *shared) keymapArgs() (args map[string]any, asked int) {
 	declared := make([]map[string]any, len(actions))
 	for i, act := range actions {
 		declared[i] = map[string]any{"name": act.name, "kind": "client", "title": act.title, "category": act.group, "repeats": act.repeats}
@@ -106,7 +112,8 @@ func keymapArgs() map[string]any {
 		// while client.keymap encodes these on loadKeymap's goroutine.
 		in["overrides"] = []any{map[string]any{"name": shortcutLayer, "bindings": slices.Clone(l.Bindings), "removals": slices.Clone(l.Removals)}}
 	}
-	return in
+	s.keymapAsked++
+	return in, s.keymapAsked
 }
 
 // candidates are the bindings the next key may run, in the order to try
