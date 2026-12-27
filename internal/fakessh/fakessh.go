@@ -173,6 +173,7 @@ options:
 				defer c.Close()
 				s, err := net.Dial("unix", sock)
 				if err != nil {
+					fmt.Fprintf(os.Stderr, "channel %d: open failed: connect failed: open failed\n", n)
 					return
 				}
 				defer s.Close()

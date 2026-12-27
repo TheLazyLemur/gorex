@@ -31,7 +31,8 @@ import (
 // a socket here to that one (-L), and every connection goes through the
 // forward, or, where the host refuses forwarding, through an ssh that
 // runs rex __internal dial-stdio there. GoRex runs its own rex on the
-// host, never Rex's: a host may run both.
+// host, never Rex's: a host may run both. ssh://HOST/SOCKET names the
+// server's socket itself, Rex's too, and runs no rex there.
 
 // remoteRex are where GoRex's rex may be on a host, in the order tried:
 // where rex server install puts it, and in GoRex's app on a Mac.
@@ -54,7 +55,8 @@ func (e *sshError) Error() string { return strings.Join(append([]string{e.msg}, 
 // sshRoute is the way to one host's server over ssh, for one process:
 // the logins its ssh processes share, and the forward they keep.
 type sshRoute struct {
-	dest    string // the endpoint, which ssh takes as it is
+	dest    string // the endpoint without its socket, which ssh takes as it is
+	named   bool   // the endpoint names the server's socket
 	host    string // the host the endpoint names
 	dir     string
 	control string
@@ -93,7 +95,21 @@ var routes struct {
 func newRoute(endpoint string, ask *askServer) (*sshRoute, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "ssh" || u.Hostname() == "" {
-		return nil, fmt.Errorf("%q is not an ssh://[USER@]HOST[:PORT] address", endpoint)
+		return nil, fmt.Errorf("%q is not an ssh://[USER@]HOST[:PORT][/SOCKET] address", endpoint)
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return nil, fmt.Errorf("ssh endpoint %q must not include a query or fragment", endpoint)
+	}
+	dest, sock := endpoint, ""
+	if u.Path != "" && u.Path != "/" {
+		sock = u.Path
+		if err := forwardable(u.Hostname(), sock); err != nil {
+			return nil, err
+		}
+		// Cut from the endpoint as it is: ssh reads escapes in its own way.
+		scheme, rest, _ := strings.Cut(endpoint, "://")
+		authority, _, _ := strings.Cut(rest, "/")
+		dest = scheme + "://" + authority
 	}
 	dir := filepath.Join(rex.Dir(), "ssh")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -101,7 +117,7 @@ func newRoute(endpoint string, ask *askServer) (*sshRoute, error) {
 	}
 	b := make([]byte, 4)
 	rand.Read(b)
-	r := &sshRoute{dest: endpoint, host: u.Hostname(), dir: dir, control: filepath.Join(dir, "c"+hex.EncodeToString(b)+".0"), ask: ask, oldest: rex.APIRevision}
+	r := &sshRoute{dest: dest, named: sock != "", sock: sock, host: u.Hostname(), dir: dir, control: filepath.Join(dir, "c"+hex.EncodeToString(b)+".0"), ask: ask, oldest: rex.APIRevision}
 	routes.Lock()
 	routes.list = append(routes.list, r)
 	routes.Unlock()
@@ -245,8 +261,12 @@ func (r *sshRoute) autostart(bin string) string {
 }
 
 // findServer finds GoRex's rex on the host and its server's socket,
-// starting the server when none runs and autostart there allows it.
+// starting the server when none runs and autostart there allows it. The
+// server of a socket the endpoint names is not GoRex's to find or start.
 func (r *sshRoute) findServer(ctx context.Context) error {
+	if r.named {
+		return nil
+	}
 	for _, bin := range remoteRex {
 		out, code, err := r.run(ctx, r.autostart(bin))
 		if err != nil {
@@ -267,17 +287,25 @@ func (r *sshRoute) findServer(ctx context.Context) error {
 			return err
 		}
 		sock := u.Path // not socketPath: on Windows that has this machine's slashes
-		// ssh -L puts this machine's environment and names in place of ${NAME}
-		// and %u, for the host to read, and takes : and \ as its own.
-		if !strings.HasPrefix(sock, "/") || strings.Contains(sock, "${") || strings.ContainsAny(sock, "%:\\") || strings.ContainsFunc(sock, unicode.IsControl) {
-			return &sshError{kind: "other", detail: "a socket ssh cannot forward",
-				msg: fmt.Sprintf("the server on %s listens at %q, which ssh cannot forward: the path has one of ${ %% : \\", r.host, sock)}
+		if err := forwardable(r.host, sock); err != nil {
+			return err
 		}
 		r.bin, r.sock = bin, sock
 		return nil
 	}
 	return &sshError{kind: "rex_not_found", detail: "rex not found on the host",
 		msg: fmt.Sprintf("GoRex's rex was not found on %s. To install it there from here, run \"rex server install %s\"", r.host, r.dest)}
+}
+
+// forwardable is the error of a host's socket that ssh cannot forward to:
+// ssh -L puts this machine's environment and names in place of ${NAME} and
+// %u, for the host to read, and takes : and \ as its own.
+func forwardable(host, sock string) error {
+	if strings.HasPrefix(sock, "/") && !strings.Contains(sock, "${") && !strings.ContainsAny(sock, "%:\\") && !strings.ContainsFunc(sock, unicode.IsControl) {
+		return nil
+	}
+	return &sshError{kind: "other", detail: "a socket ssh cannot forward",
+		msg: fmt.Sprintf("the server on %s listens at %q, which ssh cannot forward: the path has one of ${ %% : \\", host, sock)}
 }
 
 // forwardSocket is where the forward listens here, chosen once: the
@@ -416,7 +444,7 @@ func (r *sshRoute) dialStdio(ctx context.Context) (net.Conn, error) {
 // the host refused one in the last day; refused says the host does not
 // allow forwarding, which is remembered, as Rex's state file keeps it.
 func (r *sshRoute) forwardTo(ctx context.Context) (c *rex.Client, refused bool, err error) {
-	if forwardRefused(r.dest) {
+	if !r.named && forwardRefused(r.dest) {
 		return nil, true, nil
 	}
 	if err := r.startForward(ctx); err != nil {
@@ -427,6 +455,15 @@ func (r *sshRoute) forwardTo(ctx context.Context) (c *rex.Client, refused bool, 
 		return nil, false, err
 	}
 	refused = err != nil
+	if r.named {
+		// No rex there is known to serve dial-stdio instead. sshd says the
+		// same of a socket no server has and of one it may not forward to.
+		if refused {
+			err = &sshError{kind: "no_server", detail: "no Rex server",
+				msg: fmt.Sprintf("no Rex server is running at %s on %s, or ssh may not forward to it there; start one there with \"rex server start\"", r.sock, r.host)}
+		}
+		return c, false, err
+	}
 	rememberForward(r.dest, r.sock, refused)
 	return c, refused, nil
 }

@@ -92,6 +92,9 @@ func newInstaller(args []string, yes bool, w io.Writer) (installer, error) {
 		}
 	}
 	r, err := newRoute(args[0], ask)
+	if err == nil && r.named {
+		err = usageError{fmt.Sprintf("%q names a server's socket, but this is about GoRex's own server there: leave the socket out", args[0])}
+	}
 	if err != nil {
 		return installer{}, usageError{err.Error()}
 	}
