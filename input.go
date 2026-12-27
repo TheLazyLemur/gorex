@@ -7,6 +7,8 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"go.mitchellh.com/libghostty"
+
+	"gorex/internal/rex"
 )
 
 // input sends a pane's block what is typed, pasted, clicked, scrolled or
@@ -16,6 +18,15 @@ import (
 // The terminal hands it over on the UI's goroutine, where its turn is
 // taken.
 func (a *App) input(p *Pane, e terminal.Event) {
+	if e.Type == "paste" {
+		if first, rest := rex.CutPaste(e.Text); rest != "" {
+			e.Text = first
+			a.input(p, e)
+			e.Text = rest
+			a.input(p, e)
+			return
+		}
+	}
 	p.lastInput.Store(time.Now().UnixNano())
 	in := map[string]any{"session_id": a.session, "block_id": p.Block, "event": map[string]any{"type": e.Type, "payload": inputPayload(e)}}
 	call := a.client.InOrder()

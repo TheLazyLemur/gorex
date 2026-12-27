@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -8,6 +11,8 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
+
+	"gorex/internal/rex"
 )
 
 // TestPointerInput clicks and scrolls in a pane whose program asked for
@@ -53,6 +58,46 @@ func TestPointerInput(t *testing.T) {
 	}
 	if sel := p.term.SelectionText(); sel != "" {
 		t.Errorf("selection %q after the program took a click", sel)
+	}
+}
+
+// TestLargePaste pastes more than a message to the server holds, and checks
+// that the program reads all of it, in order, and the connection stays.
+func TestLargePaste(t *testing.T) {
+	// given
+	// ... a program that writes what it reads to a file, and a text over
+	// 1 MiB, longer still as JSON
+	a, tt := newTestApp(t)
+	p := a.tab().Focus
+	waitFor(t, tt, "the shell", func() bool { return p.term != nil && strings.Contains(p.term.Text(), testShell.prompt) })
+	file := filepath.Join(testDir(t), "read")
+	p.term.Send([]byte(standinLine("raw", "print", "READY", "cat", ">", `"`+file+`"`) + "\r"))
+	read := func() string { b, _ := os.ReadFile(file); return string(b) }
+	waitFor(t, tt, "the program", func() bool { return read() == "READY" })
+	var text strings.Builder
+	for i := range 150_000 {
+		fmt.Fprintf(&text, "é<%d ", i)
+	}
+
+	// when
+	// ... it is pasted
+	p.term.Paste(text.String())
+	waitFor(t, tt, "the paste", func() bool { return len(read()) >= len("READY")+text.Len() || closed(a.client) })
+
+	// then
+	// ... the program read it whole
+	if got := read(); got != "READY"+text.String() || closed(a.client) {
+		t.Errorf("read %d bytes of %d; connection lost: %v", len(got)-len("READY"), text.Len(), closed(a.client))
+	}
+}
+
+// closed reports whether a client's connection is lost.
+func closed(c *rex.Client) bool {
+	select {
+	case <-c.Closed():
+		return true
+	default:
+		return false
 	}
 }
 

@@ -439,6 +439,15 @@ func (s *Server) focusFar(rs *rsession) {
 
 // eventFar sends the host an event a client gave the block.
 func (s *Server) eventFar(b *block, a *Availability, typ string, event any) error {
+	if e, ok := event.(*pasteEvent); ok {
+		// JSON can be longer here than as the client wrote it.
+		if first, rest := CutPaste(e.Text); rest != "" {
+			if err := s.eventFar(b, a, typ, &pasteEvent{first}); err != nil {
+				return err
+			}
+			return s.eventFar(b, a, typ, &pasteEvent{rest})
+		}
+	}
 	c, session, id := b.far.where()
 	if a == nil && c == nil {
 		a = &hostUnreachable

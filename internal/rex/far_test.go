@@ -525,6 +525,40 @@ func TestFarManyEvents(t *testing.T) {
 	}
 }
 
+// TestFarLargePaste pastes, in a block on a host, text that is longer than a
+// message may be once this server has written it as JSON of its own: the host
+// gets all of it and the link stays. (Rex's link stays too, but the host gets
+// nothing.)
+func TestFarLargePaste(t *testing.T) {
+	hostTimes(t, 10*time.Second, 15*time.Second)
+	p := newFarPair(t, "", "", 48)
+	mine := p.newBlock()
+	text := strings.Repeat("é<", 300<<10)
+	p.relay.taken()
+	if got := p.ask(0, "block.event", `{"session_id":"$S","block_id":"`+mine+`","event":{"type":"paste","payload":{"text":"`+text+`"}}}`); got != "ok {}" {
+		t.Fatal(got)
+	}
+	if got := p.ask(0, "block.method", `{"session_id":"$S","block_id":"`+mine+`","method":"size","args":{}}`); !strings.HasPrefix(got, "ok ") {
+		t.Error(got)
+	}
+	heard := ""
+	for _, l := range p.relay.taken() {
+		if strings.Contains(l, " ends: ") {
+			t.Error(l)
+		}
+		var m struct {
+			Payload struct{ Event struct{ Payload pasteEvent } }
+		}
+		if _, req, ok := strings.Cut(l, " -> "); ok && strings.Contains(req, `"type":"paste"`) {
+			json.Unmarshal([]byte(req), &m)
+			heard += m.Payload.Event.Payload.Text
+		}
+	}
+	if heard != text {
+		t.Errorf("the host heard %d bytes of %d", len(heard), len(text))
+	}
+}
+
 // TestFarStreamGivenUp has the host keep a client waiting for a stream until it
 // gives up: it may ask again.
 func TestFarStreamGivenUp(t *testing.T) {
