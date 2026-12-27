@@ -60,7 +60,7 @@ func (a *App) view(c *ui.Context) {
 	if a.fade() != 1 {
 		root = ui.Transparent
 	}
-	c.Root().Background(root)
+	c.Root().Background(root).Font(titleFamily)
 
 	right := !tabsOnTop() && prefs.SidebarPosition == "right"
 	sidebar := !a.noSidebar

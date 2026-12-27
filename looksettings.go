@@ -708,7 +708,7 @@ func (s *shared) fontsChanged() {
 
 // gorexFamily is the terminal's family when Terminal font names none,
 // the fallbacks after it.
-const gorexFamily = "JetBrains Mono, SF Mono, Menlo, monospace"
+const gorexFamily = "JetBrains Mono, SF Mono, Menlo, " + iconFamily + ", monospace"
 
 // terminalFont is the terminals' font as the settings make it.
 func terminalFont() terminal.Font {

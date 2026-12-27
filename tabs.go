@@ -82,8 +82,8 @@ func tabWidth(c *ui.Context, t *Tab) float32 {
 // tabLabel is a tab's name and, fainter, its detail.
 func tabLabel(name, detail string, nameColor, detailColor ui.Color) []ui.Span {
 	return []ui.Span{
-		{Text: name, Size: 13.5, Weight: 500, Color: nameColor},
-		{Text: " " + detail, Size: 13.5, Weight: 400, Color: detailColor},
+		{Text: name, Font: titleFamily, Size: 13.5, Weight: 500, Color: nameColor},
+		{Text: " " + detail, Font: titleFamily, Size: 13.5, Weight: 400, Color: detailColor},
 	}
 }
 
