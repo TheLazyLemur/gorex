@@ -151,19 +151,26 @@ func TestSSHReachesNamedSocket(t *testing.T) {
 	}
 
 	// when
-	// ... rex lists the sessions at that socket, and then at one no server has
-	stdout, stderr, err := sshCLI(t, env, "-S", "ssh://devbox"+sock, "session", "ls")
+	// ... rex lists the sessions at that socket, for a user with an escape in
+	// the name, and then at one no server has; and is to uninstall that server
+	stdout, stderr, err := sshCLI(t, env, "-S", "ssh://a%2Bb@devbox"+sock, "session", "ls")
 	calls, _ := os.ReadFile(log)
 	_, none, noneErr := sshCLI(t, env, "-S", "ssh://devbox/tmp/none.sock", "session", "ls")
+	os.Remove(log)
+	_, uninstall, uninstallErr := sshCLI(t, env, "server", "uninstall", "--yes", "ssh://devbox"+sock)
+	uninstallCalls, _ := os.ReadFile(log)
 
 	// then
 	// ... it lists the server's, through a forward to the socket alone, and
-	// says of the other what Rex says
-	if err != nil || !strings.Contains(stdout, "named") || !strings.Contains(string(calls), ":"+sock+" -- ssh://devbox\n") || strings.Contains(string(calls), " sh -c ") {
+	// says of the other what Rex says, and uninstalls nothing
+	if err != nil || !strings.Contains(stdout, "named") || !strings.Contains(string(calls), ":"+sock+" -- ssh://a%2Bb@devbox\n") || strings.Contains(string(calls), " sh -c ") {
 		t.Errorf("rex -S ssh://devbox%s session ls: %v %q %q; ssh ran:\n%s", sock, err, stdout, stderr, calls)
 	}
 	if noneErr == nil || !strings.Contains(none, "no Rex server is running at /tmp/none.sock on devbox") {
 		t.Errorf("rex -S ssh://devbox/tmp/none.sock session ls: %v %q", noneErr, none)
+	}
+	if uninstallErr == nil || !strings.Contains(uninstall, "leave the socket out") || len(uninstallCalls) > 0 {
+		t.Errorf("rex server uninstall of a named socket: %v %q; ssh ran:\n%s", uninstallErr, uninstall, uninstallCalls)
 	}
 }
 

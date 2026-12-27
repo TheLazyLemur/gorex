@@ -100,21 +100,24 @@ func newRoute(endpoint string, ask *askServer) (*sshRoute, error) {
 	if u.RawQuery != "" || u.Fragment != "" {
 		return nil, fmt.Errorf("ssh endpoint %q must not include a query or fragment", endpoint)
 	}
-	sock := strings.TrimPrefix(u.Path, "/")
-	if sock != "" {
+	dest, sock := endpoint, ""
+	if u.Path != "" && u.Path != "/" {
 		sock = u.Path
 		if err := forwardable(u.Hostname(), sock); err != nil {
 			return nil, err
 		}
+		// Cut from the endpoint as it is: ssh reads escapes in its own way.
+		scheme, rest, _ := strings.Cut(endpoint, "://")
+		authority, _, _ := strings.Cut(rest, "/")
+		dest = scheme + "://" + authority
 	}
-	u.Path, u.RawPath = "", ""
 	dir := filepath.Join(rex.Dir(), "ssh")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	b := make([]byte, 4)
 	rand.Read(b)
-	r := &sshRoute{dest: u.String(), named: sock != "", sock: sock, host: u.Hostname(), dir: dir, control: filepath.Join(dir, "c"+hex.EncodeToString(b)+".0"), ask: ask, oldest: rex.APIRevision}
+	r := &sshRoute{dest: dest, named: sock != "", sock: sock, host: u.Hostname(), dir: dir, control: filepath.Join(dir, "c"+hex.EncodeToString(b)+".0"), ask: ask, oldest: rex.APIRevision}
 	routes.Lock()
 	routes.list = append(routes.list, r)
 	routes.Unlock()
@@ -453,26 +456,16 @@ func (r *sshRoute) forwardTo(ctx context.Context) (c *rex.Client, refused bool, 
 	}
 	refused = err != nil
 	if r.named {
-		// No rex there is known to serve dial-stdio instead.
+		// No rex there is known to serve dial-stdio instead. sshd says the
+		// same of a socket no server has and of one it may not forward to.
 		if refused {
-			err = r.unreached()
+			err = &sshError{kind: "no_server", detail: "no Rex server",
+				msg: fmt.Sprintf("no Rex server is running at %s on %s, or ssh may not forward to it there; start one there with \"rex server start\"", r.sock, r.host)}
 		}
 		return c, false, err
 	}
 	rememberForward(r.dest, r.sock, refused)
 	return c, refused, nil
-}
-
-// unreached is why the forward to a socket the endpoint names led to no
-// server.
-func (r *sshRoute) unreached() error {
-	r.mu.Lock()
-	out := r.fwdErr.String()
-	r.mu.Unlock()
-	if strings.Contains(out, "administratively prohibited") {
-		return &sshError{kind: "forward", detail: "ssh forwarding refused", msg: fmt.Sprintf("%s does not allow ssh to forward to %s", r.host, r.sock)}
-	}
-	return &sshError{kind: "no_server", detail: "no Rex server", msg: fmt.Sprintf("no Rex server is running at %s on %s; start one there with \"rex server start\"", r.sock, r.host)}
 }
 
 // dial connects to the host's server: through the forward, or, where the
