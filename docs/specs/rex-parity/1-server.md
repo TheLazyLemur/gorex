@@ -40,8 +40,9 @@ Left, and known differences from Rex:
   GoRex, a separate app, writes nothing there by design. GoRex's own CLI
   (phase 2) will stop it; until then `server.stop`, GoRex's `-stop` or a
   SIGTERM does.
-- Windows: the server and app build and vet for Windows, the named pipe
-  included, and have not been run there. Linux: the server builds and vets
+- Windows: the server and app run on Windows, and their tests pass there
+  against Rex's Windows build (#28; the `windows-tests` workflow, run on
+  demand). Linux: the server builds and vets
   for Linux; its tests were last run on macOS, and it has not been checked
   against a Rex on Linux.
 - Rex's Mac app against GoRex has not been tried: it shares its settings and
@@ -82,7 +83,6 @@ lift it:
   starts from a snapshot without them and never gets them.
 - `internal/rex/termwrite.go:44`: `clear` at a shell prompt marked with
   OSC 133 clears as away from one, where Ghostty redraws the prompt.
-- `internal/rex/terminal.go:160`: on Windows a process has no ancestors.
 - `internal/rex/proc_windows.go:227`: a Windows peer is shown as
   `DOMAIN\account`, Rex's display being undocumented.
 - `internal/rex/proto.go:259`: the Windows pipe is named after GoRex's
